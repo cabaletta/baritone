@@ -32,7 +32,8 @@ public class DebugStates {
         Map<Block, List<IBlockState>> bts = new HashMap<>();
         Map<String, List<IBlockState>> byString = new HashMap<>();
         BlockData data = new BlockData(new VanillaBlockStateDataProvider());
-        for (IBlockState state : Block.BLOCK_STATE_IDS) {
+        for (Object obj : Block.BLOCK_STATE_IDS) {
+            IBlockState state = (IBlockState) obj;
             //System.out.println(state);
             bts.computeIfAbsent(state.getBlock(), $ -> new ArrayList<>()).add(state);
             String str = toString(data.get(Block.BLOCK_STATE_IDS.get(state)));
@@ -62,7 +63,8 @@ public class DebugStates {
         Set<Block> normal = new HashSet<>();
         Block.REGISTRY.iterator().forEachRemaining(normal::add);
         Set<Block> alternate = new HashSet<>();
-        for (IBlockState state : Block.BLOCK_STATE_IDS) {
+        for (Object obj : Block.BLOCK_STATE_IDS) {
+            IBlockState state = (IBlockState) obj;
             alternate.add(state.getBlock());
         }
         if (!alternate.equals(normal)) {
