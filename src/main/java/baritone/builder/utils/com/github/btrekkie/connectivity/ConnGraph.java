@@ -252,6 +252,15 @@ public class ConnGraph {
         return lowerHead;
     }
 
+    /** Equivalent implementation is contractually guaranteed. */
+    private void augmentAncestors(EulerTourNode node) {
+        for (EulerTourNode parent = node; parent != null; parent = parent.parent) {
+            if (!parent.augment()) {
+                break;
+            }
+        }
+    }
+
     /**
      * Equivalent implementation is contractually guaranteed.
      * <p>
@@ -474,13 +483,12 @@ public class ConnGraph {
         EulerTourNode max = root.max();
         if (max.vertex != vertex2) {
             // Reroot
+            root = max.remove();
             if (max.vertex.arbitraryVisit == max) {
                 EulerTourNode min = root.min();
                 max.vertex.arbitraryVisit = min;
-                augmentAncestorFlags(min);
-                augmentAncestorFlags(max);
+                augmentAncestors(min);
             }
-            root = max.remove();
             EulerTourNode[] splitRoots = root.split(vertex2.arbitraryVisit);
             root = splitRoots[1].concatenate(splitRoots[0]);
             EulerTourNode newNode = new EulerTourNode(vertex2, root.augmentationFunc);
@@ -520,8 +528,8 @@ public class ConnGraph {
         if (firstNode.vertex.arbitraryVisit == firstNode) {
             EulerTourNode successor = secondNodeSuccessor;
             firstNode.vertex.arbitraryVisit = successor;
-            augmentAncestorFlags(firstNode);
-            augmentAncestorFlags(successor);
+            augmentAncestors(firstNode);
+            augmentAncestors(successor);
         }
 
         EulerTourNode root = firstNode.root();
@@ -576,12 +584,14 @@ public class ConnGraph {
 
         if (vertex1.arbitraryVisit.root() == vertex2.arbitraryVisit.root()) {
             addToGraphLinkedLists(edge);
+            augmentAncestorFlags(vertex1.arbitraryVisit);
+            augmentAncestorFlags(vertex2.arbitraryVisit);
         } else {
             addToForestLinkedLists(edge);
+            augmentAncestorFlags(vertex1.arbitraryVisit);
+            augmentAncestorFlags(vertex2.arbitraryVisit);
             edge.eulerTourEdge = addForestEdge(vertex1, vertex2);
         }
-        augmentAncestorFlags(vertex1.arbitraryVisit);
-        augmentAncestorFlags(vertex2.arbitraryVisit);
 
         addToEdgeMap(edge, info1, connVertex2);
         addToEdgeMap(edge, info2, connVertex1);
