@@ -167,3 +167,9 @@ install {
 }
 
 install.dependsOn(build)
+
+task printTestClasspath {
+    doLast {
+        println sourceSets.test.runtimeClasspath.asPath
+    }
+}
