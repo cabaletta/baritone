@@ -110,7 +110,7 @@ public class RedBlackNodeReadOnlyEdgeCaseTest {
     @Test
     public void testLeafPredecessorThrows() {
         resetLeaf();
-        expectException(NullPointerException.class, new ThrowingRunnable() {
+        expectException(IllegalArgumentException.class, new ThrowingRunnable() {
             @Override
             public void run() {
                 BareRedBlackNode.LEAF.predecessor();
@@ -121,7 +121,7 @@ public class RedBlackNodeReadOnlyEdgeCaseTest {
     @Test
     public void testLeafSuccessorThrows() {
         resetLeaf();
-        expectException(NullPointerException.class, new ThrowingRunnable() {
+        expectException(IllegalArgumentException.class, new ThrowingRunnable() {
             @Override
             public void run() {
                 BareRedBlackNode.LEAF.successor();

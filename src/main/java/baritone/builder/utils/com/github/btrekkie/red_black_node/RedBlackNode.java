@@ -169,6 +169,9 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * Returns the node immediately before this in the tree that contains this node, if any.
      */
     public N predecessor() {
+        if (isLeaf()) {
+            throw new IllegalArgumentException("The node is a leaf");
+        }
         if (!left.isLeaf()) {
             N node;
             for (node = left; !node.right.isLeaf(); node = node.right) ;
@@ -189,6 +192,9 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * Returns the node immediately after this in the tree that contains this node, if any.
      */
     public N successor() {
+        if (isLeaf()) {
+            throw new IllegalArgumentException("The node is a leaf");
+        }
         if (!right.isLeaf()) {
             N node;
             for (node = right; !node.left.isLeaf(); node = node.left) ;

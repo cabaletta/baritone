@@ -41,7 +41,7 @@ public class RedBlackNodeTest {
      */
     private boolean isOrderValid(TestRedBlackNode node, Comparator<TestRedBlackNode> comparator) {
         try {
-            node.assertOrderIsValid(null);
+            node.assertOrderIsValid(comparator);
             return true;
         } catch (RuntimeException exception) {
             return false;
@@ -168,6 +168,13 @@ public class RedBlackNodeTest {
         assertTrue(isOrderValid(node1, null));
         assertTrue(isOrderValid(node0, null));
         assertTrue(isOrderValid(TestRedBlackNode.LEAF, null));
+        assertFalse(
+                isOrderValid(node3, new Comparator<TestRedBlackNode>() {
+                    @Override
+                    public int compare(TestRedBlackNode node1, TestRedBlackNode node2) {
+                        return node2.value - node1.value;
+                    }
+                }));
         assertTrue(
                 isOrderValid(node3, new Comparator<TestRedBlackNode>() {
                     @Override
