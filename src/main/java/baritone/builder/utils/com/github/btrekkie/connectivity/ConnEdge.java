@@ -6,7 +6,7 @@
 package baritone.builder.utils.com.github.btrekkie.connectivity;
 
 /**
- * Represents an edge in a ConnGraph, at the level of the edge (i.e. at the lowest level i for which G_i contains the
+ * Represents an edge in a ConnGraph, at the level of the edge (i.e. at the highest level i for which G_i contains the
  * edge). Every graph edge has exactly one corresponding ConnEdge object, regardless of the number of levels it appears
  * in. See the comments for the implementation of ConnGraph.
  * <p>
@@ -38,28 +38,28 @@ class ConnEdge {
     /**
      * The edge preceding this in a linked list of same-level edges adjacent to vertex1, if any. The edge is either part
      * of a list of non-forest edges starting with vertex1.graphListHead, or part of a list of forest edges starting
-     * with vertex1.forestListHead. Note that this list excludes any edges that also appear in lower levels.
+     * with vertex1.forestListHead. Note that this list excludes any edges that also appear in higher levels.
      */
     public ConnEdge prev1;
 
     /**
      * The edge succeeding this in a linked list of same-level edges adjacent to vertex1, if any. The edge is either
      * part of a list of non-forest edges starting with vertex1.graphListHead, or part of a list of forest edges
-     * starting with vertex1.forestListHead. Note that this list excludes any edges that also appear in lower levels.
+     * starting with vertex1.forestListHead. Note that this list excludes any edges that also appear in higher levels.
      */
     public ConnEdge next1;
 
     /**
      * The edge preceding this in a linked list of same-level edges adjacent to vertex2, if any. The edge is either part
      * of a list of non-forest edges starting with vertex2.graphListHead, or part of a list of forest edges starting
-     * with vertex2.forestListHead. Note that this list excludes any edges that also appear in lower levels.
+     * with vertex2.forestListHead. Note that this list excludes any edges that also appear in higher levels.
      */
     public ConnEdge prev2;
 
     /**
      * The edge succeeding this in a linked list of same-level edges adjacent to vertex2, if any. The edge is either
      * part of a list of non-forest edges starting with vertex2.graphListHead, or part of a list of forest edges
-     * starting with vertex2.forestListHead. Note that this list excludes any edges that also appear in lower levels.
+     * starting with vertex2.forestListHead. Note that this list excludes any edges that also appear in higher levels.
      */
     public ConnEdge next2;
 

@@ -13,7 +13,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
  */
 class VertexInfo {
     /**
-     * The representation of the vertex in the highest level.
+     * The representation of the vertex at level 0.
      */
     public EulerTourVertex vertex;
 

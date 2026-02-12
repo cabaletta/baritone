@@ -8,19 +8,20 @@ package baritone.builder.utils.com.github.btrekkie.connectivity;
 /**
  * The representation of a ConnVertex at some particular level i. Each vertex has one EulerTourVertex object for each
  * level it appears in. Note that different vertices may appear in different numbers of levels, as EulerTourVertex
- * objects are only created for lower levels as needed. See the comments for the implementation of ConnGraph.
+ * objects are only created for higher levels as needed. See the comments for the implementation of ConnGraph.
  */
 class EulerTourVertex {
     /**
-     * The representation of this edge in the next-lower level. lowerVertex is null if this is the lowest-level
-     * representation of this vertex.
+     * The representation of this vertex in the next-higher level (i + 1). higherLevelVertex is null if this is the
+     * highest-level representation of this vertex.
      */
-    public EulerTourVertex lowerVertex;
+    public EulerTourVertex higherLevelVertex;
 
     /**
-     * The representation of this edge in the next-higher level. This is null if this vertex is in the highest level.
+     * The representation of this vertex in the next-lower level (i - 1). lowerLevelVertex is null if this is the
+     * level-0 representation of this vertex.
      */
-    public EulerTourVertex higherVertex;
+    public EulerTourVertex lowerLevelVertex;
 
     /**
      * An arbitrarily selected visit to the vertex in the Euler tour tree that contains it (at the same level as this).
@@ -30,23 +31,23 @@ class EulerTourVertex {
     /**
      * The first edge in the linked list of level-i edges that are adjacent to the vertex in G_i, but are not in the
      * Euler tour forest F_i, where i is the level of the vertex. Note that this list excludes any edges that also
-     * appear in lower levels.
+     * appear in higher levels.
      */
     public ConnEdge graphListHead;
 
     /**
      * The first edge in the linked list of level-i edges adjacent to the vertex that are in F_i, where i is the level
-     * of the vertex. Note that this list excludes any edges that also appear in lower levels.
+     * of the vertex. Note that this list excludes any edges that also appear in higher levels.
      */
     public ConnEdge forestListHead;
 
     /**
-     * The augmentation associated with this vertex, if any. This is null instead if higherVertex != null.
+     * The augmentation associated with this vertex, if any. This is null instead if lowerLevelVertex != null.
      */
     public Object augmentation;
 
     /**
-     * Whether there is any augmentation associated with this vertex. This is false instead if higherVertex != null.
+     * Whether there is any augmentation associated with this vertex. This is false instead if lowerLevelVertex != null.
      */
     public boolean hasAugmentation;
 }

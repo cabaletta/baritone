@@ -23,10 +23,10 @@ class EulerTourEdge {
     public final EulerTourNode visit2;
 
     /**
-     * The representation of this edge in the next-higher level. higherEdge is null if this edge is in the highest
-     * level.
+     * The representation of this edge in the next-lower level (i - 1). lowerLevelEdge is null if this edge is at
+     * level 0.
      */
-    public EulerTourEdge higherEdge;
+    public EulerTourEdge lowerLevelEdge;
 
     public EulerTourEdge(EulerTourNode visit1, EulerTourNode visit2) {
         this.visit1 = visit1;

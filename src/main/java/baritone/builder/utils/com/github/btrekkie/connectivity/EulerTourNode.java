@@ -29,19 +29,19 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
 
     /**
      * Whether the subtree rooted at this node contains a node "node" for which
-     * node.vertex.arbitraryNode == node && node.vertex.graphListHead != null.
+     * node.vertex.arbitraryVisit == node && node.vertex.graphListHead != null.
      */
     public boolean hasGraphEdge;
 
     /**
      * Whether the subtree rooted at this node contains a node "node" for which
-     * node.vertex.arbitraryNode == node && node.vertex.forestListHead != null.
+     * node.vertex.arbitraryVisit == node && node.vertex.forestListHead != null.
      */
     public boolean hasForestEdge;
 
     /**
-     * The combining function for combining user-provided augmentations. augmentationFunc is null if this node is not in
-     * the highest level.
+     * The combining function for combining user-provided augmentations. augmentationFunc is null if this node is not at
+     * level 0.
      */
     public final Augmentation augmentationFunc;
 

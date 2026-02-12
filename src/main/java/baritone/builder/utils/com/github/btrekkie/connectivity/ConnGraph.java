@@ -42,20 +42,19 @@ import it.unimi.dsi.fastutil.longs.LongSets;
  * than O(log N / log log N) time.
  *
  * This implementation is actually based on a slightly modified description of the data structure given in
- * https://ocw.mit.edu/courses/6-851-advanced-data-structures-spring-2012/resources/session-20-dynamic-graphs-ii/ . The
- * description in the video differs from the data structure in the paper in that the levels are numbered in reverse
- * order, the constraint on tree sizes is different, and the augmentation uses booleans in place of edges. In addition,
- * the video defines subgraphs G_i. The change in the constraint on tree sizes is beneficial because it makes it easier
- * to delete vertices.
+ * https://ocw.mit.edu/courses/6-851-advanced-data-structures-spring-2012/resources/session-20-dynamic-graphs-ii/ . We
+ * keep the paper's level numbering convention: level 0 is the lowest level, and promotions go from level i to i + 1.
+ * This implementation also uses a modified tree-size constraint (to simplify deleting vertices) and uses booleans in
+ * place of explicit edge sets for ET-tree augmentation.
  *
  * Note that the data structure described in the video is faulty. In the procedure for deleting an edge, it directs us
- * to push down some edges. When we push an edge from level i to level i - 1, we would need to add the edge to
- * F_{i - 1}, if the endpoints were not already connected in G_{i - 1}. However, this would violate the invariant that
- * F_i be a superset of F_{i - 1}. To fix this problem, before searching for a replacement edge in level i, ConnGraph
- * first pushes all level-i edges in the relevant tree down to level i - 1 and adds them to F_{i - 1}, as in the
- * original paper. That way, when we subsequently push down edges, we can safely add them to G_{i - 1} without also
- * adding them to F_{i - 1}. In order to do this efficiently, each vertex stores a second adjacency list, consisting of
- * the level-i edges that are in F_i. In addition, we augment each Euler tour tree node with an a second boolean,
+ * to promote some edges. When we promote an edge from level i to level i + 1, we may need to add it to F_{i + 1} if
+ * the endpoints were not already connected in G_{i + 1}. If done naively, this can violate the nesting invariant
+ * F_i ⊇ F_{i + 1}. To fix this, before searching for a replacement edge at level i, ConnGraph first promotes all
+ * level-i forest edges in the relevant tree to level i + 1 and adds them to F_{i + 1}, as in the original paper.
+ * Afterwards, non-replacement edges found during the scan can be promoted to G_{i + 1} without also forcing changes in
+ * F_{i + 1}. In order to do this efficiently, each vertex stores a second adjacency list, consisting of
+ * the level-i edges that are in F_i. In addition, we augment each Euler tour tree node with a second boolean,
  * indicating whether the subtree rooted at the node contains a canonical visit to a vertex with at least one level-i
  * edge that is in F_i.
  *
@@ -67,12 +66,12 @@ import it.unimi.dsi.fastutil.longs.LongSets;
  * remove edge operation then requires a pointer to the edge object, rather than pointers to the vertices. Given the
  * edge object, we can splice out the range of nodes between the two visits that precede the edge.
  *
- * Rather than explicitly giving each edge a level number, the level numbers are implicit through links from each level
- * to the level below it. For purposes of analysis, the level number of the top level is equal to
- * maxLogVertexCountSinceRebuild, the ceiling of log base 2 of the maximum number of vertices in the graph since the
- * last rebuild operation. Once the ratio between the maximum number of vertices since the last rebuild and the current
- * number of vertices becomes large enough, we rebuild the data structure. This ensures that the level number of the top
- * level is O(log V).
+ * Rather than explicitly giving each edge a level number, levels are implicit through links from each level to the next
+ * higher level. VertexInfo.vertex is the level-0 representation of a vertex. For purposes of analysis, the highest
+ * level index is maxLevelSinceRebuild, the ceiling of log base 2 of the maximum number of vertices in the graph since
+ * the last rebuild operation. Once the ratio between the maximum number of vertices since the last rebuild and the
+ * current number of vertices becomes large enough, we rebuild the data structure. This ensures that the highest level
+ * index is O(log V).
  *
  * Most methods' time bounds are probabilistic. For example, "connected" takes O(log N) time with high probability. The
  * reason they are probabilistic is that they involve hash lookups, using the vertexInfo and VertexInfo.edges hash maps.
@@ -131,11 +130,8 @@ public class ConnGraph {
      */
     private Long2ObjectOpenHashMap<VertexInfo> vertexInfo = new Long2ObjectOpenHashMap<>();
 
-    /**
-     * Ceiling of log base 2 of the maximum number of vertices in this graph since the last rebuild. This is 0 if that
-     * number is 0.
-     */
-    private int maxLogVertexCountSinceRebuild;
+    /** The maximum level index we currently allow (0 when the graph is empty). */
+    private int maxLevelSinceRebuild;
 
     /**
      * Constructs a new ConnGraph with no augmentation.
@@ -188,8 +184,8 @@ public class ConnGraph {
 
         info = new VertexInfo(eulerTourVertex);
         vertexInfo.put(vertex, info);
-        if (vertexInfo.size() > 1 << maxLogVertexCountSinceRebuild) {
-            maxLogVertexCountSinceRebuild++;
+        if (vertexInfo.size() > 1 << maxLevelSinceRebuild) {
+            maxLevelSinceRebuild++;
         }
         return info;
     }
@@ -201,55 +197,53 @@ public class ConnGraph {
      */
     private void remove(long vertex) {
         vertexInfo.remove(vertex);
-        if (vertexInfo.size() << REBUILD_CHANGE <= 1 << maxLogVertexCountSinceRebuild) {
+        if (vertexInfo.size() << REBUILD_CHANGE <= 1 << maxLevelSinceRebuild) {
             rebuild();
         }
     }
 
     /**
-     * Collapses an adjacency list (either graphListHead or forestListHead) for an EulerTourVertex into the adjacency
-     * list for an EulerTourVertex that represents the same underlying ConnVertex, but at a higher level. This has the
-     * effect of prepending the list for the lower level to the beginning of the list for the higher level, and
-     * replacing all links to the lower-level vertex in the ConnEdges with links to the higher-level vertex.
+     * Collapses an adjacency list for a vertex's higher-level representation into the corresponding lower-level list.
      *
-     * @param head        The first node in the list for the higher-level vertex.
-     * @param lowerHead   The first node in the list for the lower-level vertex.
-     * @param vertex      The higher-level vertex.
-     * @param lowerVertex The lower-level vertex.
-     * @return The head of the combined linked list.
+     * @param lowerLevelHead   The list head at level i.
+     * @param higherLevelHead  The list head at level i + 1.
+     * @param lowerLevelVertex The level-i representation of the vertex.
+     * @param higherLevelVertex The level-(i + 1) representation of the vertex.
+     * @return The head of the merged level-i list.
      */
     private ConnEdge collapseEdgeList(
-            ConnEdge head, ConnEdge lowerHead, EulerTourVertex vertex, EulerTourVertex lowerVertex) {
-        if (lowerHead == null) {
-            return head;
+            ConnEdge lowerLevelHead, ConnEdge higherLevelHead,
+            EulerTourVertex lowerLevelVertex, EulerTourVertex higherLevelVertex) {
+        if (higherLevelHead == null) {
+            return lowerLevelHead;
         }
 
-        ConnEdge prevLowerEdge = null;
-        ConnEdge lowerEdge = lowerHead;
-        while (lowerEdge != null) {
-            prevLowerEdge = lowerEdge;
-            if (lowerEdge.vertex1 == lowerVertex) {
-                lowerEdge.vertex1 = vertex;
-                lowerEdge = lowerEdge.next1;
+        ConnEdge prevHigherEdge = null;
+        ConnEdge higherEdge = higherLevelHead;
+        while (higherEdge != null) {
+            prevHigherEdge = higherEdge;
+            if (higherEdge.vertex1 == higherLevelVertex) {
+                higherEdge.vertex1 = lowerLevelVertex;
+                higherEdge = higherEdge.next1;
             } else {
-                lowerEdge.vertex2 = vertex;
-                lowerEdge = lowerEdge.next2;
+                higherEdge.vertex2 = lowerLevelVertex;
+                higherEdge = higherEdge.next2;
             }
         }
 
-        if (prevLowerEdge.vertex1 == vertex) {
-            prevLowerEdge.next1 = head;
+        if (prevHigherEdge.vertex1 == lowerLevelVertex) {
+            prevHigherEdge.next1 = lowerLevelHead;
         } else {
-            prevLowerEdge.next2 = head;
+            prevHigherEdge.next2 = lowerLevelHead;
         }
-        if (head != null) {
-            if (head.vertex1 == vertex) {
-                head.prev1 = prevLowerEdge;
+        if (lowerLevelHead != null) {
+            if (lowerLevelHead.vertex1 == lowerLevelVertex) {
+                lowerLevelHead.prev1 = prevHigherEdge;
             } else {
-                head.prev2 = prevLowerEdge;
+                lowerLevelHead.prev2 = prevHigherEdge;
             }
         }
-        return lowerHead;
+        return higherLevelHead;
     }
 
     /** Equivalent implementation is contractually guaranteed. */
@@ -278,19 +272,19 @@ public class ConnGraph {
     /**
      * Rebuilds the data structure so that the number of levels is at most the ceiling of log base 2 of the number of
      * vertices in the graph (or zero in the case of zero vertices). The current implementation of rebuild() takes
-     * O(V + E) time, assuming a constant difference between maxLogVertexCountSinceRebuild and the result of the
+     * O(V + E) time, assuming a constant difference between maxLevelSinceRebuild and the result of the
      * logarithm.
      */
     private void rebuild() {
-        // Rebuild the graph by collapsing the top deleteCount + 1 levels into the top level
+        // Rebuild by collapsing the deleteCount levels immediately above level 0 into level 0
 
         if (vertexInfo.isEmpty()) {
-            maxLogVertexCountSinceRebuild = 0;
+            maxLevelSinceRebuild = 0;
             return;
         }
         int deleteCount = 0;
-        while (2 * vertexInfo.size() <= 1 << maxLogVertexCountSinceRebuild) {
-            maxLogVertexCountSinceRebuild--;
+        while (2 * vertexInfo.size() <= 1 << maxLevelSinceRebuild) {
+            maxLevelSinceRebuild--;
             deleteCount++;
         }
         if (deleteCount == 0) {
@@ -298,46 +292,50 @@ public class ConnGraph {
         }
 
         for (VertexInfo info : vertexInfo.values()) {
-            EulerTourVertex vertex = info.vertex;
-            EulerTourVertex lowerVertex = vertex;
+            EulerTourVertex levelZeroVertex = info.vertex;
+            EulerTourVertex higherLevelVertex = levelZeroVertex;
             for (int i = 0; i < deleteCount; i++) {
-                lowerVertex = lowerVertex.lowerVertex;
-                if (lowerVertex == null) {
+                higherLevelVertex = higherLevelVertex.higherLevelVertex;
+                if (higherLevelVertex == null) {
                     break;
                 }
 
-                vertex.graphListHead =
-                        collapseEdgeList(vertex.graphListHead, lowerVertex.graphListHead, vertex, lowerVertex);
-                if (lowerVertex.forestListHead != null) {
+                levelZeroVertex.graphListHead =
+                        collapseEdgeList(
+                                levelZeroVertex.graphListHead, higherLevelVertex.graphListHead,
+                                levelZeroVertex, higherLevelVertex);
+                if (higherLevelVertex.forestListHead != null) {
                     // Change the eulerTourEdge links
-                    ConnEdge lowerEdge = lowerVertex.forestListHead;
-                    while (lowerEdge != null) {
-                        if (lowerEdge.vertex1 == lowerVertex) {
-                            // We'll address this edge when we visit lowerEdge.vertex2
-                            lowerEdge = lowerEdge.next1;
+                    ConnEdge higherEdge = higherLevelVertex.forestListHead;
+                    while (higherEdge != null) {
+                        if (higherEdge.vertex1 == higherLevelVertex) {
+                            // We'll address this edge when we visit higherEdge.vertex2
+                            higherEdge = higherEdge.next1;
                         } else {
-                            EulerTourEdge edge = lowerEdge.eulerTourEdge.higherEdge;
+                            EulerTourEdge edge = higherEdge.eulerTourEdge.lowerLevelEdge;
                             for (int j = 0; j < i; j++) {
-                                edge = edge.higherEdge;
+                                edge = edge.lowerLevelEdge;
                             }
-                            lowerEdge.eulerTourEdge = edge;
-                            lowerEdge = lowerEdge.next2;
+                            higherEdge.eulerTourEdge = edge;
+                            higherEdge = higherEdge.next2;
                         }
                     }
 
-                    vertex.forestListHead =
-                            collapseEdgeList(vertex.forestListHead, lowerVertex.forestListHead, vertex, lowerVertex);
+                    levelZeroVertex.forestListHead =
+                            collapseEdgeList(
+                                    levelZeroVertex.forestListHead, higherLevelVertex.forestListHead,
+                                    levelZeroVertex, higherLevelVertex);
                 }
             }
 
-            if (lowerVertex != null) {
-                lowerVertex = lowerVertex.lowerVertex;
+            if (higherLevelVertex != null) {
+                higherLevelVertex = higherLevelVertex.higherLevelVertex;
             }
-            vertex.lowerVertex = lowerVertex;
-            if (lowerVertex != null) {
-                lowerVertex.higherVertex = vertex;
+            levelZeroVertex.higherLevelVertex = higherLevelVertex;
+            if (higherLevelVertex != null) {
+                higherLevelVertex.lowerLevelVertex = levelZeroVertex;
             }
-            augmentAncestorFlags(vertex.arbitraryVisit);
+            augmentAncestorFlags(levelZeroVertex.arbitraryVisit);
         }
     }
 
@@ -599,30 +597,28 @@ public class ConnGraph {
     }
 
     /**
-     * Returns vertex.lowerVertex. If this is null, ensureLowerVertex sets vertex.lowerVertex to a new vertex and
-     * returns it.
+     * Returns vertex.higherLevelVertex. If it is null, creates a new level-(i + 1) representation and returns it.
      */
-    private EulerTourVertex ensureLowerVertex(EulerTourVertex vertex) {
-        EulerTourVertex lowerVertex = vertex.lowerVertex;
-        if (lowerVertex == null) {
-            lowerVertex = new EulerTourVertex();
-            EulerTourNode lowerNode = new EulerTourNode(lowerVertex, null);
-            lowerVertex.arbitraryVisit = lowerNode;
-            vertex.lowerVertex = lowerVertex;
-            lowerVertex.higherVertex = vertex;
+    private EulerTourVertex ensureHigherLevelVertex(EulerTourVertex vertex) {
+        EulerTourVertex higherLevelVertex = vertex.higherLevelVertex;
+        if (higherLevelVertex == null) {
+            higherLevelVertex = new EulerTourVertex();
+            EulerTourNode higherLevelNode = new EulerTourNode(higherLevelVertex, null);
+            higherLevelVertex.arbitraryVisit = higherLevelNode;
+            vertex.higherLevelVertex = higherLevelVertex;
+            higherLevelVertex.lowerLevelVertex = vertex;
 
-            lowerNode.left = EulerTourNode.LEAF;
-            lowerNode.right = EulerTourNode.LEAF;
-            lowerNode.augment();
+            higherLevelNode.left = EulerTourNode.LEAF;
+            higherLevelNode.right = EulerTourNode.LEAF;
+            higherLevelNode.augment();
         }
-        return lowerVertex;
+        return higherLevelVertex;
     }
 
     /**
-     * Pushes all level-i forest edges in the tree rooted at the specified node down to level i - 1, and adds them to
-     * F_{i - 1}, where i is the level of the tree.
+     * Promotes all level-i forest edges in the tree rooted at root to level i + 1, adding them to F_{i + 1}.
      */
-    private void pushForestEdges(EulerTourNode root) {
+    private void promoteForestEdges(EulerTourNode root) {
         // Iterate over all of the nodes that have hasForestEdge == true
         if (!root.hasForestEdge || root.size == 1) {
             return;
@@ -633,40 +629,40 @@ public class ConnGraph {
             EulerTourVertex vertex = node.vertex;
             ConnEdge edge = vertex.forestListHead;
             if (edge != null) {
-                EulerTourVertex lowerVertex = ensureLowerVertex(vertex);
+                EulerTourVertex higherLevelVertex = ensureHigherLevelVertex(vertex);
                 ConnEdge prevEdge = null;
                 while (edge != null) {
-                    if (edge.vertex2 == vertex || edge.vertex2 == lowerVertex) {
+                    if (edge.vertex2 == vertex || edge.vertex2 == higherLevelVertex) {
                         // We address this edge when we visit edge.vertex1
                         prevEdge = edge;
                         edge = edge.next2;
                     } else {
-                        edge.vertex1 = lowerVertex;
-                        edge.vertex2 = ensureLowerVertex(edge.vertex2);
-                        EulerTourEdge lowerEdge = addForestEdge(edge.vertex1, edge.vertex2);
-                        lowerEdge.higherEdge = edge.eulerTourEdge;
-                        edge.eulerTourEdge = lowerEdge;
+                        edge.vertex1 = higherLevelVertex;
+                        edge.vertex2 = ensureHigherLevelVertex(edge.vertex2);
+                        EulerTourEdge higherLevelEdge = addForestEdge(edge.vertex1, edge.vertex2);
+                        higherLevelEdge.lowerLevelEdge = edge.eulerTourEdge;
+                        edge.eulerTourEdge = higherLevelEdge;
                         prevEdge = edge;
                         edge = edge.next1;
                     }
                 }
 
-                // Prepend vertex.forestListHead to the beginning of lowerVertex.forestListHead
-                if (prevEdge.vertex1 == lowerVertex) {
-                    prevEdge.next1 = lowerVertex.forestListHead;
+                // Prepend vertex.forestListHead to the beginning of higherLevelVertex.forestListHead
+                if (prevEdge.vertex1 == higherLevelVertex) {
+                    prevEdge.next1 = higherLevelVertex.forestListHead;
                 } else {
-                    prevEdge.next2 = lowerVertex.forestListHead;
+                    prevEdge.next2 = higherLevelVertex.forestListHead;
                 }
-                if (lowerVertex.forestListHead != null) {
-                    if (lowerVertex.forestListHead.vertex1 == lowerVertex) {
-                        lowerVertex.forestListHead.prev1 = prevEdge;
+                if (higherLevelVertex.forestListHead != null) {
+                    if (higherLevelVertex.forestListHead.vertex1 == higherLevelVertex) {
+                        higherLevelVertex.forestListHead.prev1 = prevEdge;
                     } else {
-                        lowerVertex.forestListHead.prev2 = prevEdge;
+                        higherLevelVertex.forestListHead.prev2 = prevEdge;
                     }
                 }
-                lowerVertex.forestListHead = vertex.forestListHead;
+                higherLevelVertex.forestListHead = vertex.forestListHead;
                 vertex.forestListHead = null;
-                augmentAncestorFlags(lowerVertex.arbitraryVisit);
+                augmentAncestorFlags(higherLevelVertex.arbitraryVisit);
             }
 
             // Iterate to the next node with hasForestEdge == true, clearing hasForestEdge as we go
@@ -686,8 +682,8 @@ public class ConnGraph {
     /**
      * Searches for a level-i edge connecting a vertex in the tree rooted at the specified node to a vertex in another
      * tree, where i is the level of the tree. This is a "replacement" edge because it replaces the edge that was
-     * previously connecting the two trees. We push any level-i edges we encounter that do not connect to another tree
-     * down to level i - 1, adding them to G_{i - 1}. This method assumes that root.hasForestEdge is false.
+     * previously connecting the two trees. Any level-i edge encountered that does not leave the tree is promoted to
+     * level i + 1 and added to G_{i + 1}. This method assumes that root.hasForestEdge is false.
      *
      * @param root The root of the tree.
      * @return The replacement edge, or null if there is no replacement edge.
@@ -730,40 +726,40 @@ public class ConnGraph {
                     }
                     augmentAncestorFlags(adjVertex.arbitraryVisit);
 
-                    // Push the edge down to level i - 1
-                    edge.vertex1 = ensureLowerVertex(edge.vertex1);
-                    edge.vertex2 = ensureLowerVertex(edge.vertex2);
+                    // Promote the edge from level i to level i + 1
+                    edge.vertex1 = ensureHigherLevelVertex(edge.vertex1);
+                    edge.vertex2 = ensureHigherLevelVertex(edge.vertex2);
 
-                    // Add the edge to the adjacency list of adjVertex.lowerVertex. We will add it to the adjacency list
-                    // of lowerVertex later.
-                    if (edge.vertex1 != vertex.lowerVertex) {
+                    // Add the edge to the adjacency list of adjVertex.higherLevelVertex. We will add it to the adjacency list
+                    // of higherLevelVertex later.
+                    if (edge.vertex1 != vertex.higherLevelVertex) {
                         addToGraphLinkedList1(edge);
                     } else {
                         addToGraphLinkedList2(edge);
                     }
-                    augmentAncestorFlags(adjVertex.lowerVertex.arbitraryVisit);
+                    augmentAncestorFlags(adjVertex.higherLevelVertex.arbitraryVisit);
 
                     prevEdge = edge;
                     edge = nextEdge;
                 }
 
-                // Prepend the linked list up to prevEdge to the beginning of vertex.lowerVertex.graphListHead
+                // Prepend the linked list up to prevEdge to the beginning of vertex.higherLevelVertex.graphListHead
                 if (prevEdge != null) {
-                    EulerTourVertex lowerVertex = vertex.lowerVertex;
-                    if (prevEdge.vertex1 == lowerVertex) {
-                        prevEdge.next1 = lowerVertex.graphListHead;
+                    EulerTourVertex higherLevelVertex = vertex.higherLevelVertex;
+                    if (prevEdge.vertex1 == higherLevelVertex) {
+                        prevEdge.next1 = higherLevelVertex.graphListHead;
                     } else {
-                        prevEdge.next2 = lowerVertex.graphListHead;
+                        prevEdge.next2 = higherLevelVertex.graphListHead;
                     }
-                    if (lowerVertex.graphListHead != null) {
-                        if (lowerVertex.graphListHead.vertex1 == lowerVertex) {
-                            lowerVertex.graphListHead.prev1 = prevEdge;
+                    if (higherLevelVertex.graphListHead != null) {
+                        if (higherLevelVertex.graphListHead.vertex1 == higherLevelVertex) {
+                            higherLevelVertex.graphListHead.prev1 = prevEdge;
                         } else {
-                            lowerVertex.graphListHead.prev2 = prevEdge;
+                            higherLevelVertex.graphListHead.prev2 = prevEdge;
                         }
                     }
-                    lowerVertex.graphListHead = vertex.graphListHead;
-                    augmentAncestorFlags(lowerVertex.arbitraryVisit);
+                    higherLevelVertex.graphListHead = vertex.graphListHead;
+                    augmentAncestorFlags(higherLevelVertex.arbitraryVisit);
                 }
                 vertex.graphListHead = edge;
                 if (edge == null) {
@@ -779,8 +775,8 @@ public class ConnGraph {
                 }
             }
 
-            // Iterate to the next node with hasGraphEdge == true. Note that nodes' hasGraphEdge fields can change as we
-            // push down edges.
+            // Iterate to the next node with hasGraphEdge == true. Note that hasGraphEdge can change as edges are
+            // promoted.
             if (node.right.hasGraphEdge) {
                 for (node = node.right; node.left.hasGraphEdge; node = node.left) ;
             } else {
@@ -832,7 +828,7 @@ public class ConnGraph {
         augmentAncestorFlags(edge.vertex2.arbitraryVisit);
 
         if (edge.eulerTourEdge != null) {
-            for (EulerTourEdge levelEdge = edge.eulerTourEdge; levelEdge != null; levelEdge = levelEdge.higherEdge) {
+            for (EulerTourEdge levelEdge = edge.eulerTourEdge; levelEdge != null; levelEdge = levelEdge.lowerLevelEdge) {
                 removeForestEdge(levelEdge);
             }
             edge.eulerTourEdge = null;
@@ -855,7 +851,7 @@ public class ConnGraph {
                         root = root2;
                     }
 
-                    pushForestEdges(root);
+                    promoteForestEdges(root);
                     replacementEdge = findReplacementEdge(root);
                     if (replacementEdge != null) {
                         break;
@@ -863,37 +859,37 @@ public class ConnGraph {
                 }
 
                 // To save space, get rid of trees with one node
-                if (root1.size == 1 && levelVertex1.higherVertex != null) {
-                    levelVertex1.higherVertex.lowerVertex = null;
+                if (root1.size == 1 && levelVertex1.lowerLevelVertex != null) {
+                    levelVertex1.lowerLevelVertex.higherLevelVertex = null;
                 }
-                if (root2.size == 1 && levelVertex2.higherVertex != null) {
-                    levelVertex2.higherVertex.lowerVertex = null;
+                if (root2.size == 1 && levelVertex2.lowerLevelVertex != null) {
+                    levelVertex2.lowerLevelVertex.higherLevelVertex = null;
                 }
 
-                levelVertex1 = levelVertex1.higherVertex;
-                levelVertex2 = levelVertex2.higherVertex;
+                levelVertex1 = levelVertex1.lowerLevelVertex;
+                levelVertex2 = levelVertex2.lowerLevelVertex;
             }
 
             if (replacementEdge != null) {
-                // Add the replacement edge to all of the forests at or above the current level
+                // Add the replacement edge to all forests F_j for j <= current level
                 removeFromLinkedLists(replacementEdge);
                 addToForestLinkedLists(replacementEdge);
                 EulerTourVertex replacementVertex1 = replacementEdge.vertex1;
                 EulerTourVertex replacementVertex2 = replacementEdge.vertex2;
                 augmentAncestorFlags(replacementVertex1.arbitraryVisit);
                 augmentAncestorFlags(replacementVertex2.arbitraryVisit);
-                EulerTourEdge lowerEdge = null;
+                EulerTourEdge previousLevelEdge = null;
                 while (replacementVertex1 != null) {
                     EulerTourEdge levelEdge = addForestEdge(replacementVertex1, replacementVertex2);
-                    if (lowerEdge == null) {
+                    if (previousLevelEdge == null) {
                         replacementEdge.eulerTourEdge = levelEdge;
                     } else {
-                        lowerEdge.higherEdge = levelEdge;
+                        previousLevelEdge.lowerLevelEdge = levelEdge;
                     }
 
-                    lowerEdge = levelEdge;
-                    replacementVertex1 = replacementVertex1.higherVertex;
-                    replacementVertex2 = replacementVertex2.higherVertex;
+                    previousLevelEdge = levelEdge;
+                    replacementVertex1 = replacementVertex1.lowerLevelVertex;
+                    replacementVertex2 = replacementVertex2.lowerLevelVertex;
                 }
             }
         }
@@ -1106,18 +1102,18 @@ public class ConnGraph {
         // Note that we construct a new HashMap rather than calling vertexInfo.clear() in order to ensure a reduction in
         // space
         vertexInfo = new Long2ObjectOpenHashMap<>();
-        maxLogVertexCountSinceRebuild = 0;
+        maxLevelSinceRebuild = 0;
     }
 
     /**
-     * Pushes all forest edges as far down as possible, so that any further pushes would violate the constraint on the
-     * size of connected components. The current implementation of this method takes O(V log^2 V) time.
+     * Promotes all forest edges as far up as possible, until any further promotion would violate the component-size
+     * constraint. The current implementation of this method takes O(V log^2 V) time.
      */
     private void optimizeForestEdges() {
         for (VertexInfo info : vertexInfo.values()) {
-            int level = maxLogVertexCountSinceRebuild;
+            int level = maxLevelSinceRebuild;
             EulerTourVertex vertex;
-            for (vertex = info.vertex; vertex.lowerVertex != null; vertex = vertex.lowerVertex) {
+            for (vertex = info.vertex; vertex.higherLevelVertex != null; vertex = vertex.higherLevelVertex) {
                 level--;
             }
 
@@ -1132,64 +1128,64 @@ public class ConnGraph {
                     }
                     ConnEdge nextEdge = edge.next1;
 
-                    EulerTourVertex lowerVertex1 = vertex;
-                    EulerTourVertex lowerVertex2 = edge.vertex2;
-                    for (int lowerLevel = level - 1; lowerLevel > 0; lowerLevel--) {
+                    EulerTourVertex higherLevelVertex1 = vertex;
+                    EulerTourVertex higherLevelVertex2 = edge.vertex2;
+                    for (int remainingLevels = level - 1; remainingLevels > 0; remainingLevels--) {
                         // Compute the total size if we combine the Euler tour trees
                         int combinedSize = 1;
-                        if (lowerVertex1.lowerVertex != null) {
-                            combinedSize += lowerVertex1.lowerVertex.arbitraryVisit.root().size;
+                        if (higherLevelVertex1.higherLevelVertex != null) {
+                            combinedSize += higherLevelVertex1.higherLevelVertex.arbitraryVisit.root().size;
                         } else {
                             combinedSize++;
                         }
-                        if (lowerVertex2.lowerVertex != null) {
-                            combinedSize += lowerVertex2.lowerVertex.arbitraryVisit.root().size;
+                        if (higherLevelVertex2.higherLevelVertex != null) {
+                            combinedSize += higherLevelVertex2.higherLevelVertex.arbitraryVisit.root().size;
                         } else {
                             combinedSize++;
                         }
 
                         // X EulerTourVertices = (2 * X - 1) EulerTourNodes
-                        if (combinedSize > 2 * (1 << lowerLevel) - 1) {
+                        if (combinedSize > 2 * (1 << remainingLevels) - 1) {
                             break;
                         }
 
-                        lowerVertex1 = ensureLowerVertex(lowerVertex1);
-                        lowerVertex2 = ensureLowerVertex(lowerVertex2);
-                        EulerTourEdge lowerEdge = addForestEdge(lowerVertex1, lowerVertex2);
-                        lowerEdge.higherEdge = edge.eulerTourEdge;
-                        edge.eulerTourEdge = lowerEdge;
+                        higherLevelVertex1 = ensureHigherLevelVertex(higherLevelVertex1);
+                        higherLevelVertex2 = ensureHigherLevelVertex(higherLevelVertex2);
+                        EulerTourEdge higherLevelEdge = addForestEdge(higherLevelVertex1, higherLevelVertex2);
+                        higherLevelEdge.lowerLevelEdge = edge.eulerTourEdge;
+                        edge.eulerTourEdge = higherLevelEdge;
                     }
 
-                    if (lowerVertex1 != vertex) {
-                        // We pushed the edge down at least one level
+                    if (higherLevelVertex1 != vertex) {
+                        // We promoted the edge by at least one level
                         removeFromLinkedLists(edge);
                         augmentAncestorFlags(node);
                         augmentAncestorFlags(edge.vertex2.arbitraryVisit);
 
-                        edge.vertex1 = lowerVertex1;
-                        edge.vertex2 = lowerVertex2;
+                        edge.vertex1 = higherLevelVertex1;
+                        edge.vertex2 = higherLevelVertex2;
                         addToForestLinkedLists(edge);
-                        augmentAncestorFlags(lowerVertex1.arbitraryVisit);
-                        augmentAncestorFlags(lowerVertex2.arbitraryVisit);
+                        augmentAncestorFlags(higherLevelVertex1.arbitraryVisit);
+                        augmentAncestorFlags(higherLevelVertex2.arbitraryVisit);
                     }
 
                     edge = nextEdge;
                 }
 
-                vertex = vertex.higherVertex;
+                vertex = vertex.lowerLevelVertex;
                 level++;
             }
         }
     }
 
     /**
-     * Pushes each non-forest edge down to the lowest level where the endpoints are in the same connected component. The
-     * current implementation of this method takes O(V log V + E log V log log V) time.
+     * Promotes each non-forest edge to the highest level where its endpoints remain in the same connected component.
+     * The current implementation of this method takes O(V log V + E log V log log V) time.
      */
     private void optimizeGraphEdges() {
         for (VertexInfo info : vertexInfo.values()) {
             EulerTourVertex vertex;
-            for (vertex = info.vertex; vertex.lowerVertex != null; vertex = vertex.lowerVertex) ;
+            for (vertex = info.vertex; vertex.higherLevelVertex != null; vertex = vertex.higherLevelVertex) ;
             while (vertex != null) {
                 EulerTourNode node = vertex.arbitraryVisit;
                 ConnEdge edge = vertex.graphListHead;
@@ -1201,33 +1197,33 @@ public class ConnGraph {
                     }
                     ConnEdge nextEdge = edge.next1;
 
-                    // Use binary search to identify the lowest level where the two vertices are in the same connected
+                    // Use binary search to identify the highest level where the two vertices are in the same connected
                     // component
-                    int maxLevelsDown = 0;
-                    EulerTourVertex lowerVertex1 = vertex.lowerVertex;
-                    EulerTourVertex lowerVertex2 = edge.vertex2.lowerVertex;
-                    while (lowerVertex1 != null && lowerVertex2 != null) {
-                        maxLevelsDown++;
-                        lowerVertex1 = lowerVertex1.lowerVertex;
-                        lowerVertex2 = lowerVertex2.lowerVertex;
+                    int maxLevelsUp = 0;
+                    EulerTourVertex higherLevelVertex1 = vertex.higherLevelVertex;
+                    EulerTourVertex higherLevelVertex2 = edge.vertex2.higherLevelVertex;
+                    while (higherLevelVertex1 != null && higherLevelVertex2 != null) {
+                        maxLevelsUp++;
+                        higherLevelVertex1 = higherLevelVertex1.higherLevelVertex;
+                        higherLevelVertex2 = higherLevelVertex2.higherLevelVertex;
                     }
                     EulerTourVertex levelVertex1 = vertex;
                     EulerTourVertex levelVertex2 = edge.vertex2;
-                    while (maxLevelsDown > 0) {
-                        int levelsDown = (maxLevelsDown + 1) / 2;
-                        lowerVertex1 = levelVertex1;
-                        lowerVertex2 = levelVertex2;
-                        for (int i = 0; i < levelsDown; i++) {
-                            lowerVertex1 = lowerVertex1.lowerVertex;
-                            lowerVertex2 = lowerVertex2.lowerVertex;
+                    while (maxLevelsUp > 0) {
+                        int levelsUp = (maxLevelsUp + 1) / 2;
+                        higherLevelVertex1 = levelVertex1;
+                        higherLevelVertex2 = levelVertex2;
+                        for (int i = 0; i < levelsUp; i++) {
+                            higherLevelVertex1 = higherLevelVertex1.higherLevelVertex;
+                            higherLevelVertex2 = higherLevelVertex2.higherLevelVertex;
                         }
 
-                        if (lowerVertex1.arbitraryVisit.root() != lowerVertex2.arbitraryVisit.root()) {
-                            maxLevelsDown = levelsDown - 1;
+                        if (higherLevelVertex1.arbitraryVisit.root() != higherLevelVertex2.arbitraryVisit.root()) {
+                            maxLevelsUp = levelsUp - 1;
                         } else {
-                            levelVertex1 = lowerVertex1;
-                            levelVertex2 = lowerVertex2;
-                            maxLevelsDown -= levelsDown;
+                            levelVertex1 = higherLevelVertex1;
+                            levelVertex2 = higherLevelVertex2;
+                            maxLevelsUp -= levelsUp;
                         }
                     }
 
@@ -1245,7 +1241,7 @@ public class ConnGraph {
 
                     edge = nextEdge;
                 }
-                vertex = vertex.higherVertex;
+                vertex = vertex.lowerLevelVertex;
             }
         }
     }
