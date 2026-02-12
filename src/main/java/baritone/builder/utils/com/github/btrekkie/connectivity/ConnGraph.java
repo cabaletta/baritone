@@ -934,7 +934,7 @@ public class ConnGraph {
     public LongSet adjacentVertices(long vertex) {
         VertexInfo info = vertexInfo.get(vertex);
         if (info != null) {
-            return info.edges.keySet();
+            return LongSets.unmodifiable(info.edges.keySet());
         } else {
             return LongSets.EMPTY_SET;
         }

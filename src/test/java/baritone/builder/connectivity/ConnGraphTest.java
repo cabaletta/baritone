@@ -1241,4 +1241,21 @@ public class ConnGraphTest {
         //assertTrue(graph.adjacentVertices(vertex1).isEmpty());
         //assertTrue(graph.adjacentVertices(vertex6).isEmpty());
     }
+
+    @Test
+    public void testAdjacentVerticesIsUnmodifiable() {
+        ConnGraph graph = new ConnGraph();
+        assertTrue(graph.addEdge(1L, 2L));
+        assertTrue(graph.addEdge(1L, 3L));
+
+        try {
+            graph.adjacentVertices(1L).remove(2L);
+            fail("Expected UnsupportedOperationException");
+        } catch (UnsupportedOperationException expected) {
+        }
+
+        assertTrue(graph.removeEdge(1L, 2L));
+        assertFalse(graph.connected(1L, 2L));
+        assertTrue(graph.connected(1L, 3L));
+    }
 }
