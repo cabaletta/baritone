@@ -62,4 +62,9 @@ class SumAndMax {
     public int hashCode() {
         return 31 * sum + max;
     }
+
+    @Override
+    public String toString() {
+        return "SumAndMax{sum=" + sum + ", max=" + max + "}";
+    }
 }

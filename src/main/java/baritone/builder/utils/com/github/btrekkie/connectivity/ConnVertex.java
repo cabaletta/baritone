@@ -9,7 +9,11 @@ import java.util.Random;
 
 /**
  * A vertex in a ConnGraph. See the comments for ConnGraph.
+ *
+ * @deprecated Use the long-based API on ConnGraph directly instead. ConnVertex exists only for backward compatibility
+ * with older tests.
  */
+@Deprecated
 public class ConnVertex {
     /**
      * The thread-local random number generator we use by default to set the "hash" field.

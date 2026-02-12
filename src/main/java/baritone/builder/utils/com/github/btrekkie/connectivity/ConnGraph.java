@@ -795,11 +795,9 @@ public class ConnGraph {
 
     /**
      * Removes the edge from srcInfo to destVertex from the edge map for srcInfo (srcInfo.edges), if it is present.
-     * Returns the edge that we removed, if any.
      */
-    private ConnEdge removeFromEdgeMap(VertexInfo srcInfo, long destVertex) {
-        ConnEdge edge = srcInfo.edges.remove(destVertex);
-        return edge;
+    private void removeFromEdgeMap(VertexInfo srcInfo, long destVertex) {
+        srcInfo.edges.remove(destVertex);
     }
 
     @Deprecated
@@ -822,7 +820,7 @@ public class ConnGraph {
         if (info1 == null) {
             return false;
         }
-        ConnEdge edge = removeFromEdgeMap(info1, vertex2);
+        ConnEdge edge = info1.edges.remove(vertex2);
         if (edge == null) {
             return false;
         }
@@ -1084,6 +1082,20 @@ public class ConnGraph {
         } else {
             return false;
         }
+    }
+
+    /**
+     * Returns the number of vertices in the connected component containing the specified vertex. Returns 1 if the
+     * vertex is not currently tracked by this graph (a vertex with no edges and no augmentation is an isolated component
+     * of size 1, consistent with connected(v, v) returning true). This method takes O(log N) time with high
+     * probability.
+     */
+    public int componentSize(long vertex) {
+        VertexInfo info = vertexInfo.get(vertex);
+        if (info == null) {
+            return 1;
+        }
+        return (info.vertex.arbitraryVisit.root().size + 1) / 2;
     }
 
     /**

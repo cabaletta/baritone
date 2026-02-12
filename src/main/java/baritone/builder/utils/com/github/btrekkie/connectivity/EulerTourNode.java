@@ -113,7 +113,8 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
         }
 
         if (newSize == size && !augmentedFlags && hasAugmentation == newHasAugmentation &&
-                (newAugmentation != null ? newAugmentation.equals(augmentation) : augmentation == null)) {
+                (newAugmentation == augmentation ||
+                        (newAugmentation != null && newAugmentation.equals(augmentation)))) {
             return false;
         } else {
             size = newSize;

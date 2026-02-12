@@ -262,10 +262,14 @@ public class ConnGraphTest {
         assertTrue(graph.addEdge(vertex4, vertex5));
         assertTrue(graph.connected(vertex5, vertex1));
         assertTrue(graph.connected(vertex1, vertex4));
+        assertEquals(5, graph.componentSize(vertex1.getIdentity()));
+        assertEquals(5, graph.componentSize(vertex5.getIdentity()));
         assertTrue(graph.removeEdge(vertex4, vertex5));
         assertFalse(graph.connected(vertex4, vertex5));
         assertFalse(graph.connected(vertex5, vertex1));
         assertTrue(graph.connected(vertex1, vertex4));
+        assertEquals(4, graph.componentSize(vertex1.getIdentity()));
+        assertEquals(1, graph.componentSize(vertex5.getIdentity())); // vertex5 evicted, but isolated vertex has component size 1
         assertTrue(graph.removeEdge(vertex1, vertex2));
         assertTrue(graph.removeEdge(vertex3, vertex4));
         assertTrue(graph.connected(vertex1, vertex4));
@@ -273,6 +277,8 @@ public class ConnGraphTest {
         assertTrue(graph.connected(vertex1, vertex3));
         assertTrue(graph.connected(vertex2, vertex4));
         assertFalse(graph.connected(vertex1, vertex4));
+        assertEquals(2, graph.componentSize(vertex1.getIdentity()));
+        assertEquals(2, graph.componentSize(vertex2.getIdentity()));
     }
 
     /**
@@ -402,6 +408,9 @@ public class ConnGraphTest {
         }
         assertTrue(graph.addEdge(hub, clique.get(0)));
 
+        // hub(1) + 10 spokes1 + 10 spokes2 + 10 clique = 31
+        assertEquals(31, graph.componentSize(hub.getIdentity()));
+        assertEquals(31, graph.componentSize(clique.get(9).getIdentity()));
         assertTrue(graph.connected(spokes1.get(5), clique.get(3)));
         assertTrue(graph.connected(spokes1.get(3), spokes2.get(8)));
         assertTrue(graph.connected(spokes1.get(4), spokes2.get(4)));
@@ -433,6 +442,8 @@ public class ConnGraphTest {
         assertEquals(new SumAndMax(135, 29), graph.getComponentAugmentation(hub));
 
         assertTrue(graph.removeEdge(hub, clique.get(0)));
+        assertEquals(21, graph.componentSize(hub.getIdentity()));
+        assertEquals(10, graph.componentSize(clique.get(0).getIdentity()));
         assertFalse(graph.connected(spokes1.get(3), clique.get(4)));
         assertTrue(graph.connected(spokes2.get(7), hub));
         assertFalse(graph.connected(hub, clique.get(0)));
