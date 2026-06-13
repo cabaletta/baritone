@@ -9,6 +9,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 
+import java.util.function.Predicate;
+
 /**
  * Implements an undirected graph with dynamic connectivity. It supports adding and removing edges and determining
  * whether two vertices are connected - whether there is a path between them. Adding and removing edges take O(log^2 N)
@@ -176,6 +178,7 @@ public class ConnGraph {
         }
 
         EulerTourVertex eulerTourVertex = new EulerTourVertex();
+        eulerTourVertex.connVertexId = vertex;
         EulerTourNode node = new EulerTourNode(eulerTourVertex, augmentation);
         eulerTourVertex.arbitraryVisit = node;
         node.left = EulerTourNode.LEAF;
@@ -603,6 +606,7 @@ public class ConnGraph {
         EulerTourVertex higherLevelVertex = vertex.higherLevelVertex;
         if (higherLevelVertex == null) {
             higherLevelVertex = new EulerTourVertex();
+            higherLevelVertex.connVertexId = vertex.connVertexId;
             EulerTourNode higherLevelNode = new EulerTourNode(higherLevelVertex, null);
             higherLevelVertex.arbitraryVisit = higherLevelNode;
             vertex.higherLevelVertex = higherLevelVertex;
@@ -1040,6 +1044,164 @@ public class ConnGraph {
         } else {
             return null;
         }
+    }
+
+    /**
+     * Returns the vertices nearest to the specified vertex, one in each direction along the (current, arbitrary) Euler
+     * tour of its connected component, whose own augmentation satisfies the given filter. Concretely: walk the Euler
+     * tour left and right from the vertex, wrapping around the ends (the tour is cyclic, and the data structure cuts
+     * it at an arbitrary, ever-changing point), and return the first vertex reached in each direction whose
+     * augmentation satisfies the filter. This takes O(log N) time with high probability.
+     * <p>
+     * The filter is evaluated on <i>combined</i> augmentations during the descent, so it MUST be existence-distributive
+     * over the combining function: {@code filter(combine(a, b)) == filter(a) || filter(b)}. In practice this means the
+     * filtered property is OR-propagated by your combiner (e.g. a boolean flag that the combiner ORs together). If a
+     * subtree's combined augmentation reports a match but no vertex beneath it actually carries one, the combiner is
+     * not distributive for this filter and this method throws a RuntimeException rather than returning a wrong answer.
+     * <p>
+     * The starting vertex itself is never returned. The two directions may reach the same vertex (e.g. when the
+     * component holds a single match), in which case the result has one element; a direction with no match contributes
+     * nothing. So the result holds the distinct matching vertices found: zero, one, or two of them. Returns an empty
+     * array if the vertex is not in the graph.
+     */
+    public long[] nearestMatchingNeighbors(long vertex, Predicate<Object> filter) {
+        assertIsAugmented();
+        VertexInfo info = vertexInfo.get(vertex);
+        if (info == null) {
+            return new long[0];
+        }
+        EulerTourNode start = info.vertex.arbitraryVisit;
+        EulerTourNode left = prevMatchWrap(start, filter);
+        EulerTourNode right = nextMatchWrap(start, filter);
+        if (left == null && right == null) {
+            return new long[0];
+        }
+        if (left == null) {
+            return new long[]{right.vertex.connVertexId};
+        }
+        if (right == null) {
+            return new long[]{left.vertex.connVertexId};
+        }
+        long leftId = left.vertex.connVertexId;
+        long rightId = right.vertex.connVertexId;
+        if (leftId == rightId) {
+            return new long[]{leftId};
+        }
+        return new long[]{leftId, rightId};
+    }
+
+    /** Whether node's subtree contains a vertex (at its canonical visit) whose augmentation satisfies the filter. */
+    private static boolean subtreeMatches(EulerTourNode node, Predicate<Object> filter) {
+        return !node.isLeaf() && node.hasAugmentation && filter.test(node.augmentation);
+    }
+
+    /** Whether this node is the canonical visit of a vertex whose own augmentation satisfies the filter. */
+    private static boolean nodeMatches(EulerTourNode node, Predicate<Object> filter) {
+        EulerTourVertex vertex = node.vertex;
+        return vertex.arbitraryVisit == node && vertex.hasAugmentation && filter.test(vertex.augmentation);
+    }
+
+    private static RuntimeException notDistributive() {
+        return new RuntimeException(
+                "Augmentation filter is not existence-distributive: a subtree's combined augmentation matched, but " +
+                        "neither the node nor its children carry a matching vertex. The combiner must propagate the " +
+                        "filtered property, so that filter(combine(a, b)) == filter(a) || filter(b).");
+    }
+
+    /** The leftmost (in Euler tour order) carrier of a match in node's subtree. Assumes subtreeMatches(node). */
+    private static EulerTourNode firstCarrier(EulerTourNode node, Predicate<Object> filter) {
+        while (true) {
+            if (subtreeMatches(node.left, filter)) {
+                node = node.left;
+            } else if (nodeMatches(node, filter)) {
+                return node;
+            } else if (subtreeMatches(node.right, filter)) {
+                node = node.right;
+            } else {
+                throw notDistributive();
+            }
+        }
+    }
+
+    /** The rightmost carrier of a match in node's subtree. Assumes subtreeMatches(node). */
+    private static EulerTourNode lastCarrier(EulerTourNode node, Predicate<Object> filter) {
+        while (true) {
+            if (subtreeMatches(node.right, filter)) {
+                node = node.right;
+            } else if (nodeMatches(node, filter)) {
+                return node;
+            } else if (subtreeMatches(node.left, filter)) {
+                node = node.left;
+            } else {
+                throw notDistributive();
+            }
+        }
+    }
+
+    /** The nearest carrier strictly after start in Euler tour order, or null if there is none (no wraparound). */
+    private static EulerTourNode nextMatch(EulerTourNode start, Predicate<Object> filter) {
+        if (subtreeMatches(start.right, filter)) {
+            return firstCarrier(start.right, filter);
+        }
+        for (EulerTourNode node = start; node.parent != null; node = node.parent) {
+            EulerTourNode parent = node.parent;
+            if (parent.left == node) {
+                if (nodeMatches(parent, filter)) {
+                    return parent;
+                }
+                if (subtreeMatches(parent.right, filter)) {
+                    return firstCarrier(parent.right, filter);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The nearest carrier strictly before start in Euler tour order, or null if there is none (no wraparound). */
+    private static EulerTourNode prevMatch(EulerTourNode start, Predicate<Object> filter) {
+        if (subtreeMatches(start.left, filter)) {
+            return lastCarrier(start.left, filter);
+        }
+        for (EulerTourNode node = start; node.parent != null; node = node.parent) {
+            EulerTourNode parent = node.parent;
+            if (parent.right == node) {
+                if (nodeMatches(parent, filter)) {
+                    return parent;
+                }
+                if (subtreeMatches(parent.left, filter)) {
+                    return lastCarrier(parent.left, filter);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** nextMatch, wrapping around the end of the tour; null only if start is the sole match or there is none. */
+    private static EulerTourNode nextMatchWrap(EulerTourNode start, Predicate<Object> filter) {
+        EulerTourNode match = nextMatch(start, filter);
+        if (match != null) {
+            return match;
+        }
+        EulerTourNode root = start.root();
+        if (!subtreeMatches(root, filter)) {
+            return null;
+        }
+        EulerTourNode first = firstCarrier(root, filter);
+        return first == start ? null : first;
+    }
+
+    /** prevMatch, wrapping around the start of the tour; null only if start is the sole match or there is none. */
+    private static EulerTourNode prevMatchWrap(EulerTourNode start, Predicate<Object> filter) {
+        EulerTourNode match = prevMatch(start, filter);
+        if (match != null) {
+            return match;
+        }
+        EulerTourNode root = start.root();
+        if (!subtreeMatches(root, filter)) {
+            return null;
+        }
+        EulerTourNode last = lastCarrier(root, filter);
+        return last == start ? null : last;
     }
 
     @Deprecated

@@ -29,6 +29,13 @@ class EulerTourVertex {
     public EulerTourNode arbitraryVisit;
 
     /**
+     * The identity of the ConnVertex this represents (ConnVertex.getIdentity() — in Baritone's use, the packed
+     * blockpos long). Set when the level-0 vertex is created and propagated to higher levels, so that an Euler tour
+     * node can be mapped back to its ConnVertex. Only meaningful once the vertex has been added to the graph.
+     */
+    public long connVertexId;
+
+    /**
      * The first edge in the linked list of level-i edges that are adjacent to the vertex in G_i, but are not in the
      * Euler tour forest F_i, where i is the level of the vertex. Note that this list excludes any edges that also
      * appear in higher levels.
