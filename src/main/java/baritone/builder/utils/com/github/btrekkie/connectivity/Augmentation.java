@@ -41,4 +41,30 @@ public interface Augmentation {
      * null.
      */
     public Object combine(Object value1, Object value2);
+
+    /**
+     * Returns the augmentation that an <i>ancillary</i> (non-canonical) Euler-tour visit of a vertex contributes to
+     * the combined result, given that vertex's full augmentation value.
+     * <p>
+     * A vertex is visited once per incident spanning-forest edge, so it generally appears at several nodes of the
+     * Euler tour. By default its augmentation is folded into the combined result at exactly ONE of those nodes (an
+     * arbitrary canonical visit). That is the only correct choice for additive augmentations: a "number of accessible
+     * locations" augmentation must contribute its 1 once, not once per visit. For such augmentations, leave this at
+     * its default, which returns null - meaning "an ancillary visit contributes nothing."
+     * <p>
+     * Override it when the augmentation must be visible at EVERY visit of the vertex, not just the canonical one. The
+     * motivating case is an idempotent OR-flag - e.g. a "this vertex is subscribed" bit - that
+     * {@link ConnGraph#nearestMatchingNeighbor} walks the tour to find: marking every visit makes that search find the
+     * vertex no matter which arc of the tour the walk enters from. Returning the value unchanged is sound for an OR,
+     * because re-combining it at several visits is idempotent. A compound augmentation that mixes additive fields and
+     * idempotent flags should return a copy with the additive fields set to their identity and the idempotent fields
+     * preserved.
+     * <p>
+     * A return value of null means "no contribution from ancillary visits." A non-null result is folded in via
+     * {@link #combine} exactly as a vertex value would be. This method is only consulted for vertices that have an
+     * augmentation set (see ConnGraph.setVertexAugmentation).
+     */
+    public default Object ancillaryVisitAugmentation(Object fullAugmentation) {
+        return null;
+    }
 }

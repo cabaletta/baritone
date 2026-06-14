@@ -46,16 +46,18 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
     public final Augmentation augmentationFunc;
 
     /**
-     * The combined augmentation for the subtree rooted at this node. This is the result of combining the augmentation
-     * values node.vertex.augmentation for all nodes "node" in the subtree rooted at this node for which
-     * node.vertex.arbitraryVisit == node, using augmentationFunc. This is null if hasAugmentation is false.
+     * The combined augmentation for the subtree rooted at this node, using augmentationFunc. This is the result of
+     * combining, over all nodes "node" in this subtree with node.vertex.hasAugmentation, that node's contribution:
+     * node.vertex.augmentation at the canonical visit (node.vertex.arbitraryVisit == node), or
+     * augmentationFunc.ancillaryVisitAugmentation(node.vertex.augmentation) at any other visit (a null ancillary
+     * contribution is skipped). This is null if hasAugmentation is false. Note that with the default ancillary
+     * contribution (null), only canonical visits contribute, so this reduces to the original "one value per vertex".
      */
     public Object augmentation;
 
     /**
-     * Whether the subtree rooted at this node contains at least one augmentation value. This indicates whether there is
-     * some node "node" in the subtree rooted at this node for which node.vertex.hasAugmentation is true and
-     * node.vertex.arbitraryVisit == node.
+     * Whether the subtree rooted at this node contributes at least one augmentation value - i.e. whether any node in
+     * the subtree has a non-skipped contribution per the description of {@link #augmentation}.
      */
     public boolean hasAugmentation;
 
@@ -94,12 +96,26 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
                 newAugmentation = left.augmentation;
                 newHasAugmentation = true;
             }
-            if (vertex.hasAugmentation && vertex.arbitraryVisit == this) {
-                if (newHasAugmentation) {
-                    newAugmentation = augmentationFunc.combine(newAugmentation, vertex.augmentation);
+            if (vertex.hasAugmentation) {
+                // The contribution of THIS visit: the full value at the canonical visit, or the ancillary contribution
+                // (null = skip) at any other visit. With the default ancillary contribution this fires only at the
+                // canonical visit, matching the original behavior exactly.
+                Object own;
+                boolean ownContributes;
+                if (vertex.arbitraryVisit == this) {
+                    own = vertex.augmentation;
+                    ownContributes = true;
                 } else {
-                    newAugmentation = vertex.augmentation;
-                    newHasAugmentation = true;
+                    own = augmentationFunc.ancillaryVisitAugmentation(vertex.augmentation);
+                    ownContributes = own != null;
+                }
+                if (ownContributes) {
+                    if (newHasAugmentation) {
+                        newAugmentation = augmentationFunc.combine(newAugmentation, own);
+                    } else {
+                        newAugmentation = own;
+                        newHasAugmentation = true;
+                    }
                 }
             }
             if (right.hasAugmentation) {

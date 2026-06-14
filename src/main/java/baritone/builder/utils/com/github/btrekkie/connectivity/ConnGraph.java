@@ -9,6 +9,9 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Predicate;
 
 /**
@@ -184,6 +187,7 @@ public class ConnGraph {
         node.left = EulerTourNode.LEAF;
         node.right = EulerTourNode.LEAF;
         node.augment();
+        recordVisit(node);
 
         info = new VertexInfo(eulerTourVertex);
         vertexInfo.put(vertex, info);
@@ -255,6 +259,38 @@ public class ConnGraph {
             if (!parent.augment()) {
                 break;
             }
+        }
+    }
+
+    /**
+     * Records that the specified node is a visit of its vertex, so that setVertexAugmentation can later re-augment
+     * from it (see EulerTourVertex.allVisits). A no-op except for level-0 nodes of an augmented graph - which are
+     * exactly the nodes whose augmentationFunc is non-null - since that is the only place a user augmentation lives.
+     * Call this whenever a new EulerTourNode is created.
+     */
+    private static void recordVisit(EulerTourNode node) {
+        if (node.augmentationFunc != null) {
+            node.vertex.allVisits.add(node);
+        }
+    }
+
+    /** Undoes {@link #recordVisit}. Call this whenever an EulerTourNode is removed from its tree. */
+    private static void forgetVisit(EulerTourNode node) {
+        if (node.augmentationFunc != null) {
+            node.vertex.allVisits.remove(node);
+        }
+    }
+
+    /**
+     * Re-augments the path to the root from every visit of the specified (level-0) vertex. Required after the vertex's
+     * augmentation value changes, because - unlike a structural splice, which re-augments through EulerTourNode.augment
+     * as it rewires nodes - a value change touches no node structurally, yet every visit's contribution may have
+     * changed (see Augmentation.ancillaryVisitAugmentation). With the default ancillary contribution only the canonical
+     * visit's path actually changes; the others' augment() returns false immediately, so this stays cheap.
+     */
+    private void reaugmentAllVisits(EulerTourVertex vertex) {
+        for (EulerTourNode visit : vertex.allVisits) {
+            augmentAncestors(visit);
         }
     }
 
@@ -484,6 +520,7 @@ public class ConnGraph {
         EulerTourNode max = root.max();
         if (max.vertex != vertex2) {
             // Reroot
+            forgetVisit(max);
             root = max.remove();
             if (max.vertex.arbitraryVisit == max) {
                 EulerTourNode min = root.min();
@@ -493,6 +530,7 @@ public class ConnGraph {
             EulerTourNode[] splitRoots = root.split(vertex2.arbitraryVisit);
             root = splitRoots[1].concatenate(splitRoots[0]);
             EulerTourNode newNode = new EulerTourNode(vertex2, root.augmentationFunc);
+            recordVisit(newNode);
             newNode.left = EulerTourNode.LEAF;
             newNode.right = EulerTourNode.LEAF;
             newNode.isRed = true;
@@ -507,6 +545,7 @@ public class ConnGraph {
         EulerTourNode before = splitRoots[0];
         EulerTourNode after = splitRoots[1];
         EulerTourNode newNode = new EulerTourNode(vertex1, root.augmentationFunc);
+        recordVisit(newNode);
         before.concatenate(root, newNode).concatenate(after);
         return new EulerTourEdge(newNode, max);
     }
@@ -538,6 +577,7 @@ public class ConnGraph {
         EulerTourNode before = firstSplitRoots[0];
         EulerTourNode[] secondSplitRoots = firstSplitRoots[1].split(secondNodeSuccessor);
         before.concatenate(secondSplitRoots[1]);
+        forgetVisit(firstNode);
         firstNode.removeWithoutGettingRoot();
     }
 
@@ -963,11 +1003,7 @@ public class ConnGraph {
                 (vertexAugmentation != null ? !vertexAugmentation.equals(oldAugmentation) : oldAugmentation != null)) {
             vertex.augmentation = vertexAugmentation;
             vertex.hasAugmentation = true;
-            for (EulerTourNode node = vertex.arbitraryVisit; node != null; node = node.parent) {
-                if (!node.augment()) {
-                    break;
-                }
-            }
+            reaugmentAllVisits(vertex);
         }
         return oldAugmentation;
     }
@@ -998,11 +1034,7 @@ public class ConnGraph {
         } else if (vertex.hasAugmentation) {
             vertex.augmentation = null;
             vertex.hasAugmentation = false;
-            for (EulerTourNode node = vertex.arbitraryVisit; node != null; node = node.parent) {
-                if (!node.augment()) {
-                    break;
-                }
-            }
+            reaugmentAllVisits(vertex);
         }
         return oldAugmentation;
     }
@@ -1047,58 +1079,57 @@ public class ConnGraph {
     }
 
     /**
-     * Returns the vertices nearest to the specified vertex, one in each direction along the (current, arbitrary) Euler
-     * tour of its connected component, whose own augmentation satisfies the given filter. Concretely: walk the Euler
-     * tour left and right from the vertex, wrapping around the ends (the tour is cyclic, and the data structure cuts
-     * it at an arbitrary, ever-changing point), and return the first vertex reached in each direction whose
-     * augmentation satisfies the filter. This takes O(log N) time with high probability.
+     * Returns the vertex nearest to the specified vertex - other than itself - along the (current, arbitrary) Euler
+     * tour of its connected component, in one tour direction wrapping around the ends, whose own augmentation
+     * satisfies the given filter. Concretely: walk the Euler tour forward from the vertex, wrapping once around the
+     * cyclic tour (the data structure cuts it at an arbitrary, ever-changing point), and return the first vertex
+     * reached whose augmentation satisfies the filter. Returns an empty result if no other vertex in the component
+     * matches, or if the vertex is not in the graph. This takes O(log N) time with high probability.
+     * <p>
+     * One direction suffices - rather than the two an earlier version walked - because a matching vertex is marked at
+     * EVERY one of its Euler-tour visits, not just a single canonical one: the augmentation must opt into that via
+     * {@link Augmentation#ancillaryVisitAugmentation} (returning the filtered value at ancillary visits). With every
+     * visit marked, the forward-cyclic walk meets the nearest matching vertex's nearest visit; with only the canonical
+     * visit marked, the walk could sail past a matching vertex whose lone marked visit sits elsewhere in the tour and
+     * stop on a farther match instead.
      * <p>
      * The filter is evaluated on <i>combined</i> augmentations during the descent, so it MUST be existence-distributive
      * over the combining function: {@code filter(combine(a, b)) == filter(a) || filter(b)}. In practice this means the
-     * filtered property is OR-propagated by your combiner (e.g. a boolean flag that the combiner ORs together). If a
-     * subtree's combined augmentation reports a match but no vertex beneath it actually carries one, the combiner is
-     * not distributive for this filter and this method throws a RuntimeException rather than returning a wrong answer.
-     * <p>
-     * The starting vertex itself is never returned. The two directions may reach the same vertex (e.g. when the
-     * component holds a single match), in which case the result has one element; a direction with no match contributes
-     * nothing. So the result holds the distinct matching vertices found: zero, one, or two of them. Returns an empty
-     * array if the vertex is not in the graph.
+     * filtered property is OR-propagated by your combiner (e.g. a boolean flag that the combiner ORs together, with
+     * {@link Augmentation#ancillaryVisitAugmentation} returning that flag unchanged). If a subtree's combined
+     * augmentation reports a match but no vertex beneath it actually carries one, the combiner is not distributive for
+     * this filter and this method throws a RuntimeException rather than returning a wrong answer.
      */
-    public long[] nearestMatchingNeighbors(long vertex, Predicate<Object> filter) {
+    public OptionalLong nearestMatchingNeighbor(long vertex, Predicate<Object> filter) {
         assertIsAugmented();
         VertexInfo info = vertexInfo.get(vertex);
         if (info == null) {
-            return new long[0];
+            return OptionalLong.empty();
         }
-        EulerTourNode start = info.vertex.arbitraryVisit;
-        EulerTourNode left = prevMatchWrap(start, filter);
-        EulerTourNode right = nextMatchWrap(start, filter);
-        if (left == null && right == null) {
-            return new long[0];
-        }
-        if (left == null) {
-            return new long[]{right.vertex.connVertexId};
-        }
-        if (right == null) {
-            return new long[]{left.vertex.connVertexId};
-        }
-        long leftId = left.vertex.connVertexId;
-        long rightId = right.vertex.connVertexId;
-        if (leftId == rightId) {
-            return new long[]{leftId};
-        }
-        return new long[]{leftId, rightId};
+        EulerTourNode match = nearestForwardOtherVertex(info.vertex.arbitraryVisit, filter);
+        return match == null ? OptionalLong.empty() : OptionalLong.of(match.vertex.connVertexId);
     }
 
-    /** Whether node's subtree contains a vertex (at its canonical visit) whose augmentation satisfies the filter. */
+    /** Whether node's subtree contains a visit (canonical or ancillary) whose contribution satisfies the filter. */
     private static boolean subtreeMatches(EulerTourNode node, Predicate<Object> filter) {
         return !node.isLeaf() && node.hasAugmentation && filter.test(node.augmentation);
     }
 
-    /** Whether this node is the canonical visit of a vertex whose own augmentation satisfies the filter. */
+    /**
+     * Whether this node - a single Euler-tour visit - carries a contribution that satisfies the filter. That is the
+     * vertex's full augmentation at its canonical visit, or {@link Augmentation#ancillaryVisitAugmentation} of it at
+     * any other visit (a null ancillary contribution never matches). This mirrors exactly what EulerTourNode.augment
+     * folds into the subtree augmentation that {@link #subtreeMatches} reads, so the descent stays consistent.
+     */
     private static boolean nodeMatches(EulerTourNode node, Predicate<Object> filter) {
         EulerTourVertex vertex = node.vertex;
-        return vertex.arbitraryVisit == node && vertex.hasAugmentation && filter.test(vertex.augmentation);
+        if (!vertex.hasAugmentation) {
+            return false;
+        }
+        Object contribution = vertex.arbitraryVisit == node
+                ? vertex.augmentation
+                : node.augmentationFunc.ancillaryVisitAugmentation(vertex.augmentation);
+        return contribution != null && filter.test(contribution);
     }
 
     private static RuntimeException notDistributive() {
@@ -1117,21 +1148,6 @@ public class ConnGraph {
                 return node;
             } else if (subtreeMatches(node.right, filter)) {
                 node = node.right;
-            } else {
-                throw notDistributive();
-            }
-        }
-    }
-
-    /** The rightmost carrier of a match in node's subtree. Assumes subtreeMatches(node). */
-    private static EulerTourNode lastCarrier(EulerTourNode node, Predicate<Object> filter) {
-        while (true) {
-            if (subtreeMatches(node.right, filter)) {
-                node = node.right;
-            } else if (nodeMatches(node, filter)) {
-                return node;
-            } else if (subtreeMatches(node.left, filter)) {
-                node = node.left;
             } else {
                 throw notDistributive();
             }
@@ -1157,51 +1173,57 @@ public class ConnGraph {
         return null;
     }
 
-    /** The nearest carrier strictly before start in Euler tour order, or null if there is none (no wraparound). */
-    private static EulerTourNode prevMatch(EulerTourNode start, Predicate<Object> filter) {
-        if (subtreeMatches(start.left, filter)) {
-            return lastCarrier(start.left, filter);
+    /**
+     * The nearest carrier in forward-cyclic Euler tour order starting after {@code start}, whose vertex is NOT
+     * start's own vertex, or null if no such carrier exists. Wraps once around the end of the tour back to (but not
+     * including) {@code start}. Excluding start's vertex makes this "nearest matching neighbor": were start itself a
+     * match, every one of its visits would match, and we want a different vertex. In the common case (start does not
+     * match) the very first forward carrier is a different vertex and we return in one O(log N) step; the skip loop
+     * only iterates when start's own (matching) visits are passed, which is bounded by start's degree.
+     */
+    private static EulerTourNode nearestForwardOtherVertex(EulerTourNode start, Predicate<Object> filter) {
+        EulerTourVertex startVertex = start.vertex;
+        // Phase 1: strictly after start, to the end of the stored tour.
+        for (EulerTourNode m = nextMatch(start, filter); m != null; m = nextMatch(m, filter)) {
+            if (m.vertex != startVertex) {
+                return m;
+            }
         }
-        for (EulerTourNode node = start; node.parent != null; node = node.parent) {
-            EulerTourNode parent = node.parent;
-            if (parent.right == node) {
-                if (nodeMatches(parent, filter)) {
-                    return parent;
-                }
-                if (subtreeMatches(parent.left, filter)) {
-                    return lastCarrier(parent.left, filter);
-                }
+        // Phase 2: wrap - from the start of the stored tour up to (but not including) start.
+        EulerTourNode root = start.root();
+        if (!subtreeMatches(root, filter)) {
+            return null;
+        }
+        for (EulerTourNode m = firstCarrier(root, filter); m != null && m != start; m = nextMatch(m, filter)) {
+            if (m.vertex != startVertex) {
+                return m;
             }
         }
         return null;
     }
 
-    /** nextMatch, wrapping around the end of the tour; null only if start is the sole match or there is none. */
-    private static EulerTourNode nextMatchWrap(EulerTourNode start, Predicate<Object> filter) {
-        EulerTourNode match = nextMatch(start, filter);
-        if (match != null) {
-            return match;
+    /**
+     * Visible for testing. Returns the connVertexId of every Euler-tour visit in the connected component of the
+     * specified vertex, in forward tour order starting at that vertex's arbitrary (canonical) visit - so index 0 is a
+     * visit of {@code vertex} itself, and a vertex of degree d appears d (or d+1) times. Tests use this to brute-force
+     * the ground truth for {@link #nearestMatchingNeighbor}. Returns an empty list if the vertex is not in the graph.
+     */
+    List<Long> tourVisitsFrom(long vertex) {
+        List<Long> result = new ArrayList<>();
+        VertexInfo info = vertexInfo.get(vertex);
+        if (info == null) {
+            return result;
         }
-        EulerTourNode root = start.root();
-        if (!subtreeMatches(root, filter)) {
-            return null;
+        EulerTourNode start = info.vertex.arbitraryVisit;
+        List<EulerTourNode> inorder = new ArrayList<>();
+        for (EulerTourNode node = start.root().min(); node != null; node = node.successor()) {
+            inorder.add(node);
         }
-        EulerTourNode first = firstCarrier(root, filter);
-        return first == start ? null : first;
-    }
-
-    /** prevMatch, wrapping around the start of the tour; null only if start is the sole match or there is none. */
-    private static EulerTourNode prevMatchWrap(EulerTourNode start, Predicate<Object> filter) {
-        EulerTourNode match = prevMatch(start, filter);
-        if (match != null) {
-            return match;
+        int startIndex = inorder.indexOf(start);
+        for (int i = 0; i < inorder.size(); i++) {
+            result.add(inorder.get((startIndex + i) % inorder.size()).vertex.connVertexId);
         }
-        EulerTourNode root = start.root();
-        if (!subtreeMatches(root, filter)) {
-            return null;
-        }
-        EulerTourNode last = lastCarrier(root, filter);
-        return last == start ? null : last;
+        return result;
     }
 
     @Deprecated
