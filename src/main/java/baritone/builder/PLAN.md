@@ -1,8 +1,8 @@
 # Baritone Builder 2 — The Plan
 
-This document supersedes the planning sections of `README.md`. The original README remains accurate on motivation (why the old `BuilderProcess` is unfixable), on the Minecraft-isolation strategy (`mc/` subpackage, `int` block states, and the cached-per-state block data it describes — see that file if you need those details; this document does not depend on them), and on fixed-point arithmetic (`Blip`, 1/16 of a block).
+This document supersedes the planning sections of `README.md`. The original README remains accurate on motivation (why the old `BuilderProcess` is unfixable).
 
-What the original README did not have was a credible answer to the central question: **how is a complete building plan generated without falling into an exponential search space?** This document is that answer. The honesty qualifier, stated once here and carried throughout: what the design establishes by construction is *soundness* — no plan it emits is ever wrong, and no builder following one ever strands mid-build — while *completeness*, that every in-scope schematic actually yields a plan, is reduced to the named proof obligations of §14; until those close, some in-scope inputs may halt at planning time with a diagnosis instead of producing a plan. Soundness is the guarantee; completeness is the program. It has been through repeated adversarial review, and the strongest objections raised, with what became of them, are recorded in §11, because the answers are as load-bearing as the design itself.
+What the original README did not have was a complete answer to the central question: **how is a complete building plan generated without falling into an exponential search space?** This document is that answer. The honesty qualifier, stated once here and carried throughout: what the design establishes by construction is *soundness* — no plan it emits is ever wrong, and no builder following one ever strands mid-build — while *completeness*, that every in-scope schematic actually yields a plan, is reduced to the named proof obligations of §14; until those close, some in-scope inputs may halt at planning time with a diagnosis instead of producing a plan. Soundness is the guarantee; completeness is the program. It has been through repeated adversarial review, and the strongest objections raised, with what became of them, are recorded in §11, because the answers are as load-bearing as the design itself.
 
 A glossary is at the end (§16). Terms defined there are used freely throughout.
 
@@ -20,7 +20,7 @@ The first Builder 2 design said: fine, let's plan properly. A plan node was a pl
 
 The realization that unlocked the current design: **almost all of those two-to-the-n world states are interchangeable.** It does not matter exactly which blocks exist when you decide what to do next. What matters is much coarser: which *areas* can the player walk around in, and which work remains where. If the plan can be built so that no decision ever needs finer information than that, the state space collapses to something a greedy procedure can walk through directly — no search, no backtracking.
 
-## 3. The big idea
+## 3. Executive summary: the big idea
 
 > **A greedy procedure builds the plan front to back, one placement at a time, and never revises a decision. It is kept safe not by looking ahead, but by a small set of invariants that are cheap to check and provably sufficient. Heuristics affect only cost — how much scaffolding gets used and how far the player walks — never whether the build completes.**
 
