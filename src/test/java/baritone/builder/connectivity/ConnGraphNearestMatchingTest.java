@@ -31,8 +31,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * Contract tests for {@link ConnGraph#nearestMatchingNeighbor} — the Euler-tour walk that finds, in one tour direction
- * (wrapping at the ends), the nearest OTHER vertex whose augmentation satisfies a filter. This is the one library
+ * Contract tests for {@link ConnGraph#nearestMatchingVertex} — the Euler-tour walk that finds, in one tour direction
+ * (wrapping at the ends), the nearest vertex (the start itself eligible) whose augmentation satisfies a filter. This is the one library
  * extension the builder's "deadness hint" needs (see PLAN.md §9.6).
  * <p>
  * These assert the contract through the public API only. Which vertex is "nearest" depends on internal tour order, so
@@ -98,43 +98,43 @@ public class ConnGraphNearestMatchingTest {
     public void singleSubscriber_foundExactly() {
         // Only one possible answer, so the result is fully determined regardless of tour order.
         ConnGraph g = buildPath(7, set(5));
-        assertEquals(OptionalLong.of(5), g.nearestMatchingNeighbor(2, SUBSCRIBED));
-        assertEquals(OptionalLong.of(5), g.nearestMatchingNeighbor(0, SUBSCRIBED));
-        assertEquals(OptionalLong.of(5), g.nearestMatchingNeighbor(6, SUBSCRIBED));
+        assertEquals(OptionalLong.of(5), g.nearestMatchingVertex(2, SUBSCRIBED));
+        assertEquals(OptionalLong.of(5), g.nearestMatchingVertex(0, SUBSCRIBED));
+        assertEquals(OptionalLong.of(5), g.nearestMatchingVertex(6, SUBSCRIBED));
     }
 
     @Test
     public void noSubscribers_empty() {
         ConnGraph g = buildPath(7, set());
-        assertFalse(g.nearestMatchingNeighbor(3, SUBSCRIBED).isPresent());
+        assertFalse(g.nearestMatchingVertex(3, SUBSCRIBED).isPresent());
     }
 
     @Test
     public void twoSubscribers_returnsOneOfThem() {
         ConnGraph g = buildPath(7, set(1, 5));
-        OptionalLong r = g.nearestMatchingNeighbor(3, SUBSCRIBED);
+        OptionalLong r = g.nearestMatchingVertex(3, SUBSCRIBED);
         assertTrue(r.isPresent());
         assertTrue(r.getAsLong() == 1 || r.getAsLong() == 5);
     }
 
     @Test
-    public void startItselfSubscribed_isExcluded_returnsOther() {
-        // The start vertex matches, but "nearest neighbor" excludes the start itself; the other subscriber is returned.
+    public void startItselfSubscribed_returnsSelf() {
+        // The start vertex matches, so it is its own nearest match at distance zero.
         ConnGraph g = buildPath(7, set(2, 5));
-        assertEquals(OptionalLong.of(5), g.nearestMatchingNeighbor(2, SUBSCRIBED));
+        assertEquals(OptionalLong.of(2), g.nearestMatchingVertex(2, SUBSCRIBED));
     }
 
     @Test
-    public void onlyStartSubscribed_empty() {
-        // The only match is the start; excluding it leaves nothing.
+    public void onlyStartSubscribed_returnsSelf() {
+        // The start is the only match; it is eligible as its own answer.
         ConnGraph g = buildPath(7, set(2));
-        assertFalse(g.nearestMatchingNeighbor(2, SUBSCRIBED).isPresent());
+        assertEquals(OptionalLong.of(2), g.nearestMatchingVertex(2, SUBSCRIBED));
     }
 
     @Test
     public void vertexNotInGraph_empty() {
         ConnGraph g = buildPath(7, set(1));
-        assertFalse(g.nearestMatchingNeighbor(999, SUBSCRIBED).isPresent());
+        assertFalse(g.nearestMatchingVertex(999, SUBSCRIBED).isPresent());
     }
 
     @Test
@@ -148,8 +148,8 @@ public class ConnGraphNearestMatchingTest {
         g.addEdge(1, 2); // component {0,1,2}
         g.addEdge(3, 4);
         g.addEdge(4, 5); // component {3,4,5}, 5 subscribed
-        assertFalse(g.nearestMatchingNeighbor(0, SUBSCRIBED).isPresent());
-        assertEquals(OptionalLong.of(5), g.nearestMatchingNeighbor(3, SUBSCRIBED));
+        assertFalse(g.nearestMatchingVertex(0, SUBSCRIBED).isPresent());
+        assertEquals(OptionalLong.of(5), g.nearestMatchingVertex(3, SUBSCRIBED));
     }
 
     @Test
@@ -168,7 +168,7 @@ public class ConnGraphNearestMatchingTest {
             g.addEdge(arm + 1, arm + 2);
         }
         for (long arm : arms) {
-            assertEquals("from arm " + arm, OptionalLong.of(0), g.nearestMatchingNeighbor(arm + 2, SUBSCRIBED));
+            assertEquals("from arm " + arm, OptionalLong.of(0), g.nearestMatchingVertex(arm + 2, SUBSCRIBED));
         }
     }
 
@@ -194,7 +194,7 @@ public class ConnGraphNearestMatchingTest {
                 }
             }
         }
-        assertEquals(OptionalLong.of(404), g.nearestMatchingNeighbor(202, SUBSCRIBED));
+        assertEquals(OptionalLong.of(404), g.nearestMatchingVertex(202, SUBSCRIBED));
     }
 
     @Test(expected = RuntimeException.class)
@@ -219,6 +219,6 @@ public class ConnGraphNearestMatchingTest {
         for (long i = 0; i + 1 < 6; i++) {
             g.addEdge(i, i + 1);
         }
-        g.nearestMatchingNeighbor(3, SUBSCRIBED);
+        g.nearestMatchingVertex(3, SUBSCRIBED);
     }
 }

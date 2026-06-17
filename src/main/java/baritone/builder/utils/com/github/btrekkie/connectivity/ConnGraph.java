@@ -1079,12 +1079,20 @@ public class ConnGraph {
     }
 
     /**
-     * Returns the vertex nearest to the specified vertex - other than itself - along the (current, arbitrary) Euler
-     * tour of its connected component, in one tour direction wrapping around the ends, whose own augmentation
-     * satisfies the given filter. Concretely: walk the Euler tour forward from the vertex, wrapping once around the
-     * cyclic tour (the data structure cuts it at an arbitrary, ever-changing point), and return the first vertex
-     * reached whose augmentation satisfies the filter. Returns an empty result if no other vertex in the component
-     * matches, or if the vertex is not in the graph. This takes O(log N) time with high probability.
+     * Returns the vertex nearest to the specified vertex - the vertex itself included - along the (current, arbitrary)
+     * Euler tour of its connected component, in one tour direction wrapping around the ends, whose own augmentation
+     * satisfies the given filter. Concretely: if the specified vertex itself matches, it is the answer (distance zero);
+     * otherwise walk the Euler tour forward from it, wrapping once around the cyclic tour (the data structure cuts it
+     * at an arbitrary, ever-changing point), and return the first vertex reached whose augmentation satisfies the
+     * filter. Returns an empty result if no vertex in the component matches, or if the vertex is not in the graph. The
+     * Euler-tour walk is O(log N) worst case - the tour is a red-black tree, so the height bound is deterministic, not
+     * amortized and not randomized; the one expected-time step is the initial hash lookup of the start vertex's node.
+     * <p>
+     * The start vertex is eligible on purpose - every caller wants it. The scheduler's next-work query is usually
+     * standing on its own next placement (a distance-zero match), and the deadness probe is fired from a surviving
+     * neighbour of a just-placed cell that may itself be the subscriber to wake. An earlier version excluded the start,
+     * imagining a probe rooted at the placed cell - but that cell is gone from the graph, so the step to its neighbours
+     * already spends the off-by-one, and excluding the start only ever missed a legitimate distance-zero match.
      * <p>
      * One direction suffices - rather than the two an earlier version walked - because a matching vertex is marked at
      * EVERY one of its Euler-tour visits, not just a single canonical one: the augmentation must opt into that via
@@ -1100,13 +1108,13 @@ public class ConnGraph {
      * augmentation reports a match but no vertex beneath it actually carries one, the combiner is not distributive for
      * this filter and this method throws a RuntimeException rather than returning a wrong answer.
      */
-    public OptionalLong nearestMatchingNeighbor(long vertex, Predicate<Object> filter) {
+    public OptionalLong nearestMatchingVertex(long vertex, Predicate<Object> filter) {
         assertIsAugmented();
         VertexInfo info = vertexInfo.get(vertex);
         if (info == null) {
             return OptionalLong.empty();
         }
-        EulerTourNode match = nearestForwardOtherVertex(info.vertex.arbitraryVisit, filter);
+        EulerTourNode match = nearestForwardVertex(info.vertex.arbitraryVisit, filter);
         return match == null ? OptionalLong.empty() : OptionalLong.of(match.vertex.connVertexId);
     }
 
@@ -1174,39 +1182,30 @@ public class ConnGraph {
     }
 
     /**
-     * The nearest carrier in forward-cyclic Euler tour order starting after {@code start}, whose vertex is NOT
-     * start's own vertex, or null if no such carrier exists. Wraps once around the end of the tour back to (but not
-     * including) {@code start}. Excluding start's vertex makes this "nearest matching neighbor": were start itself a
-     * match, every one of its visits would match, and we want a different vertex. In the common case (start does not
-     * match) the very first forward carrier is a different vertex and we return in one O(log N) step; the skip loop
-     * only iterates when start's own (matching) visits are passed, which is bounded by start's degree.
+     * The vertex of the nearest carrier in forward-cyclic Euler tour order, {@code start}'s own vertex included, or
+     * null if nothing in the component matches. If start's vertex matches it is returned directly (distance zero);
+     * otherwise none of start's visits match (the filtered property is identical at every visit of a vertex), so the
+     * first forward carrier - to the end of the stored tour, then wrapping to the front - is necessarily a different
+     * vertex. One O(log N) descent, no per-visit skipping.
      */
-    private static EulerTourNode nearestForwardOtherVertex(EulerTourNode start, Predicate<Object> filter) {
-        EulerTourVertex startVertex = start.vertex;
-        // Phase 1: strictly after start, to the end of the stored tour.
-        for (EulerTourNode m = nextMatch(start, filter); m != null; m = nextMatch(m, filter)) {
-            if (m.vertex != startVertex) {
-                return m;
-            }
+    private static EulerTourNode nearestForwardVertex(EulerTourNode start, Predicate<Object> filter) {
+        if (nodeMatches(start, filter)) {
+            return start; // start itself matches: distance zero, the nearest possible
         }
-        // Phase 2: wrap - from the start of the stored tour up to (but not including) start.
-        EulerTourNode root = start.root();
-        if (!subtreeMatches(root, filter)) {
-            return null;
+        // start does not match, so no visit of start matches; any carrier we reach is a different vertex.
+        EulerTourNode forward = nextMatch(start, filter); // to the end of the stored tour
+        if (forward != null) {
+            return forward;
         }
-        for (EulerTourNode m = firstCarrier(root, filter); m != null && m != start; m = nextMatch(m, filter)) {
-            if (m.vertex != startVertex) {
-                return m;
-            }
-        }
-        return null;
+        EulerTourNode root = start.root(); // wrap to the front of the stored tour
+        return subtreeMatches(root, filter) ? firstCarrier(root, filter) : null;
     }
 
     /**
      * Visible for testing. Returns the connVertexId of every Euler-tour visit in the connected component of the
      * specified vertex, in forward tour order starting at that vertex's arbitrary (canonical) visit - so index 0 is a
      * visit of {@code vertex} itself, and a vertex of degree d appears d (or d+1) times. Tests use this to brute-force
-     * the ground truth for {@link #nearestMatchingNeighbor}. Returns an empty list if the vertex is not in the graph.
+     * the ground truth for {@link #nearestMatchingVertex}. Returns an empty list if the vertex is not in the graph.
      */
     List<Long> tourVisitsFrom(long vertex) {
         List<Long> result = new ArrayList<>();

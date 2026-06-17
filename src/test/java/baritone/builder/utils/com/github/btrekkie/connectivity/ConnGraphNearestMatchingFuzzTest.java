@@ -30,7 +30,7 @@ import java.util.function.Predicate;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Randomized validation of {@link ConnGraph#nearestMatchingNeighbor} against brute-force ground truth. Lives in the
+ * Randomized validation of {@link ConnGraph#nearestMatchingVertex} against brute-force ground truth. Lives in the
  * library's package so it can read the actual Euler-tour order via the package-private {@link ConnGraph#tourVisitsFrom}.
  * <p>
  * This is the test that actually proves the hard parts: (1) the all-visits marking — a subscribed vertex is found via
@@ -72,15 +72,16 @@ public class ConnGraphNearestMatchingFuzzTest {
     }
 
     /**
-     * Ground truth: the nearest OTHER subscribed vertex in forward-cyclic tour order from {@code v}'s canonical visit,
-     * by scanning the actual Euler tour. {@code tourVisitsFrom} starts at v's canonical visit (index 0), so indices
-     * 1.. are exactly the forward-cyclic order, already wrapped.
+     * Ground truth: the nearest subscribed vertex in forward-cyclic tour order from {@code v}'s canonical visit, the
+     * start itself included, by scanning the actual Euler tour. {@code tourVisitsFrom} starts at v's canonical visit
+     * (index 0), so index 0 is v itself (a distance-zero match when subscribed) and indices 1.. are the rest of the
+     * forward-cyclic order, already wrapped.
      */
     private static OptionalLong bruteForce(ConnGraph g, long v, Set<Long> subscribed) {
         List<Long> visits = g.tourVisitsFrom(v);
-        for (int i = 1; i < visits.size(); i++) {
+        for (int i = 0; i < visits.size(); i++) {
             long id = visits.get(i);
-            if (id != v && subscribed.contains(id)) {
+            if (subscribed.contains(id)) {
                 return OptionalLong.of(id);
             }
         }
@@ -92,7 +93,7 @@ public class ConnGraphNearestMatchingFuzzTest {
             assertEquals(
                     context + " — query for vertex " + v,
                     bruteForce(g, v, subscribed),
-                    g.nearestMatchingNeighbor(v, SUBSCRIBED));
+                    g.nearestMatchingVertex(v, SUBSCRIBED));
         }
     }
 

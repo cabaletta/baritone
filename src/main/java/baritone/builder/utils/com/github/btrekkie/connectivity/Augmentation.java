@@ -54,7 +54,7 @@ public interface Augmentation {
      * <p>
      * Override it when the augmentation must be visible at EVERY visit of the vertex, not just the canonical one. The
      * motivating case is an idempotent OR-flag - e.g. a "this vertex is subscribed" bit - that
-     * {@link ConnGraph#nearestMatchingNeighbor} walks the tour to find: marking every visit makes that search find the
+     * {@link ConnGraph#nearestMatchingVertex} walks the tour to find: marking every visit makes that search find the
      * vertex no matter which arc of the tour the walk enters from. Returning the value unchanged is sound for an OR,
      * because re-combining it at several visits is idempotent. A compound augmentation that mixes additive fields and
      * idempotent flags should return a copy with the additive fields set to their identity and the idempotent fields
