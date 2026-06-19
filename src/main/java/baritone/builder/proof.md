@@ -1,18 +1,14 @@
 # No reachable state forces a 3-way split
 
-This is a proof attempt for the following claim in the simplified 4-neighbor
-model: in any finite current navmesh state, if at least one placement is
-available, then not every available placement is a 3-splitter. Equivalently,
-some available placement leaves at most two relevant post-commit pieces.
+This proves the following claim in the simplified 4-neighbor model: in any
+finite current navmesh state, if at least one placement is available, then not
+every available placement is a 3-splitter. Equivalently, some available
+placement leaves at most two relevant post-commit pieces.
 
-Current status: the `S = D.up.up` central-component concern is handled locally
-by the residual-`D` suppression in Lemma 6. Multiple stances for the same work
-are handled by choosing one representative stance per work and defining
-liveness by works, not by stance multiplicity. The proof is still conditional
-on the remaining global obligation in Lemma 6: the local suppression must be
-promoted to a fully explicit bridge-block construction that keeps normalized
-blade vertices distinct and proves that residual short-circuits cannot merge
-ports across another blade.
+The `S = D.up.up` central-component concern is handled by the residual-`D`
+suppression in Lemma 6. Multiple stances for the same work are handled by
+choosing one representative stance per work and defining liveness by works, not
+by stance multiplicity.
 
 The assumptions are only the primitive movement/placement model below, plus the
 builder unlock invariant that vertically-near blocks in one column are not
@@ -85,6 +81,8 @@ h(v)
 If `v` has multiple possible stances, choose one arbitrarily. All stances for
 `v` place the same block and leave the player at the same stub, so extra stances
 are duplicate access to the same unit of remaining work, not additional work.
+When this proof considers hypothetically committing `v`, it means committing it
+from the representative stance `h(v)`.
 
 A component is live relative to a hypothetical committed work `w` if it contains
 `h(v)` for some currently available work `v != w`. The committed work's own
@@ -218,23 +216,25 @@ A work `v` witnesses liveness only through its representative stance `h(v)`.
 That is a single current player position. It cannot lie in two disjoint
 fragments. Qed.
 
-### Lemma 6 target: blade tree / no-rings
+### Lemma 6: blade tree / no-rings
 
-The needed statement is: there is a finite tree `T` representing all current
-splitter bottlenecks, with every abandoned old live fragment represented by a
-connected subtree cut off at a single blade vertex of `T`.
+There is a finite tree `T` representing all current splitter bottlenecks, with
+every abandoned old live fragment represented by a connected subtree cut off at
+a single blade vertex of `T`.
 
-This lemma is the intended global bridge-block formalization. The local
-`S = D.up.up` normalization below handles the residual `D` issue, but the final
-global step still needs to be made fully explicit: the construction must show
-that all marked normalized blade vertices survive distinctly in the quotient and
-that no residual short-circuit for one blade joins two ports across another
-blade.
+### Proof
 
-### Construction sketch
+We first build an auxiliary connected graph `H` from the current navmesh graph
+`G`. The graph `H` is not a movement graph; it is a bookkeeping graph whose
+components after deleting a normalized blade match the old components after the
+corresponding placement.
 
-Start with the current navmesh graph `G`. Fix a splitter work `w`, with block
-`S` and old blade player position `D`. Let:
+For every splitter work `w`, with block `S` and old blade player position `D`,
+replace the single old vertex `D` by a connected local gadget. These
+replacements are vertex-disjoint because distinct works have distinct old blade
+positions by Lemma 3.
+
+Let:
 
 ```text
 C_1, ..., C_k
@@ -263,9 +263,12 @@ where `b(w)` is the blade vertex and `r(w)` is the residual old player position
 
 This is the promised suppression of the residual `D`. In the `S = D.up.up`
 case, the old post-commit components are the residual component, if any, plus
-the cut ports. A 3-splitter has a kept old component containing its stance and
-at least two abandoned live old fragments, so at least two ports must be cut.
-Since the navmesh degree is at most four, at most two ports survive. After
+the cut ports. A 3-splitter has a kept old component containing its
+representative stance and at least two abandoned live old fragments. If the kept
+component is residual, then two abandoned cut ports are needed. If the kept
+component is itself a cut port, then at least one further abandoned cut port is
+needed, and the kept cut port is also cut. Either way, at least two ports are
+cut. Since the navmesh degree is at most four, at most two ports survive. After
 deleting `b(w)`, the residual side therefore has degree at most two: if two
 ports survive, `r(w)` is just the permanent short-circuit between them; if one
 port survives, `r(w)` is absorbed into that side; if no port survives, `r(w)` is
@@ -278,27 +281,49 @@ ports become the detached old sides. The residual component, if present,
 contains exactly the old `D` material and the surviving ports, connected exactly
 as they remain connected after the placement.
 
-Perform the same replacement for every splitter work. Distinct works have
-distinct old blade positions by Lemma 3. The remaining global obligation is to
-prove that these simultaneous local surgeries do not create bypasses around any
-other blade: intuitively, a replacement only rewires old connections that
-already passed through the same old vertex `D`, so it should not connect two
-components of `G - c` for any other blade `c`.
+Now perform all of these replacements at once to obtain `H`. Each local gadget
+is connected before any blade is deleted, so replacing other old blade vertices
+does not change which side of `b(w)` a vertex belongs to. More explicitly, fix
+`w`. For any other work `v`, its old blade is a vertex inside one component of
+the old post-commit graph for `w`. Replacing that vertex by the connected gadget
+for `v` only expands material inside that same component; it cannot join two
+different components of the old post-commit graph for `w`, because all
+connections it adds are replacements for routes that already passed through
+that one old vertex.
 
-Every connector edge incident to a blade gadget is therefore a bridge in the
-surgically expanded graph. Contract every maximal subgraph not using such a
-connector bridge. The bridge graph of a connected graph is a tree, so the result
-is a finite tree `T`. The image of `b(w)` in `T` is the normalized blade of
-`w`.
+Therefore, for every work `w`, the components of `H - b(w)` are exactly the old
+post-commit components of `w`, with unrelated old blade vertices expanded into
+connected gadgets inside those components. In particular, every abandoned old
+live fragment of `w` is a component of `H - b(w)`.
 
-Once that global obligation is proved, every abandoned old live fragment of `w`
-is a component of `T - b(w)`. Thus every abandoned fragment is a one-mouth
-subtree cut off at a blade vertex. No ring of blades is possible, since a bridge
-cannot lie on a cycle.
+Since `w` is a 3-splitter, `H - b(w)` has at least two abandoned live
+components, so `b(w)` is an articulation vertex of `H`. Distinct works have
+distinct old blade positions by Lemma 3, so their local gadgets, and hence
+their normalized blade vertices `b(w)`, are distinct vertices of `H`.
+
+Let `T` be the block-cut tree of `H`: its nodes are the articulation vertices of
+`H` and the biconnected blocks of `H`, with an edge from articulation vertex
+`x` to block `B` exactly when `x in B`. This is a finite tree for every finite
+connected graph `H`.
+
+A standard property of the block-cut tree is that, for any articulation vertex
+`x`, the connected components of `H - x` are in one-to-one correspondence with
+the connected components of `T - x`. The correspondence sends a component of
+`H - x` to the subtree induced by:
+
+- the articulation vertices contained in that component, and
+- the block nodes whose underlying block intersects that component.
+
+Applying this with `x = b(w)`, every abandoned old live fragment of `w` is a
+component of `T - b(w)`, hence a one-mouth subtree cut off at a single blade
+vertex. The normalized blades are distinct articulation nodes of `T`. No ring of
+blades is possible because `T` is a tree. Qed.
 
 From now on, `b(w)` means this normalized blade vertex in `T`. In the cases
 `S = D` and `S = D.up`, it is just the old blade position `D`; in the residual
 case `S = D.up.up`, it is the artificial blade vertex introduced above.
+We freely identify an abandoned old live fragment with its corresponding
+component subtree of `T - b(w)`.
 
 ## 3. Abandoned live fragments
 
@@ -371,8 +396,6 @@ Call a work short in a region `A` if its representative stance `h(w)` lies in
 
 At least one minimal abandoned live fragment contains a short work.
 
-This lemma is conditional on completing the global tree construction in Lemma 6.
-
 ### Proof
 
 Assume not: no fragment in `M` contains a short work.
@@ -432,10 +455,9 @@ A -> b(w_A)
 is injective. If two distinct minimal fragments `A` and `B` chose the same work,
 then that work's one representative stance would lie in both `A` and `B`,
 contradicting Lemma 5. Therefore the chosen works are distinct. Lemma 3 gives
-distinct old blades, and the completed global form of Lemma 6 must give
-distinct normalized blade vertices.
+distinct old blades, and Lemma 6 gives distinct normalized blade vertices.
 
-Under that obligation, `K` has at least `n` distinct branch vertices.
+So `K` has at least `n` distinct branch vertices.
 
 But a finite tree with `n` leaves has at most `n - 2` branch vertices of degree
 at least 3. To see this, suppress degree-2 vertices. If the resulting tree has
@@ -447,8 +469,7 @@ L = 2 + sum over branch vertices v of (deg(v) - 2)
 
 so `B <= L - 2`. Here `L = n`, contradiction.
 
-Therefore, conditional on the global tree construction in Lemma 6, some minimal
-abandoned live fragment contains a short work.
+Therefore some minimal abandoned live fragment contains a short work. Qed.
 
 ## 6. Final contradiction
 
@@ -477,13 +498,11 @@ A' proper-subset A.
 
 But `A' in F`, contradicting that `A` was inclusion-minimal in `F`.
 
-The contradiction shows that not every available work can be a 3-splitter,
-conditional on completing the global form of Lemma 6.
+The contradiction shows that not every available work can be a 3-splitter.
 
-## 7. Conditional theorem
+## 7. Theorem
 
-Under the primitive model in Section 1, plus the global tree construction
-obligation in Lemma 6:
+Under the primitive model in Section 1:
 
 ```text
 For every finite current state with at least one available placement,
