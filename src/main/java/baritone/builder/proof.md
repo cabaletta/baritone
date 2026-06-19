@@ -110,8 +110,10 @@ is currently eligible as a work. This is the slice/proximity ordering invariant:
 the builder does not unlock two vertically-near block placements in the same
 column at once.
 
-Equivalently, if `(x, y, z)` is currently eligible to be placed, then neither
-`(x, y - 1, z)` nor `(x, y - 2, z)` is currently eligible to be placed.
+Equivalently, no two currently eligible placements in the same column have
+vertical coordinates differing by `1` or `2`. In particular, if `(x, y, z)` is
+currently eligible, then neither `(x, y - 1, z)`, `(x, y - 2, z)`,
+`(x, y + 1, z)`, nor `(x, y + 2, z)` is currently eligible.
 
 This is the only non-movement primitive used below.
 
@@ -291,18 +293,24 @@ local gadget graph. The cut ports become the detached old sides. The residual
 component, if present, contains exactly the old `D` material and the surviving
 ports, connected exactly as they remain connected after the placement.
 
-Now perform all of these replacements at once to obtain `H`. Each local gadget
-is connected before any blade is deleted, so replacing other old blade vertices
-does not change which side of `b(w)` a vertex belongs to. More explicitly, fix
-`w`. For any other work `v`, its old blade is a vertex inside one component of
-the old pre-stub graph for `w`. Replacing that vertex by the connected gadget
-for `v` only expands material inside that same component; it cannot join two
-different components of the old pre-stub graph for `w`, because all connections
-it adds are replacements for routes that already passed through that one old
-vertex. If an old neighbor of `D(v)` changes component when committing `w`, the
-changed edge is incident to `D(w)` by Lemma 2; that endpoint is precisely the
-normalized blade deleted in `H - b(w)`, so the replacement cannot create a
-bypass between two components of `H - b(w)`.
+Now perform all of these replacements at once to obtain `H`. Formally, treat
+each old edge as two half-edges incident to its endpoints, replace every old
+blade vertex by its local gadget, and attach each half-edge formerly incident to
+that blade to the appropriate gadget vertex. If an old edge has blades at both
+endpoints, both half-edges are rerouted this way and then joined as the same
+edge.
+
+Each local gadget is connected before any blade is deleted, so replacing other
+old blade vertices does not change which side of `b(w)` a vertex belongs to.
+More explicitly, fix `w`. For any other work `v`, its old blade is a vertex
+inside one component of the old pre-stub graph for `w`. Replacing that vertex by
+the connected gadget for `v` only expands material inside that same component;
+it cannot join two different components of the old pre-stub graph for `w`,
+because all connections it adds are replacements for routes that already passed
+through that one old vertex. If an old neighbor of `D(v)` changes component when
+committing `w`, the changed edge is incident to `D(w)` by Lemma 2; that endpoint
+is precisely the normalized blade deleted in `H - b(w)`, so the replacement
+cannot create a bypass between two components of `H - b(w)`.
 
 Therefore, for every work `w`, the components of `H - b(w)` are exactly the
 old pre-stub components of `w`, with unrelated old blade vertices expanded into
@@ -344,8 +352,10 @@ ring of blades is possible because `T` is a tree. Qed.
 From now on, `b(w)` means this normalized blade vertex in `T`. In the cases
 `S = D` and `S = D.up`, it is just the old blade position `D`; in the residual
 case `S = D.up.up`, it is the artificial blade vertex introduced above.
-We freely identify an `H`-fragment with its corresponding component subtree of
-`T - b(w)`.
+Liveness is tested in the corresponding component of `H - b(w)`. When passing
+to `T`, a representative stance inside a biconnected block is carried by that
+block node. We freely identify an `H`-fragment with its corresponding component
+subtree of `T - b(w)`.
 
 ## 3. Conservative `H`-abandoned live fragments
 
@@ -356,14 +366,14 @@ For each work `w`, let `K_H(w)` be the component of `H - b(w)` containing
 the block-cut-tree correspondence, also write `K_H(w)` for the matching
 component subtree of `T - b(w)`.
 
-Let `Ab(w)` be the set of components of `T - b(w)` that are live relative to
-`w`, excluding `K_H(w)` when it exists. These are the conservative
-`H`-abandoned fragments. The real abandoned live fragments of `w` are a subset
-of `Ab(w)`, because the post-commit stub can only merge `H` components into the
-player's kept component. For a side stance, Lemma 4 says the excluded
-representative-stance component is part of that kept component; for a jump
-stance, `h(w) = b(w)` and there is no old representative-stance component to
-exclude.
+Let `Ab(w)` be the set of components of `H - b(w)` that are live relative to
+`w`, excluding `K_H(w)` when it exists, identified with their matching component
+subtrees of `T - b(w)`. These are the conservative `H`-abandoned fragments. The
+real abandoned live fragments of `w` are a subset of `Ab(w)`, because the
+post-commit stub can only merge `H` components into the player's kept component.
+For a side stance, Lemma 4 says the excluded representative-stance component is
+part of that kept component; for a jump stance, `h(w) = b(w)` and there is no
+old representative-stance component to exclude.
 
 Since `w` is a real 3-splitter:
 
