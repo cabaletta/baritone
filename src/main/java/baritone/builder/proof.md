@@ -259,7 +259,7 @@ Classify a port `C_i` as:
 Only edges incident to `D` can change, by Lemma 2.
 
 If committing `w` makes `D` invalid (`S = D` or `S = D.up`), replace `D` by one
-new blade vertex `b(w)` connected to every port `C_i`.
+new blade vertex `b(w)`. Every old edge `D--q` is rerouted to `b(w)--q`.
 
 If committing `w` leaves `D` valid (`S = D.up.up`), split `D` into two vertices:
 
@@ -268,7 +268,8 @@ b(w) -- r(w)
 ```
 
 where `b(w)` is the blade vertex and `r(w)` is the residual old player position
-`D`. Connect every cut port to `b(w)`, and every surviving port to `r(w)`.
+`D`. Every old edge `D--q` into a cut port is rerouted to `b(w)--q`; every old
+edge `D--q` into a surviving port is rerouted to `r(w)--q`.
 
 This is the promised suppression of the residual `D`. In the `S = D.up.up`
 case, the old pre-stub components are the residual component, if any, plus the
@@ -298,7 +299,10 @@ the old pre-stub graph for `w`. Replacing that vertex by the connected gadget
 for `v` only expands material inside that same component; it cannot join two
 different components of the old pre-stub graph for `w`, because all connections
 it adds are replacements for routes that already passed through that one old
-vertex.
+vertex. If an old neighbor of `D(v)` changes component when committing `w`, the
+changed edge is incident to `D(w)` by Lemma 2; that endpoint is precisely the
+normalized blade deleted in `H - b(w)`, so the replacement cannot create a
+bypass between two components of `H - b(w)`.
 
 Therefore, for every work `w`, the components of `H - b(w)` are exactly the
 old pre-stub components of `w`, with unrelated old blade vertices expanded into
