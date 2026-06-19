@@ -8,7 +8,10 @@ placement leaves at most two relevant post-commit pieces.
 The `S = D.up.up` central-component concern is handled by the residual-`D`
 suppression in Lemma 6. Multiple stances for the same work are handled by
 choosing one representative stance per work and defining liveness by works, not
-by stance multiplicity.
+by stance multiplicity. The proof uses a conservative `H`-fragment count that
+ignores stub re-merging; real abandoned fragments are a subset of these
+`H`-fragments, so proving that some work is not an `H`-3-splitter also proves
+that it is not a real 3-splitter.
 
 The assumptions are only the primitive movement/placement model below, plus the
 builder unlock invariant that vertically-near blocks in one column are not
@@ -63,6 +66,8 @@ the stub position:
 S.up()
 ```
 
+Eligibility includes that this post-commit stub is a valid player position.
+
 A work may be available from one or more stances. The only stance geometry used
 below is:
 
@@ -88,6 +93,10 @@ A component is live relative to a hypothetical committed work `w` if it contains
 `h(v)` for some currently available work `v != w`. The committed work's own
 representative stance does not make an abandoned fragment live; that would be
 the circular case rejected in `splitters.md`.
+
+This is intentionally work-liveness, not any-stance liveness. It is the planner
+spec assumed here: one pending block placement contributes at most one live
+fragment.
 
 ### Builder unlock invariant
 
@@ -179,8 +188,8 @@ the work, the player's stub component contains the old side containing `h`.
 
 Consequently, in the normalized blade tree constructed in Lemma 6, if a
 component of `T - b(w)` contains a side stance for `w`, then that component is
-the kept/player side for `w`; all abandoned live fragments of `w` lie outside
-it.
+the kept/player side for `w`; all conservative `H`-abandoned live fragments of
+`w` lie outside it.
 
 ### Proof
 
@@ -219,15 +228,15 @@ fragments. Qed.
 ### Lemma 6: blade tree / no-rings
 
 There is a finite tree `T` representing all current splitter bottlenecks, with
-every abandoned old live fragment represented by a connected subtree cut off at
-a single blade vertex of `T`.
+every conservative `H`-abandoned live fragment represented by a connected
+subtree cut off at a single blade vertex of `T`.
 
 ### Proof
 
 We first build an auxiliary connected graph `H` from the current navmesh graph
 `G`. The graph `H` is not a movement graph; it is a bookkeeping graph whose
-components after deleting a normalized blade match the old components after the
-corresponding placement.
+components after deleting a normalized blade match the old-edge deletion caused
+by the corresponding placement, before adding the post-commit stub `S.up`.
 
 For every splitter work `w`, with block `S` and old blade player position `D`,
 replace the single old vertex `D` by a connected local gadget. These
@@ -262,8 +271,8 @@ where `b(w)` is the blade vertex and `r(w)` is the residual old player position
 `D`. Connect every cut port to `b(w)`, and every surviving port to `r(w)`.
 
 This is the promised suppression of the residual `D`. In the `S = D.up.up`
-case, the old post-commit components are the residual component, if any, plus
-the cut ports. A 3-splitter has a kept old component containing its
+case, the old pre-stub components are the residual component, if any, plus the
+cut ports. A 3-splitter has a kept old component containing its
 representative stance and at least two abandoned live old fragments. If the kept
 component is residual, then two abandoned cut ports are needed. If the kept
 component is itself a cut port, then at least one further abandoned cut port is
@@ -275,31 +284,40 @@ port survives, `r(w)` is absorbed into that side; if no port survives, `r(w)` is
 an isolated old-position atom. Any liveness witnessed exactly at `D` is carried
 by this residual component.
 
-For this work, the components of the old post-commit graph are exactly the
-components obtained by deleting `b(w)` from this local gadget graph. The cut
-ports become the detached old sides. The residual component, if present,
-contains exactly the old `D` material and the surviving ports, connected exactly
-as they remain connected after the placement.
+For this work, before adding the stub, the old components produced by the
+placement are exactly the components obtained by deleting `b(w)` from this
+local gadget graph. The cut ports become the detached old sides. The residual
+component, if present, contains exactly the old `D` material and the surviving
+ports, connected exactly as they remain connected after the placement.
 
 Now perform all of these replacements at once to obtain `H`. Each local gadget
 is connected before any blade is deleted, so replacing other old blade vertices
 does not change which side of `b(w)` a vertex belongs to. More explicitly, fix
 `w`. For any other work `v`, its old blade is a vertex inside one component of
-the old post-commit graph for `w`. Replacing that vertex by the connected gadget
+the old pre-stub graph for `w`. Replacing that vertex by the connected gadget
 for `v` only expands material inside that same component; it cannot join two
-different components of the old post-commit graph for `w`, because all
-connections it adds are replacements for routes that already passed through
-that one old vertex.
+different components of the old pre-stub graph for `w`, because all connections
+it adds are replacements for routes that already passed through that one old
+vertex.
 
-Therefore, for every work `w`, the components of `H - b(w)` are exactly the old
-post-commit components of `w`, with unrelated old blade vertices expanded into
-connected gadgets inside those components. In particular, every abandoned old
-live fragment of `w` is a component of `H - b(w)`.
+Therefore, for every work `w`, the components of `H - b(w)` are exactly the
+old pre-stub components of `w`, with unrelated old blade vertices expanded into
+connected gadgets inside those components.
 
-Since `w` is a 3-splitter, `H - b(w)` has at least two abandoned live
-components, so `b(w)` is an articulation vertex of `H`. Distinct works have
-distinct old blade positions by Lemma 3, so their local gadgets, and hence
-their normalized blade vertices `b(w)`, are distinct vertices of `H`.
+The real committed navmesh then adds the player's stub `S.up` and whatever new
+movement edges from that stub are valid. This can only merge components of
+`H - b(w)` into the player's kept component: the stub is the player's position
+after the commit, and any old component adjacent to the stub becomes part of the
+player component. The stub cannot create a new abandoned component or split an
+old one. Hence every real abandoned live fragment is one of the live components
+of `H - b(w)` counted by the `H`-fragment definition in Section 3; the `H` count
+is a conservative over-count of real abandoned fragments.
+
+If `w` is a real 3-splitter, then `H - b(w)` has at least two conservative
+`H`-abandoned live components, so `b(w)` is an articulation vertex of `H`.
+Distinct works have distinct old blade positions by Lemma 3, so their local
+gadgets, and hence their normalized blade vertices `b(w)`, are distinct vertices
+of `H`.
 
 Let `T` be the block-cut tree of `H`: its nodes are the articulation vertices of
 `H` and the biconnected blocks of `H`, with an edge from articulation vertex
@@ -314,27 +332,44 @@ the connected components of `T - x`. The correspondence sends a component of
 - the articulation vertices contained in that component, and
 - the block nodes whose underlying block intersects that component.
 
-Applying this with `x = b(w)`, every abandoned old live fragment of `w` is a
-component of `T - b(w)`, hence a one-mouth subtree cut off at a single blade
-vertex. The normalized blades are distinct articulation nodes of `T`. No ring of
-blades is possible because `T` is a tree. Qed.
+Applying this with `x = b(w)`, every conservative `H`-abandoned live fragment of
+`w` is a component of `T - b(w)`, hence a one-mouth subtree cut off at a single
+blade vertex. The normalized blades are distinct articulation nodes of `T`. No
+ring of blades is possible because `T` is a tree. Qed.
 
 From now on, `b(w)` means this normalized blade vertex in `T`. In the cases
 `S = D` and `S = D.up`, it is just the old blade position `D`; in the residual
 case `S = D.up.up`, it is the artificial blade vertex introduced above.
-We freely identify an abandoned old live fragment with its corresponding
-component subtree of `T - b(w)`.
+We freely identify an `H`-fragment with its corresponding component subtree of
+`T - b(w)`.
 
-## 3. Abandoned live fragments
+## 3. Conservative `H`-abandoned live fragments
 
 Assume for contradiction that every available work is a 3-splitter.
 
-For each work `w`, let `Ab(w)` be the set of abandoned fragments produced by
-committing `w` that are live relative to `w`. Since `w` is a 3-splitter:
+For each work `w`, let `K_H(w)` be the component of `H - b(w)` containing
+`h(w)`, if `h(w) != b(w)`. If `h(w) = b(w)`, there is no such component. Via
+the block-cut-tree correspondence, also write `K_H(w)` for the matching
+component subtree of `T - b(w)`.
+
+Let `Ab(w)` be the set of components of `T - b(w)` that are live relative to
+`w`, excluding `K_H(w)` when it exists. These are the conservative
+`H`-abandoned fragments. The real abandoned live fragments of `w` are a subset
+of `Ab(w)`, because the post-commit stub can only merge `H` components into the
+player's kept component. For a side stance, Lemma 4 says the excluded
+representative-stance component is part of that kept component; for a jump
+stance, `h(w) = b(w)` and there is no old representative-stance component to
+exclude.
+
+Since `w` is a real 3-splitter:
 
 ```text
 |Ab(w)| >= 2.
 ```
+
+The rest of the proof works with these conservative `H`-abandoned fragments.
+This is enough: if a work has at most one such fragment, then it certainly has
+at most one real abandoned live fragment.
 
 Let:
 
@@ -344,10 +379,11 @@ M = the inclusion-minimal elements of F
 ```
 
 Every fragment in `F` contains some member of `M`, by finite descent. Also
-`|M| >= 2`, since any one 3-splitter produces two disjoint abandoned live
-fragments, each containing a minimal one.
+`|M| >= 2`, since any one real 3-splitter produces two disjoint real abandoned
+live fragments, hence two disjoint conservative `H`-abandoned fragments, each
+containing a minimal one.
 
-## 4. Minimal abandoned fragments are terminal and disjoint
+## 4. Minimal `H`-abandoned fragments are terminal and disjoint
 
 ### Lemma 7
 
@@ -355,7 +391,7 @@ Distinct fragments in `M` are disjoint terminal subtrees of the blade tree `T`.
 
 ### Proof
 
-Each abandoned fragment is a component on one side of some blade in `T`.
+Each `H`-abandoned fragment is a component on one side of some blade in `T`.
 
 Take two minimal fragments `A` and `B`, generated at blades `a` and `b`. If they
 intersect and one contains the other, minimality forces equality. So suppose they
@@ -369,8 +405,8 @@ a in B
 ```
 
 Now look at the work that generated `B`, whose blade is `b`. Since `B` is one of
-its abandoned fragments, and the work is a 3-splitter, there is another
-abandoned live fragment `C != B` of the same work.
+its `H`-abandoned fragments and `|Ab(w)| >= 2`, there is another `H`-abandoned
+live fragment `C != B` of the same work.
 
 The fragment `B` is the component of `T - b` containing `a`. Every other
 component of `T - b` lies strictly inside `A`, because `b in A` and `A` is a
@@ -394,7 +430,7 @@ Call a work short in a region `A` if its representative stance `h(w)` lies in
 
 ### Lemma 8
 
-At least one minimal abandoned live fragment contains a short work.
+At least one minimal `H`-abandoned live fragment contains a short work.
 
 ### Proof
 
@@ -421,9 +457,10 @@ component containing `A` is the mouth/outside component. Every other component
 of `T - b(w_A)` is a proper subtree of `B`.
 
 By stub-healing (Lemma 4), the component containing `A` is the kept/player side
-for `w_A`. Since `w_A` is a 3-splitter, it abandons at least two live fragments,
-both away from that kept side. Hence at least one abandoned live fragment is a
-proper subset of `B`, contradicting minimality of `B`.
+for `w_A`. Since `|Ab(w_A)| >= 2`, there are at least two conservative
+`H`-abandoned live fragments away from that kept side. Hence at least one
+`H`-abandoned live fragment is a proper subset of `B`, contradicting minimality
+of `B`.
 
 So every chosen blade `b(w_A)` lies outside all minimal fragments.
 
@@ -432,11 +469,16 @@ of `T` spanning these leaves. Let `n = |M|`.
 
 Fix `A in M`. The work `w_A` has representative stance in `A` and normalized
 blade outside `A`. By stub-healing, `A` is on the kept/player side of `w_A`.
-Since `w_A` is a 3-splitter, it has at least two abandoned live fragments in
-components of `T - b(w_A)` not containing `A`.
+Since `|Ab(w_A)| >= 2`, it has at least two conservative `H`-abandoned live
+fragments in components of `T - b(w_A)` not containing `A`.
 
-Each of those abandoned live fragments contains some minimal fragment. Therefore
-`T - b(w_A)` has at least three components containing leaves of `K`:
+Each of those conservative `H`-abandoned live fragments contains some minimal
+fragment. Therefore `T - b(w_A)` has at least three components containing leaves
+of `K`:
+
+If the two abandoned fragments did not contain two distinct minimal fragments,
+then one component of `T - b(w_A)` would contain the same minimal fragment as
+the other, impossible because they are different components.
 
 ```text
 1. the component containing A
@@ -469,12 +511,13 @@ L = 2 + sum over branch vertices v of (deg(v) - 2)
 
 so `B <= L - 2`. Here `L = n`, contradiction.
 
-Therefore some minimal abandoned live fragment contains a short work. Qed.
+Therefore some minimal `H`-abandoned live fragment contains a short work. Qed.
 
 ## 6. Final contradiction
 
-Pick a minimal abandoned live fragment `A in M` containing a short work `w`.
-Let `c` be the blade whose work abandoned `A`; `c` is the mouth of `A`.
+Pick a minimal `H`-abandoned live fragment `A in M` containing a short work `w`.
+Let `c` be the blade whose work produced `A` as an `H`-abandoned fragment; `c`
+is the mouth of `A`.
 
 The short work has:
 
@@ -487,10 +530,10 @@ In the tree `T - b(w)`, at most one component contains the mouth `c`, hence at
 most one component can contain anything outside `A`. Every other component of
 `T - b(w)` is a proper subtree of `A`.
 
-The work `w` is a 3-splitter by the contradiction assumption, so it abandons at
-least two live fragments. At most one of those abandoned fragments can be the
-component containing the mouth `c`. Therefore at least one abandoned live
-fragment `A'` of `w` satisfies:
+Since `|Ab(w)| >= 2`, the work `w` has at least two conservative `H`-abandoned
+live fragments. At most one of those fragments can be the component containing
+the mouth `c`. Therefore at least one `H`-abandoned live fragment `A'` of `w`
+satisfies:
 
 ```text
 A' proper-subset A.
