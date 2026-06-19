@@ -1,9 +1,18 @@
 # No reachable state forces a 3-way split
 
-This proves the following claim for the simplified 4-neighbor model: in any
-finite current navmesh state, if at least one placement is available, then not
-every available placement is a 3-splitter. Equivalently, some available
-placement leaves at most two relevant post-commit pieces.
+This is a proof attempt for the following claim in the simplified 4-neighbor
+model: in any finite current navmesh state, if at least one placement is
+available, then not every available placement is a 3-splitter. Equivalently,
+some available placement leaves at most two relevant post-commit pieces.
+
+Current status: the `S = D.up.up` central-component concern is handled locally
+by the residual-`D` suppression in Lemma 6. Multiple stances for the same work
+are handled by choosing one representative stance per work and defining
+liveness by works, not by stance multiplicity. The proof is still conditional
+on the remaining global obligation in Lemma 6: the local suppression must be
+promoted to a fully explicit bridge-block construction that keeps normalized
+blade vertices distinct and proves that residual short-circuits cannot merge
+ports across another blade.
 
 The assumptions are only the primitive movement/placement model below, plus the
 builder unlock invariant that vertically-near blocks in one column are not
@@ -65,13 +74,22 @@ below is:
 - A side stance in direction `dir`, when present, stands on the adjacent solid
   support `S.dir`, i.e. at player position `S.dir.up`.
 
-A component is live relative to a hypothetical committed work `w` if it contains
-a stance for some currently available work `v != w`. The committed work's own
-stances do not make an abandoned fragment live; that would be the circular case
-rejected in `splitters.md`.
-
 Works are counted by block position `S`, not by the number of stances that can
-place the same block.
+place the same block. For every currently available work `v`, fix one
+representative stance:
+
+```text
+h(v)
+```
+
+If `v` has multiple possible stances, choose one arbitrarily. All stances for
+`v` place the same block and leave the player at the same stub, so extra stances
+are duplicate access to the same unit of remaining work, not additional work.
+
+A component is live relative to a hypothetical committed work `w` if it contains
+`h(v)` for some currently available work `v != w`. The committed work's own
+representative stance does not make an abandoned fragment live; that would be
+the circular case rejected in `splitters.md`.
 
 ### Builder unlock invariant
 
@@ -189,47 +207,31 @@ Thus a long placement keeps the stance side with the player, so it cannot
 abandon the component containing its own stance. For a jump placement, the stub
 is reached by the jump itself, and this is the short `D = S` case. Qed.
 
-### Lemma 5: a 3-splitter has at most one long side stance
+### Lemma 5: a work witnesses at most one disjoint fragment
 
-For a 3-splitter with a long side stance, there is at most one side stance. In
-particular, in the all-long argument below, the same work cannot witness
-liveness in two different minimal fragments.
-
-### Proof
-
-A side stance in direction `dir` requires the adjacent block `S.dir` to be
-solid, since the player stands at `S.dir.up`.
-
-That same solid block prevents the blade from severing an old navmesh edge in
-that cardinal direction:
-
-- If `D = S`, then the would-be neighbor `D.dir = S.dir` is solid, not a player
-  position.
-- If `D = S.down`, then `S.dir` is the headroom cell of the would-be neighbor in
-  direction `dir`, so that neighbor/edge cannot exist.
-- If `D = S.down.down`, then `S.dir` blocks the upper clearance/headroom needed
-  for the ascend edge in direction `dir`.
-
-Thus each side stance consumes one cardinal direction that cannot be one of the
-old sides severed at `D`.
-
-A 3-splitter with a long side stance needs at least three old sides at the
-blade: the kept old side containing the stance, plus two abandoned live sides.
-Since the navmesh degree is at most four, two side stances would consume two
-directions and leave at most two old sides total, not three.
-
-Therefore such a 3-splitter has at most one side stance. A jump stance, if
-present, is at the blade-side block itself and is short in any fragment
-containing the blade, so under the later no-short-work contradiction the chosen
-works are side placements with unique stances. Qed.
-
-### Lemma 6: blade tree / no-rings
-
-There is a finite tree `T` representing all current splitter bottlenecks, with
-every abandoned old live fragment represented by a connected subtree cut off at
-a single blade vertex of `T`.
+Let `A` and `B` be disjoint fragments. The same work cannot witness liveness for
+both `A` and `B`.
 
 ### Proof
+
+A work `v` witnesses liveness only through its representative stance `h(v)`.
+That is a single current player position. It cannot lie in two disjoint
+fragments. Qed.
+
+### Lemma 6 target: blade tree / no-rings
+
+The needed statement is: there is a finite tree `T` representing all current
+splitter bottlenecks, with every abandoned old live fragment represented by a
+connected subtree cut off at a single blade vertex of `T`.
+
+This lemma is the intended global bridge-block formalization. The local
+`S = D.up.up` normalization below handles the residual `D` issue, but the final
+global step still needs to be made fully explicit: the construction must show
+that all marked normalized blade vertices survive distinctly in the quotient and
+that no residual short-circuit for one blade joins two ports across another
+blade.
+
+### Construction sketch
 
 Start with the current navmesh graph `G`. Fix a splitter work `w`, with block
 `S` and old blade player position `D`. Let:
@@ -276,11 +278,12 @@ ports become the detached old sides. The residual component, if present,
 contains exactly the old `D` material and the surviving ports, connected exactly
 as they remain connected after the placement.
 
-Perform the same replacement for every splitter work. This is well-defined
-because distinct works have distinct old blade positions by Lemma 3. These local
-surgeries do not create bypasses around any other blade: a replacement only
-rewires the old connections that already passed through the same old vertex
-`D`, and it never connects two components of `G - c` for any other blade `c`.
+Perform the same replacement for every splitter work. Distinct works have
+distinct old blade positions by Lemma 3. The remaining global obligation is to
+prove that these simultaneous local surgeries do not create bypasses around any
+other blade: intuitively, a replacement only rewires old connections that
+already passed through the same old vertex `D`, so it should not connect two
+components of `G - c` for any other blade `c`.
 
 Every connector edge incident to a blade gadget is therefore a bridge in the
 surgically expanded graph. Contract every maximal subgraph not using such a
@@ -288,10 +291,10 @@ connector bridge. The bridge graph of a connected graph is a tree, so the result
 is a finite tree `T`. The image of `b(w)` in `T` is the normalized blade of
 `w`.
 
-By the component correspondence above, every abandoned old live fragment of
-`w` is a component of `T - b(w)`. Thus every abandoned fragment is a one-mouth
+Once that global obligation is proved, every abandoned old live fragment of `w`
+is a component of `T - b(w)`. Thus every abandoned fragment is a one-mouth
 subtree cut off at a blade vertex. No ring of blades is possible, since a bridge
-cannot lie on a cycle. Qed.
+cannot lie on a cycle.
 
 From now on, `b(w)` means this normalized blade vertex in `T`. In the cases
 `S = D` and `S = D.up`, it is just the old blade position `D`; in the residual
@@ -361,26 +364,29 @@ minimal fragments. Qed.
 
 ## 5. Existential short-work lemma
 
-Call a work short in a region `A` if it has a stance in `A` and its normalized
-blade `b(w)` is also in `A`.
+Call a work short in a region `A` if its representative stance `h(w)` lies in
+`A` and its normalized blade `b(w)` is also in `A`.
 
 ### Lemma 8
 
 At least one minimal abandoned live fragment contains a short work.
 
+This lemma is conditional on completing the global tree construction in Lemma 6.
+
 ### Proof
 
 Assume not: no fragment in `M` contains a short work.
 
-For each `A in M`, choose a work `w_A` and a stance `h_A in A` witnessing that
-`A` is live. Since `A` contains no short work:
+For each `A in M`, choose a work `w_A` whose representative stance `h(w_A)`
+lies in `A` and witnesses that `A` is live. Since `A` contains no short work:
 
 ```text
 b(w_A) notin A.
 ```
 
-Thus `h_A` is a side stance. If it were a jump stance, then `h_A = S`, the old
-blade would be `S`, and the normalized blade `b(w_A)` would also lie in `A`.
+Thus `h(w_A)` is a side stance. If it were a jump stance, then `h(w_A) = S`,
+the old blade would be `S`, and the normalized blade `b(w_A)` would also lie in
+`A`.
 
 First, `b(w_A)` is not inside any minimal fragment.
 
@@ -401,10 +407,10 @@ So every chosen blade `b(w_A)` lies outside all minimal fragments.
 Now contract each `A in M` to a terminal leaf, and let `K` be the minimal subtree
 of `T` spanning these leaves. Let `n = |M|`.
 
-Fix `A in M`. The work `w_A` has stance in `A` and normalized blade outside
-`A`. By stub-healing, `A` is on the kept/player side of `w_A`. Since `w_A` is a
-3-splitter, it has at least two abandoned live fragments in components of
-`T - b(w_A)` not containing `A`.
+Fix `A in M`. The work `w_A` has representative stance in `A` and normalized
+blade outside `A`. By stub-healing, `A` is on the kept/player side of `w_A`.
+Since `w_A` is a 3-splitter, it has at least two abandoned live fragments in
+components of `T - b(w_A)` not containing `A`.
 
 Each of those abandoned live fragments contains some minimal fragment. Therefore
 `T - b(w_A)` has at least three components containing leaves of `K`:
@@ -424,14 +430,12 @@ A -> b(w_A)
 ```
 
 is injective. If two distinct minimal fragments `A` and `B` chose the same work,
-then that work would have long stances in both `A` and `B`: neither fragment
-contains its normalized blade, because all chosen blades lie outside all
-minimal fragments.
+then that work's one representative stance would lie in both `A` and `B`,
+contradicting Lemma 5. Therefore the chosen works are distinct. Lemma 3 gives
+distinct old blades, and the completed global form of Lemma 6 must give
+distinct normalized blade vertices.
 
-This contradicts Lemma 5. Therefore the chosen works are distinct; by Lemma 3,
-their old blades, and hence their normalized blade vertices, are distinct.
-
-So `K` has at least `n` distinct branch vertices.
+Under that obligation, `K` has at least `n` distinct branch vertices.
 
 But a finite tree with `n` leaves has at most `n - 2` branch vertices of degree
 at least 3. To see this, suppress degree-2 vertices. If the resulting tree has
@@ -443,7 +447,8 @@ L = 2 + sum over branch vertices v of (deg(v) - 2)
 
 so `B <= L - 2`. Here `L = n`, contradiction.
 
-Therefore some minimal abandoned live fragment contains a short work. Qed.
+Therefore, conditional on the global tree construction in Lemma 6, some minimal
+abandoned live fragment contains a short work.
 
 ## 6. Final contradiction
 
@@ -453,7 +458,7 @@ Let `c` be the blade whose work abandoned `A`; `c` is the mouth of `A`.
 The short work has:
 
 ```text
-stance(w) in A
+h(w) in A
 b(w) in A
 ```
 
@@ -472,11 +477,13 @@ A' proper-subset A.
 
 But `A' in F`, contradicting that `A` was inclusion-minimal in `F`.
 
-The contradiction shows that not every available work can be a 3-splitter.
+The contradiction shows that not every available work can be a 3-splitter,
+conditional on completing the global form of Lemma 6.
 
-## 7. Theorem
+## 7. Conditional theorem
 
-Under the primitive model in Section 1:
+Under the primitive model in Section 1, plus the global tree construction
+obligation in Lemma 6:
 
 ```text
 For every finite current state with at least one available placement,
