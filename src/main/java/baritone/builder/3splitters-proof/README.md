@@ -8,16 +8,18 @@ docker build -t proof-3splitters-lean4 .
 docker run --rm -v "$PWD":/work proof-3splitters-lean4 lake build
 ```
 
-This README documents only the **interface** between PLAN.md and the Lean proof:
-what is proved, and what is taken on faith.  The proof itself lives in
-`Proof3Splitters.lean`.
+This README documents the **interface** between PLAN.md and the Lean proof:
+what is proved, and what is taken as input from the planner/world model.  The
+proof itself lives in `Proof3Splitters.lean`.
 
 ## What it proves
 
 `not_all_realThreeSplitters` is the machine-checked form of PLAN.md's
 **"no reachable state forces a 3-way split"** (§9.7, secured by Rule C-7): there
-is no reachable state in which *every* available work is a 3-splitter -- the
-existence-livelock cannot arise.
+is no nonempty reachable state in which *every* available work is a 3-splitter --
+the existence-livelock cannot arise.  The explicit nonempty-work premise is
+logically necessary because `∀ w : Work, ...` is vacuously true when `Work` is
+empty.
 
 A **3-splitter** is a placement whose blade cut leaves at least two live fragments
 *besides* the player's own.  This matches PLAN's "three live fragments -- the stub
@@ -44,11 +46,7 @@ between these inputs and the theorem is proved in Lean.
 | `frozen` (<=1 eligible work per column within `dy <= 2`) | frozen-zone ordering => distinct blades |
 | `graph_connected` | the current navmesh is one area |
 
-## The open obligation
-
-`SplitterTreeBridge` is a **premise, not a Lean `axiom`** -- a structure the
-theorem takes as input. It now has a **single** part: the contracted-tree branch
-count.
+## Closed graph/tree bridge
 
 The block-cut tree (codex Lemma 6) is no longer a premise at all -- it is **fully
 constructed** as the gadget graph `gadgetEmbedding`. Nodes are `Vertex ⊕ Work`;
@@ -62,11 +60,11 @@ tree (`Connected.exists_isTree_le`) and the tree-level 3-splitter property are t
 "can't promise gap-free" -- it is now machine-checked, `propext / Classical.choice /
 Quot.sound` only.
 
-- **`branchCount`** -- the contracted-tree branch count (PLAN §12.4): a Steiner-tree
-  contraction over the minimal fragments and its leaf/branch inequality. The
-  injective consumption of the branch vertices is already proved; what remains is
-  the graph contraction itself, which is absent from mathlib. This is the **last**
-  non-trivial premise.
+The Steiner-tree branch count (PLAN §12.4) is now also constructed in Lean:
+`branchCount_of_steiner` builds the rooted Steiner subtree spanning one chosen
+terminal in each minimal fragment, proves each chosen blade is degree-≥3 in that
+subtree, proves every leaf is one of those terminals, and applies the finite-tree
+leaf/branch inequality.  The former `SplitterTreeBridge` premise is gone.
 
 ## Honest scope
 

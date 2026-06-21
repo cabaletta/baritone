@@ -79,11 +79,7 @@ formalize the heart of `proof_codex.md` §4-§6 (equally `proof_claude.md`
 
 These were *assumed* fields in `TreeSplitterSemantics`; they are now theorems.
 
-## Remaining non-local bridge
-
-This file contains no project-specific Lean axioms.  The section
-`Original-state bridge and final theorem` exposes the remaining graph-reduction
-work as a normal premise, `SplitterTreeBridge`, now reduced to a **single** part.
+## Closed graph/tree bridge
 
 The block-cut tree (codex Lemma 6) is **fully constructed** as the gadget graph
 `gadgetEmbedding`: nodes are `Vertex ⊕ Work`, each blade vertex's navmesh edges are
@@ -95,11 +91,13 @@ graph is a **proved** connected (`gConnected`); its spanning tree
 (`Connected.exists_isTree_le`) and the tree-level 3-splitter configuration are then
 **derived** (`toConfig`, via `TreeBetween.side_ne_of_separated`).
 
-The one remaining premise is the contracted-tree branch count `BranchCount` (codex
-§12.4); the branch map's **injectivity** -- the genuinely hard combinatorial step
-(Lemma A) -- is now *proved* and consumed inside `false_of_branchCount`; only the
-Steiner-tree contraction and its leaf/branch inequality (graph contraction, absent
-from mathlib) are left open.
+The Steiner-tree branch count is also constructed: for any nonempty tree-level
+configuration, `branchCount_of_steiner` builds the rooted Steiner subtree spanning
+one chosen terminal in each minimal fragment, proves each chosen blade has degree
+at least three in it, proves every leaf is a terminal, and applies the finite-tree
+leaf/branch inequality.  Consequently `not_all_realThreeSplitters` has no
+project-specific premise beyond `Nonempty Work`, which is logically necessary
+because `∀ w : Work, ...` is vacuous when `Work` is empty.
 -/
 
 namespace ProofCodex
@@ -823,7 +821,7 @@ the number of degree-at-least-three branch vertices is at most the number of
 degree-one leaves minus two.
 -/
 theorem degree_count_bound_from_sum
-    {V : Type} [Fintype V]
+    {V : Type*} [Fintype V]
     (degree : V → Nat)
     (degree_pos : ∀ v, 1 ≤ degree v)
     (sum_degree : (∑ v : V, (degree v : Int)) + 2 = 2 * (Fintype.card V : Int)) :
@@ -876,7 +874,7 @@ Finite nontrivial tree form of the leaf/branch bound used by
 `proof_codex.md`, Section 5.
 -/
 theorem tree_branch_count_bound
-    {V : Type} [Fintype V] [Nontrivial V]
+    {V : Type*} [Fintype V] [Nontrivial V]
     (G : SimpleGraph V) [DecidableRel G.Adj]
     (hG : G.IsTree) :
     Fintype.card {v : V // 3 ≤ G.degree v} + 2 ≤
@@ -893,6 +891,47 @@ theorem tree_branch_count_bound
     have hsumInt : (∑ v : V, (G.degree v : Int)) = 2 * (#G.edgeFinset : Int) := by
       exact_mod_cast hsumNat
     omega
+
+theorem degree_ge_three_of_three_neighbors
+    {V : Type*} {G : SimpleGraph V} {v a b c : V}
+    [Fintype (G.neighborSet v)]
+    (ha : G.Adj v a) (hb : G.Adj v b) (hc : G.Adj v c)
+    (hab : a ≠ b) (hac : a ≠ c) (hbc : b ≠ c) :
+    3 ≤ G.degree v := by
+  classical
+  let f : Fin 3 → G.neighborSet v := fun i =>
+    if h0 : i = 0 then ⟨a, by simpa [h0] using ha⟩
+    else if h1 : i = 1 then ⟨b, by simpa [h1] using hb⟩
+    else ⟨c, by
+      have hi : i = 2 := by omega
+      simpa [hi] using hc⟩
+  have hinj : Function.Injective f := by
+    intro i j hij
+    fin_cases i <;> fin_cases j <;>
+      simp [f, hab, hac, hbc, Ne.symm hab, Ne.symm hac, Ne.symm hbc] at hij ⊢
+  have hle : Fintype.card (Fin 3) ≤ Fintype.card (G.neighborSet v) :=
+    Fintype.card_le_of_injective f hinj
+  rw [SimpleGraph.card_neighborSet_eq_degree] at hle
+  simpa using hle
+
+theorem degree_ge_two_of_two_neighbors
+    {V : Type*} {G : SimpleGraph V} {v a b : V}
+    [Fintype (G.neighborSet v)]
+    (ha : G.Adj v a) (hb : G.Adj v b) (hab : a ≠ b) :
+    2 ≤ G.degree v := by
+  classical
+  let f : Fin 2 → G.neighborSet v := fun i =>
+    if h0 : i = 0 then ⟨a, by simpa [h0] using ha⟩
+    else ⟨b, by
+      have hi : i = 1 := by omega
+      simpa [hi] using hb⟩
+  have hinj : Function.Injective f := by
+    intro i j hij
+    fin_cases i <;> fin_cases j <;> simp [f, hab, Ne.symm hab] at hij ⊢
+  have hle : Fintype.card (Fin 2) ≤ Fintype.card (G.neighborSet v) :=
+    Fintype.card_le_of_injective f hinj
+  rw [SimpleGraph.card_neighborSet_eq_degree] at hle
+  simpa using hle
 
 /-! ## Abstract contradiction -/
 
@@ -1227,8 +1266,9 @@ distinct abandoned live connected components.
 
 For the real planner graph, `G` should be the post-commit navmesh and `kept`
 should be the component containing the player/stub.  `OriginalState.isThreeSplitter`
-below uses the conservative blade-cut graph as `G`; the remaining bridge proves
-that this conservative definition is incompatible with all works splitting.
+below uses the conservative blade-cut graph as `G`; the final tree argument proves
+that this conservative definition is incompatible with all nonempty work sets
+splitting.
 -/
 def GraphThreeSplitter
     {V Work : Type}
@@ -1283,7 +1323,7 @@ theorem GraphThreeSplitter.mono_le {V Work : Type} {H G : SimpleGraph V} (hHG : 
     exact hD.mono hHG
   · exact (SimpleGraph.ConnectedComponent.mem_supp_iff _ _).mpr rfl
 
-/-! ## Original state and graph-reduction bridge -/
+/-! ## Original state and graph reduction -/
 
 /--
 Original-style input state.  These are intended to be world/planner facts, not
@@ -1451,8 +1491,8 @@ Concrete conservative 3-splitter definition used in this file.
 
 Committing `w` is a 3-splitter if the old-edge blade cut has at least two
 distinct abandoned live components.  This is the `H`/tree over-count from the
-markdown proof; proving that the real post-commit splitter predicate implies
-this conservative predicate is part of the remaining graph-reduction bridge.
+markdown proof; the real post-commit splitter predicate implies this conservative
+predicate by `isThreeSplitter_of_real`.
 -/
 def isThreeSplitter (S : OriginalState) (w : S.Work) : Prop :=
   GraphThreeSplitter (S.cutGraph w) S.stanceVertex w (S.keptComponent w)
@@ -1731,6 +1771,14 @@ theorem side_ne_of_separated {G : SimpleGraph V} (hTG : T ≤ G) {a x y : V}
   intro heq
   have hmem : x ∈ Side T a y := by rw [← heq]; exact self_mem_side a x
   exact h (hmem.mono (deleteIncidenceSet_mono hTG a))
+
+/-- If two representatives lie in different sides of `T - a`, then `a` lies on
+the tree path between them. -/
+theorem between_of_side_ne (hT : T.IsTree) {a x y : V} (hy : y ≠ a)
+    (hne : Side T a x ≠ Side T a y) : Between hT x a y := by
+  by_contra hbtw
+  have hxmem : x ∈ Side T a y := (mem_side_iff_not_between hT hy).2 hbtw
+  exact hne (side_eq_of_reach hxmem)
 
 /-- **Nesting on sides (codex Lemma 2).**  If `u` separates `v` from `w`, then
 the side of `u` containing `w` is contained in the side of `v` containing `u`.
@@ -2014,6 +2062,169 @@ theorem chosenBlade_injective : Function.Injective C.chosenBlade := by
 theorem chosenBlade_notMem (M N : C.Minimal) : C.chosenBlade M ∉ N.1 :=
   C.blade_notMem_minimal N.2 (C.chosenWork M)
 
+/-! ### Rooted Steiner support
+
+For the residual count we use the minimal subtree spanned by one representative
+terminal in each minimal fragment.  The definitions below are deliberately
+rooted: fixing a root fragment, the Steiner support is the union of the tree
+paths from the root terminal to every other terminal.  This avoids carrying an
+extra pair-of-terminals index while describing the same finite subtree. -/
+
+/-- The terminal point used for a minimal fragment: the single stance of its
+chosen live witness work. -/
+noncomputable def terminal (M : C.Minimal) : V :=
+  C.stance (C.chosenWork M)
+
+theorem terminal_mem (M : C.Minimal) : C.terminal M ∈ M.1 :=
+  C.chosenWork_stance_mem M
+
+/-- Distinct minimal fragments have distinct representative terminals. -/
+theorem terminal_injective : Function.Injective C.terminal := by
+  intro M N hMN
+  apply Subtype.ext
+  apply C.minimal_disjoint M.2 N.2
+  refine ⟨C.terminal M, C.terminal_mem M, ?_⟩
+  rw [hMN]
+  exact C.terminal_mem N
+
+/-- The rooted Steiner support: all vertices on a path from the root terminal to
+some minimal-fragment terminal. -/
+def SteinerSupport (root : C.Minimal) : Set V :=
+  {x | ∃ M : C.Minimal, TreeBetween.Between C.isTree (C.terminal root) x (C.terminal M)}
+
+/-- The single root-to-`M` path support used to build `SteinerSupport`. -/
+def RootPath (root M : C.Minimal) : Set V :=
+  {x | TreeBetween.Between C.isTree (C.terminal root) x (C.terminal M)}
+
+theorem root_mem_steiner (root : C.Minimal) :
+    C.terminal root ∈ C.SteinerSupport root :=
+  ⟨root, TreeBetween.between_left C.isTree _ _⟩
+
+theorem terminal_mem_steiner (root M : C.Minimal) :
+    C.terminal M ∈ C.SteinerSupport root :=
+  ⟨M, TreeBetween.between_right C.isTree _ _⟩
+
+theorem root_mem_rootPath (root M : C.Minimal) :
+    C.terminal root ∈ C.RootPath root M :=
+  TreeBetween.between_left C.isTree _ _
+
+theorem rootPath_connected (root M : C.Minimal) :
+    (T.induce (C.RootPath root M)).Connected := by
+  simpa [RootPath, TreeBetween.Between] using
+    (TreeBetween.treeWalk C.isTree (C.terminal root) (C.terminal M)).connected_induce_support
+
+/-- The rooted Steiner support is connected: it is a union of connected root
+paths, and every root path contains the root terminal. -/
+theorem steiner_connected (root : C.Minimal) :
+    (T.induce (C.SteinerSupport root)).Connected := by
+  classical
+  haveI : Nonempty C.Minimal := ⟨root⟩
+  let paths : Set (Set V) := Set.range (C.RootPath root)
+  have hpaths_nonempty : paths.Nonempty := Set.range_nonempty _
+  have hpaths_inter :
+      ∀ {s t : Set V}, s ∈ paths → t ∈ paths → (s ∩ t).Nonempty := by
+    rintro s t ⟨M, rfl⟩ ⟨N, rfl⟩
+    exact ⟨C.terminal root, C.root_mem_rootPath root M, C.root_mem_rootPath root N⟩
+  have hpaths_connected :
+      ∀ {s : Set V}, s ∈ paths → (T.induce s).Connected := by
+    rintro s ⟨M, rfl⟩
+    exact C.rootPath_connected root M
+  have hsUnion : ⋃₀ paths = C.SteinerSupport root := by
+    ext x
+    simp [paths, SteinerSupport, RootPath]
+  rw [← hsUnion]
+  exact T.induce_sUnion_connected_of_pairwise_not_disjoint
+    hpaths_nonempty hpaths_inter hpaths_connected
+
+/-- The rooted Steiner graph, as an induced graph on the rooted path support. -/
+def steinerGraph (root : C.Minimal) : SimpleGraph (C.SteinerSupport root) :=
+  T.induce (C.SteinerSupport root)
+
+theorem steiner_isTree (root : C.Minimal) : (C.steinerGraph root).IsTree where
+  connected := C.steiner_connected root
+  isAcyclic := C.isTree.isAcyclic.induce _
+
+theorem treeWalk_snd_mem_support {x y : V} (hxy : x ≠ y) :
+    (TreeBetween.treeWalk C.isTree x y).snd ∈
+      (TreeBetween.treeWalk C.isTree x y).support :=
+  List.mem_of_mem_tail
+    ((TreeBetween.treeWalk C.isTree x y).snd_mem_tail_support
+      (SimpleGraph.Walk.not_nil_of_ne hxy))
+
+/-- If `b` lies on the root-to-`M` terminal path, then the first step from `b`
+toward `M` is a vertex of the rooted Steiner support. -/
+theorem snd_mem_steiner_of_between_right (root M : C.Minimal) {b : V}
+    (hb : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal M))
+    (hbM : b ≠ C.terminal M) :
+    (TreeBetween.treeWalk C.isTree b (C.terminal M)).snd ∈ C.SteinerSupport root := by
+  refine ⟨M, ?_⟩
+  unfold TreeBetween.Between
+  rw [← TreeBetween.treeWalk_append C.isTree hb,
+    SimpleGraph.Walk.mem_support_append_iff]
+  exact Or.inr (C.treeWalk_snd_mem_support hbM)
+
+theorem steiner_adj_snd_of_between_right (root M : C.Minimal) {b : V}
+    (hbmem : b ∈ C.SteinerSupport root)
+    (hb : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal M))
+    (hbM : b ≠ C.terminal M) :
+    (C.steinerGraph root).Adj ⟨b, hbmem⟩
+      ⟨(TreeBetween.treeWalk C.isTree b (C.terminal M)).snd,
+        C.snd_mem_steiner_of_between_right root M hb hbM⟩ := by
+  simpa [steinerGraph] using
+    (TreeBetween.treeWalk C.isTree b (C.terminal M)).adj_snd
+      (SimpleGraph.Walk.not_nil_of_ne hbM)
+
+/-- If `b` lies on the root-to-`M` terminal path, then the first step from `b`
+back toward the root is also a vertex of the rooted Steiner support. -/
+theorem snd_mem_steiner_of_between_left (root M : C.Minimal) {b : V}
+    (hb : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal M))
+    (hbroot : b ≠ C.terminal root) :
+    (TreeBetween.treeWalk C.isTree b (C.terminal root)).snd ∈ C.SteinerSupport root := by
+  refine ⟨M, ?_⟩
+  apply TreeBetween.between_symm C.isTree
+  have hbSym : TreeBetween.Between C.isTree (C.terminal M) b (C.terminal root) :=
+    TreeBetween.between_symm C.isTree hb
+  unfold TreeBetween.Between
+  rw [← TreeBetween.treeWalk_append C.isTree hbSym,
+    SimpleGraph.Walk.mem_support_append_iff]
+  exact Or.inr (C.treeWalk_snd_mem_support hbroot)
+
+theorem steiner_adj_snd_of_between_left (root M : C.Minimal) {b : V}
+    (hbmem : b ∈ C.SteinerSupport root)
+    (hb : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal M))
+    (hbroot : b ≠ C.terminal root) :
+    (C.steinerGraph root).Adj ⟨b, hbmem⟩
+      ⟨(TreeBetween.treeWalk C.isTree b (C.terminal root)).snd,
+        C.snd_mem_steiner_of_between_left root M hb hbroot⟩ := by
+  simpa [steinerGraph] using
+    (TreeBetween.treeWalk C.isTree b (C.terminal root)).adj_snd
+      (SimpleGraph.Walk.not_nil_of_ne hbroot)
+
+theorem treeWalk_snd_mem_side {b x : V} (hbx : b ≠ x) :
+    (TreeBetween.treeWalk C.isTree b x).snd ∈ Side T b x := by
+  rw [TreeBetween.mem_side_iff_not_between C.isTree hbx.symm]
+  intro hbad
+  have hsnd : TreeBetween.Between C.isTree b (TreeBetween.treeWalk C.isTree b x).snd x :=
+    C.treeWalk_snd_mem_support hbx
+  have hb_snd_ne : b ≠ (TreeBetween.treeWalk C.isTree b x).snd :=
+    ((TreeBetween.treeWalk C.isTree b x).adj_snd
+      (SimpleGraph.Walk.not_nil_of_ne hbx)).ne
+  have hnot :
+      ¬ TreeBetween.Between C.isTree x b (TreeBetween.treeWalk C.isTree b x).snd :=
+    TreeBetween.between_notMem C.isTree (TreeBetween.between_symm C.isTree hsnd) hb_snd_ne
+  exact hnot (TreeBetween.between_symm C.isTree hbad)
+
+theorem side_eq_of_treeWalk_snd_eq {b x y : V} (hbx : b ≠ x) (hby : b ≠ y)
+    (h : (TreeBetween.treeWalk C.isTree b x).snd =
+      (TreeBetween.treeWalk C.isTree b y).snd) :
+    Side T b x = Side T b y := by
+  have hx : (TreeBetween.treeWalk C.isTree b x).snd ∈ Side T b x :=
+    C.treeWalk_snd_mem_side hbx
+  have hy : (TreeBetween.treeWalk C.isTree b x).snd ∈ Side T b y := by
+    rw [h]
+    exact C.treeWalk_snd_mem_side hby
+  exact (side_eq_of_mem hx).symm.trans (side_eq_of_mem hy)
+
 /-- **Descent to a minimal fragment.**  On a finite vertex set the abandoned
 fragment family satisfies the descending chain condition, so every fragment
 contains an inclusion-minimal one.  This is the finiteness step behind "each
@@ -2039,6 +2250,12 @@ theorem inF_side_const {Y : Set V} (hY : C.InF Y) {d : V} (hd : d ∉ Y) {p q : 
   have hsub : Side T (C.blade w) (C.stance v) ⊆ Side T d p :=
     side_subset_of_notMem C.isTree hv hp hd
   exact (side_eq_of_mem (hsub hq)).symm
+
+/-- A minimal fragment lies in one side of any external vertex, so any point of
+the fragment determines the same side as its chosen terminal. -/
+theorem minimal_side_terminal_eq {d : V} (M : C.Minimal) (hd : d ∉ M.1) {p : V}
+    (hp : p ∈ M.1) : Side T d p = Side T d (C.terminal M) :=
+  C.inF_side_const M.2.1 hd hp (C.terminal_mem M)
 
 /-- **codex §12.4 separation (proved): `b(w_A)` separates `A` from two others.**
 For each minimal fragment `M`, its chosen branch vertex `b(w_A) = chosenBlade M`
@@ -2097,6 +2314,176 @@ theorem chosenBlade_separates [Finite V] (M : C.Minimal) :
   exact ⟨⟨B₁, hB₁min⟩, ⟨B₂, hB₂min⟩, C.stance (C.chosenWork M), p₁, p₂,
     hp₀, hp₁, hp₂, hB₁M, hB₂M, hB₁₂, d01, d02, d12⟩
 
+/-- Each chosen branch vertex lies on a root-to-terminal path: among the three
+terminal-containing sides it separates, at least one is different from the root
+side. -/
+theorem chosenBlade_between_root_terminal [Finite V] (root M : C.Minimal) :
+    ∃ N : C.Minimal,
+      TreeBetween.Between C.isTree (C.terminal root) (C.chosenBlade M) (C.terminal N) := by
+  obtain ⟨B₁, _B₂, p₀, p₁, _p₂, hp₀, hp₁, _hp₂,
+      _hB₁M, _hB₂M, _hB₁₂, h01, _h02, _h12⟩ := C.chosenBlade_separates M
+  let b := C.chosenBlade M
+  have hbM : b ∉ M.1 := C.chosenBlade_notMem M M
+  have hbB₁ : b ∉ B₁.1 := C.chosenBlade_notMem M B₁
+  have hterm_ne : ∀ N : C.Minimal, C.terminal N ≠ b := by
+    intro N h
+    have hbN : b ∈ N.1 := by
+      rw [← h]
+      exact C.terminal_mem N
+    exact C.chosenBlade_notMem M N hbN
+  have h0 :
+      Side T b p₀ = Side T b (C.terminal M) :=
+    C.minimal_side_terminal_eq M hbM hp₀
+  have h1 :
+      Side T b p₁ = Side T b (C.terminal B₁) :=
+    C.minimal_side_terminal_eq B₁ hbB₁ hp₁
+  have hM1 :
+      Side T b (C.terminal M) ≠ Side T b (C.terminal B₁) := by
+    intro h
+    exact h01 (h0.trans (h.trans h1.symm))
+  by_cases hrootM : Side T b (C.terminal root) = Side T b (C.terminal M)
+  · refine ⟨B₁, TreeBetween.between_of_side_ne C.isTree (hterm_ne B₁) ?_⟩
+    intro hrootB₁
+    exact hM1 (hrootM.symm.trans hrootB₁)
+  · exact ⟨M, TreeBetween.between_of_side_ne C.isTree (hterm_ne M) hrootM⟩
+
+theorem chosenBlade_mem_steiner [Finite V] (root M : C.Minimal) :
+    C.chosenBlade M ∈ C.SteinerSupport root :=
+  C.chosenBlade_between_root_terminal root M
+
+/-- Each chosen blade is a degree-≥3 branch vertex of the rooted Steiner tree.
+The three neighbors are the first steps from the blade into the root side and
+into two terminal sides different from the root side. -/
+theorem chosenBlade_steiner_degree_ge_three [Finite V] (root M : C.Minimal)
+    [Fintype ((C.steinerGraph root).neighborSet
+      ⟨C.chosenBlade M, C.chosenBlade_mem_steiner root M⟩)] :
+    3 ≤ (C.steinerGraph root).degree
+      ⟨C.chosenBlade M, C.chosenBlade_mem_steiner root M⟩ := by
+  classical
+  obtain ⟨B₁, B₂, p₀, p₁, p₂, hp₀, hp₁, hp₂,
+      _hB₁M, _hB₂M, _hB₁₂, h01, h02, h12⟩ := C.chosenBlade_separates M
+  let b := C.chosenBlade M
+  let side : C.Minimal → Set V := fun N => Side T b (C.terminal N)
+  have hbmem : b ∈ C.SteinerSupport root := C.chosenBlade_mem_steiner root M
+  have hterm_ne : ∀ N : C.Minimal, b ≠ C.terminal N := by
+    intro N h
+    have hbN : b ∈ N.1 := by
+      rw [h]
+      exact C.terminal_mem N
+    exact C.chosenBlade_notMem M N hbN
+  have hbM : b ∉ M.1 := C.chosenBlade_notMem M M
+  have hbB₁ : b ∉ B₁.1 := C.chosenBlade_notMem M B₁
+  have hbB₂ : b ∉ B₂.1 := C.chosenBlade_notMem M B₂
+  have h0 : Side T b p₀ = side M :=
+    C.minimal_side_terminal_eq M hbM hp₀
+  have h1 : Side T b p₁ = side B₁ :=
+    C.minimal_side_terminal_eq B₁ hbB₁ hp₁
+  have h2 : Side T b p₂ = side B₂ :=
+    C.minimal_side_terminal_eq B₂ hbB₂ hp₂
+  have hM1 : side M ≠ side B₁ := by
+    intro h
+    exact h01 (h0.trans (h.trans h1.symm))
+  have hM2 : side M ≠ side B₂ := by
+    intro h
+    exact h02 (h0.trans (h.trans h2.symm))
+  have h12t : side B₁ ≠ side B₂ := by
+    intro h
+    exact h12 (h1.trans (h.trans h2.symm))
+  let bv : C.SteinerSupport root := ⟨b, hbmem⟩
+  have degree_of_two_terminal_sides :
+      ∀ N₁ N₂ : C.Minimal,
+        side root ≠ side N₁ → side root ≠ side N₂ → side N₁ ≠ side N₂ →
+        3 ≤ (C.steinerGraph root).degree bv := by
+    intro N₁ N₂ hroot1 hroot2 h12side
+    have hbtw1 : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal N₁) :=
+      TreeBetween.between_of_side_ne C.isTree (hterm_ne N₁).symm hroot1
+    have hbtw2 : TreeBetween.Between C.isTree (C.terminal root) b (C.terminal N₂) :=
+      TreeBetween.between_of_side_ne C.isTree (hterm_ne N₂).symm hroot2
+    let n₀ : C.SteinerSupport root :=
+      ⟨(TreeBetween.treeWalk C.isTree b (C.terminal root)).snd,
+        C.snd_mem_steiner_of_between_left root N₁ hbtw1 (hterm_ne root)⟩
+    let n₁ : C.SteinerSupport root :=
+      ⟨(TreeBetween.treeWalk C.isTree b (C.terminal N₁)).snd,
+        C.snd_mem_steiner_of_between_right root N₁ hbtw1 (hterm_ne N₁)⟩
+    let n₂ : C.SteinerSupport root :=
+      ⟨(TreeBetween.treeWalk C.isTree b (C.terminal N₂)).snd,
+        C.snd_mem_steiner_of_between_right root N₂ hbtw2 (hterm_ne N₂)⟩
+    have hn₀ : (C.steinerGraph root).Adj bv n₀ :=
+      C.steiner_adj_snd_of_between_left root N₁ hbmem hbtw1 (hterm_ne root)
+    have hn₁ : (C.steinerGraph root).Adj bv n₁ :=
+      C.steiner_adj_snd_of_between_right root N₁ hbmem hbtw1 (hterm_ne N₁)
+    have hn₂ : (C.steinerGraph root).Adj bv n₂ :=
+      C.steiner_adj_snd_of_between_right root N₂ hbmem hbtw2 (hterm_ne N₂)
+    have hn₀₁ : n₀ ≠ n₁ := by
+      intro h
+      apply hroot1
+      exact C.side_eq_of_treeWalk_snd_eq (hterm_ne root) (hterm_ne N₁)
+        (congrArg Subtype.val h)
+    have hn₀₂ : n₀ ≠ n₂ := by
+      intro h
+      apply hroot2
+      exact C.side_eq_of_treeWalk_snd_eq (hterm_ne root) (hterm_ne N₂)
+        (congrArg Subtype.val h)
+    have hn₁₂ : n₁ ≠ n₂ := by
+      intro h
+      apply h12side
+      exact C.side_eq_of_treeWalk_snd_eq (hterm_ne N₁) (hterm_ne N₂)
+        (congrArg Subtype.val h)
+    exact degree_ge_three_of_three_neighbors
+      (G := C.steinerGraph root) (v := bv) (a := n₀) (b := n₁) (c := n₂)
+      hn₀ hn₁ hn₂ hn₀₁ hn₀₂ hn₁₂
+  by_cases hrootM : side root = side M
+  · exact degree_of_two_terminal_sides B₁ B₂
+      (fun h => hM1 (hrootM.symm.trans h))
+      (fun h => hM2 (hrootM.symm.trans h))
+      h12t
+  · by_cases hrootB₁ : side root = side B₁
+    · exact degree_of_two_terminal_sides M B₂ hrootM
+        (fun h => h12t (hrootB₁.symm.trans h))
+        hM2
+    · exact degree_of_two_terminal_sides M B₁ hrootM hrootB₁ hM1
+
+/-- Leaves of the rooted Steiner tree are terminals.  If a support vertex lies
+strictly inside the root-to-`M` terminal path, the first step toward the root and
+the first step toward `M` are distinct adjacent support vertices, so its degree
+is at least two. -/
+theorem steiner_leaf_terminal [Finite V] (root : C.Minimal)
+    [∀ v : C.SteinerSupport root, Fintype ((C.steinerGraph root).neighborSet v)]
+    {v : C.SteinerSupport root}
+    (hdeg : (C.steinerGraph root).degree v = 1) :
+    ∃ M : C.Minimal, v.1 = C.terminal M := by
+  classical
+  rcases v.2 with ⟨M, hbtw⟩
+  by_cases hroot : v.1 = C.terminal root
+  · exact ⟨root, hroot⟩
+  by_cases hM : v.1 = C.terminal M
+  · exact ⟨M, hM⟩
+  have hside_ne :
+      Side T v.1 (C.terminal root) ≠ Side T v.1 (C.terminal M) := by
+    intro hside
+    have hmem : C.terminal root ∈ Side T v.1 (C.terminal M) := by
+      rw [← hside]
+      exact self_mem_side _ _
+    have hnot := (TreeBetween.mem_side_iff_not_between C.isTree (Ne.symm hM)).1 hmem
+    exact hnot hbtw
+  let n₀ : C.SteinerSupport root :=
+    ⟨(TreeBetween.treeWalk C.isTree v.1 (C.terminal root)).snd,
+      C.snd_mem_steiner_of_between_left root M hbtw hroot⟩
+  let n₁ : C.SteinerSupport root :=
+    ⟨(TreeBetween.treeWalk C.isTree v.1 (C.terminal M)).snd,
+      C.snd_mem_steiner_of_between_right root M hbtw hM⟩
+  have hn₀ : (C.steinerGraph root).Adj v n₀ :=
+    C.steiner_adj_snd_of_between_left root M v.2 hbtw hroot
+  have hn₁ : (C.steinerGraph root).Adj v n₁ :=
+    C.steiner_adj_snd_of_between_right root M v.2 hbtw hM
+  have hn₀₁ : n₀ ≠ n₁ := by
+    intro h
+    apply hside_ne
+    exact C.side_eq_of_treeWalk_snd_eq hroot hM (congrArg Subtype.val h)
+  have htwo : 2 ≤ (C.steinerGraph root).degree v :=
+    degree_ge_two_of_two_neighbors hn₀ hn₁ hn₀₁
+  omega
+
 /-! ### Tree-level theorem
 
 The two proved facts above combine: no minimal fragment can contain a short work
@@ -2152,7 +2539,7 @@ vertex `b(w_A)` (so `factors` pins `toBranch` to the proved `chosenBlade` map);
 `bound` is the leaf/branch inequality for `K`. -/
 structure BranchCount (C : Config T) where
   /-- The (finite) set of branch vertices of the contracted tree `K`. -/
-  Branch : Type
+  Branch : Type*
   [branchFinite : Fintype Branch]
   [minimalFinite : Fintype C.Minimal]
   /-- Each minimal fragment's branch vertex `b(w_A)` as an element of `Branch`. -/
@@ -2163,6 +2550,59 @@ structure BranchCount (C : Config T) where
   factors : ∀ M : C.Minimal, branchVertex (toBranch M) = C.chosenBlade M
   /-- A tree with `≤|M|` leaves has `≤|M|-2` degree-≥3 branch vertices. -/
   bound : Fintype.card Branch + 2 ≤ Fintype.card C.Minimal
+
+/-- The rooted Steiner tree supplies the residual branch count. -/
+noncomputable def branchCount_of_steiner [Finite V] (root : C.Minimal) :
+    C.BranchCount := by
+  classical
+  let minimalFinite : Fintype C.Minimal := Fintype.ofFinite _
+  letI : Fintype C.Minimal := minimalFinite
+  letI : Fintype (C.SteinerSupport root) := Fintype.ofFinite _
+  letI : DecidableRel (C.steinerGraph root).Adj := Classical.decRel _
+  haveI : Nontrivial (C.SteinerSupport root) := by
+    obtain ⟨B₁, _B₂, _p₀, _p₁, _p₂, _hp₀, _hp₁, _hp₂,
+      hB₁root, _hB₂root, _hB₁₂, _h01, _h02, _h12⟩ := C.chosenBlade_separates root
+    refine ⟨⟨⟨C.terminal root, C.terminal_mem_steiner root root⟩,
+      ⟨C.terminal B₁, C.terminal_mem_steiner root B₁⟩, ?_⟩⟩
+    intro h
+    apply hB₁root
+    apply C.terminal_injective
+    exact (congrArg Subtype.val h).symm
+  let Branch := {v : C.SteinerSupport root // 3 ≤ (C.steinerGraph root).degree v}
+  let branchFinite : Fintype Branch := inferInstance
+  letI : Fintype Branch := branchFinite
+  let Leaf := {v : C.SteinerSupport root // (C.steinerGraph root).degree v = 1}
+  have hLeafLe : Fintype.card Leaf ≤ Fintype.card C.Minimal := by
+    let leafTerminal : Leaf → C.Minimal := fun L =>
+      (C.steiner_leaf_terminal root L.2).choose
+    have hleafTerminal_inj : Function.Injective leafTerminal := by
+      intro L₁ L₂ h
+      apply Subtype.ext
+      apply Subtype.ext
+      have h₁ := (C.steiner_leaf_terminal root L₁.2).choose_spec
+      have h₂ := (C.steiner_leaf_terminal root L₂.2).choose_spec
+      calc
+        (L₁.1 : V) = C.terminal (leafTerminal L₁) := h₁
+        _ = C.terminal (leafTerminal L₂) := by rw [h]
+        _ = (L₂.1 : V) := h₂.symm
+    exact Fintype.card_le_of_injective leafTerminal hleafTerminal_inj
+  have hTreeBound :
+      Fintype.card Branch + 2 ≤ Fintype.card Leaf := by
+    simpa [Branch, Leaf] using
+      tree_branch_count_bound (C.steinerGraph root) (C.steiner_isTree root)
+  have hBound : Fintype.card Branch + 2 ≤ Fintype.card C.Minimal :=
+    hTreeBound.trans hLeafLe
+  exact {
+    Branch := Branch
+    branchFinite := branchFinite
+    minimalFinite := minimalFinite
+    toBranch := fun M =>
+      ⟨⟨C.chosenBlade M, C.chosenBlade_mem_steiner root M⟩,
+        C.chosenBlade_steiner_degree_ge_three root M⟩
+    branchVertex := fun B => B.1.1
+    factors := fun _ => rfl
+    bound := hBound
+  }
 
 /-- **Tree-level no-forced-3-split theorem, via the contracted-tree count.**  The
 branch map `A ↦ b(w_A)` is injective by the *proved* Lemma A
@@ -2177,6 +2617,21 @@ theorem false_of_branchCount (C : Config T) (bc : C.BranchCount) : False := by
     apply C.chosenBlade_injective
     rw [← bc.factors M, ← bc.factors N, h]
   exact branch_count_obstruction bc.toBranch inj bc.bound
+
+/-- Under a nonempty work set, the all-3-splitter hypothesis produces at least
+one minimal abandoned fragment. -/
+theorem exists_minimal [Finite V] [Nonempty C.Work] : Nonempty C.Minimal := by
+  let w : C.Work := Classical.arbitrary C.Work
+  obtain ⟨v₁, _v₂, hv₁, _hv₂, hk₁, _hk₂, _hne⟩ := C.threeSplitter w
+  have hInF : C.InF (Side T (C.blade w) (C.stance v₁)) :=
+    ⟨w, v₁, rfl, hv₁, hk₁⟩
+  obtain ⟨A, hAmin, _hsub⟩ := C.exists_isMin_subset hInF
+  exact ⟨⟨A, hAmin⟩⟩
+
+/-- **Tree-level no-forced-3-split theorem, with the Steiner count constructed.** -/
+theorem false_of_steiner [Finite V] [Nonempty C.Work] : False := by
+  let root : C.Minimal := Classical.choice C.exists_minimal
+  exact C.false_of_branchCount (C.branchCount_of_steiner root)
 
 end Config
 
@@ -2447,58 +2902,35 @@ noncomputable def gadgetEmbedding : NavmeshTreeEmbedding S where
 end OriginalState
 
 /--
-The remaining non-local bridge, now reduced to a **single** premise: the
-contracted-tree branch count.
+Final theorem at the original-state level: if there is at least one pending work,
+not every available work is a (conservative) 3-splitter.  The proof builds the
+tree-level configuration from the constructed gadget embedding, then uses the
+proved rooted-Steiner branch count (`FragmentTree.Config.branchCount_of_steiner`)
+inside `FragmentTree.Config.false_of_steiner`.
 
-The combinatorial heart of the markdown proof is no longer assumed.  The nesting
-lemma (`TreeBetween.side_nest`, codex Lemma 2), the disjointness of minimal
-fragments (`FragmentTree.Config.minimal_disjoint`, codex Lemma 7 /
-proof_claude Lemma A -- the flagged non-laminar subtlety), the short-work
-contradiction (`FragmentTree.Config.short_contradiction`, codex §6 / §12.5
-finish), the choice of an abandoning witness work per minimal fragment, and the
-**injectivity** of `A ↦ b(w_A)` (`FragmentTree.Config.chosenBlade_injective`,
-codex §12.4, resting on the proved Lemma A) are all **proved** on a finite tree.
-The block-cut tree (codex Lemma 6) is now **fully constructed** as the gadget graph
-`gadgetEmbedding`: its two facts (distinct stance/blade nodes, faithful blade cut)
-are *proved*, the tree is a *proved* spanning tree, and the tree-level 3-splitter
-configuration is *derived* (`toConfig`).  What remains a premise is only:
-
-* `branchCount`: the contracted-tree branch count (codex §12.4): the finite set
-  of degree-≥3 branch vertices of the Steiner tree `K` spanning the contracted
-  minimal fragments, the fact that each `b(w_A)` is realized among them, and the
-  leaf/branch inequality.  Its injective consumption of the chosen branch vertices
-  is now *proved*; only the contraction-and-count (graph contraction, absent from
-  mathlib) is left open.
-
-It is a structure premise, not a Lean `axiom`, so the kernel axiom report for the
-final theorem still contains no project-specific axiom. -/
-structure SplitterTreeBridge (S : OriginalState) where
-  branchCount : ∀ (h : ∀ w : S.Work, S.isThreeSplitter w),
-    FragmentTree.Config.BranchCount (S.gadgetEmbedding.toConfig h)
-
-/--
-Final theorem at the original-state level: under the bridge, not every available
-work is a (conservative) 3-splitter.  The proof builds the tree-level configuration
-from the *constructed* gadget embedding (`gadgetEmbedding.toConfig`, every part of
-the block-cut tree now proved) and contradicts the count via the proved
-`branch_count_obstruction`, through `FragmentTree.Config.false_of_branchCount`. -/
-theorem not_all_threeSplitters (S : OriginalState) (bridge : SplitterTreeBridge S) :
+The explicit `Nonempty S.Work` premise is necessary: for an empty work set,
+`∀ w : S.Work, ...` is vacuously true. -/
+theorem not_all_threeSplitters (S : OriginalState) [Nonempty S.Work] :
     ¬ ∀ w : S.Work, S.isThreeSplitter w := by
   intro allThree
-  exact (S.gadgetEmbedding.toConfig allThree).false_of_branchCount
-    (bridge.branchCount allThree)
+  haveI : Finite S.gadgetEmbedding.Node := by
+    dsimp [OriginalState.gadgetEmbedding]
+    infer_instance
+  haveI : Nonempty (S.gadgetEmbedding.toConfig allThree).Work := by
+    change Nonempty S.Work
+    infer_instance
+  exact (S.gadgetEmbedding.toConfig allThree).false_of_steiner
 
 /--
-The same conclusion phrased against the **real** post-commit navmesh: under the
-bridge, not every available work is a *real* 3-splitter.  This is the planner-facing
-statement -- it speaks about `committedGraph`, the actual world-after-placement
-move graph, with no conservative over-approximation in the hypothesis.  It follows
-because each real 3-splitter is a conservative one (`isThreeSplitter_of_real`,
-itself resting on the grounded `cutGraph_le_committedGraph`), reducing to
-`not_all_threeSplitters`. -/
-theorem not_all_realThreeSplitters (S : OriginalState) (bridge : SplitterTreeBridge S) :
+The same conclusion phrased against the **real** post-commit navmesh.  This is the
+planner-facing statement -- it speaks about `committedGraph`, the actual
+world-after-placement move graph, with no conservative over-approximation in the
+hypothesis.  It follows because each real 3-splitter is a conservative one
+(`isThreeSplitter_of_real`, itself resting on the grounded
+`cutGraph_le_committedGraph`), reducing to `not_all_threeSplitters`. -/
+theorem not_all_realThreeSplitters (S : OriginalState) [Nonempty S.Work] :
     ¬ ∀ w : S.Work, S.realThreeSplitter w :=
-  fun allReal => not_all_threeSplitters S bridge
+  fun allReal => not_all_threeSplitters S
     (fun w => S.isThreeSplitter_of_real w (allReal w))
 
 end ProofCodex
