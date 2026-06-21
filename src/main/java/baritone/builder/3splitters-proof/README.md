@@ -44,20 +44,38 @@ between these inputs and the theorem is proved in Lean.
 | `frozen` (<=1 eligible work per column within `dy <= 2`) | frozen-zone ordering => distinct blades |
 | `graph_connected` | the current navmesh is one area |
 
-## The one open obligation
+## The open obligation
 
 `SplitterTreeBridge` is a **premise, not a Lean `axiom`** -- a structure the
-theorem takes as input.  It packages the only non-trivial thing the proof does not
-yet build: the block-cut tree construction and the contracted-tree branch count
-(PLAN §12.1-12.4 / codex Lemma 6 + §12.4).  The injective consumption of the branch
-vertices is already proved; what remains is the graph contraction itself, which is
-absent from mathlib.
+theorem takes as input. It now has a **single** part: the contracted-tree branch
+count.
+
+The block-cut tree (codex Lemma 6) is no longer a premise at all -- it is **fully
+constructed** as the gadget graph `gadgetEmbedding`. Nodes are `Vertex ⊕ Work`;
+each blade vertex's navmesh edges are rerouted through a fresh blade node `inr w`,
+with the residual `inl (blade w)` left as a pendant. Its two facts hold outright:
+node distinctness is `Sum.inl ≠ Sum.inr`, and **faithfulness** (`gFaithful`) is a
+walk projection showing a path avoiding the blade node projects to a navmesh path
+avoiding that blade. The graph is *proved* connected (`gConnected`); its spanning
+tree (`Connected.exists_isTree_le`) and the tree-level 3-splitter property are then
+*derived* (`toConfig`, via `side_ne_of_separated`). This was the piece flagged as
+"can't promise gap-free" -- it is now machine-checked, `propext / Classical.choice /
+Quot.sound` only.
+
+- **`branchCount`** -- the contracted-tree branch count (PLAN §12.4): a Steiner-tree
+  contraction over the minimal fragments and its leaf/branch inequality. The
+  injective consumption of the branch vertices is already proved; what remains is
+  the graph contraction itself, which is absent from mathlib. This is the **last**
+  non-trivial premise.
 
 ## Honest scope
 
-- **`frozen` is currently inert in the proved core.**  Its consequence (distinct
-  blades) is consumed only inside the assumed `SplitterTreeBridge`, so the proved
-  part never spends it.  Its necessity is real but lives in the open obligation.
+- **`frozen` is now load-bearing in the proved core.**  Constructing the gadget made
+  `blade_injective` (its consequence) genuinely consumed: `gProj_ne_blade` needs
+  distinct works to have distinct blade vertices so that a path avoiding one blade
+  node does not silently project through another's blade.  So the final theorem
+  provably depends on `frozen` (previously its necessity sat inside the assumed
+  block-cut-tree premise).
 - **`committedGraph` ignores positions a placement creates** (e.g. standing atop
   the newly placed block): it uses the real placed-world edges but the pre-existing
   vertex set.  New vertices can only *merge* fragments, so this over-counts

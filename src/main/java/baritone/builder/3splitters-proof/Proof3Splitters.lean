@@ -83,13 +83,23 @@ These were *assumed* fields in `TreeSplitterSemantics`; they are now theorems.
 
 This file contains no project-specific Lean axioms.  The section
 `Original-state bridge and final theorem` exposes the remaining graph-reduction
-work as a normal premise, `SplitterTreeBridge`, now reduced to two parts: the
-block-cut tree construction packaging the navmesh as a `FragmentTree.Config`
-(codex Lemma 6 + the §12.2 stub over-count), and the contracted-tree branch
-count `BranchCount` (codex §12.4).  The branch map's **injectivity** -- the
-genuinely hard combinatorial step (Lemma A) -- is now *proved* and consumed
-inside `false_of_branchCount`; only the Steiner-tree contraction and its
-leaf/branch inequality (graph contraction, absent from mathlib) are left open.
+work as a normal premise, `SplitterTreeBridge`, now reduced to a **single** part.
+
+The block-cut tree (codex Lemma 6) is **fully constructed** as the gadget graph
+`gadgetEmbedding`: nodes are `Vertex ⊕ Work`, each blade vertex's navmesh edges are
+rerouted through a fresh blade node `inr w` (leaving the residual `inl (blade w)`
+as a pendant), so its two facts hold outright -- node distinctness is
+`Sum.inl ≠ Sum.inr`, and faithfulness (`gFaithful`) is a walk projection showing a
+path avoiding the blade node projects to a navmesh path avoiding the blade.  The
+graph is a **proved** connected (`gConnected`); its spanning tree
+(`Connected.exists_isTree_le`) and the tree-level 3-splitter configuration are then
+**derived** (`toConfig`, via `TreeBetween.side_ne_of_separated`).
+
+The one remaining premise is the contracted-tree branch count `BranchCount` (codex
+§12.4); the branch map's **injectivity** -- the genuinely hard combinatorial step
+(Lemma A) -- is now *proved* and consumed inside `false_of_branchCount`; only the
+Steiner-tree contraction and its leaf/branch inequality (graph contraction, absent
+from mathlib) are left open.
 -/
 
 namespace ProofCodex
@@ -1701,6 +1711,27 @@ theorem side_eq_of_reach {a r r' : V}
   ext x
   exact ⟨fun hx => hx.trans h, fun hx => hx.trans h.symm⟩
 
+/-- `deleteIncidenceSet` is monotone in the graph: deleting `a`'s incident edges in
+a subgraph stays below doing so in the supergraph. -/
+theorem deleteIncidenceSet_mono {G H : SimpleGraph V} (h : H ≤ G) (a : V) :
+    H.deleteIncidenceSet a ≤ G.deleteIncidenceSet a := by
+  intro u v huv
+  rw [SimpleGraph.deleteIncidenceSet_adj] at huv ⊢
+  exact ⟨h huv.1, huv.2.1, huv.2.2⟩
+
+/-- **Separation transfers down to a spanning subtree.**  If deleting `a`'s
+incidence in the larger graph `G` separates `x` from `y`, then `x` and `y` lie in
+distinct sides of any subgraph `T ≤ G` cut at `a` (e.g. a spanning tree): a
+`T`-walk avoiding `a` is a `G`-walk avoiding `a`, so non-separation in `T` would
+contradict separation in `G`.  This is the lemma that lets the tree configuration
+run on a *spanning tree* of the navmesh for the separation it needs, instead of a
+bespoke block-cut tree. -/
+theorem side_ne_of_separated {G : SimpleGraph V} (hTG : T ≤ G) {a x y : V}
+    (h : ¬ (G.deleteIncidenceSet a).Reachable x y) : Side T a x ≠ Side T a y := by
+  intro heq
+  have hmem : x ∈ Side T a y := by rw [← heq]; exact self_mem_side a x
+  exact h (hmem.mono (deleteIncidenceSet_mono hTG a))
+
 /-- **Nesting on sides (codex Lemma 2).**  If `u` separates `v` from `w`, then
 the side of `u` containing `w` is contained in the side of `v` containing `u`.
 In the markdown: every component of `T - u` other than the one holding `v` lies
@@ -2154,7 +2185,270 @@ end FragmentTree
 /-! ## Original-state bridge and final theorem -/
 
 /--
-The remaining non-local bridge, now substantially smaller than before.
+**The block-cut tree, reduced to its essence.**  Rather than assume a whole
+`FragmentTree.Config` can be built (codex Lemma 6), we isolate the *two* facts the
+block-cut tree actually supplies and derive everything else.
+
+A `NavmeshTreeEmbedding` is a finite connected *bookkeeping* graph on nodes `Node`,
+together with an embedding `embed` of the navmesh vertices (where stances live) and
+a node `bladeNode w` carrying each work's blade, subject to exactly two
+assumptions:
+
+* **node distinctness** (`embed_ne_bladeNode`): a stance node is never a blade node
+  -- the one structural thing the block-cut tree's block-vs-articulation typing
+  buys (it is what makes `stance_ne_blade` hold even for short works, where the
+  stance *position* coincides with the blade position);
+* **faithfulness** (`faithful`): a bookkeeping path avoiding `w`'s blade node
+  projects to a navmesh path avoiding `w`'s blade, so the bookkeeping cut at
+  `bladeNode w` separates at least as much as the conservative blade cut
+  `cutGraph w` (codex Lemma 6's component correspondence, in the one direction the
+  separation argument needs).
+
+From these the tree-ness and the full tree-level 3-splitter configuration are
+*proved* (`toConfig`): the tree is a spanning tree of the bookkeeping graph
+(mathlib's `Connected.exists_isTree_le`), and `threeSplitter` follows from the
+graph-level splitter via `TreeBetween.side_ne_of_separated`. -/
+structure NavmeshTreeEmbedding (S : OriginalState) where
+  Node : Type
+  graph : SimpleGraph Node
+  connected : graph.Connected
+  /-- Where each navmesh vertex sits among the nodes; stances live here. -/
+  embed : S.Vertex → Node
+  /-- The (articulation) node carrying each work's blade. -/
+  bladeNode : S.Work → Node
+  bladeNode_inj : Function.Injective bladeNode
+  /-- A stance node is never a blade node. -/
+  embed_ne_bladeNode : ∀ (v : S.Vertex) (w : S.Work), embed v ≠ bladeNode w
+  /-- A bookkeeping path avoiding `w`'s blade node projects to a navmesh path
+  avoiding `w`'s blade. -/
+  faithful : ∀ (w : S.Work) {x y : S.Vertex},
+    (graph.deleteIncidenceSet (bladeNode w)).Reachable (embed x) (embed y) →
+    (S.cutGraph w).Reachable x y
+
+namespace NavmeshTreeEmbedding
+
+variable {S : OriginalState} (emb : NavmeshTreeEmbedding S)
+
+/-- A fixed spanning tree of the bookkeeping graph (every connected graph has
+one). -/
+noncomputable def spanningTree : SimpleGraph emb.Node :=
+  emb.connected.exists_isTree_le.choose
+
+theorem spanningTree_le : emb.spanningTree ≤ emb.graph :=
+  emb.connected.exists_isTree_le.choose_spec.1
+
+theorem spanningTree_isTree : emb.spanningTree.IsTree :=
+  emb.connected.exists_isTree_le.choose_spec.2
+
+/-- **The block-cut tree residual, discharged.**  Given the node-distinct, faithful
+embedding, every conservative 3-splitter hypothesis yields a genuine tree-level
+`FragmentTree.Config` on a spanning tree of the bookkeeping graph.  Tree-ness and
+the `threeSplitter` separation are *derived*; only `embed_ne_bladeNode` and
+`faithful` are assumed. -/
+noncomputable def toConfig (h : ∀ w : S.Work, S.isThreeSplitter w) :
+    FragmentTree.Config emb.spanningTree where
+  isTree := emb.spanningTree_isTree
+  Work := S.Work
+  blade := emb.bladeNode
+  stance := fun w => emb.embed (S.stanceVertex w)
+  blade_inj := emb.bladeNode_inj
+  stance_ne_blade := fun w => emb.embed_ne_bladeNode (S.stanceVertex w) w
+  threeSplitter := by
+    intro w
+    have key : ∀ a b : S.Work,
+        (S.cutGraph w).connectedComponentMk (S.stanceVertex a)
+          ≠ (S.cutGraph w).connectedComponentMk (S.stanceVertex b) →
+        TreeBetween.Side emb.spanningTree (emb.bladeNode w) (emb.embed (S.stanceVertex a))
+          ≠ TreeBetween.Side emb.spanningTree (emb.bladeNode w) (emb.embed (S.stanceVertex b)) := by
+      intro a b hne
+      apply TreeBetween.side_ne_of_separated emb.spanningTree_le
+      intro hr
+      exact hne (SimpleGraph.ConnectedComponent.eq.mpr (emb.faithful w hr))
+    obtain ⟨C₁, C₂, hCne,
+      ⟨hC₁kept, v₁, _hv₁w, hv₁mem⟩, ⟨hC₂kept, v₂, _hv₂w, hv₂mem⟩⟩ := h w
+    rw [SimpleGraph.ConnectedComponent.mem_supp_iff] at hv₁mem hv₂mem
+    refine ⟨v₁, v₂, emb.embed_ne_bladeNode (S.stanceVertex v₁) w,
+                    emb.embed_ne_bladeNode (S.stanceVertex v₂) w, ?_, ?_, ?_⟩
+    · exact key v₁ w (by rw [hv₁mem]; exact hC₁kept)
+    · exact key v₂ w (by rw [hv₂mem]; exact hC₂kept)
+    · exact key v₁ v₂ (by rw [hv₁mem, hv₂mem]; exact hCne)
+
+end NavmeshTreeEmbedding
+
+/-! ### Constructing the embedding: the gadget graph
+
+We now *build* a `NavmeshTreeEmbedding` outright, discharging even its two premises.
+Nodes are `S.Vertex ⊕ S.Work`: each navmesh vertex is `inl`, and each work gets a
+fresh blade node `inr w` -- so stance and blade nodes are automatically distinct.
+The graph reroutes a blade vertex `S.blade w`'s navmesh edges through its blade node
+`inr w`, leaving `inl (S.blade w)` attached to `inr w` only as a pendant.  Then
+cutting `inr w` reproduces deleting the blade vertex's incidence, which is exactly
+`faithful`. -/
+
+namespace OriginalState
+
+variable (S : OriginalState)
+
+/-- The node a navmesh vertex or work projects to: `inl u ↦ u`, `inr w ↦ blade w`. -/
+def gProj : S.Vertex ⊕ S.Work → S.Vertex := Sum.elim id S.blade
+
+@[simp] theorem gProj_inl (u : S.Vertex) : S.gProj (Sum.inl u) = u := rfl
+@[simp] theorem gProj_inr (w : S.Work) : S.gProj (Sum.inr w) = S.blade w := rfl
+
+/-- A node is *canonical* unless it is the pendant copy `inl (blade w)` of a blade
+vertex (whose role has been moved to the blade node `inr w`). -/
+def gCanonical : S.Vertex ⊕ S.Work → Prop
+  | Sum.inl u => u ∉ Set.range S.blade
+  | Sum.inr _ => True
+
+/-- The pendant edge tying the residual copy `inl (blade w)` to its blade node. -/
+def gPendant (a b : S.Vertex ⊕ S.Work) : Prop :=
+  ∃ w : S.Work, (a = Sum.inl (S.blade w) ∧ b = Sum.inr w) ∨
+                (a = Sum.inr w ∧ b = Sum.inl (S.blade w))
+
+/-- Adjacency of the gadget graph: a rerouted navmesh edge between canonical nodes,
+or a pendant edge. -/
+def gAdj (a b : S.Vertex ⊕ S.Work) : Prop :=
+  (S.gCanonical a ∧ S.gCanonical b ∧ S.graph.Adj (S.gProj a) (S.gProj b)) ∨ S.gPendant a b
+
+theorem gPendant_symm {a b} (h : S.gPendant a b) : S.gPendant b a := by
+  obtain ⟨w, h | h⟩ := h
+  · exact ⟨w, Or.inr ⟨h.2, h.1⟩⟩
+  · exact ⟨w, Or.inl ⟨h.2, h.1⟩⟩
+
+/-- The gadget graph. -/
+def gGraph : SimpleGraph (S.Vertex ⊕ S.Work) where
+  Adj := S.gAdj
+  symm := by
+    constructor
+    rintro a b (⟨ha, hb, hadj⟩ | hp)
+    · exact Or.inl ⟨hb, ha, hadj.symm⟩
+    · exact Or.inr (S.gPendant_symm hp)
+  loopless := by
+    constructor
+    rintro a (⟨_, _, hadj⟩ | ⟨w, h | h⟩)
+    · exact hadj.ne rfl
+    · exact absurd (h.1.symm.trans h.2) (by simp)
+    · exact absurd (h.1.symm.trans h.2) (by simp)
+
+@[simp] theorem gGraph_adj {a b} : (S.gGraph).Adj a b ↔ S.gAdj a b := Iff.rfl
+
+/-- The canonical node representing a navmesh vertex: its blade node if it is a
+blade vertex, else itself. -/
+noncomputable def gRep (s : S.Vertex) : S.Vertex ⊕ S.Work := by
+  classical
+  exact if h : s ∈ Set.range S.blade then Sum.inr h.choose else Sum.inl s
+
+theorem gProj_gRep (s : S.Vertex) : S.gProj (S.gRep s) = s := by
+  unfold gRep; split
+  · rename_i h; exact h.choose_spec
+  · rfl
+
+theorem gCanonical_gRep (s : S.Vertex) : S.gCanonical (S.gRep s) := by
+  unfold gRep; split
+  · trivial
+  · rename_i h; exact h
+
+theorem gRep_adj {s t : S.Vertex} (h : S.graph.Adj s t) :
+    S.gGraph.Adj (S.gRep s) (S.gRep t) :=
+  Or.inl ⟨S.gCanonical_gRep s, S.gCanonical_gRep t, by
+    simp only [S.gProj_gRep]; exact h⟩
+
+/-- The canonical-representative graph hom `S.graph →g gGraph`. -/
+noncomputable def gRepHom : S.graph →g S.gGraph where
+  toFun := S.gRep
+  map_rel' := fun h => S.gRep_adj h
+
+/-- Every node reaches the canonical representative of its projection (it either is
+that representative, or is the pendant copy of a blade vertex). -/
+theorem gReach_rep (a : S.Vertex ⊕ S.Work) :
+    S.gGraph.Reachable a (S.gRep (S.gProj a)) := by
+  rcases a with u | w
+  · simp only [gProj_inl]
+    unfold gRep
+    split
+    · rename_i hu
+      refine SimpleGraph.Adj.reachable ?_
+      rw [gGraph_adj]
+      exact Or.inr ⟨hu.choose, Or.inl ⟨by rw [hu.choose_spec], rfl⟩⟩
+    · exact SimpleGraph.Reachable.refl _
+  · simp only [gProj_inr]
+    unfold gRep
+    split
+    · rename_i hw
+      simp [S.blade_injective hw.choose_spec]
+    · rename_i hw
+      exact absurd ⟨w, rfl⟩ hw
+
+/-- The gadget graph is connected. -/
+theorem gConnected : S.gGraph.Connected := by
+  haveI : Nonempty S.Vertex := S.graph_connected.nonempty
+  rw [SimpleGraph.connected_iff]
+  refine ⟨fun a b => ?_, ⟨Sum.inl (Classical.arbitrary S.Vertex)⟩⟩
+  refine (S.gReach_rep a).trans
+    ((?_ : S.gGraph.Reachable (S.gRep (S.gProj a)) (S.gRep (S.gProj b))).trans
+      (S.gReach_rep b).symm)
+  exact (S.graph_connected.preconnected (S.gProj a) (S.gProj b)).map S.gRepHom
+
+/-- A canonical node distinct from `inr w` projects off `w`'s blade. -/
+theorem gProj_ne_blade {a : S.Vertex ⊕ S.Work} {w : S.Work}
+    (hc : S.gCanonical a) (hne : a ≠ Sum.inr w) : S.gProj a ≠ S.blade w := by
+  cases a with
+  | inl u =>
+    intro he; simp only [gProj_inl] at he
+    exact hc ⟨w, he.symm⟩
+  | inr w' =>
+    intro he; simp only [gProj_inr] at he
+    exact hne (congrArg Sum.inr (S.blade_injective he))
+
+/-- A pendant edge collapses under projection. -/
+theorem gPendant_proj_eq {a b : S.Vertex ⊕ S.Work} (h : S.gPendant a b) :
+    S.gProj a = S.gProj b := by
+  obtain ⟨w, ⟨ha, hb⟩ | ⟨ha, hb⟩⟩ := h <;> subst ha <;> subst hb <;> rfl
+
+/-- **Faithfulness, core form.**  Projecting a `gGraph`-walk that avoids the blade
+node `inr w` yields a `cutGraph w`-reachability between the projected endpoints:
+every step is either a rerouted navmesh edge avoiding `w`'s blade, or a pendant
+step that collapses. -/
+theorem gReachProj (w : S.Work) {a b : S.Vertex ⊕ S.Work}
+    (W : (S.gGraph.deleteIncidenceSet (Sum.inr w)).Walk a b) :
+    (S.cutGraph w).Reachable (S.gProj a) (S.gProj b) := by
+  induction W with
+  | nil => exact SimpleGraph.Reachable.refl _
+  | cons h p ih =>
+    rw [SimpleGraph.deleteIncidenceSet_adj, gGraph_adj] at h
+    obtain ⟨hg, hane, hcne⟩ := h
+    rcases hg with ⟨hca, hcc, hsadj⟩ | hpend
+    · refine SimpleGraph.Reachable.trans (SimpleGraph.Adj.reachable ?_) ih
+      simp only [OriginalState.cutGraph, SimpleGraph.deleteIncidenceSet_adj]
+      exact ⟨hsadj, S.gProj_ne_blade hca hane, S.gProj_ne_blade hcc hcne⟩
+    · rw [S.gPendant_proj_eq hpend]; exact ih
+
+/-- **Faithfulness** of the gadget embedding. -/
+theorem gFaithful (w : S.Work) {x y : S.Vertex}
+    (h : (S.gGraph.deleteIncidenceSet (Sum.inr w)).Reachable (Sum.inl x) (Sum.inl y)) :
+    (S.cutGraph w).Reachable x y := by
+  obtain ⟨W⟩ := h
+  simpa only [gProj_inl] using S.gReachProj w W
+
+/-- **The constructed embedding.**  Navmesh vertices are `inl`, each work's blade
+node is `inr w`; the two `NavmeshTreeEmbedding` premises hold outright: node
+distinctness is `Sum.inl ≠ Sum.inr`, and faithfulness is `gFaithful`. -/
+noncomputable def gadgetEmbedding : NavmeshTreeEmbedding S where
+  Node := S.Vertex ⊕ S.Work
+  graph := S.gGraph
+  connected := S.gConnected
+  embed := Sum.inl
+  bladeNode := Sum.inr
+  bladeNode_inj := Sum.inr_injective
+  embed_ne_bladeNode := fun _ _ => Sum.inl_ne_inr
+  faithful := S.gFaithful
+
+end OriginalState
+
+/--
+The remaining non-local bridge, now reduced to a **single** premise: the
+contracted-tree branch count.
 
 The combinatorial heart of the markdown proof is no longer assumed.  The nesting
 lemma (`TreeBetween.side_nest`, codex Lemma 2), the disjointness of minimal
@@ -2164,12 +2458,11 @@ contradiction (`FragmentTree.Config.short_contradiction`, codex §6 / §12.5
 finish), the choice of an abandoning witness work per minimal fragment, and the
 **injectivity** of `A ↦ b(w_A)` (`FragmentTree.Config.chosenBlade_injective`,
 codex §12.4, resting on the proved Lemma A) are all **proved** on a finite tree.
-What remains a premise is:
+The block-cut tree (codex Lemma 6) is now **fully constructed** as the gadget graph
+`gadgetEmbedding`: its two facts (distinct stance/blade nodes, faithful blade cut)
+are *proved*, the tree is a *proved* spanning tree, and the tree-level 3-splitter
+configuration is *derived* (`toConfig`).  What remains a premise is only:
 
-* `config`: the block-cut tree construction (codex Lemma 6 / proof_claude §12.1):
-  build the normalized blade graph `H`, its block-cut tree, the component/subtree
-  correspondence, and the conservative stub over-count (§12.2), packaged as a
-  `FragmentTree.Config` whenever every work is a conservative 3-splitter; and
 * `branchCount`: the contracted-tree branch count (codex §12.4): the finite set
   of degree-≥3 branch vertices of the Steiner tree `K` spanning the contracted
   minimal fragments, the fact that each `b(w_A)` is realized among them, and the
@@ -2180,21 +2473,20 @@ What remains a premise is:
 It is a structure premise, not a Lean `axiom`, so the kernel axiom report for the
 final theorem still contains no project-specific axiom. -/
 structure SplitterTreeBridge (S : OriginalState) where
-  Node : Type
-  tree : SimpleGraph Node
-  config : (∀ w : S.Work, S.isThreeSplitter w) → FragmentTree.Config tree
   branchCount : ∀ (h : ∀ w : S.Work, S.isThreeSplitter w),
-    FragmentTree.Config.BranchCount (config h)
+    FragmentTree.Config.BranchCount (S.gadgetEmbedding.toConfig h)
 
 /--
 Final theorem at the original-state level: under the bridge, not every available
-work is a (conservative) 3-splitter.  The proof discharges the injective branch
-map from the proved Lemma A and contradicts the count via the proved
+work is a (conservative) 3-splitter.  The proof builds the tree-level configuration
+from the *constructed* gadget embedding (`gadgetEmbedding.toConfig`, every part of
+the block-cut tree now proved) and contradicts the count via the proved
 `branch_count_obstruction`, through `FragmentTree.Config.false_of_branchCount`. -/
 theorem not_all_threeSplitters (S : OriginalState) (bridge : SplitterTreeBridge S) :
     ¬ ∀ w : S.Work, S.isThreeSplitter w := by
   intro allThree
-  exact (bridge.config allThree).false_of_branchCount (bridge.branchCount allThree)
+  exact (S.gadgetEmbedding.toConfig allThree).false_of_branchCount
+    (bridge.branchCount allThree)
 
 /--
 The same conclusion phrased against the **real** post-commit navmesh: under the
