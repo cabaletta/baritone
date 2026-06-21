@@ -73,7 +73,16 @@ leaf/branch inequality.  The former `SplitterTreeBridge` premise is gone.
 `namespace LivenessHint` proves the **inductive step** for PLAN §9.6's deadness
 hints.  The scheme's invariant is *every deadness subscriber is currently a
 3-splitter*; the step is: when a placement downgrades a subscriber, the probe wakes
-it.  The placement commits a work that is **not itself a 3-splitter**, and has two
+it.
+
+> **Finish line.**  The north star -- *a placement that is not itself a 3-splitter, if it
+> downgrades a 3-splitter, is guaranteed to ping it before any surviving 3-splitter* -- is
+> closed by `downgrade_woken`, whose only inputs are "the dead region has a real
+> representative vertex" (`o ≠ blade e`) and the region-level deadness `hdead`.  No
+> geometric/co-location residual remains for *correctness*.  The remaining spatial input
+> (an above-block route) is needed **only** for the separate *ping-count optimization*
+> (one ping instead of ≤4 when D≠S), not for the guarantee itself.  All clean axioms
+> `[propext, Classical.choice, Quot.sound]`.  The placement commits a work that is **not itself a 3-splitter**, and has two
 modelled effects: `committed` leaves `pending`, **and its blade `cut` severs the
 navmesh.**  `LiveBefore` is pre-placement liveness; `LiveAfterIn o` is liveness
 within the probe's after-component `Side T cut o` -- a work stranded beyond `cut`
@@ -181,9 +190,27 @@ pings.  The substance is `downgrade_mechanism`, the grounded `before_not_after_c
 whatever work `v`'s loss downgrades a gate, the cause is exhaustively *consumption*
 (`v = e`) or *severing* (`v ≠ e`, reachable before by connectivity -- `graph` is
 `Connected` -- but not after the blade cut).  `severed_fires_probe` then feeds the
-severing branch verbatim into `cutProbe_covers`, and the capstone `mechanism_fires_probe`
+severing branch verbatim into `cutProbe_covers`, and `mechanism_fires_probe`
 packages it: every downgrade cause is either the consumed `e` (→ stance probe) or a fired
 cut probe in the stranded fragment (→ cut probe) -- no third possibility.
+
+`downgrade_woken` is the **monolithic capstone** -- both mechanisms fused into one
+statement, **with no geometric residual**.  Its only inputs are `o ≠ blade e` (the dead
+region has a real representative vertex) and a region-level `hdead`.  The proof turns on a
+*single* case split -- does the dead region still reach the stance (in `cutGraph e`)?
+  - **yes** → fire the *stance* probe (`stanceVertex e` is a `probeOrigin`, and `hdead`
+    transfers to it for free since it sits in the region);
+  - **no** → the region is stranded, so by graph connectivity the stance reached `o`
+    *before* the cut, and `cutProbe_covers` fires a surviving blade-neighbour *inside* the
+    stranded region.
+
+Either way it yields a genuinely *fired* origin `o'` with
+`∀ w', ThreeSplitterAfter o' w' → Between o' (gate) w'` (the `∀ w'` *inside* the `∃ o'`,
+evaluated at the produced origin).  Crucially **neither branch is vacuous** and there is
+no `hconsume`/co-location hypothesis: firing the cut probe into a stranded region needs no
+co-location at all, which is exactly what dissolves the residual an earlier draft carried.
+This split (which probe to fire) is the coverage-relevant complement of
+`downgrade_mechanism`'s split (why the region died: consumed `e` vs. stranded `≠ e`).
 
 **Spec note (no stub vertex needed).**  The probe fires from the *pre-placement
 stance* (the player position the block was placed from) on the *pre-placement*
@@ -201,11 +228,19 @@ and the placement's blade give the same `hdead`, hence wake the same gates.  So 
 planner needs only **one** ping per dead region.  `cutPing_redundant` then makes the
 D≠S simplification precise: *if* the cut-ping origin lies in the same dead region as
 the stance (the §9.5 keep-upper co-location), the stance ping already wakes its gate,
-so the ≤4 cut-pings add nothing -- one stance ping suffices.  The single residual
-**input** is that co-location (`hcoW`/`hcoE`): the navmesh-geometry fact that a
-non-3-splitter cut, with the blade at/below the stance (P-1) cutting only ascend edges
-(L1, `place_headroom_cuts_ascend_only`), leaves the stance and the surviving
-neighbours in the one dead region it creates.
+so the ≤4 cut-pings add nothing -- one stance ping suffices.
+
+`cutPing_redundant_of_upper` then **discharges both co-location inputs** (`hcoW`/`hcoE`)
+to blade-*free* keep-upper geometry.  The `UpperReachable` relation -- "`o` reaches the
+stance by a navmesh route staying strictly above the block" -- never mentions the cut; and
+since each blade sits at/below its block (`blade_y_le_block`), an upper route survives the
+cut (`cutGraph_reachable_of_upper`, from `upper_reachable_survives_cut`).  Because
+`upper_reachable_survives_cut` is uniform in the work, the *same* relation discharges
+`hcoE` (above `block e`) and `hcoW` (above `block w`).  So the navmesh cut is eliminated
+from the hypotheses entirely: the only residual inputs are two above-block routes -- a
+purely spatial "the player and the surviving region sit above the placed blocks, connected
+above them," which is exactly what P-1 + L1 keep-upper (`place_headroom_cuts_ascend_only`,
+the cut touches only ascend edges below the stance) is there to guarantee.
 
 *§9.5 discharge, the keep-upper navmesh layer:*
 - `blade_y_le_block` / `blade_y_le_stance` (height): the blade sits at/below the placed
@@ -215,16 +250,19 @@ neighbours in the one dead region it creates.
   edge between two vertices *strictly above* `block e` -- the blade is never an
   above-block vertex, so deleting its incidence leaves such edges intact.
 - `upper_reachable_survives_cut` (reachability keep-upper): a navmesh path that stays
-  strictly above the block survives the cut.  This **discharges the `hcoE` direction**
-  (co-location avoiding the *placement's* blade): the stance, being above the block
-  (P-1), still reaches -- through the cut -- anything it reached via an above-block
-  path.
+  strictly above the block survives the cut.  Since it is **uniform in the work**, it
+  discharges *both* co-location directions -- `hcoE` (above `block e`, the placement's
+  blade) *and* `hcoW` (above `block w`, the gate's blade).
+- `UpperReachable` / `cutGraph_reachable_of_upper` (the abstraction): "reaches by a route
+  staying above the block," with the lemma that such a route survives the cut.
+  `cutPing_redundant_of_upper` feeds both directions through it, so `cutPing_redundant`'s
+  blade-mentioning `hcoW`/`hcoE` are gone.
 
-What remains for the full co-location: (i) that the relevant path (stance to the
-cut-ping origin / dead region) is indeed above-block -- a connectivity-geometry fact
-about where the dead region sits; and (ii) `hcoW`, co-location avoiding the *gate's*
-blade, which is the gate-side argument rather than block-height.  Clean axioms
-throughout.
+What remains is now a *single* kind of residual, the same for both directions: that the
+relevant route (cut-ping origin → stance) actually stays above the placed block -- a
+purely spatial connectivity fact about where the dead region sits relative to the blocks.
+The earlier asymmetry (gate-side `hcoW` vs. block-height `hcoE`) is resolved: both are the
+one above-block-route condition.  Clean axioms throughout.
 
 ## Honest scope
 

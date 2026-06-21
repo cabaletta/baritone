@@ -17,3 +17,8 @@ open ProofCodex
 #print axioms ProofCodex.OriginalState.downgrade_mechanism
 #print axioms ProofCodex.OriginalState.severed_fires_probe
 #print axioms ProofCodex.OriginalState.mechanism_fires_probe
+#print axioms ProofCodex.OriginalState.downgrade_woken
+
+-- §9.5 keep-upper discharge of the D≠S one-ping co-location.
+#print axioms ProofCodex.OriginalState.cutGraph_reachable_of_upper
+#print axioms ProofCodex.OriginalState.cutPing_redundant_of_upper

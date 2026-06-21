@@ -1519,6 +1519,22 @@ theorem upper_reachable_survives_cut (S : OriginalState) (e : S.Work) {u v : S.V
       fun x hx => hW x (by rw [SimpleGraph.Walk.support_cons]; exact List.mem_cons_of_mem _ hx)
     exact (S.upper_edge_survives_cut e ha hb hadj).reachable.trans (ih hsub)
 
+/-- **Above-block reachability.**  `u` reaches `v` by a navmesh path that stays strictly
+above `block e` throughout.  This is the blade-*free* form of the §9.5 keep-upper
+co-location: it never mentions the cut, only the geometry "the connecting route is higher
+than the placed block." -/
+def UpperReachable (S : OriginalState) (e : S.Work) (u v : S.Vertex) : Prop :=
+  ∃ W : S.graph.Walk u v, ∀ x ∈ W.support, (S.block e).y < (S.pos x).y
+
+/-- Above-block reachability survives the cut: an `UpperReachable` route is, in
+particular, a `cutGraph e`-reachability (`upper_reachable_survives_cut`).  This is the
+bridge that lets the keep-upper geometry discharge a blade-mentioning co-location
+hypothesis. -/
+theorem cutGraph_reachable_of_upper (S : OriginalState) {e : S.Work} {u v : S.Vertex}
+    (h : S.UpperReachable e u v) : (S.cutGraph e).Reachable u v := by
+  obtain ⟨W, hW⟩ := h
+  exact S.upper_reachable_survives_cut e W hW
+
 /-- Connected components after the conservative blade cut. -/
 abbrev CutComponent (S : OriginalState) (w : S.Work) :=
   (S.cutGraph w).ConnectedComponent
@@ -3617,6 +3633,28 @@ theorem cutPing_redundant {e w w' : S.Work} {o : S.Vertex}
       (Sum.inl (S.stanceVertex e)) (Sum.inr w) (Sum.inr w') :=
   S.wake_downgraded_grounded (S.hdead_region_indep hcoW hcoE hdead) hw'
 
+/-- **D≠S one-ping, with the co-location discharged to keep-upper geometry.**  Both
+graph-cut co-location hypotheses of `cutPing_redundant` are now replaced by *blade-free*
+above-block reachability (`UpperReachable`): the cut-ping origin `o` reaches the stance by
+a route staying above `block w` (`hupW`) and above `block e` (`hupE`).  Since each blade
+sits at/below its block (`blade_y_le_block`), such an upper route survives both cuts
+(`cutGraph_reachable_of_upper`), supplying `hcoW`/`hcoE`.  So the stance ping subsumes the
+cut-ping whenever the keep-upper geometry holds, and the only inputs left are the two
+above-block routes -- a purely spatial "player and surviving region sit above the placed
+blocks, connected above them" statement, with the navmesh cut fully eliminated from the
+hypotheses. -/
+theorem cutPing_redundant_of_upper {e w w' : S.Work} {o : S.Vertex}
+    (hupW : S.UpperReachable w o (S.stanceVertex e))
+    (hupE : S.UpperReachable e o (S.stanceVertex e))
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o))
+    (hw' : (S.probeScenario e).ThreeSplitterAfter (Sum.inl (S.stanceVertex e)) w') :
+    TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+      (Sum.inl (S.stanceVertex e)) (Sum.inr w) (Sum.inr w') :=
+  S.cutPing_redundant (S.cutGraph_reachable_of_upper hupW)
+    (S.cutGraph_reachable_of_upper hupE) hdead hw'
+
 /-! ### The placement mechanism dichotomy -- exhaustive cases
 
 Every committed placement `e` (never a 3-splitter, by this file's main guarantee) affects
@@ -3724,6 +3762,44 @@ theorem mechanism_fires_probe {e w : S.Work} {o : S.Vertex} {v : S.Work}
   rcases S.downgrade_mechanism hbefore hgone with h | hsev
   · exact Or.inl h
   · exact Or.inr (S.severed_fires_probe ho hsev)
+
+/-- **The monolithic capstone -- every downgrade is woken, no geometric residual.**  The
+downgraded gate `w` gates a region that went work-free after committing `e` (`hdead`,
+region-level over everything the cut leaves reachable from a representative `o ≠ blade e`).
+*One* case split -- does that dead region still reach the stance? -- fires the right probe
+with no further hypothesis:
+
+* **reaches the stance** (`cutGraph e`-reachable): the work-disappearing picture -- fire
+  the *stance* probe (`stanceVertex e` is a `probeOrigin`, and `hdead` transfers to it for
+  free, as it lies in the region);
+* **severed from the stance**: the cut stranded the region -- by graph connectivity the
+  stance reached `o` *before*, so `cutProbe_covers` fires a surviving blade-neighbour
+  *inside* the stranded region.
+
+Either way a genuinely **fired** probe origin `o'` (reachable from `o`) wakes the gate
+**before every** surviving 3-splitter `w'` -- the `∀ w'` sits inside the `∃ o'`, evaluated
+at the produced origin.  This is the full §9.6 inductive step: the *only* inputs are
+`o ≠ blade e` (the region has a real representative) and the region-level deadness.  The
+earlier `hconsume`/co-location residual is gone -- firing the cut probe (not the stance
+probe) into a stranded region needs no co-location at all -- so neither branch is vacuous.
+The cause classification (`downgrade_mechanism`: consumed `e` vs. stranded `≠ e`) is the
+complementary *why*; this is the coverage-relevant *which probe*. -/
+theorem downgrade_woken {e w : S.Work} {o : S.Vertex} (ho : o ≠ S.blade e)
+    (hdead : ∀ o' : S.Vertex, (S.cutGraph e).Reachable o o' →
+      ∀ u : S.Work, u ≠ e →
+        ¬ ((S.cutGraph w).Reachable (S.stanceVertex u) o' ∧
+           (S.cutGraph e).Reachable (S.stanceVertex u) o')) :
+    ∃ o' : S.Vertex, S.probeOrigins e o' ∧ (S.cutGraph e).Reachable o o' ∧
+      ∀ w' : S.Work, (S.probeScenario e).ThreeSplitterAfter (Sum.inl o') w' →
+        TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+          (Sum.inl o') (Sum.inr w) (Sum.inr w') := by
+  by_cases hreach : (S.cutGraph e).Reachable o (S.stanceVertex e)
+  · exact ⟨S.stanceVertex e, Or.inl rfl, hreach,
+      fun w' hw' => S.wake_downgraded_grounded (hdead _ hreach) hw'⟩
+  · obtain ⟨o', hporig, hreach'⟩ :=
+      S.cutProbe_covers ho (S.graph_connected.preconnected o (S.stanceVertex e)) hreach
+    exact ⟨o', hporig, hreach',
+      fun w' hw' => S.wake_downgraded_grounded (hdead _ hreach') hw'⟩
 
 end OriginalState
 
