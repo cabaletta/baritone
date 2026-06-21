@@ -21,6 +21,20 @@ Minecraft-style model:
 * four cardinal horizontal directions give degree at most four when every
   outgoing edge occupies one such direction.
 
+The section `Movement graph grounded in air/solid` then *grounds* the navmesh
+adjacency itself in the air/solid predicate: `World.moveGraph` is the symmetric
+closure of the primitive move relation `World.Step` (flat to a cardinal neighbor;
+ascend to `up (horiz p d)` when the headroom `up (up p)` is air; both endpoints
+valid).  From this single relation it *derives* the horizontal-slot structure
+(`moveGraph_adj_slot` = `edge_slot`, `moveGraph_slot_unique` = `edge_slot_unique`,
+hence degree at most four), shows the air-footprint of an edge is exactly its
+`AirReadByEndpoint` cells (`step_air_footprint`), and proves which edges a
+placement cuts -- in particular that committing a block at the headroom cell
+`D.up.up` cuts `D`'s ascend edges but leaves `D` valid with its flat and descend
+edges intact (`place_headroom_cuts_ascend_only`).  `OriginalState` now carries a
+`grounded` field tying its `graph` to `moveGraph`, so `edge_slot`/`edge_slot_unique`
+are theorems rather than assumptions.
+
 ## Proven graph/counting facts
 
 The section `Tree counting` proves the finite tree branch-count inequality from
@@ -36,15 +50,23 @@ formalize the heart of `proof_codex.md` §4-§6 (equally `proof_claude.md`
 §12.3-§12.5) directly on a finite tree:
 
 * `TreeBetween`: a `Between`/`Side` calculus for the unique tree path, the
-  cut/path reachability bridge, and the **nesting lemma** `side_nest`
-  (codex Lemma 2 / proof_claude L2);
+  cut/path reachability bridge, the **nesting lemma** `side_nest`
+  (codex Lemma 2 / proof_claude L2), and the path-convexity of a side
+  (`side_convex`, `side_subset_of_notMem`);
 * `FragmentTree.Config.minimal_disjoint`: **minimal abandoned fragments are
   disjoint** (codex Lemma 7 / proof_claude Lemma A -- the flagged non-laminar
   subtlety), proved from nesting and minimality;
-* `FragmentTree.Config.short_contradiction`: the **§12.5 finish**, a short work
-  in a minimal fragment strands a strictly smaller fragment;
-* `FragmentTree.Config.false_of_lemma8`: the tree-level theorem, contradicting
-  the residual Lemma 8 with the finish.
+* `FragmentTree.Config.short_contradiction`: the **§12.5 finish** (strong form),
+  no minimal fragment contains any work's blade;
+* the **codex §12.4 branch data**: a chosen abandoning witness work per minimal
+  fragment (`chosenWork`), with the **injective** branch map `A ↦ b(w_A)`
+  (`chosenBlade_injective`, resting on the proved Lemma A), each `b(w_A)` lying
+  outside every minimal fragment (`chosenBlade_notMem`), and -- on a finite
+  vertex set -- `b(w_A)` **separating `A` from two distinct other minimal
+  fragments** (`chosenBlade_separates`, the degree-≥3 evidence);
+* `FragmentTree.Config.false_of_branchCount`: the tree-level theorem, deriving the
+  contradiction from the residual contracted-tree count via the *proved* injective
+  branch map and the *proved* `branch_count_obstruction`.
 
 These were *assumed* fields in `TreeSplitterSemantics`; they are now theorems.
 
@@ -54,9 +76,11 @@ This file contains no project-specific Lean axioms.  The section
 `Original-state bridge and final theorem` exposes the remaining graph-reduction
 work as a normal premise, `SplitterTreeBridge`, now reduced to two parts: the
 block-cut tree construction packaging the navmesh as a `FragmentTree.Config`
-(codex Lemma 6 + the §12.2 stub over-count), and codex Lemma 8 (`lemma8`, the
-branch-vertex count) -- stated so it may *consume* the proved disjointness, so
-only the branch-count surgery itself is left open.
+(codex Lemma 6 + the §12.2 stub over-count), and the contracted-tree branch
+count `BranchCount` (codex §12.4).  The branch map's **injectivity** -- the
+genuinely hard combinatorial step (Lemma A) -- is now *proved* and consumed
+inside `false_of_branchCount`; only the Steiner-tree contraction and its
+leaf/branch inequality (graph contraction, absent from mathlib) are left open.
 -/
 
 namespace ProofCodex
@@ -456,6 +480,274 @@ theorem degree_le_four_of_unique_cardinal_slots
   rw [SimpleGraph.card_neighborSet_eq_degree] at hcard
   simpa using hcard
 
+/-! ## Movement graph grounded in air/solid
+
+The previous sections take the navmesh `graph`, its `edge_slot`/`edge_slot_unique`
+structure, and the air-footprint predicate `AirReadByEndpoint` as *inputs*.  This
+section grounds all of them in the primitive air/solid world predicate:
+
+* a position `p` is a player position exactly when `World.Valid p` holds
+  (`p.down` solid, `p` and `p.up` air);
+* `p` connects to its flat cardinal neighbor whenever both are player positions;
+* `p` connects to the one-up neighbor `up (horiz p d)` (and, reversed, the
+  one-down neighbor) when, in addition, the jump-headroom cell `up (up p)` of the
+  lower position is air.
+
+From this single relation we *derive* the horizontal-slot structure (hence degree
+at most four), and we characterize exactly which cells an edge reads as air --
+hence which edges a placement can cut.  The last point is the geometric heart of
+the argument: placing a block at the headroom cell `D.up.up` cuts `D`'s ascend
+edges while leaving `D` a valid position with its flat/descend edges intact. -/
+
+/-- The opposite cardinal direction. -/
+def Pos.Dir.opp : Pos.Dir → Pos.Dir
+  | .north => .south
+  | .south => .north
+  | .east => .west
+  | .west => .east
+
+/-- Horizontal moves preserve the vertical coordinate. -/
+@[simp] theorem Pos.horiz_y (p : Pos) (d : Pos.Dir) : (Pos.horiz p d).y = p.y := by
+  cases d <;> rfl
+
+/-- Positions with different heights are different. -/
+theorem Pos.ne_of_y_ne {p q : Pos} (h : p.y ≠ q.y) : p ≠ q :=
+  fun he => h (congrArg Pos.y he)
+
+/-- A horizontal slot is symmetric under reversing the direction. -/
+theorem Pos.horizontalSlot_symm {p q : Pos} {d : Pos.Dir} (h : HorizontalSlot p q d) :
+    HorizontalSlot q p d.opp := by
+  simp only [HorizontalSlot] at h ⊢
+  obtain ⟨hx, hz⟩ := h
+  cases d <;> simp_all [Pos.Dir.opp, Pos.horiz]
+
+namespace World
+
+/-- A *directed* primitive move from `p`: either a flat step to the cardinal
+neighbor `horiz p d`, or a one-block ascend to `up (horiz p d)` (which
+additionally needs the jump-headroom cell `up (up p)` to be air).  Both endpoints
+must be player positions. -/
+def Step (w : World) (p q : Pos) : Prop :=
+  w.Valid p ∧ w.Valid q ∧ ∃ d : Pos.Dir,
+    q = Pos.horiz p d ∨ (q = Pos.up (Pos.horiz p d) ∧ w.Air (Pos.up (Pos.up p)))
+
+/-- The navmesh as the symmetric closure of `Step`: flat moves both ways, and an
+ascend paired with its reverse descend. -/
+def moveGraph (w : World) : SimpleGraph Pos := SimpleGraph.fromRel w.Step
+
+/-- Every directed move occupies one horizontal cardinal slot. -/
+theorem step_slot {w : World} {p q : Pos} (h : w.Step p q) :
+    ∃ d : Pos.Dir, HorizontalSlot p q d := by
+  obtain ⟨_, _, d, hd⟩ := h
+  refine ⟨d, ?_⟩
+  rcases hd with hflat | ⟨hasc, _⟩
+  · rw [hflat]; exact ⟨rfl, rfl⟩
+  · rw [hasc]; exact ⟨rfl, rfl⟩
+
+/-- **`edge_slot`, derived.**  Every edge of the movement graph occupies one
+horizontal cardinal slot. -/
+theorem moveGraph_adj_slot {w : World} {p q : Pos} (h : (w.moveGraph).Adj p q) :
+    ∃ d : Pos.Dir, HorizontalSlot p q d := by
+  have h' := (SimpleGraph.fromRel_adj w.Step p q).mp h
+  rcases h'.2 with hpq | hqp
+  · exact step_slot hpq
+  · obtain ⟨d, hd⟩ := step_slot hqp
+    exact ⟨d.opp, Pos.horizontalSlot_symm hd⟩
+
+/-- Both endpoints of an edge are player positions. -/
+theorem moveGraph_adj_valid {w : World} {p q : Pos} (h : (w.moveGraph).Adj p q) :
+    w.Valid p ∧ w.Valid q := by
+  have h' := (SimpleGraph.fromRel_adj w.Step p q).mp h
+  rcases h'.2 with hpq | hqp
+  · exact ⟨hpq.1, hpq.2.1⟩
+  · exact ⟨hqp.2.1, hqp.1⟩
+
+/-- A directed move changes `y` by zero (flat) or one (ascend). -/
+theorem step_dy {w : World} {p q : Pos} (h : w.Step p q) :
+    q.y = p.y ∨ q.y = p.y + 1 := by
+  obtain ⟨_, _, d, hd⟩ := h
+  rcases hd with hflat | ⟨hasc, _⟩
+  · left; rw [hflat]; simp
+  · right; rw [hasc]; simp
+
+/-- An edge changes `y` by at most one in either direction. -/
+theorem moveGraph_adj_dy {w : World} {p q : Pos} (h : (w.moveGraph).Adj p q) :
+    q.y = p.y ∨ q.y = p.y + 1 ∨ q.y = p.y - 1 := by
+  have h' := (SimpleGraph.fromRel_adj w.Step p q).mp h
+  rcases h'.2 with hpq | hqp
+  · rcases step_dy hpq with hy | hy
+    · exact Or.inl hy
+    · exact Or.inr (Or.inl hy)
+  · rcases step_dy hqp with hy | hy
+    · exact Or.inl hy.symm
+    · right; right; omega
+
+/-- An edge's far endpoint, pinned to a horizontal slot, is exactly one of the
+three movement heights of that slot (descend/flat/ascend). -/
+theorem moveGraph_adj_target {w : World} {p q : Pos} {d : Pos.Dir}
+    (hadj : (w.moveGraph).Adj p q) (hs : HorizontalSlot p q d) :
+    ∃ hgt : SlotHeight, q = SlotHeight.target p d hgt := by
+  obtain ⟨hx, hz⟩ := hs
+  have hy := moveGraph_adj_dy hadj
+  rcases hy with hy | hy | hy
+  · refine ⟨SlotHeight.flat, Pos.ext ?_ ?_ ?_⟩ <;> simp [SlotHeight.target] <;> omega
+  · refine ⟨SlotHeight.up, Pos.ext ?_ ?_ ?_⟩ <;> simp [SlotHeight.target] <;> omega
+  · refine ⟨SlotHeight.down, Pos.ext ?_ ?_ ?_⟩ <;> simp [SlotHeight.target] <;> omega
+
+/-- **`edge_slot_unique`, derived.**  At a fixed vertex `p`, a horizontal cardinal
+slot carries at most one edge: two neighbors in the same slot coincide.  The
+engine is the proved `valid_target_unique` -- only one of the three movement
+heights of a slot can be a valid player position. -/
+theorem moveGraph_slot_unique {w : World} {p q₁ q₂ : Pos} {d : Pos.Dir}
+    (h₁ : (w.moveGraph).Adj p q₁) (h₂ : (w.moveGraph).Adj p q₂)
+    (hs₁ : HorizontalSlot p q₁ d) (hs₂ : HorizontalSlot p q₂ d) : q₁ = q₂ := by
+  obtain ⟨g₁, hq₁⟩ := moveGraph_adj_target h₁ hs₁
+  obtain ⟨g₂, hq₂⟩ := moveGraph_adj_target h₂ hs₂
+  have hv₁ : w.Valid (SlotHeight.target p d g₁) := by
+    rw [← hq₁]; exact (moveGraph_adj_valid h₁).2
+  have hv₂ : w.Valid (SlotHeight.target p d g₂) := by
+    rw [← hq₂]; exact (moveGraph_adj_valid h₂).2
+  have hg : g₁ = g₂ := SlotHeight.valid_target_unique hv₁ hv₂
+  rw [hq₁, hq₂, hg]
+
+/-- **Degree at most four, derived.**  The map sending each neighbor of `p` to its
+cardinal slot is injective, so `p` has at most four neighbors (one per cardinal
+direction).  This is the concrete-graph form of
+`degree_le_four_of_unique_cardinal_slots`. -/
+theorem moveGraph_neighbor_slot_injective {w : World} (p : Pos) :
+    Function.Injective fun q : (w.moveGraph).neighborSet p =>
+      Classical.choose (moveGraph_adj_slot q.2) := by
+  intro a b hab
+  apply Subtype.ext
+  have ha := Classical.choose_spec (moveGraph_adj_slot a.2)
+  have hb := Classical.choose_spec (moveGraph_adj_slot b.2)
+  change Classical.choose (moveGraph_adj_slot a.2)
+    = Classical.choose (moveGraph_adj_slot b.2) at hab
+  rw [← hab] at hb
+  exact moveGraph_slot_unique a.2 b.2 ha hb
+
+/-! ### Which edges does a placement cut?
+
+Committing a placement makes a cell solid (was air).  An edge `p ~ q` can only be
+destroyed if its construction *read* that cell as air.  We make this precise and
+then isolate the phenomenon that originally caused trouble: placing the
+jump-headroom cell `D.up.up` cuts `D`'s ascend edges while leaving `D` a valid
+position with all its flat and descend edges intact -- it cuts *some but not all*
+of `D`'s edges. -/
+
+/-- Placing a block at `C`: the cell `C` becomes solid, all others unchanged. -/
+def place (w : World) (C : Pos) : World := ⟨fun p => p = C ∨ w.solid p⟩
+
+@[simp] theorem place_solid (w : World) (C p : Pos) :
+    (w.place C).solid p ↔ p = C ∨ w.solid p := Iff.rfl
+
+/-- Cells other than the placed one keep their air status. -/
+theorem air_place_of_air {w : World} {C X : Pos} (h : w.Air X) (hne : X ≠ C) :
+    (w.place C).Air X := by
+  simp only [World.Air, place_solid, not_or]
+  exact ⟨hne, h⟩
+
+/-- The placed cell is no longer air. -/
+theorem not_air_place_self (w : World) (C : Pos) : ¬ (w.place C).Air C := by
+  simp [World.Air]
+
+/-- A player position away from the placed cell (and whose head is away from it)
+stays a player position: placing only adds solidity, and the two air cells are
+untouched. -/
+theorem valid_place_of_valid {w : World} {C p : Pos} (h : w.Valid p)
+    (hp : p ≠ C) (hpu : Pos.up p ≠ C) : (w.place C).Valid p := by
+  obtain ⟨hair, hairu, hsolid⟩ := h
+  exact ⟨air_place_of_air hair hp, air_place_of_air hairu hpu, Or.inr hsolid⟩
+
+/-- **A flat move reads air only at its two position cells**, never at the ascend
+headroom; so it survives any placement off those four cells. -/
+theorem flatStep_place {w : World} {D C : Pos} {d : Pos.Dir}
+    (h : w.Step D (Pos.horiz D d))
+    (h1 : D ≠ C) (h2 : Pos.up D ≠ C)
+    (h3 : Pos.horiz D d ≠ C) (h4 : Pos.up (Pos.horiz D d) ≠ C) :
+    (w.place C).Step D (Pos.horiz D d) := by
+  obtain ⟨hvD, hvq, _⟩ := h
+  exact ⟨valid_place_of_valid hvD h1 h2, valid_place_of_valid hvq h3 h4, d, Or.inl rfl⟩
+
+/-- General edge-preservation: a move survives a placement outside the air cells
+its endpoints read -- `{p, p.up, p.up.up}` at the source, `{q, q.up}` at the
+target.  These are exactly the `AirReadByEndpoint` cells. -/
+theorem step_place {w : World} {p q C : Pos} (h : w.Step p q)
+    (h1 : p ≠ C) (h2 : Pos.up p ≠ C) (h3 : Pos.up (Pos.up p) ≠ C)
+    (h4 : q ≠ C) (h5 : Pos.up q ≠ C) :
+    (w.place C).Step p q := by
+  obtain ⟨hvp, hvq, d, hd⟩ := h
+  refine ⟨valid_place_of_valid hvp h1 h2, valid_place_of_valid hvq h4 h5, d, ?_⟩
+  rcases hd with hflat | ⟨hasc, hair⟩
+  · exact Or.inl hflat
+  · exact Or.inr ⟨hasc, air_place_of_air hair h3⟩
+
+/-- **`AirReadByEndpoint`, grounded.**  If placing a block at `C` cuts the edge
+`p ~ q`, then `C` is one of the air cells read at an endpoint -- precisely,
+`AirReadByEndpoint C p` or `AirReadByEndpoint C q`.  So the local over-approxima-
+tion used earlier is exactly the concrete air-footprint of a move. -/
+theorem step_air_footprint {w : World} {p q C : Pos} (h : w.Step p q)
+    (hcut : ¬ (w.place C).Step p q) : AirReadByEndpoint C p ∨ AirReadByEndpoint C q := by
+  by_contra hcon
+  simp only [AirReadByEndpoint, not_or] at hcon
+  obtain ⟨⟨hp, hpu, hpuu⟩, ⟨hq, hqu, _⟩⟩ := hcon
+  exact hcut (step_place h (Ne.symm hp) (Ne.symm hpu) (Ne.symm hpuu)
+    (Ne.symm hq) (Ne.symm hqu))
+
+/-- **Placing the headroom cuts ascend moves.**  After placing a block at the
+jump-headroom cell `D.up.up`, no ascend move out of `D` remains: every ascend to
+`up (horiz D d)` needs `D.up.up` to be air, which the placement destroyed. -/
+theorem ascend_cut {w : World} (D : Pos) (d : Pos.Dir) :
+    ¬ (w.place (Pos.up (Pos.up D))).Step D (Pos.up (Pos.horiz D d)) := by
+  rintro ⟨_, _, d', hd'⟩
+  rcases hd' with hflat | ⟨_, hair⟩
+  · apply_fun Pos.y at hflat
+    simp only [Pos.up_y, Pos.horiz_y] at hflat
+    omega
+  · exact not_air_place_self w (Pos.up (Pos.up D)) hair
+
+/-- **Placing `D.up.up` cuts some but not all of `D`'s edges.**  This is the
+geometric subtlety the proof must respect: committing a block at the headroom cell
+`D.up.up`
+
+* keeps `D` a valid player position;
+* preserves every flat move out of `D`;
+* preserves every descend move out of `D` (the lower neighbor still ascends to
+  `D`); yet
+* destroys every ascend move out of `D`.
+
+The flat and descend moves survive because their air-footprints avoid `D.up.up`,
+while every ascend move reads exactly `D.up.up` as its jump headroom. -/
+theorem place_headroom_cuts_ascend_only {w : World} (D : Pos) :
+    (w.Valid D → (w.place (Pos.up (Pos.up D))).Valid D) ∧
+    (∀ d, w.Step D (Pos.horiz D d) →
+      (w.place (Pos.up (Pos.up D))).Step D (Pos.horiz D d)) ∧
+    (∀ d, w.Step (Pos.down (Pos.horiz D d)) D →
+      (w.place (Pos.up (Pos.up D))).Step (Pos.down (Pos.horiz D d)) D) ∧
+    (∀ d, ¬ (w.place (Pos.up (Pos.up D))).Step D (Pos.up (Pos.horiz D d))) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro hD
+    exact valid_place_of_valid hD
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+  · intro d h
+    exact flatStep_place h
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y, Pos.horiz_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y, Pos.horiz_y]; omega))
+  · intro d h
+    exact step_place h
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y, Pos.down_y, Pos.horiz_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y, Pos.down_y, Pos.horiz_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y, Pos.down_y, Pos.horiz_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+      (Pos.ne_of_y_ne (by simp only [Pos.up_y]; omega))
+  · intro d
+    exact ascend_cut D d
+
+end World
+
 /-! ## Tree counting -/
 
 /--
@@ -466,7 +758,7 @@ tree has at least two fewer branch vertices than minimal-fragment leaves, the
 assumed configuration cannot exist.
 -/
 theorem branch_count_obstruction
-    {Fragment Branch : Type}
+    {Fragment Branch : Type*}
     [Fintype Fragment] [Fintype Branch]
     (chosenBladeBranch : Fragment → Branch)
     (branchInjective : Function.Injective chosenBladeBranch)
@@ -923,13 +1215,11 @@ structure OriginalState where
   pos : Vertex → Pos
   pos_injective : Function.Injective pos
   vertex_valid : ∀ v : Vertex, world.Valid (pos v)
-  edge_slot : ∀ {u v : Vertex}, graph.Adj u v → ∃ d : Pos.Dir, HorizontalSlot (pos u) (pos v) d
-  edge_slot_unique :
-    ∀ {u v₁ v₂ : Vertex} {d : Pos.Dir},
-      graph.Adj u v₁ → graph.Adj u v₂ →
-      HorizontalSlot (pos u) (pos v₁) d →
-      HorizontalSlot (pos u) (pos v₂) d →
-      v₁ = v₂
+  /-- **The navmesh is grounded in air/solid.**  An edge is exactly a primitive
+  movement (`World.Step`, symmetrized): the navmesh is the world's `moveGraph`
+  pulled back along the coordinate embedding.  This replaces the previously
+  *assumed* `edge_slot`/`edge_slot_unique` fields -- they are now derived. -/
+  grounded : ∀ {u v : Vertex}, graph.Adj u v ↔ world.moveGraph.Adj (pos u) (pos v)
   graph_connected : graph.Connected
 
   /-- Pending works are counted by block position. -/
@@ -963,6 +1253,21 @@ theorem sameBlade_sameWork (S : OriginalState) {w₁ w₂ : S.Work} {D : Pos}
   apply S.work_ext
   exact same_blade_same_work (S.verticalUnlock)
     (S.work_eligible w₁) (S.work_eligible w₂) h₁ h₂
+
+/-- **`edge_slot`, derived.**  Every navmesh edge occupies one horizontal cardinal
+slot -- because it is a primitive movement (`World.moveGraph_adj_slot`). -/
+theorem edge_slot (S : OriginalState) {u v : S.Vertex} (h : S.graph.Adj u v) :
+    ∃ d : Pos.Dir, HorizontalSlot (S.pos u) (S.pos v) d :=
+  World.moveGraph_adj_slot (S.grounded.mp h)
+
+/-- **`edge_slot_unique`, derived.**  A cardinal slot at a vertex carries at most
+one edge -- from `World.moveGraph_slot_unique` and injectivity of `pos`. -/
+theorem edge_slot_unique (S : OriginalState) {u v₁ v₂ : S.Vertex} {d : Pos.Dir}
+    (h₁ : S.graph.Adj u v₁) (h₂ : S.graph.Adj u v₂)
+    (hs₁ : HorizontalSlot (S.pos u) (S.pos v₁) d)
+    (hs₂ : HorizontalSlot (S.pos u) (S.pos v₂) d) : v₁ = v₂ :=
+  S.pos_injective
+    (World.moveGraph_slot_unique (S.grounded.mp h₁) (S.grounded.mp h₂) hs₁ hs₂)
 
 /-- The current navmesh has degree at most four at every vertex. -/
 theorem degree_le_four (S : OriginalState) (u : S.Vertex) : S.graph.degree u ≤ 4 :=
@@ -1289,6 +1594,33 @@ theorem cross_blade_mem (hT : T.IsTree) {a b p : V} (hpa : p ≠ a) (hpb : p ≠
   rw [mem_side_iff_not_between hT hpb]
   exact fun hxbp => hx (between_trans1 hT hxbp hb)
 
+/-- **A side is path-convex.**  A side `Side T c r` (a component of `T - c`) is a
+subtree: if its endpoints `x, y` both lie in it, so does every vertex `b` on the
+tree path between them.  This is the connectivity of a component, in betweenness
+form. -/
+theorem side_convex (hT : T.IsTree) {c r x y b : V} (hr : r ≠ c)
+    (hx : x ∈ Side T c r) (hy : y ∈ Side T c r) (hb : Between hT x b y) :
+    b ∈ Side T c r := by
+  have hxc : x ≠ c := fun h => hr (deleteIncidenceSet_reach_blade (h ▸ hx)).symm
+  have hxy : ¬ Between hT x c y := (cutReach_iff_not_between hT hxc).mp (hx.trans hy.symm)
+  have hbc : b ≠ c := fun h => hxy (h ▸ hb)
+  have hbcx : ¬ Between hT b c x :=
+    fun h => hxy ((between_split hT hb c).mpr (Or.inl (between_symm hT h)))
+  exact ((cutReach_iff_not_between hT hbc).mpr hbcx).trans hx
+
+/-- **A side lies entirely on one side of any external vertex.**  If `d ∉ Side T c r`
+and `y ∈ Side T c r`, then the whole side sits in the `d`-component holding `y`.
+This is the §12.4 fact that the abandoned fragment `A` is "kept" (lies in a single
+component) when an external blade `d` is cut. -/
+theorem side_subset_of_notMem (hT : T.IsTree) {c r d y : V} (hr : r ≠ c)
+    (hy : y ∈ Side T c r) (hd : d ∉ Side T c r) :
+    Side T c r ⊆ Side T d y := by
+  have hyd : y ≠ d := fun h => hd (h ▸ hy)
+  intro x hx
+  rw [mem_side_iff_not_between hT hyd]
+  intro hbtw
+  exact hd (side_convex hT hr hx hy hbtw)
+
 end TreeBetween
 
 /-! ## Tree-level 3-splitter configuration
@@ -1342,11 +1674,16 @@ def InF (X : Set V) : Prop :=
 def IsMin (A : Set V) : Prop :=
   C.InF A ∧ ∀ X, C.InF X → X ⊆ A → A ⊆ X
 
-/-- **§12.5 finish (proved).**  A work that is *short* in a minimal fragment `A`
-(both its stance and its blade lie in `A`) abandons a strictly smaller fragment,
-contradicting minimality of `A`. -/
+/-- **§12.5 finish (proved), strong form.**  No minimal fragment can contain *any*
+work's blade: if `C.blade w ∈ A` for a minimal `A`, then `w` (a 3-splitter)
+abandons a strictly smaller fragment, contradicting minimality of `A`.
+
+This is stronger than the markdown's "short work" statement -- it needs only the
+blade membership, not the stance membership -- and so it discharges both the
+§12.5 finish (`not_hasShortWork`) and the codex §12.4 fact that `b(w_A)` lies
+outside every minimal fragment (`blade_notMem_minimal`). -/
 theorem short_contradiction {A : Set V} (hA : C.IsMin A)
-    {w : C.Work} (_hsw : C.stance w ∈ A) (hbw : C.blade w ∈ A) : False := by
+    {w : C.Work} (hbw : C.blade w ∈ A) : False := by
   obtain ⟨wA, vA, hAeq, hvA, _⟩ := hA.1
   -- A's mouth `c` is the creating blade; `c ∉ A`.
   have hc_notin : C.blade wA ∉ A := by
@@ -1435,6 +1772,156 @@ theorem minimal_disjoint {A B : Set V} (hA : C.IsMin A) (hB : C.IsMin B)
   · exact step v₂ hv₂ hk₂ (fun h => hne (h1.trans h.symm))
   · exact step v₁ hv₁ hk₁ h1
 
+/-! ### No-short branch data (codex §12.4)
+
+In the markdown finish, the "no short work" case chooses, for each minimal
+fragment `A`, a witness work `w_A` whose single stance lies in `A`, and observes
+that `A ↦ b(w_A)` is injective with every `b(w_A)` lying outside the whole family
+`M` of minimal fragments.  Both facts are now consequences of the *proved* Lemma
+A (disjointness) and the strong §12.5 finish, and need no separate hypothesis:
+the short case is in fact impossible, so this branch data always exists. -/
+
+/-- **codex §12.4 "outside `M`".**  No minimal fragment contains any work's blade.
+A direct corollary of the strong `short_contradiction`. -/
+theorem blade_notMem_minimal {A : Set V} (hA : C.IsMin A) (w : C.Work) :
+    C.blade w ∉ A :=
+  fun h => C.short_contradiction hA h
+
+/-- Every abandoned fragment is nonempty: it holds the stance witnessing its
+liveness. -/
+theorem exists_mem_of_inF {X : Set V} (hX : C.InF X) : ∃ p : V, p ∈ X := by
+  obtain ⟨_, v, hXeq, _, _⟩ := hX
+  exact ⟨C.stance v, by rw [hXeq]; exact self_mem_side _ _⟩
+
+/-- Every minimal fragment is live: it holds the stance of some work (the work
+that abandoned it, recovered from `InF`). -/
+theorem exists_stance_witness {A : Set V} (hA : C.IsMin A) :
+    ∃ w : C.Work, C.stance w ∈ A := by
+  obtain ⟨_, v, hAeq, _, _⟩ := hA.1
+  exact ⟨v, by rw [hAeq]; exact self_mem_side _ _⟩
+
+/-- The index type of minimal fragments. -/
+abbrev Minimal (C : Config T) : Type _ := {A : Set V // C.IsMin A}
+
+/-- A chosen abandoning-witness work `w_A` for each minimal fragment. -/
+noncomputable def chosenWork (M : C.Minimal) : C.Work :=
+  (C.exists_stance_witness M.2).choose
+
+theorem chosenWork_stance_mem (M : C.Minimal) :
+    C.stance (C.chosenWork M) ∈ M.1 :=
+  (C.exists_stance_witness M.2).choose_spec
+
+/-- **`A ↦ w_A` is injective.**  Distinct minimal fragments are disjoint (the
+*proved* Lemma A), and a witness work has a single stance, so it cannot witness
+two fragments at once. -/
+theorem chosenWork_injective : Function.Injective C.chosenWork := by
+  intro M N hMN
+  apply Subtype.ext
+  apply C.minimal_disjoint M.2 N.2
+  refine ⟨C.stance (C.chosenWork M), C.chosenWork_stance_mem M, ?_⟩
+  rw [hMN]
+  exact C.chosenWork_stance_mem N
+
+/-- The branch vertex `b(w_A)` chosen for a minimal fragment: the blade of its
+witness work. -/
+noncomputable def chosenBlade (M : C.Minimal) : V :=
+  C.blade (C.chosenWork M)
+
+theorem chosenBlade_eq (M : C.Minimal) : C.chosenBlade M = C.blade (C.chosenWork M) := rfl
+
+/-- **`A ↦ b(w_A)` is injective** (codex §12.4): `A ↦ w_A` is injective and
+distinct works have distinct blades. -/
+theorem chosenBlade_injective : Function.Injective C.chosenBlade := by
+  intro M N h
+  exact C.chosenWork_injective (C.blade_inj h)
+
+/-- Each chosen branch vertex `b(w_A)` lies outside *every* minimal fragment. -/
+theorem chosenBlade_notMem (M N : C.Minimal) : C.chosenBlade M ∉ N.1 :=
+  C.blade_notMem_minimal N.2 (C.chosenWork M)
+
+/-- **Descent to a minimal fragment.**  On a finite vertex set the abandoned
+fragment family satisfies the descending chain condition, so every fragment
+contains an inclusion-minimal one.  This is the finiteness step behind "each
+abandoned side of `w_A` holds a member of `M`". -/
+theorem exists_isMin_subset [Finite V] {X : Set V} (hX : C.InF X) :
+    ∃ A : Set V, C.IsMin A ∧ A ⊆ X := by
+  classical
+  let G : Set (Set V) := {Y | C.InF Y ∧ Y ⊆ X}
+  have hXG : X ∈ G := ⟨hX, subset_rfl⟩
+  have hGfin : G.Finite := Set.toFinite G
+  obtain ⟨A, hAX, hAmin⟩ := Set.Finite.exists_le_minimal hGfin hXG
+  refine ⟨A, ⟨hAmin.1.1, ?_⟩, hAX⟩
+  intro Y hYF hYA
+  exact hAmin.2 ⟨hYF, hYA.trans hAX⟩ hYA
+
+/-- An abandoned fragment lies in a *single* side of any external vertex `d`:
+it is connected and misses `d`, so all of its points see the same `d`-component.
+-/
+theorem inF_side_const {Y : Set V} (hY : C.InF Y) {d : V} (hd : d ∉ Y) {p q : V}
+    (hp : p ∈ Y) (hq : q ∈ Y) : Side T d p = Side T d q := by
+  obtain ⟨w, v, hYeq, hv, _⟩ := hY
+  rw [hYeq] at hp hq hd
+  have hsub : Side T (C.blade w) (C.stance v) ⊆ Side T d p :=
+    side_subset_of_notMem C.isTree hv hp hd
+  exact (side_eq_of_mem (hsub hq)).symm
+
+/-- **codex §12.4 separation (proved): `b(w_A)` separates `A` from two others.**
+For each minimal fragment `M`, its chosen branch vertex `b(w_A) = chosenBlade M`
+sends `M` and two *distinct other* minimal fragments `B₁, B₂` into three pairwise
+distinct components of `T - b(w_A)` (witnessed by representatives `p₀ ∈ M`,
+`p₁ ∈ B₁`, `p₂ ∈ B₂`).  This is the degree-≥3 evidence the contracted-tree count
+consumes; the distinctness of the three sides is the genuine geometric content,
+and forces `B₁, B₂ ≠ M` and `B₁ ≠ B₂` (each fragment is connected and misses the
+blade, so it lies in one component).  Needs finiteness only to descend each
+abandoned side to a minimal fragment. -/
+theorem chosenBlade_separates [Finite V] (M : C.Minimal) :
+    ∃ (B₁ B₂ : C.Minimal) (p₀ p₁ p₂ : V),
+      p₀ ∈ M.1 ∧ p₁ ∈ B₁.1 ∧ p₂ ∈ B₂.1 ∧
+      B₁ ≠ M ∧ B₂ ≠ M ∧ B₁ ≠ B₂ ∧
+      Side T (C.chosenBlade M) p₀ ≠ Side T (C.chosenBlade M) p₁ ∧
+      Side T (C.chosenBlade M) p₀ ≠ Side T (C.chosenBlade M) p₂ ∧
+      Side T (C.chosenBlade M) p₁ ≠ Side T (C.chosenBlade M) p₂ := by
+  obtain ⟨v₁, v₂, hv₁, hv₂, hk₁, hk₂, hne⟩ := C.threeSplitter (C.chosenWork M)
+  have hInF₁ : C.InF (Side T (C.blade (C.chosenWork M)) (C.stance v₁)) :=
+    ⟨C.chosenWork M, v₁, rfl, hv₁, hk₁⟩
+  have hInF₂ : C.InF (Side T (C.blade (C.chosenWork M)) (C.stance v₂)) :=
+    ⟨C.chosenWork M, v₂, rfl, hv₂, hk₂⟩
+  obtain ⟨B₁, hB₁min, hB₁sub⟩ := C.exists_isMin_subset hInF₁
+  obtain ⟨B₂, hB₂min, hB₂sub⟩ := C.exists_isMin_subset hInF₂
+  obtain ⟨p₁, hp₁⟩ := C.exists_mem_of_inF hB₁min.1
+  obtain ⟨p₂, hp₂⟩ := C.exists_mem_of_inF hB₂min.1
+  -- the chosen blade lies outside `M`, and `M` holds the witness stance `p₀`.
+  have hp₀ : C.stance (C.chosenWork M) ∈ M.1 := C.chosenWork_stance_mem M
+  have hbM : C.chosenBlade M ∉ M.1 := C.chosenBlade_notMem M M
+  -- the three component identities
+  have e1 : Side T (C.chosenBlade M) p₁ = Side T (C.blade (C.chosenWork M)) (C.stance v₁) := by
+    rw [C.chosenBlade_eq]; exact side_eq_of_mem (hB₁sub hp₁)
+  have e2 : Side T (C.chosenBlade M) p₂ = Side T (C.blade (C.chosenWork M)) (C.stance v₂) := by
+    rw [C.chosenBlade_eq]; exact side_eq_of_mem (hB₂sub hp₂)
+  have e0 : Side T (C.chosenBlade M) (C.stance (C.chosenWork M)) =
+      Side T (C.blade (C.chosenWork M)) (C.stance (C.chosenWork M)) := by rw [C.chosenBlade_eq]
+  -- the three sides are pairwise distinct
+  have d01 : Side T (C.chosenBlade M) (C.stance (C.chosenWork M)) ≠
+      Side T (C.chosenBlade M) p₁ := by rw [e0, e1]; exact Ne.symm hk₁
+  have d02 : Side T (C.chosenBlade M) (C.stance (C.chosenWork M)) ≠
+      Side T (C.chosenBlade M) p₂ := by rw [e0, e2]; exact Ne.symm hk₂
+  have d12 : Side T (C.chosenBlade M) p₁ ≠ Side T (C.chosenBlade M) p₂ := by
+    rw [e1, e2]; exact hne
+  -- distinct components force distinct fragments (each fragment is connected, misses the blade)
+  have hB₁M : (⟨B₁, hB₁min⟩ : C.Minimal) ≠ M := by
+    intro h
+    exact d01 (C.inF_side_const M.2.1 hbM hp₀ (congrArg Subtype.val h ▸ hp₁))
+  have hB₂M : (⟨B₂, hB₂min⟩ : C.Minimal) ≠ M := by
+    intro h
+    exact d02 (C.inF_side_const M.2.1 hbM hp₀ (congrArg Subtype.val h ▸ hp₂))
+  have hB₁₂ : (⟨B₁, hB₁min⟩ : C.Minimal) ≠ ⟨B₂, hB₂min⟩ := by
+    intro h
+    have hBeq : B₁ = B₂ := congrArg Subtype.val h
+    have hp₂' : p₂ ∈ B₁ := by rw [hBeq]; exact hp₂
+    exact d12 (C.inF_side_const hB₁min.1 (C.chosenBlade_notMem M ⟨B₁, hB₁min⟩) hp₁ hp₂')
+  exact ⟨⟨B₁, hB₁min⟩, ⟨B₂, hB₂min⟩, C.stance (C.chosenWork M), p₁, p₂,
+    hp₀, hp₁, hp₂, hB₁M, hB₂M, hB₁₂, d01, d02, d12⟩
+
 /-! ### Tree-level theorem
 
 The two proved facts above combine: no minimal fragment can contain a short work
@@ -1457,8 +1944,8 @@ theorem disjointness (C : Config T) : C.Disjointness :=
 
 /-- The §12.5 finish: no minimal fragment contains a short work. -/
 theorem not_hasShortWork (C : Config T) : ¬ C.HasShortWork := by
-  rintro ⟨A, hA, w, hsw, hbw⟩
-  exact C.short_contradiction hA hsw hbw
+  rintro ⟨A, hA, w, _, hbw⟩
+  exact C.short_contradiction hA hbw
 
 /-- **Tree-level no-forced-3-split theorem.**  Modulo codex Lemma 8 (`lemma8`,
 the branch-count existence of a short work, allowed to use the proved
@@ -1468,6 +1955,53 @@ proved `disjointness` (Lemma A) into Lemma 8 and contradicts it with the proved
 theorem false_of_lemma8 (C : Config T)
     (lemma8 : C.Disjointness → C.HasShortWork) : False :=
   C.not_hasShortWork (lemma8 C.disjointness)
+
+/-! ### The contracted-tree branch count (residual, now thinner)
+
+This is the part that genuinely needs the contracted Steiner tree `K` (graph
+contraction, absent from mathlib): codex §12.4's "contract each `A ∈ M` to a
+leaf, let `K` span them; each `b(w_A)` is a degree-≥3 branch vertex of `K`, and a
+tree with `≤|M|` leaves has `≤|M|-2` branch vertices."
+
+`BranchCount` packages exactly that residual and *nothing more*: a finite set
+`Branch` of `K`-branch vertices, the fact (`factors`) that each chosen branch
+vertex `b(w_A)` is realized inside `Branch`, and the leaf/branch count (`bound`).
+Crucially the **injectivity** of `A ↦ b(w_A)` -- the genuinely hard combinatorial
+step, resting on the *proved* Lemma A (`chosenBlade_injective`) -- is no longer
+assumed; it is discharged here, and the final contradiction is the *proved*
+`branch_count_obstruction`. -/
+
+/-- The residual contracted-tree branch count.  `toBranch` sends each minimal
+fragment to its branch vertex in `K`; `branchVertex` reads that back to the tree
+vertex `b(w_A)` (so `factors` pins `toBranch` to the proved `chosenBlade` map);
+`bound` is the leaf/branch inequality for `K`. -/
+structure BranchCount (C : Config T) where
+  /-- The (finite) set of branch vertices of the contracted tree `K`. -/
+  Branch : Type
+  [branchFinite : Fintype Branch]
+  [minimalFinite : Fintype C.Minimal]
+  /-- Each minimal fragment's branch vertex `b(w_A)` as an element of `Branch`. -/
+  toBranch : C.Minimal → Branch
+  /-- The underlying tree vertex of a branch element. -/
+  branchVertex : Branch → V
+  /-- `toBranch` realizes exactly the proved chosen branch vertex `b(w_A)`. -/
+  factors : ∀ M : C.Minimal, branchVertex (toBranch M) = C.chosenBlade M
+  /-- A tree with `≤|M|` leaves has `≤|M|-2` degree-≥3 branch vertices. -/
+  bound : Fintype.card Branch + 2 ≤ Fintype.card C.Minimal
+
+/-- **Tree-level no-forced-3-split theorem, via the contracted-tree count.**  The
+branch map `A ↦ b(w_A)` is injective by the *proved* Lemma A
+(`chosenBlade_injective`); composing with the count bound and the *proved*
+`branch_count_obstruction` gives the contradiction.  Only the contracted-tree
+construction behind `BranchCount` remains a premise. -/
+theorem false_of_branchCount (C : Config T) (bc : C.BranchCount) : False := by
+  letI := bc.branchFinite
+  letI := bc.minimalFinite
+  have inj : Function.Injective bc.toBranch := by
+    intro M N h
+    apply C.chosenBlade_injective
+    rw [← bc.factors M, ← bc.factors N, h]
+  exact branch_count_obstruction bc.toBranch inj bc.bound
 
 end Config
 
@@ -1481,17 +2015,23 @@ The remaining non-local bridge, now substantially smaller than before.
 The combinatorial heart of the markdown proof is no longer assumed.  The nesting
 lemma (`TreeBetween.side_nest`, codex Lemma 2), the disjointness of minimal
 fragments (`FragmentTree.Config.minimal_disjoint`, codex Lemma 7 /
-proof_claude Lemma A -- the flagged non-laminar subtlety) and the short-work
+proof_claude Lemma A -- the flagged non-laminar subtlety), the short-work
 contradiction (`FragmentTree.Config.short_contradiction`, codex §6 / §12.5
-finish) are all **proved** on a finite tree.  What remains a premise is:
+finish), the choice of an abandoning witness work per minimal fragment, and the
+**injectivity** of `A ↦ b(w_A)` (`FragmentTree.Config.chosenBlade_injective`,
+codex §12.4, resting on the proved Lemma A) are all **proved** on a finite tree.
+What remains a premise is:
 
 * `config`: the block-cut tree construction (codex Lemma 6 / proof_claude §12.1):
   build the normalized blade graph `H`, its block-cut tree, the component/subtree
   correspondence, and the conservative stub over-count (§12.2), packaged as a
   `FragmentTree.Config` whenever every work is a conservative 3-splitter; and
-* `lemma8`: codex Lemma 8, the branch-vertex count producing a short work in some
-  minimal fragment.  It is stated so it may *consume* the proved disjointness, so
-  only the tree branch-count surgery itself is left open.
+* `branchCount`: the contracted-tree branch count (codex §12.4): the finite set
+  of degree-≥3 branch vertices of the Steiner tree `K` spanning the contracted
+  minimal fragments, the fact that each `b(w_A)` is realized among them, and the
+  leaf/branch inequality.  Its injective consumption of the chosen branch vertices
+  is now *proved*; only the contraction-and-count (graph contraction, absent from
+  mathlib) is left open.
 
 It is a structure premise, not a Lean `axiom`, so the kernel axiom report for the
 final theorem still contains no project-specific axiom. -/
@@ -1499,17 +2039,17 @@ structure SplitterTreeBridge (S : OriginalState) where
   Node : Type
   tree : SimpleGraph Node
   config : (∀ w : S.Work, S.isThreeSplitter w) → FragmentTree.Config tree
-  lemma8 : ∀ (h : ∀ w : S.Work, S.isThreeSplitter w),
-    (config h).Disjointness → (config h).HasShortWork
+  branchCount : ∀ (h : ∀ w : S.Work, S.isThreeSplitter w),
+    FragmentTree.Config.BranchCount (config h)
 
 /--
 Final theorem at the original-state level: under the bridge, not every available
-work is a (conservative) 3-splitter.  The proof feeds the proved disjointness of
-minimal fragments into the residual Lemma 8 and contradicts it with the proved
-short-work finish, via `FragmentTree.Config.false_of_lemma8`. -/
+work is a (conservative) 3-splitter.  The proof discharges the injective branch
+map from the proved Lemma A and contradicts the count via the proved
+`branch_count_obstruction`, through `FragmentTree.Config.false_of_branchCount`. -/
 theorem not_all_threeSplitters (S : OriginalState) (bridge : SplitterTreeBridge S) :
     ¬ ∀ w : S.Work, S.isThreeSplitter w := by
   intro allThree
-  exact (bridge.config allThree).false_of_lemma8 (bridge.lemma8 allThree)
+  exact (bridge.config allThree).false_of_branchCount (bridge.branchCount allThree)
 
 end ProofCodex
