@@ -1414,6 +1414,28 @@ theorem blade_injective (S : OriginalState) : Function.Injective S.blade := by
     (S.blade_candidate w₁)
     (by simpa [hblade] using S.blade_candidate w₂)
 
+/-- **§9.5 keep-upper, step 1 (P-1 + L1 geometry).**  Given Rule P-1 -- a block is
+placed at or below the player's feet, so `block w` is at or below the placing stance's
+height (`hP1`) -- the blade sits at or below the stance too: by L1 (`blade_candidate`)
+the blade is the placed cell or one/two below it, never above.  This is the height
+half of "the player remains on the side above the work it cuts off": the cut at the
+blade is below the stance, so the stance is on the upper side. -/
+theorem blade_y_le_stance (S : OriginalState) (w : S.Work)
+    (hP1 : (S.block w).y ≤ (S.pos (S.stanceVertex w)).y) :
+    (S.pos (S.blade w)).y ≤ (S.pos (S.stanceVertex w)).y := by
+  rcases S.blade_candidate w with h | h | h <;> rw [h]
+  · exact hP1
+  · simp only [Pos.down_y]; omega
+  · simp only [Pos.down2_y]; omega
+
+/-- The blade sits at or below the placed block (L1: it is the placed cell or one/two
+below). -/
+theorem blade_y_le_block (S : OriginalState) (w : S.Work) :
+    (S.pos (S.blade w)).y ≤ (S.block w).y := by
+  -- the `blade = block` case closes by `rfl` (`le_refl`); the two below cases need omega
+  rcases S.blade_candidate w with h | h | h <;> rw [h] <;>
+    simp only [Pos.down_y, Pos.down2_y] <;> omega
+
 /-- Conservative old-edge graph after committing `w`: all old edges incident to
 the blade are removed.  The blade vertex remains as an isolated old vertex, so
 the destroyed jump/blade component is easy to exclude. -/
@@ -1462,6 +1484,40 @@ theorem cut_not_reachable_of_committed (S : OriginalState) (w : S.Work)
     {u v : S.Vertex} (h : ¬ (S.committedGraph w).Reachable u v) :
     ¬ (S.cutGraph w).Reachable u v :=
   fun hc => h (S.committedGraph_reachable_of_cut w hc)
+
+/-- **§9.5 keep-upper (navmesh, edge form).**  Committing `e` cannot sever a navmesh
+edge between two vertices *strictly above* the placed block `block e`.  The blade
+sits at or below the block (`blade_y_le_block`), so an above-block vertex is never the
+blade; deleting the blade's incidence therefore leaves such an edge untouched.  This
+is the navmesh content of "the player remains above the work it cuts off": the entire
+upper navmesh survives the cut. -/
+theorem upper_edge_survives_cut (S : OriginalState) (e : S.Work) {u v : S.Vertex}
+    (hu : (S.block e).y < (S.pos u).y) (hv : (S.block e).y < (S.pos v).y)
+    (huv : S.graph.Adj u v) : (S.cutGraph e).Adj u v := by
+  have hbe : (S.pos (S.blade e)).y ≤ (S.block e).y := S.blade_y_le_block e
+  change (S.graph.deleteIncidenceSet (S.blade e)).Adj u v
+  refine SimpleGraph.deleteIncidenceSet_adj.mpr ⟨huv, ?_, ?_⟩
+  · intro h; rw [h] at hu; omega
+  · intro h; rw [h] at hv; omega
+
+/-- **§9.5 keep-upper (navmesh, reachability form).**  A navmesh path all of whose
+vertices lie strictly above the placed block survives committing `e`: the upper region
+stays connected through the cut.  So anything the stance can reach via an upper path
+-- the player being above the block (P-1) -- it still reaches after the cut, which is
+the reachability the `coverage` co-location `hcoE` needs.  Induction on the walk,
+edge by edge via `upper_edge_survives_cut`. -/
+theorem upper_reachable_survives_cut (S : OriginalState) (e : S.Work) {u v : S.Vertex}
+    (W : S.graph.Walk u v) (hW : ∀ x ∈ W.support, (S.block e).y < (S.pos x).y) :
+    (S.cutGraph e).Reachable u v := by
+  induction W with
+  | nil => exact SimpleGraph.Reachable.refl _
+  | @cons a b c hadj p ih =>
+    have ha : (S.block e).y < (S.pos a).y := hW a (SimpleGraph.Walk.start_mem_support _)
+    have hb : (S.block e).y < (S.pos b).y :=
+      hW b (by rw [SimpleGraph.Walk.support_cons]; exact List.mem_cons_of_mem _ p.start_mem_support)
+    have hsub : ∀ x ∈ p.support, (S.block e).y < (S.pos x).y :=
+      fun x hx => hW x (by rw [SimpleGraph.Walk.support_cons]; exact List.mem_cons_of_mem _ hx)
+    exact (S.upper_edge_survives_cut e ha hb hadj).reachable.trans (ih hsub)
 
 /-- Connected components after the conservative blade cut. -/
 abbrev CutComponent (S : OriginalState) (w : S.Work) :=
@@ -1537,6 +1593,18 @@ theorem not_isThreeSplitter_of_subsingleton_work (S : OriginalState)
   intro h
   rcases S.isThreeSplitter_has_two_distinct_live_works h with ⟨v₁, _v₂, hv₁w, _hv₂w, _hne⟩
   exact hv₁w (Subsingleton.elim v₁ w)
+
+/-- **At most one abandoned-live fragment of a non-splitter's cut** (the planner never
+commits a 3-splitter).  Committing `e` being a non-3-splitter means cutting at its
+blade leaves at most one abandoned *live* component besides the kept/player side:
+any two are equal.  In the planner's terms, `blade e` has navmesh degree `≤ 4` but its
+*abandoned-live* degree is `≤ 1` -- so the placement strands a single live region.
+This is immediate: two distinct abandoned-live components *are* a 3-splitter. -/
+theorem abandonedComponent_unique_of_not_isThreeSplitter (S : OriginalState) {e : S.Work}
+    (he : ¬ S.isThreeSplitter e) {C₁ C₂ : S.CutComponent e}
+    (h₁ : S.abandonedComponent e C₁) (h₂ : S.abandonedComponent e C₂) : C₁ = C₂ := by
+  by_contra hne
+  exact he ⟨C₁, C₂, hne, h₁, h₂⟩
 
 /-- The kept/player component in the **real** post-commit navmesh. -/
 def realKeptComponent (S : OriginalState) (w : S.Work) :
@@ -2679,6 +2747,13 @@ structure NavmeshTreeEmbedding (S : OriginalState) where
   faithful : ∀ (w : S.Work) {x y : S.Vertex},
     (graph.deleteIncidenceSet (bladeNode w)).Reachable (embed x) (embed y) →
     (S.cutGraph w).Reachable x y
+  /-- The converse lift: a navmesh path avoiding `w`'s blade lifts to a bookkeeping
+  path avoiding `w`'s blade node.  Makes the embedding connectivity-faithful both
+  ways, which the liveness-hint grounding needs to certify that a still-pending work
+  *survives* a placement (is still reachable after the cut). -/
+  coFaithful : ∀ (w : S.Work) {x y : S.Vertex},
+    (S.cutGraph w).Reachable x y →
+    (graph.deleteIncidenceSet (bladeNode w)).Reachable (embed x) (embed y)
 
 namespace NavmeshTreeEmbedding
 
@@ -2886,6 +2961,46 @@ theorem gFaithful (w : S.Work) {x y : S.Vertex}
   obtain ⟨W⟩ := h
   simpa only [gProj_inl] using S.gReachProj w W
 
+/-- A navmesh vertex `z` (other than `w`'s blade) reaches its canonical
+representative `gRep z` while avoiding the blade node `inr w`: either `z` is
+canonical and `gRep z = inl z` (trivially), or `z` is some blade `blade w''` and the
+pendant edge `inl (blade w'') -- inr w''` links them (with `w'' ≠ w`, so it avoids
+`inr w`). -/
+theorem gLink (w : S.Work) {z : S.Vertex} (hz : z ≠ S.blade w) :
+    (S.gGraph.deleteIncidenceSet (Sum.inr w)).Reachable (Sum.inl z) (S.gRep z) := by
+  unfold gRep
+  split
+  · rename_i hzr
+    have hchoose : S.blade hzr.choose = z := hzr.choose_spec
+    have hne : hzr.choose ≠ w := fun he => hz (by rw [← hchoose, he])
+    refine SimpleGraph.Adj.reachable ?_
+    rw [SimpleGraph.deleteIncidenceSet_adj, gGraph_adj]
+    exact ⟨Or.inr ⟨hzr.choose, Or.inl ⟨by rw [hchoose], rfl⟩⟩,
+      Sum.inl_ne_inr, fun he => hne (Sum.inr_injective he)⟩
+  · exact SimpleGraph.Reachable.refl _
+
+/-- **Co-faithfulness** of the gadget embedding (the converse of `gFaithful`).  A
+navmesh path avoiding `w`'s blade lifts, vertex by vertex through `gRep`, to a
+bookkeeping path avoiding `w`'s blade node: each navmesh edge maps to a rerouted
+gadget edge (`gRep_adj`, off `inr w` since its endpoints avoid `blade w`), and each
+endpoint is linked to its representative by `gLink`. -/
+theorem gCoFaithful (w : S.Work) {x y : S.Vertex}
+    (h : (S.cutGraph w).Reachable x y) :
+    (S.gGraph.deleteIncidenceSet (Sum.inr w)).Reachable (Sum.inl x) (Sum.inl y) := by
+  obtain ⟨W⟩ := h
+  induction W with
+  | nil => exact SimpleGraph.Reachable.refl _
+  | @cons a b _ hadj p ih =>
+    simp only [OriginalState.cutGraph, SimpleGraph.deleteIncidenceSet_adj] at hadj
+    obtain ⟨hg, ha, hb⟩ := hadj
+    have hga : S.gRep a ≠ Sum.inr w := fun he => ha (by
+      have h1 := S.gProj_gRep a; rw [he, S.gProj_inr] at h1; exact h1.symm)
+    have hgb : S.gRep b ≠ Sum.inr w := fun he => hb (by
+      have h1 := S.gProj_gRep b; rw [he, S.gProj_inr] at h1; exact h1.symm)
+    have hedge : (S.gGraph.deleteIncidenceSet (Sum.inr w)).Adj (S.gRep a) (S.gRep b) :=
+      SimpleGraph.deleteIncidenceSet_adj.mpr ⟨S.gRep_adj hg, hga, hgb⟩
+    exact ((S.gLink w ha).trans (hedge.reachable.trans (S.gLink w hb).symm)).trans ih
+
 /-- **The constructed embedding.**  Navmesh vertices are `inl`, each work's blade
 node is `inr w`; the two `NavmeshTreeEmbedding` premises hold outright: node
 distinctness is `Sum.inl ≠ Sum.inr`, and faithfulness is `gFaithful`. -/
@@ -2898,6 +3013,7 @@ noncomputable def gadgetEmbedding : NavmeshTreeEmbedding S where
   bladeNode_inj := Sum.inr_injective
   embed_ne_bladeNode := fun _ _ => Sum.inl_ne_inr
   faithful := S.gFaithful
+  coFaithful := S.gCoFaithful
 
 end OriginalState
 
@@ -2932,5 +3048,683 @@ theorem not_all_realThreeSplitters (S : OriginalState) [Nonempty S.Work] :
     ¬ ∀ w : S.Work, S.realThreeSplitter w :=
   fun allReal => not_all_threeSplitters S
     (fun w => S.isThreeSplitter_of_real w (allReal w))
+
+/-! ## Liveness-hint locality (PLAN.md §9.6)
+
+PLAN.md §9.6 makes the *completeness* promise underwriting the planner's liveness
+hints.  A pending work that would shear the surface into three or more live fragments
+is a **3-splitter**; the greedy parks it and drops a **deadness subscription** --
+"wake me if a region beside me dies".  The scheme's invariant is *every deadness
+subscriber is currently a 3-splitter*; the **inductive step** is: a placement that
+downgrades a subscriber (3 -> 2, making it buildable) must wake it.  This section
+proves that step on the navmesh spanning tree (`Side`/`Between` from `TreeBetween`).
+
+The placement commits a work that is *not itself a 3-splitter*.  Both of its effects
+are now modelled: `committed` leaves the pending set, **and its blade severs the
+navmesh** -- so a work whose stance is stranded behind the cut becomes unreachable.
+`LiveAfterIn o` is liveness within the probe's after-component: a side holds a
+still-pending work (not `committed`) whose stance still *survives the cut from `o`*
+(`survivesCut o`, an abstract relation grounded to navmesh reachability avoiding the
+committed blade).  `LiveBefore` is the pre-placement liveness (committed still
+counts, no cut).
+
+Nothing about a region being dead is *assumed*; it is forced, by *either* mechanism:
+
+* `before_not_after_cause` -- if a region was live before but is dead after, its lost
+  witness either **is the committed work** (§9.6's *"made dead by the work we just
+  did disappearing"*) or **was stranded beyond the cut** (*"disconnected by the blade
+  of what we just did"*).  Exactly §9.6's two mechanisms, derived.
+* `downgrade_kills_side` -- a downgrade forces one of the gate's abandoned sides dead
+  (`LiveBefore` but `¬ LiveAfterIn o`).
+
+The locality then turns on one engine lemma:
+
+* `not_threeSplitterAfter_of_blade_in_deadAfter` -- **no still-3-splitter's blade
+  lies inside a dead side.**  Every still-live side of such an inner blade must reach
+  out through the gate (at most one does); the rest nest inside the dead region (cut
+  off, or stranded behind the cut), so cannot be live -- and a 3-splitter needs two.
+* `wake_downgraded_from` / `no_threeSplitterAfter_before_gate` -- the **inductive
+  step**: a probe fired from anywhere in a freshly-dead side of the downgraded gate
+  `w` reaches `w` before any surviving 3-splitter (none lies between the origin and
+  the gate).
+
+Probe origins vs. receiver.  The planner fires from the surviving neighbours of the
+placement's blade and from the stub `S.up()` -- all inside the dead region; the
+receiver (a 3-splitter's subscription) sits at its abandoned `D` side, met by a probe
+traversing `D`.  `wake_downgraded_from` takes an arbitrary dead-region origin,
+covering every actual probe.  What stays an *input* (geometry, not a tree fact): that
+some fired probe lands in the dead side (`coverage`).  The result is on the abstract
+spanning tree, not yet wired to `committedGraph`.  Clean axioms throughout. -/
+
+namespace LivenessHint
+
+open TreeBetween
+
+variable {V : Type*} {T : SimpleGraph V}
+
+/-- A placement scenario on the navmesh spanning tree.  `pending` is the pending set
+*before* the placement (it includes `committed`).  The placement commits `committed`
+(removing it from pending) and severs the navmesh at its blade `cut`. -/
+structure Scenario (T : SimpleGraph V) where
+  isTree : T.IsTree
+  Work : Type
+  blade : Work → V
+  stance : Work → V
+  /-- Distinct works have distinct blades (frozen-zone ordering, `blade_injective`). -/
+  blade_inj : Function.Injective blade
+  /-- Works pending before the placement (including the one about to be committed). -/
+  pending : Work → Prop
+  /-- The work this placement commits. -/
+  committed : Work
+  committed_pending : pending committed
+  /-- Whether vertex `x` still reaches `o` after the placement's blade is cut -- i.e.
+  is *not* stranded behind it.  Abstract here (any "survives the cut from `o`"
+  relation); grounded to navmesh reachability avoiding the committed work's blade. -/
+  survivesCut : V → V → Prop
+
+namespace Scenario
+
+variable (Sc : Scenario T)
+
+/-- Live *before* the placement: holds a pending work's stance (`committed` counts,
+no cut yet). -/
+def LiveBefore (X : Set V) : Prop := ∃ v : Sc.Work, Sc.pending v ∧ Sc.stance v ∈ X
+
+/-- Live *after* the placement, as seen from probe-component `o`.  `X` holds the
+stance of a still-pending work (not `committed`) that *survives the cut from `o`*
+(`survivesCut o`) rather than being stranded behind the placement's blade.  This is
+where the navmesh severing enters: a work hidden past the cut stops counting. -/
+def LiveAfterIn (o : V) (X : Set V) : Prop :=
+  ∃ v : Sc.Work, Sc.pending v ∧ v ≠ Sc.committed ∧
+    Sc.stance v ∈ X ∧ Sc.survivesCut o (Sc.stance v)
+
+theorem liveAfterIn_mono {o : V} {X Y : Set V} (hXY : X ⊆ Y)
+    (h : Sc.LiveAfterIn o X) : Sc.LiveAfterIn o Y := by
+  obtain ⟨v, hv, hvc, hvX, hvcut⟩ := h
+  exact ⟨v, hv, hvc, hXY hvX, hvcut⟩
+
+/-- **The two kill mechanisms, derived.**  If a region was live before the placement
+but is dead after (from `o`'s component), then its lost witness either **is the
+committed work** -- §9.6's *"made dead by the work we just did disappearing"* -- or
+**fails to survive the cut** (`¬ survivesCut o (stance v)`) -- §9.6's *"disconnected
+by the blade of what we just did"*.  Neither is assumed; both fall out of the
+definitions. -/
+theorem before_not_after_cause {o : V} {X : Set V}
+    (hb : Sc.LiveBefore X) (ha : ¬ Sc.LiveAfterIn o X) :
+    ∃ v : Sc.Work, Sc.pending v ∧ Sc.stance v ∈ X ∧
+      (v = Sc.committed ∨ ¬ Sc.survivesCut o (Sc.stance v)) := by
+  obtain ⟨v, hv, hvX⟩ := hb
+  refine ⟨v, hv, hvX, ?_⟩
+  by_cases hvc : v = Sc.committed
+  · exact Or.inl hvc
+  · exact Or.inr (fun hcut => ha ⟨v, hv, hvc, hvX, hcut⟩)
+
+/-- `w`'s kept (player) side: the side of its blade holding its own stance. -/
+def keptSide (w : Sc.Work) : Set V := Side T (Sc.blade w) (Sc.stance w)
+
+/-- `X` is an **abandoned side** of `w`: a genuine side of `w`'s blade, not `w`'s
+own kept side.  (Liveness is tracked separately, before vs after.) -/
+def AbandonedSide (w : Sc.Work) (X : Set V) : Prop :=
+  (∃ r : V, X = Side T (Sc.blade w) r ∧ r ≠ Sc.blade w) ∧ X ≠ Sc.keptSide w
+
+/-- `w` **was a 3-splitter** (when it subscribed): two distinct abandoned sides,
+both live against the pre-placement liveness. -/
+def ThreeSplitterBefore (w : Sc.Work) : Prop :=
+  ∃ A B : Set V, A ≠ B ∧
+    Sc.AbandonedSide w A ∧ Sc.LiveBefore A ∧ Sc.AbandonedSide w B ∧ Sc.LiveBefore B
+
+/-- `w` **is still a 3-splitter** after the placement, judged within `o`'s
+after-component: two distinct abandoned sides, both live against the post-placement,
+post-cut liveness `LiveAfterIn o`.  A subscriber with `¬ ThreeSplitterAfter o w` is
+exactly one that just downgraded -- whether because a region's work was consumed or
+because the cut stranded it. -/
+def ThreeSplitterAfter (o : V) (w : Sc.Work) : Prop :=
+  ∃ A B : Set V, A ≠ B ∧
+    Sc.AbandonedSide w A ∧ Sc.LiveAfterIn o A ∧ Sc.AbandonedSide w B ∧ Sc.LiveAfterIn o B
+
+/-- **The engine.**  No still-3-splitter's blade lies inside a dead side.  If
+`D = Side T (blade w) o` is dead (`¬ LiveAfterIn o D`) and `blade w'` lies in `D`,
+then `w'` is not a 3-splitter after: any still-live abandoned side of `w'` must
+contain the gate `blade w` (otherwise it nests inside `D` by the nesting lemma, and
+its witness -- which survives the cut (`survivesCut o`) -- would make `D` live too),
+so there is at most one such side, not the two a 3-splitter needs.  This is where
+both kill mechanisms are handled uniformly: a stranded witness is excluded by the
+`survivesCut o` conjunct of `LiveAfterIn`, carried opaquely through the nesting. -/
+theorem not_threeSplitterAfter_of_blade_in_deadAfter
+    {o : V} {w w' : Sc.Work} (ho : o ≠ Sc.blade w)
+    (hdead : ¬ Sc.LiveAfterIn o (Side T (Sc.blade w) o))
+    (hin : Sc.blade w' ∈ Side T (Sc.blade w) o) :
+    ¬ Sc.ThreeSplitterAfter o w' := by
+  rintro ⟨A, B, hAB, hAside, hAlive, hBside, hBlive⟩
+  have hbwD : Sc.blade w ∉ Side T (Sc.blade w) o := blade_notMem_side Sc.isTree ho
+  have hne : Sc.blade w' ≠ Sc.blade w := fun h => hbwD (h ▸ hin)
+  -- every still-live abandoned side of `w'` is the single side containing `blade w`.
+  have key : ∀ X, Sc.AbandonedSide w' X → Sc.LiveAfterIn o X →
+      X = Side T (Sc.blade w') (Sc.blade w) := by
+    rintro X ⟨⟨r, rfl, hrne⟩, -⟩ hlive
+    by_cases hbw : Sc.blade w ∈ Side T (Sc.blade w') r
+    · exact (side_eq_of_mem hbw).symm
+    · exfalso
+      have hbtw : Between Sc.isTree (Sc.blade w) (Sc.blade w') r := by
+        by_contra hb
+        exact hbw ((mem_side_iff_not_between Sc.isTree hrne).mpr hb)
+      have hsub : Side T (Sc.blade w') r ⊆ Side T (Sc.blade w) (Sc.blade w') :=
+        side_nest Sc.isTree (Ne.symm hne) hrne hbtw
+      have heqD : Side T (Sc.blade w) (Sc.blade w') = Side T (Sc.blade w) o :=
+        side_eq_of_mem hin
+      obtain ⟨v, hv, hvc, hvX, hvcut⟩ := hlive
+      exact hdead ⟨v, hv, hvc, (heqD ▸ hsub) hvX, hvcut⟩
+  exact hAB ((key A hAside hAlive).trans (key B hBside hBlive).symm)
+
+/-- **Downgrade forces a dead side -- derived, not assumed.**  If `w` was a
+3-splitter and is no longer one (within `o`'s after-component), then one of its two
+abandoned live sides is now dead: it was `LiveBefore` but is `¬ LiveAfterIn o`.  By
+`before_not_after_cause`, that death is either the committed work going away or a
+witness stranded beyond the cut -- both genuine §9.6 mechanisms.  The witness `r` is
+a representative of the dead side. -/
+theorem downgrade_kills_side {o : V} {w : Sc.Work}
+    (hbefore : Sc.ThreeSplitterBefore w) (hafter : ¬ Sc.ThreeSplitterAfter o w) :
+    ∃ r : V, r ≠ Sc.blade w ∧ Side T (Sc.blade w) r ≠ Sc.keptSide w ∧
+      Sc.LiveBefore (Side T (Sc.blade w) r) ∧ ¬ Sc.LiveAfterIn o (Side T (Sc.blade w) r) := by
+  obtain ⟨A, B, hAB, hAside, hAlive, hBside, hBlive⟩ := hbefore
+  -- one of the two abandoned live sides must be dead after, else `w` still splits.
+  by_cases hA : Sc.LiveAfterIn o A
+  · by_cases hB : Sc.LiveAfterIn o B
+    · exact absurd ⟨A, B, hAB, hAside, hA, hBside, hB⟩ hafter
+    · obtain ⟨r, hreq, hrne⟩ := hBside.1
+      subst hreq
+      exact ⟨r, hrne, hBside.2, hBlive, hB⟩
+  · obtain ⟨r, hreq, hrne⟩ := hAside.1
+    subst hreq
+    exact ⟨r, hrne, hAside.2, hAlive, hA⟩
+
+/-- **The inductive step, for any dead-region probe origin.**  Let `o` be a vertex in
+a freshly-dead side of the gate `w` (`Side T (blade w) o` is dead): the planner fires
+from the placement's blade neighbours and the stub `S.up()`, all inside the dead
+region.  Then any work `w'` that is *still* a 3-splitter and whose blade the probe
+from `o` reaches on its way to `w` must share `w`'s blade.  So the probe meets the
+downgraded gate `w` before any surviving 3-splitter.  `downgrade_kills_side` provides
+that such a dead side exists; `coverage` (an input) places a probe origin in it. -/
+theorem wake_downgraded_from {o : V} {w : Sc.Work} (ho : o ≠ Sc.blade w)
+    (hdead : ¬ Sc.LiveAfterIn o (Side T (Sc.blade w) o))
+    {w' : Sc.Work} (hw' : Sc.ThreeSplitterAfter o w')
+    (hbtw : Between Sc.isTree o (Sc.blade w') (Sc.blade w)) :
+    Sc.blade w' = Sc.blade w := by
+  by_contra hne
+  have hin : Sc.blade w' ∈ Side T (Sc.blade w) o := by
+    rw [mem_side_iff_not_between Sc.isTree ho]
+    intro hb
+    exact between_notMem Sc.isTree hbtw (Ne.symm hne) (between_symm Sc.isTree hb)
+  exact Sc.not_threeSplitterAfter_of_blade_in_deadAfter ho hdead hin hw'
+
+/-- **The inductive step (clean form).**  For the freshly-downgraded gate `w`
+(`¬ ThreeSplitterAfter o w`) with the probe origin `o` in one of its dead sides, no
+surviving 3-splitter's blade lies between `o` and `blade w`.  So the probe reaches
+`w` (the gate at the dead region's boundary) without passing any work that is still a
+3-splitter -- the wake is never preempted, by whichever mechanism caused the death.
+This is the inductive step for *subscribers ⊆ current 3-splitters*. -/
+theorem no_threeSplitterAfter_before_gate {o : V} {w : Sc.Work} (ho : o ≠ Sc.blade w)
+    (hdead : ¬ Sc.LiveAfterIn o (Side T (Sc.blade w) o))
+    (hdown : ¬ Sc.ThreeSplitterAfter o w)
+    {w' : Sc.Work} (hw' : Sc.ThreeSplitterAfter o w')
+    (hbtw : Between Sc.isTree o (Sc.blade w') (Sc.blade w)) :
+    False :=
+  hdown (Sc.blade_inj (Sc.wake_downgraded_from ho hdead hw' hbtw) ▸ hw')
+
+/-- **Traversal-order independence -- the gate precedes *every* survivor.**  No
+betweenness is assumed.  The freshly-downgraded gate `w` (dead side at `o`) lies on
+the unique tree path from the probe origin `o` to *every* surviving 3-splitter `w'`:
+`Between o (blade w) (blade w')`.  The reason is forced by the engine -- a survivor's
+blade cannot lie in the dead side `Side T (blade w) o`, so it sits strictly beyond the
+gate, and any path from `o` out to it crosses `blade w` first.  Hence, *whatever order
+the bookkeeping tour is walked*, the probe meets the downgraded gate before reaching
+any surviving 3-splitter: a counterexample would need a path to a live region `w'`
+that skips the bottleneck `w` gating the dead region, which the tree forbids. -/
+theorem gate_between_survivor {o : V} {w w' : Sc.Work} (ho : o ≠ Sc.blade w)
+    (hdead : ¬ Sc.LiveAfterIn o (Side T (Sc.blade w) o))
+    (hw' : Sc.ThreeSplitterAfter o w') :
+    Between Sc.isTree o (Sc.blade w) (Sc.blade w') := by
+  have hnotin : Sc.blade w' ∉ Side T (Sc.blade w) o := fun hin =>
+    Sc.not_threeSplitterAfter_of_blade_in_deadAfter ho hdead hin hw'
+  rw [mem_side_iff_not_between Sc.isTree ho, not_not] at hnotin
+  exact between_symm Sc.isTree hnotin
+
+/-- The freshly-downgraded gate is never the committed work itself: the placement is
+not a 3-splitter (`committed_not_threeSplitter`), so it was never a subscriber. -/
+theorem downgraded_ne_committed {w : Sc.Work}
+    (committed_not_threeSplitter : ¬ Sc.ThreeSplitterBefore Sc.committed)
+    (hbefore : Sc.ThreeSplitterBefore w) : w ≠ Sc.committed :=
+  fun h => committed_not_threeSplitter (h ▸ hbefore)
+
+end Scenario
+
+end LivenessHint
+
+/-- **Severing produces a boundary neighbour.**  In any graph, if `d` reaches `t` but
+cannot once `c`'s incidence is deleted, then some neighbour `n` of `c` is still
+reachable from `d` avoiding `c` -- the boundary of `d`'s surviving component toward
+the cut.  (A `d`-to-`t` walk must hit `c`; the first vertex from which it steps onto a
+`c`-incident edge is such a neighbour, still reached without crossing `c`.) -/
+theorem severed_has_boundary {V : Type*} {G : SimpleGraph V} {c : V} {d t : V}
+    (W : G.Walk d t) : d ≠ c → ¬ (G.deleteIncidenceSet c).Reachable d t →
+    ∃ n, G.Adj c n ∧ (G.deleteIncidenceSet c).Reachable d n := by
+  induction W with
+  | nil => intro _ hc; exact absurd (SimpleGraph.Reachable.refl _) hc
+  | @cons u v w h p ih =>
+    intro hdc hc
+    by_cases hvc : v = c
+    · subst hvc; exact ⟨u, h.symm, SimpleGraph.Reachable.refl _⟩
+    · have hedge : (G.deleteIncidenceSet c).Adj u v :=
+        SimpleGraph.deleteIncidenceSet_adj.mpr ⟨h, hdc, hvc⟩
+      have hvw : ¬ (G.deleteIncidenceSet c).Reachable v w := fun hr => hc (hedge.reachable.trans hr)
+      obtain ⟨n, hcn, hreach⟩ := ih hvc hvw
+      exact ⟨n, hcn, hedge.reachable.trans hreach⟩
+
+/-! ### Grounding the liveness scenario in the real navmesh
+
+The abstract `LivenessHint.Scenario` is instantiated from a real `OriginalState`,
+reusing the gadget embedding (`gadgetEmbedding`) so that `blade`, `stance`, the
+spanning tree, and the cut are all the genuine navmesh objects.  Nodes are
+`S.Vertex ⊕ S.Work`; `blade := inr`, `stance := inl ∘ stanceVertex`, so the
+`Scenario`'s sides are sides of the *faithful* bookkeeping tree.  Pending = all
+current works; `committed` is the work being placed; `survivesCut` is grounded to
+gadget reachability avoiding `inr committed` (faithful to the navmesh cut at
+`blade committed`).
+
+Both directions of the liveness-hint hypotheses are grounded:
+
+* `threeSplitterBefore_of_isThreeSplitter` -- the **subscriber** notion: a real
+  conservative 3-splitter (`isThreeSplitter`, against the actual blade-cut navmesh)
+  is a tree-level `ThreeSplitterBefore`.  Separation transfers up via
+  `side_ne_of_separated` + the gadget's `faithful`.
+* `threeSplitterAfter_of_survivors` -- the **survivor** notion: a work still a
+  3-splitter whose witnesses survive the placement is a tree-level
+  `ThreeSplitterAfter`.  Separation transfers up as before; survival lifts *into* the
+  gadget via the reverse lift `gCoFaithful` (the navmesh-faithful direction the
+  tree-cut model could not provide).
+
+So both the downgraded gate (subscriber) and the surviving 3-splitters that must not
+preempt it are real navmesh notions; the residual input is `coverage` (a fired probe
+lands in the dead side). -/
+
+namespace OriginalState
+
+variable (S : OriginalState)
+
+/-- The liveness-hint scenario of a real state, placing work `e`.  Built on the
+gadget bookkeeping tree, with the genuine navmesh blades and stances. -/
+noncomputable def probeScenario (e : S.Work) :
+    LivenessHint.Scenario S.gadgetEmbedding.spanningTree where
+  isTree := S.gadgetEmbedding.spanningTree_isTree
+  Work := S.Work
+  blade := S.gadgetEmbedding.bladeNode
+  stance := fun w => S.gadgetEmbedding.embed (S.stanceVertex w)
+  blade_inj := S.gadgetEmbedding.bladeNode_inj
+  pending := fun _ => True
+  committed := e
+  committed_pending := trivial
+  survivesCut := fun o x => (S.gGraph.deleteIncidenceSet (Sum.inr e)).Reachable x o
+
+/-- **Subscriber capture.**  A real conservative 3-splitter is a tree-level
+`ThreeSplitterBefore` of the probe scenario: its two abandoned live navmesh
+components give two distinct abandoned `LiveBefore` sides, by transferring the real
+component separation to the spanning tree (`side_ne_of_separated` + `faithful`). -/
+theorem threeSplitterBefore_of_isThreeSplitter {e w : S.Work} (h : S.isThreeSplitter w) :
+    (S.probeScenario e).ThreeSplitterBefore w := by
+  have key : ∀ a b : S.Work,
+      (S.cutGraph w).connectedComponentMk (S.stanceVertex a)
+        ≠ (S.cutGraph w).connectedComponentMk (S.stanceVertex b) →
+      TreeBetween.Side S.gadgetEmbedding.spanningTree (S.gadgetEmbedding.bladeNode w)
+          (S.gadgetEmbedding.embed (S.stanceVertex a))
+        ≠ TreeBetween.Side S.gadgetEmbedding.spanningTree (S.gadgetEmbedding.bladeNode w)
+          (S.gadgetEmbedding.embed (S.stanceVertex b)) := by
+    intro a b hne
+    apply TreeBetween.side_ne_of_separated S.gadgetEmbedding.spanningTree_le
+    intro hr
+    exact hne (SimpleGraph.ConnectedComponent.eq.mpr (S.gadgetEmbedding.faithful w hr))
+  obtain ⟨C₁, C₂, hCne,
+    ⟨hC₁kept, v₁, _hv₁w, hv₁mem⟩, ⟨hC₂kept, v₂, _hv₂w, hv₂mem⟩⟩ := h
+  rw [SimpleGraph.ConnectedComponent.mem_supp_iff] at hv₁mem hv₂mem
+  exact ⟨_, _, key v₁ v₂ (by rw [hv₁mem, hv₂mem]; exact hCne),
+    ⟨⟨_, rfl, S.gadgetEmbedding.embed_ne_bladeNode _ w⟩, key v₁ w (by rw [hv₁mem]; exact hC₁kept)⟩,
+    ⟨v₁, trivial, TreeBetween.self_mem_side _ _⟩,
+    ⟨⟨_, rfl, S.gadgetEmbedding.embed_ne_bladeNode _ w⟩, key v₂ w (by rw [hv₂mem]; exact hC₂kept)⟩,
+    ⟨v₂, trivial, TreeBetween.self_mem_side _ _⟩⟩
+
+/-- **Survivor capture.**  A work `w'` still a 3-splitter in the current navmesh (its
+witnesses `v₁, v₂` separated by `blade w'` into two abandoned sides) whose witnesses
+*survive the placement* (each still reaches the probe origin `o₀` avoiding `blade e`)
+is a tree-level `ThreeSplitterAfter` from `inl o₀`.  Separation transfers up to the
+spanning tree (`side_ne_of_separated` + `faithful`); survival lifts into the gadget
+(`gCoFaithful`).  So the inductive step's surviving-3-splitter hypothesis is met by
+genuine survivors -- the converse direction of the grounding, exactly enabled by the
+reverse lift. -/
+theorem threeSplitterAfter_of_survivors {e w' v₁ v₂ : S.Work} {o₀ : S.Vertex}
+    (hv₁e : v₁ ≠ e) (hv₂e : v₂ ≠ e)
+    (hsep : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₁)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex v₂))
+    (hk₁ : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₁)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex w'))
+    (hk₂ : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₂)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex w'))
+    (hs₁ : (S.cutGraph e).Reachable (S.stanceVertex v₁) o₀)
+    (hs₂ : (S.cutGraph e).Reachable (S.stanceVertex v₂) o₀) :
+    (S.probeScenario e).ThreeSplitterAfter (Sum.inl o₀) w' := by
+  have key : ∀ a b : S.Work,
+      (S.cutGraph w').connectedComponentMk (S.stanceVertex a)
+        ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex b) →
+      TreeBetween.Side S.gadgetEmbedding.spanningTree (S.gadgetEmbedding.bladeNode w')
+          (S.gadgetEmbedding.embed (S.stanceVertex a))
+        ≠ TreeBetween.Side S.gadgetEmbedding.spanningTree (S.gadgetEmbedding.bladeNode w')
+          (S.gadgetEmbedding.embed (S.stanceVertex b)) := by
+    intro a b hne
+    apply TreeBetween.side_ne_of_separated S.gadgetEmbedding.spanningTree_le
+    intro hr
+    exact hne (SimpleGraph.ConnectedComponent.eq.mpr (S.gadgetEmbedding.faithful w' hr))
+  exact ⟨_, _, key v₁ v₂ hsep,
+    ⟨⟨_, rfl, S.gadgetEmbedding.embed_ne_bladeNode _ w'⟩, key v₁ w' hk₁⟩,
+    ⟨v₁, trivial, hv₁e, TreeBetween.self_mem_side _ _, S.gCoFaithful e hs₁⟩,
+    ⟨⟨_, rfl, S.gadgetEmbedding.embed_ne_bladeNode _ w'⟩, key v₂ w' hk₂⟩,
+    ⟨v₂, trivial, hv₂e, TreeBetween.self_mem_side _ _, S.gCoFaithful e hs₂⟩⟩
+
+/-- **Dead-side grounding.**  The §9.6 downgrade trigger -- *"a region the gate `w`
+gates went fully work-free"* -- as the real navmesh condition: no still-pending work
+`v ≠ e` has its stance reachable to the probe origin `o₀` both avoiding `w`'s blade
+(on `o₀`'s side of the gate) and avoiding `e`'s blade (surviving the placement).
+This yields the abstract dead-side hypothesis `¬ LiveAfterIn (inl o₀) (side of inr w
+at inl o₀)`: a counterexample stance would be in the tree side (so `cutGraph w`-reaches
+`o₀`, by `faithful`) and survive the cut (so `cutGraph e`-reaches `o₀`, by `faithful`),
+contradicting work-freeness.  Note both lifts go tree/gadget ==> navmesh, the safe
+direction. -/
+theorem notLiveAfterIn_of_real_dead {e w : S.Work} {o₀ : S.Vertex}
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o₀ ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o₀)) :
+    ¬ (S.probeScenario e).LiveAfterIn (Sum.inl o₀)
+        (TreeBetween.Side S.gadgetEmbedding.spanningTree (Sum.inr w) (Sum.inl o₀)) := by
+  rintro ⟨v, -, hve, hmem, hsurv⟩
+  refine hdead v hve ⟨?_, ?_⟩
+  · have hmono := TreeBetween.deleteIncidenceSet_mono S.gadgetEmbedding.spanningTree_le (Sum.inr w)
+    exact S.gadgetEmbedding.faithful w (hmem.mono hmono)
+  · exact S.gadgetEmbedding.faithful e hsurv
+
+/-- **The grounded inductive step -- order-independent, no betweenness assumed.**
+Assemble the real-navmesh hypotheses: from a probe fired at `inl o₀` inside a freshly
+work-free region the gate `w` gates (`hdead`), for *every* work `w'` that is still a
+3-splitter with surviving witnesses (`hw'`, the grounded survivor), the downgraded
+gate `w` lies on the bookkeeping-tour path from the probe to `w'`:
+`Between (inl o₀) (inr w) (inr w')`.  So whatever order the tour is walked, the probe
+meets the downgraded gate **before** any surviving 3-splitter -- the wake is never
+preempted.  The former `hbtw` is now *derived* (a survivor's blade cannot sit in the
+dead region, so it lies beyond the gate, which the tree path must cross first).  The
+only residual input is `coverage` (that `o₀` is where a probe was fired). -/
+theorem wake_downgraded_grounded {e w w' : S.Work} {o₀ : S.Vertex}
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o₀ ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o₀))
+    (hw' : (S.probeScenario e).ThreeSplitterAfter (Sum.inl o₀) w') :
+    TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+      (Sum.inl o₀) (Sum.inr w) (Sum.inr w') :=
+  (S.probeScenario e).gate_between_survivor Sum.inl_ne_inr
+    (S.notLiveAfterIn_of_real_dead hdead) hw'
+
+/-- Origins of the §9.6 probes when committing `e`: the consumed work's stance (the
+stub/stance probe -- the player's resulting position) and the surviving
+navmesh-neighbours of the placement's blade (the `≤ deg(blade) ≤ 4` cut probes). -/
+def probeOrigins (e : S.Work) (o : S.Vertex) : Prop :=
+  o = S.stanceVertex e ∨ S.graph.Adj (S.blade e) o
+
+/-- **Cut-probe coverage.**  Whenever committing `e` *severs* a region from a work's
+stance (`d` reaches `stance v` before, but not after the blade cut), a fired probe
+origin -- a surviving neighbour of the placement's blade -- lies in that region
+(reachable from `d` avoiding the blade).  So the cut probes land in every fragment
+the severing strands; this is the navmesh content of `coverage` for the
+"disconnected by the blade" mechanism (the complementary work-disappearing mechanism
+is the stance/stub origin).  Direct from `severed_has_boundary`. -/
+theorem cutProbe_covers {e v : S.Work} {d : S.Vertex} (hd : d ≠ S.blade e)
+    (hbefore : S.graph.Reachable d (S.stanceVertex v))
+    (hafter : ¬ (S.cutGraph e).Reachable d (S.stanceVertex v)) :
+    ∃ o, S.probeOrigins e o ∧ (S.cutGraph e).Reachable d o := by
+  obtain ⟨W⟩ := hbefore
+  obtain ⟨n, hadj, hreach⟩ := severed_has_boundary W hd hafter
+  exact ⟨n, Or.inr hadj, hreach⟩
+
+/-- **The second wake (work-disappearing), via the stance/stub probe.**  When
+committing `e` empties `e`'s own stance region of its last work -- `e` itself, by
+Rule C-7 -- the region around `stanceVertex e` (avoiding both the gate's blade and the
+placement's blade) is work-free (`hdead`).  Then the stance origin -- which *is* a
+`probeOrigin` (the first disjunct: the stance/stub case) -- wakes the gate of that
+region before every surviving 3-splitter.  This is `wake_downgraded_grounded` at the
+stance origin `o₀ := stanceVertex e`.  **Spec note:** firing from this *pre-placement
+stance* -- the player position the block was placed from -- rather than the
+post-placement stub `S.up()` lets the probe run on the pre-placement navmesh, so no
+placement-created vertex need be modelled; the stance lies in the region that loses
+the work, and the cut/work-removal enter only through the liveness predicates.
+Together with `cutProbe_covers` (the blade-neighbour origins, second disjunct) this
+covers both §9.6 wake mechanisms. -/
+theorem stanceProbe_wakes {e w w' : S.Work}
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) (S.stanceVertex e) ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) (S.stanceVertex e)))
+    (hw' : (S.probeScenario e).ThreeSplitterAfter (Sum.inl (S.stanceVertex e)) w') :
+    S.probeOrigins e (S.stanceVertex e) ∧
+      TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+        (Sum.inl (S.stanceVertex e)) (Sum.inr w) (Sum.inr w') :=
+  ⟨Or.inl rfl, S.wake_downgraded_grounded hdead hw'⟩
+
+/-- **The first wake (severing), via a cut probe -- the dual of `stanceProbe_wakes`.**
+The other §9.6 mechanism: committing `e` *severs* `d`'s access to a pending work `v`
+(`hbefore`/`hafter`), stranding a region.  Then `cutProbe_covers` produces a genuinely
+fired probe origin `o` -- a surviving navmesh-neighbour of the placement's blade, still
+reachable from `d` after the cut -- sitting in that stranded region.  If the whole
+stranded region is dead w.r.t. the gate `w` (`hdead`, a region-level hypothesis over
+*every* `o` the cut leaves reachable from `d`), then the probe fired from `o` wakes the
+downgraded gate `w` **before every surviving 3-splitter** `w'`: `wake_downgraded_grounded`
+at that `o`.  Together with `stanceProbe_wakes` this assembles *both* §9.6 wake
+mechanisms end-to-end -- fired origin *and* order-independent wake -- the severing case
+here, the work-disappearing case there.  The region-level `hdead` is exactly origin-
+independent (`hdead_region_indep`), so requiring it over the whole region rather than
+the produced `o` costs nothing. -/
+theorem cutProbe_wakes {e w w' v : S.Work} {d : S.Vertex} (hd : d ≠ S.blade e)
+    (hbefore : S.graph.Reachable d (S.stanceVertex v))
+    (hafter : ¬ (S.cutGraph e).Reachable d (S.stanceVertex v))
+    (hdead : ∀ o : S.Vertex, (S.cutGraph e).Reachable d o →
+      ∀ u : S.Work, u ≠ e →
+        ¬ ((S.cutGraph w).Reachable (S.stanceVertex u) o ∧
+           (S.cutGraph e).Reachable (S.stanceVertex u) o)) :
+    ∃ o : S.Vertex, S.probeOrigins e o ∧ (S.cutGraph e).Reachable d o ∧
+      ((S.probeScenario e).ThreeSplitterAfter (Sum.inl o) w' →
+        TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+          (Sum.inl o) (Sum.inr w) (Sum.inr w')) := by
+  obtain ⟨o, hporig, hreach⟩ := S.cutProbe_covers hd hbefore hafter
+  exact ⟨o, hporig, hreach, fun hw' => S.wake_downgraded_grounded (hdead o hreach) hw'⟩
+
+/-- **The north star, stated with no abstract leakage (work-disappearing mechanism).**
+Every hypothesis and conclusion is a *navmesh* notion -- the abstract `ThreeSplitterAfter`
+is discharged internally by `threeSplitterAfter_of_survivors`.  Reading it as the §9.6
+inductive step: `w` is the gate being woken; `w'` ranges over the *surviving* current
+3-splitters (its two abandoned sides, separated by `blade w'` via `hsep` and distinct from
+its kept side via `hk₁`/`hk₂`, still both reach the stance probe origin after the cut via
+`hs₁`/`hs₂` -- so `w'` is genuinely still a 3-splitter); `hdead` is the downgrade trigger
+(the gate's region around the stance lost all its reachable pending work, `e` being the
+consumed one).  Conclusion: the stance origin is a fired `probeOrigin`, and on the
+bookkeeping tour the probe meets the downgraded gate `w` **before** every surviving
+3-splitter `w'` -- order-independent, so the listener at `w`'s dead side is woken first.
+This is `stanceProbe_wakes` precomposed with the survivor grounding; the cut mechanism
+packages identically via `cutProbe_wakes` + `threeSplitterAfter_of_survivors`. -/
+theorem stanceProbe_wakes_concrete {e w w' v₁ v₂ : S.Work}
+    (hv₁e : v₁ ≠ e) (hv₂e : v₂ ≠ e)
+    (hsep : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₁)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex v₂))
+    (hk₁ : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₁)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex w'))
+    (hk₂ : (S.cutGraph w').connectedComponentMk (S.stanceVertex v₂)
+              ≠ (S.cutGraph w').connectedComponentMk (S.stanceVertex w'))
+    (hs₁ : (S.cutGraph e).Reachable (S.stanceVertex v₁) (S.stanceVertex e))
+    (hs₂ : (S.cutGraph e).Reachable (S.stanceVertex v₂) (S.stanceVertex e))
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) (S.stanceVertex e) ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) (S.stanceVertex e))) :
+    S.probeOrigins e (S.stanceVertex e) ∧
+      TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+        (Sum.inl (S.stanceVertex e)) (Sum.inr w) (Sum.inr w') :=
+  S.stanceProbe_wakes hdead
+    (S.threeSplitterAfter_of_survivors hv₁e hv₂e hsep hk₁ hk₂ hs₁ hs₂)
+
+/-- **The dead-region condition is origin-independent.**  The `hdead` hypothesis of
+`wake_downgraded_grounded` ("no still-pending work reaches the probe origin avoiding
+both the gate's blade and the placement's blade") depends only on the *region*, not
+the chosen origin: if `o₀` and `o₁` are mutually reachable both avoiding the gate's
+blade and avoiding the placement's blade -- i.e. lie in the same dead region -- then
+`hdead` holds at `o₀` iff it holds at `o₁` (here, transfer from `o₀` to `o₁`).
+
+This is the mathematical core of *"one ping for D≠S"*: every probe origin sitting in
+the same dead region wakes exactly the same gates, so the planner needs only **one**
+ping per dead region.  Combined with §9.5 keep-upper (which places the stance *and*
+the surviving blade-neighbours in the one dead region a non-3-splitter cut creates),
+the single stance ping subsumes the cut-pings.  The remaining input is precisely that
+§9.5 co-location fact -- a navmesh-geometry statement, not a tree fact. -/
+theorem hdead_region_indep {e w : S.Work} {o₀ o₁ : S.Vertex}
+    (hw : (S.cutGraph w).Reachable o₀ o₁) (he : (S.cutGraph e).Reachable o₀ o₁)
+    (h : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o₀ ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o₀)) :
+    ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o₁ ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o₁) := by
+  rintro v hv ⟨hrw, hre⟩
+  exact h v hv ⟨hrw.trans hw.symm, hre.trans he.symm⟩
+
+/-- **Cut-pings are redundant for D≠S (modulo §9.5 co-location).**  Suppose a cut-ping
+origin `o` (a surviving blade-neighbour) sees a dead region (`hdead`), and -- the §9.5
+keep-upper fact -- `o` lies in the *same* dead region as the stance (mutually
+reachable avoiding both the gate's blade and the placement's blade: `hcoW`, `hcoE`).
+Then the **stance ping already wakes the same gate** `w` before every surviving
+3-splitter: by `hdead_region_indep` the dead-region condition transfers from `o` to
+the stance, and `wake_downgraded_grounded` fires from the stance.  So when the §9.5
+co-location holds, the planner needs only the single stance ping; the ≤4 cut-pings
+add nothing.  The only thing assumed is `hcoW`/`hcoE` -- the keep-upper navmesh
+geometry (blade below stance ⟹ stance and surviving neighbours share the dead
+region), the residual input. -/
+theorem cutPing_redundant {e w w' : S.Work} {o : S.Vertex}
+    (hcoW : (S.cutGraph w).Reachable o (S.stanceVertex e))
+    (hcoE : (S.cutGraph e).Reachable o (S.stanceVertex e))
+    (hdead : ∀ v : S.Work, v ≠ e →
+      ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o ∧
+         (S.cutGraph e).Reachable (S.stanceVertex v) o))
+    (hw' : (S.probeScenario e).ThreeSplitterAfter (Sum.inl (S.stanceVertex e)) w') :
+    TreeBetween.Between S.gadgetEmbedding.spanningTree_isTree
+      (Sum.inl (S.stanceVertex e)) (Sum.inr w) (Sum.inr w') :=
+  S.wake_downgraded_grounded (S.hdead_region_indep hcoW hcoE hdead) hw'
+
+/-! ### The placement mechanism dichotomy -- exhaustive cases
+
+Every committed placement `e` (never a 3-splitter, by this file's main guarantee) affects
+the navmesh in exactly one of three ways, classified by whether its cut strands a still-
+pending work and -- if so -- whether the blade coincides with the stance:
+
+* **severs nothing** (`¬ SeversLiveWork e`): the cut isolates no live work, so the only
+  thing the placement removes is `e` itself.  Any downgrade is then *work-disappearing*,
+  woken from the stance (`stanceProbe_wakes`).
+* **severs, `blade e = stanceVertex e` (D == S)**: the cut at the stance cell strands a
+  live region; the planner fires from the (`≤ 4`) severed edges around the stance.
+* **severs, `blade e ≠ stanceVertex e` (D ≠ S)**: the cut below the stance strands a live
+  region; covered identically by a cut probe.
+
+The two severing cases collapse for *coverage* -- `cutProbe_wakes` is uniform in the
+blade/stance geometry; the D==S vs D≠S split governs only the *number* of pings (the
+`cutPing_redundant`/`hdead_region_indep` optimization).  And because the placement is
+never a 3-splitter, the stranded live region is *unique*
+(`abandonedComponent_unique_of_not_isThreeSplitter`), so "the severed fragment" is well
+defined.
+
+The substantive content is `downgrade_mechanism`: the grounded form of the abstract
+`before_not_after_cause`.  Whatever work's loss triggers a gate's downgrade, the cause is
+exhaustively one of the two §9.6 mechanisms -- the work was *consumed* (it is `e`) or it
+was *stranded by the cut* (`≠ e`, graph-reachable before by connectivity, not reachable
+after).  The stranded branch hands `cutProbe_covers` its hypotheses verbatim
+(`severed_fires_probe`). -/
+
+/-- The placement `e` **severs a live work**: some still-pending `v ≠ e` has its stance
+cut off from the placing stance by the blade.  (Before the placement the navmesh is
+connected, so every such `v` *was* reachable; this says the cut disconnects one.) -/
+def SeversLiveWork (e : S.Work) : Prop :=
+  ∃ v : S.Work, v ≠ e ∧ ¬ (S.cutGraph e).Reachable (S.stanceVertex e) (S.stanceVertex v)
+
+/-- **Exhaustive trichotomy of placements.**  Every placement either severs no live work,
+or severs with `blade = stance` (D == S), or severs with `blade ≠ stance` (D ≠ S).  These
+three are mutually exclusive and exhaustive -- the case skeleton of the §9.6 argument. -/
+theorem placement_trichotomy (e : S.Work) :
+    (¬ S.SeversLiveWork e) ∨
+    (S.SeversLiveWork e ∧ S.blade e = S.stanceVertex e) ∨
+    (S.SeversLiveWork e ∧ S.blade e ≠ S.stanceVertex e) := by
+  by_cases hs : S.SeversLiveWork e
+  · rcases eq_or_ne (S.blade e) (S.stanceVertex e) with h | h
+    · exact Or.inr (Or.inl ⟨hs, h⟩)
+    · exact Or.inr (Or.inr ⟨hs, h⟩)
+  · exact Or.inl hs
+
+/-- **A severed live work lands in a unique abandoned component.**  The work `v ≠ e` that
+`SeversLiveWork` produces sits in a `cutGraph e`-component distinct from the kept/stance
+side, i.e. an `abandonedComponent`.  Since `e` is never a 3-splitter, that component is
+*unique* (`abandonedComponent_unique_of_not_isThreeSplitter`): there is at most one
+stranded live fragment, so "the" severed region is well defined. -/
+theorem severs_abandonedComponent {e : S.Work} (h : S.SeversLiveWork e) :
+    ∃ C : S.CutComponent e, S.abandonedComponent e C := by
+  obtain ⟨v, hve, hnr⟩ := h
+  refine ⟨(S.cutGraph e).connectedComponentMk (S.stanceVertex v), ?_, v, hve, ?_⟩
+  · intro hC
+    exact hnr ((SimpleGraph.ConnectedComponent.eq.mp hC).symm)
+  · exact (SimpleGraph.ConnectedComponent.mem_supp_iff _ _).mpr rfl
+
+/-- **Mechanism dichotomy -- the grounded `before_not_after_cause`.**  Suppose work `v`
+kept gate `w`'s region at `o` alive before the placement (`hbefore`: its stance reaches
+`o` avoiding `w`'s blade) but no longer keeps it live afterwards (`hgone`: the body of the
+dead-region condition `hdead`).  Then the loss is *exactly one* of the two §9.6
+mechanisms: either `v = e` (the **consumed** work -- work-disappearing, woken from the
+stance), or `v ≠ e` was **stranded by the cut** -- reachable to `o` in the full navmesh
+(by connectivity) but not after deleting `e`'s blade.  The stranded alternative is
+verbatim the `cutProbe_covers` severing input (`severed_fires_probe`). -/
+theorem downgrade_mechanism {e w : S.Work} {o : S.Vertex} {v : S.Work}
+    (hbefore : (S.cutGraph w).Reachable (S.stanceVertex v) o)
+    (hgone : ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o ∧
+                (S.cutGraph e).Reachable (S.stanceVertex v) o)) :
+    v = e ∨ (S.graph.Reachable o (S.stanceVertex v) ∧
+             ¬ (S.cutGraph e).Reachable o (S.stanceVertex v)) := by
+  rcases eq_or_ne v e with rfl | hne
+  · exact Or.inl rfl
+  · exact Or.inr ⟨S.graph_connected.preconnected o (S.stanceVertex v),
+      fun hsurv => hgone ⟨hbefore, hsurv.symm⟩⟩
+
+/-- **The severing branch fires a cut probe.**  A work stranded from `o` by the cut
+(`hsev`, the severing alternative of `downgrade_mechanism`) means `cutProbe_covers`
+produces a fired probe origin in `o`'s surviving fragment -- the bridge from the mechanism
+dichotomy into `cutProbe_wakes`. -/
+theorem severed_fires_probe {e v : S.Work} {o : S.Vertex} (ho : o ≠ S.blade e)
+    (hsev : S.graph.Reachable o (S.stanceVertex v) ∧
+            ¬ (S.cutGraph e).Reachable o (S.stanceVertex v)) :
+    ∃ o', S.probeOrigins e o' ∧ (S.cutGraph e).Reachable o o' :=
+  S.cutProbe_covers ho hsev.1 hsev.2
+
+/-- **Capstone -- every downgrade cause is covered, by exhaustive cases.**  Combine the
+mechanism dichotomy with cut-probe coverage: any work `v` whose loss downgrades gate `w`
+at a probe-eligible origin `o` is *either* the consumed placement `e` itself (the
+work-disappearing trigger -- woken from the stance by `stanceProbe_wakes`) *or* it caused
+a genuine sever, for which a probe origin `o'` is fired in `o`'s surviving fragment
+(`cutProbe_wakes`).  No third possibility -- this is the §9.6 case skeleton
+(`placement_trichotomy`) discharged at the level of *why* a region died: consumption or
+severing, each with its wake.  The `o ≠ blade e` side-condition is the only input (the
+origin is a real navmesh vertex, not the deleted blade). -/
+theorem mechanism_fires_probe {e w : S.Work} {o : S.Vertex} {v : S.Work}
+    (ho : o ≠ S.blade e)
+    (hbefore : (S.cutGraph w).Reachable (S.stanceVertex v) o)
+    (hgone : ¬ ((S.cutGraph w).Reachable (S.stanceVertex v) o ∧
+                (S.cutGraph e).Reachable (S.stanceVertex v) o)) :
+    v = e ∨ ∃ o', S.probeOrigins e o' ∧ (S.cutGraph e).Reachable o o' := by
+  rcases S.downgrade_mechanism hbefore hgone with h | hsev
+  · exact Or.inl h
+  · exact Or.inr (S.severed_fires_probe ho hsev)
+
+end OriginalState
 
 end ProofCodex
