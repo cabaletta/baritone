@@ -33,7 +33,16 @@ placement cuts -- in particular that committing a block at the headroom cell
 `D.up.up` cuts `D`'s ascend edges but leaves `D` valid with its flat and descend
 edges intact (`place_headroom_cuts_ascend_only`).  `OriginalState` now carries a
 `grounded` field tying its `graph` to `moveGraph`, so `edge_slot`/`edge_slot_unique`
-are theorems rather than assumptions.
+are theorems rather than assumptions.  Building on this, the conservative blade cut
+`cutGraph` is *proved sound* against the real post-commit navmesh `committedGraph`
+(`cutGraph_le_committedGraph`: committing a block only cuts blade-incident edges),
+so separation transfers in the direction needed for the over-count
+(`cut_not_reachable_of_committed`).  The planner-facing splitter bridge is then
+closed at the component level: by the refinement-transfer lemma
+`GraphThreeSplitter.mono_le`, a real 3-splitter (`realThreeSplitter`, stated against
+`committedGraph`) is a conservative one (`isThreeSplitter_of_real`), so the final
+contradiction is also available phrased against the true navmesh
+(`not_all_realThreeSplitters`).
 
 ## Proven graph/counting facts
 
@@ -694,6 +703,33 @@ theorem step_air_footprint {w : World} {p q C : Pos} (h : w.Step p q)
   exact hcut (step_place h (Ne.symm hp) (Ne.symm hpu) (Ne.symm hpuu)
     (Ne.symm hq) (Ne.symm hqu))
 
+/-- **Edge survival, lifted to `moveGraph`.**  An (undirected) edge `p ~ q`
+survives a placement at `C` whenever neither endpoint reads `C` as one of its air
+cells -- the symmetric-closure form of `step_place`. -/
+theorem moveGraph_place_adj {w : World} {C p q : Pos}
+    (h : w.moveGraph.Adj p q)
+    (hp : ¬ AirReadByEndpoint C p) (hq : ¬ AirReadByEndpoint C q) :
+    (w.place C).moveGraph.Adj p q := by
+  obtain ⟨hne, hor⟩ := (SimpleGraph.fromRel_adj w.Step p q).mp h
+  simp only [AirReadByEndpoint, not_or] at hp hq
+  obtain ⟨hp1, hp2, hp3⟩ := hp
+  obtain ⟨hq1, hq2, hq3⟩ := hq
+  refine (SimpleGraph.fromRel_adj (w.place C).Step p q).mpr ⟨hne, ?_⟩
+  rcases hor with hpq | hqp
+  · exact Or.inl (step_place hpq (Ne.symm hp1) (Ne.symm hp2) (Ne.symm hp3)
+      (Ne.symm hq1) (Ne.symm hq2))
+  · exact Or.inr (step_place hqp (Ne.symm hq1) (Ne.symm hq2) (Ne.symm hq3)
+      (Ne.symm hp1) (Ne.symm hp2))
+
+/-- Contrapositive of `moveGraph_place_adj`: if a placement at `C` cuts the edge
+`p ~ q`, then an endpoint reads `C` as air (`EdgeReadsAir`). -/
+theorem moveGraph_place_cut_reads_air {w : World} {C p q : Pos}
+    (h : w.moveGraph.Adj p q) (hcut : ¬ (w.place C).moveGraph.Adj p q) :
+    EdgeReadsAir C p q := by
+  by_contra hcon
+  rw [EdgeReadsAir, not_or] at hcon
+  exact hcut (moveGraph_place_adj h hcon.1 hcon.2)
+
 /-- **Placing the headroom cuts ascend moves.**  After placing a block at the
 jump-headroom cell `D.up.up`, no ascend move out of `D` remains: every ascend to
 `up (horiz D d)` needs `D.up.up` to be air, which the placement destroyed. -/
@@ -1195,6 +1231,48 @@ def GraphThreeSplitter
       GraphAbandonedComponent G stanceVertex committed kept C₁ ∧
       GraphAbandonedComponent G stanceVertex committed kept C₂
 
+/-- **Refinement transfer for the 3-splitter property.**  If `H ≤ G` and committing
+`committed` is a graph 3-splitter on `G` (taking `kept` to be the `G`-component of
+the committed stance), then it is a 3-splitter on the coarser-cut graph `H` too
+(taking `kept` to be the `H`-component of that stance).
+
+Deleting *more* edges (`H`) only refines the connectivity partition, so two distinct
+abandoned live `G`-components yield two distinct abandoned live `H`-components --
+witnessed by the very other-work stances that made them live.  The three facts
+"distinct", "not the kept side", and "live" each follow from `H.Reachable ⟹
+G.Reachable` (`Reachable.mono hHG`): two stances separated in `G` are *a fortiori*
+separated in `H`, and a stance unreachable from the committed one in `G` is
+unreachable from it in `H`. -/
+theorem GraphThreeSplitter.mono_le {V Work : Type} {H G : SimpleGraph V} (hHG : H ≤ G)
+    {stanceVertex : Work → V} {committed : Work}
+    (h : GraphThreeSplitter G stanceVertex committed
+      (G.connectedComponentMk (stanceVertex committed))) :
+    GraphThreeSplitter H stanceVertex committed
+      (H.connectedComponentMk (stanceVertex committed)) := by
+  obtain ⟨C₁, C₂, hCne,
+    ⟨hC₁kept, v₁, hv₁, hv₁mem⟩, ⟨hC₂kept, v₂, hv₂, hv₂mem⟩⟩ := h
+  rw [SimpleGraph.ConnectedComponent.mem_supp_iff] at hv₁mem hv₂mem
+  refine ⟨H.connectedComponentMk (stanceVertex v₁),
+          H.connectedComponentMk (stanceVertex v₂), ?_,
+          ⟨?_, v₁, hv₁, ?_⟩, ⟨?_, v₂, hv₂, ?_⟩⟩
+  · intro hD
+    rw [SimpleGraph.ConnectedComponent.eq] at hD
+    apply hCne
+    rw [← hv₁mem, ← hv₂mem, SimpleGraph.ConnectedComponent.eq]
+    exact hD.mono hHG
+  · intro hD
+    rw [SimpleGraph.ConnectedComponent.eq] at hD
+    apply hC₁kept
+    rw [← hv₁mem, SimpleGraph.ConnectedComponent.eq]
+    exact hD.mono hHG
+  · exact (SimpleGraph.ConnectedComponent.mem_supp_iff _ _).mpr rfl
+  · intro hD
+    rw [SimpleGraph.ConnectedComponent.eq] at hD
+    apply hC₂kept
+    rw [← hv₂mem, SimpleGraph.ConnectedComponent.eq]
+    exact hD.mono hHG
+  · exact (SimpleGraph.ConnectedComponent.mem_supp_iff _ _).mpr rfl
+
 /-! ## Original state and graph-reduction bridge -/
 
 /--
@@ -1292,6 +1370,49 @@ the destroyed jump/blade component is easy to exclude. -/
 def cutGraph (S : OriginalState) (w : S.Work) : SimpleGraph S.Vertex :=
   S.graph.deleteIncidenceSet (S.blade w)
 
+/-- The **real** post-commit navmesh: the world with the block cell `block w` now
+solid (`World.place`), its `moveGraph` pulled back along the coordinate embedding.
+This is the actual graph the planner sees after committing `w`; `cutGraph` is its
+conservative over-approximation. -/
+def committedGraph (S : OriginalState) (w : S.Work) : SimpleGraph S.Vertex :=
+  SimpleGraph.comap S.pos (S.world.place (S.block w)).moveGraph
+
+/-- **Soundness of the conservative blade cut.**  Every edge that survives the
+conservative cut also survives the real commit, i.e. `cutGraph w ≤ committedGraph w`.
+Equivalently: committing `w` can only destroy navmesh edges incident to the blade
+vertex.  This is the localization the grounding section makes precise -- by
+`World.moveGraph_place_adj` an edge dies only if an endpoint reads `block w` as
+air, and by `affected_edge_incident_to_blade` (via the unique valid blade
+candidate) any such endpoint *is* the blade vertex. -/
+theorem cutGraph_le_committedGraph (S : OriginalState) (w : S.Work) :
+    S.cutGraph w ≤ S.committedGraph w := by
+  intro u v hadj
+  simp only [cutGraph, SimpleGraph.deleteIncidenceSet_adj] at hadj
+  obtain ⟨hG, hu, hv⟩ := hadj
+  change (S.world.place (S.block w)).moveGraph.Adj (S.pos u) (S.pos v)
+  refine World.moveGraph_place_adj (S.grounded.mp hG) ?_ ?_
+  · intro hread
+    exact hu (S.pos_injective (valid_bladeCandidate_unique (S.vertex_valid u)
+      (S.vertex_valid (S.blade w)) (airRead_bladeCandidate hread) (S.blade_candidate w)))
+  · intro hread
+    exact hv (S.pos_injective (valid_bladeCandidate_unique (S.vertex_valid v)
+      (S.vertex_valid (S.blade w)) (airRead_bladeCandidate hread) (S.blade_candidate w)))
+
+/-- Reachability transfers from the conservative cut up to the real commit. -/
+theorem committedGraph_reachable_of_cut (S : OriginalState) (w : S.Work)
+    {u v : S.Vertex} (h : (S.cutGraph w).Reachable u v) :
+    (S.committedGraph w).Reachable u v :=
+  h.mono (S.cutGraph_le_committedGraph w)
+
+/-- The planner-facing direction: anything the **real** commit separates, the
+conservative blade cut separates too.  So a vertex abandoned by the real commit is
+abandoned by the conservative cut -- the implication `real 3-splitter ⟹
+conservative 3-splitter` at the reachability level. -/
+theorem cut_not_reachable_of_committed (S : OriginalState) (w : S.Work)
+    {u v : S.Vertex} (h : ¬ (S.committedGraph w).Reachable u v) :
+    ¬ (S.cutGraph w).Reachable u v :=
+  fun hc => h (S.committedGraph_reachable_of_cut w hc)
+
 /-- Connected components after the conservative blade cut. -/
 abbrev CutComponent (S : OriginalState) (w : S.Work) :=
   (S.cutGraph w).ConnectedComponent
@@ -1366,6 +1487,29 @@ theorem not_isThreeSplitter_of_subsingleton_work (S : OriginalState)
   intro h
   rcases S.isThreeSplitter_has_two_distinct_live_works h with ⟨v₁, _v₂, hv₁w, _hv₂w, _hne⟩
   exact hv₁w (Subsingleton.elim v₁ w)
+
+/-- The kept/player component in the **real** post-commit navmesh. -/
+def realKeptComponent (S : OriginalState) (w : S.Work) :
+    (S.committedGraph w).ConnectedComponent :=
+  (S.committedGraph w).connectedComponentMk (S.stanceVertex w)
+
+/-- **Real** 3-splitter: the actual post-commit navmesh `committedGraph` has at
+least two distinct abandoned live components.  This is the predicate stated against
+the true planner graph, not the conservative over-count. -/
+def realThreeSplitter (S : OriginalState) (w : S.Work) : Prop :=
+  GraphThreeSplitter (S.committedGraph w) S.stanceVertex w (S.realKeptComponent w)
+
+/-- **The planner-facing bridge, completed at the component level.**  A real
+3-splitter is a conservative 3-splitter.  The conservative blade cut deletes a
+superset of the real commit's edges (`cutGraph_le_committedGraph`), so by the
+refinement-transfer lemma `GraphThreeSplitter.mono_le` the two real abandoned live
+components refine into two conservative ones.  Consequently "every work is a real
+3-splitter" entails "every work is a conservative 3-splitter", which the tree
+counting argument refutes -- so the real planner cannot make every work a
+3-splitter either. -/
+theorem isThreeSplitter_of_real (S : OriginalState) (w : S.Work)
+    (h : S.realThreeSplitter w) : S.isThreeSplitter w :=
+  GraphThreeSplitter.mono_le (S.cutGraph_le_committedGraph w) h
 
 end OriginalState
 
@@ -2051,5 +2195,18 @@ theorem not_all_threeSplitters (S : OriginalState) (bridge : SplitterTreeBridge 
     ¬ ∀ w : S.Work, S.isThreeSplitter w := by
   intro allThree
   exact (bridge.config allThree).false_of_branchCount (bridge.branchCount allThree)
+
+/--
+The same conclusion phrased against the **real** post-commit navmesh: under the
+bridge, not every available work is a *real* 3-splitter.  This is the planner-facing
+statement -- it speaks about `committedGraph`, the actual world-after-placement
+move graph, with no conservative over-approximation in the hypothesis.  It follows
+because each real 3-splitter is a conservative one (`isThreeSplitter_of_real`,
+itself resting on the grounded `cutGraph_le_committedGraph`), reducing to
+`not_all_threeSplitters`. -/
+theorem not_all_realThreeSplitters (S : OriginalState) (bridge : SplitterTreeBridge S) :
+    ¬ ∀ w : S.Work, S.realThreeSplitter w :=
+  fun allReal => not_all_threeSplitters S bridge
+    (fun w => S.isThreeSplitter_of_real w (allReal w))
 
 end ProofCodex
