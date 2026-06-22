@@ -1,9 +1,11 @@
 import Mathlib
 
 /-!
-# Formal skeleton for `proof_codex.md`
+# Machine-checked core of the §9 scheduler guarantees
 
-This file is organized so the remaining assumptions are easy to audit.
+See `README.md` for the planner-facing API (assumptions in, theorems out) and
+`OUTLINE.md` for a guided tour of this file.  This file is organized so the
+remaining assumptions are easy to audit.
 
 ## Original input model
 
@@ -55,19 +57,19 @@ abandoned-fragment argument has been translated into a finite tree.
 ## Proven combinatorial core (tree betweenness)
 
 The sections `Tree betweenness` and `Tree-level 3-splitter configuration`
-formalize the heart of `proof_codex.md` §4-§6 (equally `proof_claude.md`
-§12.3-§12.5) directly on a finite tree:
+formalize the heart of the abstract counting argument (see `OUTLINE.md` §5-§6)
+directly on a finite tree:
 
 * `TreeBetween`: a `Between`/`Side` calculus for the unique tree path, the
   cut/path reachability bridge, the **nesting lemma** `side_nest`
-  (codex Lemma 2 / proof_claude L2), and the path-convexity of a side
+  (see OUTLINE.md §5), and the path-convexity of a side
   (`side_convex`, `side_subset_of_notMem`);
 * `FragmentTree.Config.minimal_disjoint`: **minimal abandoned fragments are
-  disjoint** (codex Lemma 7 / proof_claude Lemma A -- the flagged non-laminar
+  disjoint** (the flagged non-laminar
   subtlety), proved from nesting and minimality;
 * `FragmentTree.Config.short_contradiction`: the **§12.5 finish** (strong form),
   no minimal fragment contains any work's blade;
-* the **codex §12.4 branch data**: a chosen abandoning witness work per minimal
+* the **branch-count data**: a chosen abandoning witness work per minimal
   fragment (`chosenWork`), with the **injective** branch map `A ↦ b(w_A)`
   (`chosenBlade_injective`, resting on the proved Lemma A), each `b(w_A)` lying
   outside every minimal fragment (`chosenBlade_notMem`), and -- on a finite
@@ -81,7 +83,7 @@ These were *assumed* fields in `TreeSplitterSemantics`; they are now theorems.
 
 ## Closed graph/tree bridge
 
-The block-cut tree (codex Lemma 6) is **fully constructed** as the gadget graph
+The block-cut tree is **fully constructed** as the gadget graph
 `gadgetEmbedding`: nodes are `Vertex ⊕ Work`, each blade vertex's navmesh edges are
 rerouted through a fresh blade node `inr w` (leaving the residual `inl (blade w)`
 as a pendant), so its two facts hold outright -- node distinctness is
@@ -100,7 +102,7 @@ project-specific premise beyond `Nonempty Work`, which is logically necessary
 because `∀ w : Work, ...` is vacuous when `Work` is empty.
 -/
 
-namespace ProofCodex
+namespace Proof3Splitters
 
 open Finset SimpleGraph
 
@@ -795,7 +797,7 @@ end World
 /-! ## Tree counting -/
 
 /--
-The counting obstruction used in `proof_codex.md`, Section 5.
+The counting obstruction (the finite-tree branch-count bound; `OUTLINE.md` §3).
 
 If the minimal fragments can be assigned to distinct branch vertices, but the
 tree has at least two fewer branch vertices than minimal-fragment leaves, the
@@ -870,8 +872,7 @@ theorem degree_count_bound_from_sum
   exact_mod_cast hint
 
 /--
-Finite nontrivial tree form of the leaf/branch bound used by
-`proof_codex.md`, Section 5.
+Finite nontrivial tree form of the leaf/branch bound (`OUTLINE.md` §3).
 -/
 theorem tree_branch_count_bound
     {V : Type*} [Fintype V] [Nontrivial V]
@@ -989,7 +990,7 @@ attribute [instance] AbstractCounterexample.workFinite
 attribute [instance] AbstractCounterexample.branchFinite
 
 /--
-Formal version of the last two sections of `proof_codex.md`.
+Formal version of the final contradiction (`OUTLINE.md` §6).
 
 After the proof has built the blade tree and established the listed abstract
 hypotheses, the contradictory "all works are 3-splitters" state is impossible.
@@ -1649,8 +1650,8 @@ end OriginalState
 
 /-! ## Tree betweenness
 
-This section formalizes the combinatorial core of `proof_codex.md` §4-§6 (equally
-`proof_claude.md` §12.3-§12.5) on an arbitrary finite tree, replacing what were
+This section formalizes the combinatorial core (the abstract tree argument; see
+`OUTLINE.md` §5-§6) on an arbitrary finite tree, replacing what were
 previously assumed fields of `TreeSplitterSemantics`.
 
 The single primitive is `Between`: `b` lies on the unique tree path from `x` to
@@ -1784,7 +1785,7 @@ theorem between_notMem (hT : T.IsTree) {x v u : V} (h : Between hT x v u) (huv :
   rw [htake] at hnot
   exact hnot
 
-/-- **Nesting core (codex Lemma 2 / proof_claude L2), betweenness form.**
+/-- **Nesting core (see OUTLINE.md §5), betweenness form.**
 If `u` separates `v` from `w`, and `v` is on the path `x → u`, then `u` is on
 the path `x → w`.  Proved through the reachability bridge, so that transitivity
 of "reachable while avoiding `u`" does the work. -/
@@ -1864,7 +1865,7 @@ theorem between_of_side_ne (hT : T.IsTree) {a x y : V} (hy : y ≠ a)
   have hxmem : x ∈ Side T a y := (mem_side_iff_not_between hT hy).2 hbtw
   exact hne (side_eq_of_reach hxmem)
 
-/-- **Nesting on sides (codex Lemma 2).**  If `u` separates `v` from `w`, then
+/-- **Nesting on sides.**  If `u` separates `v` from `w`, then
 the side of `u` containing `w` is contained in the side of `v` containing `u`.
 In the markdown: every component of `T - u` other than the one holding `v` lies
 inside the `v`-side fragment `A`. -/
@@ -1890,7 +1891,7 @@ theorem side_eq_of_mem {a r x : V} (hx : x ∈ Side T a r) : Side T a x = Side T
 /-- **Crossing forces blade membership.**  If the `a`-side and `b`-side of a
 common point `p` are not nested (`A ⊄ B`), then `b` lies in `A`.  This is the
 tree fact behind "two crossing cut-sides each contain the other's mouth"
-(codex Lemma 7). -/
+(the disjointness lemma, OUTLINE.md §6). -/
 theorem cross_blade_mem (hT : T.IsTree) {a b p : V} (hpa : p ≠ a) (hpb : p ≠ b)
     (hsub : ¬ (Side T a p ⊆ Side T b p)) : b ∈ Side T a p := by
   by_contra hb
@@ -1933,7 +1934,7 @@ end TreeBetween
 /-! ## Tree-level 3-splitter configuration
 
 This packages the abstract data the markdown proof works with *after* the
-block-cut tree `T` has been built (codex §3 onward / proof_claude §12.3 onward):
+block-cut tree `T` has been built (see OUTLINE.md §5-§6):
 a finite tree, a finite set of pending works each carrying one blade vertex and
 one stance vertex, and the contradictory hypothesis that every work is a
 `T`-3-splitter (its blade abandons at least two distinct live sides other than
@@ -1987,7 +1988,7 @@ abandons a strictly smaller fragment, contradicting minimality of `A`.
 
 This is stronger than the markdown's "short work" statement -- it needs only the
 blade membership, not the stance membership -- and so it discharges both the
-§12.5 finish (`not_hasShortWork`) and the codex §12.4 fact that `b(w_A)` lies
+§12.5 finish (`not_hasShortWork`) and the branch-count fact that `b(w_A)` lies
 outside every minimal fragment (`blade_notMem_minimal`). -/
 theorem short_contradiction {A : Set V} (hA : C.IsMin A)
     {w : C.Work} (hbw : C.blade w ∈ A) : False := by
@@ -2079,7 +2080,7 @@ theorem minimal_disjoint {A B : Set V} (hA : C.IsMin A) (hB : C.IsMin B)
   · exact step v₂ hv₂ hk₂ (fun h => hne (h1.trans h.symm))
   · exact step v₁ hv₁ hk₁ h1
 
-/-! ### No-short branch data (codex §12.4)
+/-! ### No-short branch data
 
 In the markdown finish, the "no short work" case chooses, for each minimal
 fragment `A`, a witness work `w_A` whose single stance lies in `A`, and observes
@@ -2088,7 +2089,7 @@ that `A ↦ b(w_A)` is injective with every `b(w_A)` lying outside the whole fam
 A (disjointness) and the strong §12.5 finish, and need no separate hypothesis:
 the short case is in fact impossible, so this branch data always exists. -/
 
-/-- **codex §12.4 "outside `M`".**  No minimal fragment contains any work's blade.
+/-- **"Outside `M`".**  No minimal fragment contains any work's blade.
 A direct corollary of the strong `short_contradiction`. -/
 theorem blade_notMem_minimal {A : Set V} (hA : C.IsMin A) (w : C.Work) :
     C.blade w ∉ A :=
@@ -2136,7 +2137,7 @@ noncomputable def chosenBlade (M : C.Minimal) : V :=
 
 theorem chosenBlade_eq (M : C.Minimal) : C.chosenBlade M = C.blade (C.chosenWork M) := rfl
 
-/-- **`A ↦ b(w_A)` is injective** (codex §12.4): `A ↦ w_A` is injective and
+/-- **`A ↦ b(w_A)` is injective** (branch-count step): `A ↦ w_A` is injective and
 distinct works have distinct blades. -/
 theorem chosenBlade_injective : Function.Injective C.chosenBlade := by
   intro M N h
@@ -2341,7 +2342,7 @@ theorem minimal_side_terminal_eq {d : V} (M : C.Minimal) (hd : d ∉ M.1) {p : V
     (hp : p ∈ M.1) : Side T d p = Side T d (C.terminal M) :=
   C.inF_side_const M.2.1 hd hp (C.terminal_mem M)
 
-/-- **codex §12.4 separation (proved): `b(w_A)` separates `A` from two others.**
+/-- **Branch separation (proved): `b(w_A)` separates `A` from two others.**
 For each minimal fragment `M`, its chosen branch vertex `b(w_A) = chosenBlade M`
 sends `M` and two *distinct other* minimal fragments `B₁, B₂` into three pairwise
 distinct components of `T - b(w_A)` (witnessed by representatives `p₀ ∈ M`,
@@ -2571,7 +2572,7 @@ theorem steiner_leaf_terminal [Finite V] (root : C.Minimal)
 /-! ### Tree-level theorem
 
 The two proved facts above combine: no minimal fragment can contain a short work
-(`not_hasShortWork`, from the §12.5 finish), yet codex Lemma 8 (the residual
+(`not_hasShortWork`, from the §12.5 finish), yet the short-work lemma (the residual
 branch-count, which here is allowed to consume the *proved* disjointness of
 minimal fragments) says one must.  Their contradiction is `false_of_lemma8`. -/
 
@@ -2580,7 +2581,7 @@ hypothesis the residual count may use. -/
 def Disjointness (C : Config T) : Prop :=
   ∀ ⦃A B : Set V⦄, C.IsMin A → C.IsMin B → (A ∩ B).Nonempty → A = B
 
-/-- Some minimal fragment contains a short work (codex Lemma 8). -/
+/-- Some minimal fragment contains a short work (the short-work lemma). -/
 def HasShortWork (C : Config T) : Prop :=
   ∃ A : Set V, C.IsMin A ∧ ∃ w : C.Work, C.stance w ∈ A ∧ C.blade w ∈ A
 
@@ -2593,7 +2594,7 @@ theorem not_hasShortWork (C : Config T) : ¬ C.HasShortWork := by
   rintro ⟨A, hA, w, _, hbw⟩
   exact C.short_contradiction hA hbw
 
-/-- **Tree-level no-forced-3-split theorem.**  Modulo codex Lemma 8 (`lemma8`,
+/-- **Tree-level no-forced-3-split theorem.**  Modulo the short-work lemma (`lemma8`,
 the branch-count existence of a short work, allowed to use the proved
 disjointness), no `T`-3-splitter configuration exists.  The proof feeds the
 proved `disjointness` (Lemma A) into Lemma 8 and contradicts it with the proved
@@ -2605,7 +2606,7 @@ theorem false_of_lemma8 (C : Config T)
 /-! ### The contracted-tree branch count (residual, now thinner)
 
 This is the part that genuinely needs the contracted Steiner tree `K` (graph
-contraction, absent from mathlib): codex §12.4's "contract each `A ∈ M` to a
+contraction, absent from mathlib): the branch-count step's "contract each `A ∈ M` to a
 leaf, let `K` span them; each `b(w_A)` is a degree-≥3 branch vertex of `K`, and a
 tree with `≤|M|` leaves has `≤|M|-2` branch vertices."
 
@@ -2725,7 +2726,7 @@ end FragmentTree
 
 /--
 **The block-cut tree, reduced to its essence.**  Rather than assume a whole
-`FragmentTree.Config` can be built (codex Lemma 6), we isolate the *two* facts the
+`FragmentTree.Config` can be built, we isolate the *two* facts the
 block-cut tree actually supplies and derive everything else.
 
 A `NavmeshTreeEmbedding` is a finite connected *bookkeeping* graph on nodes `Node`,
@@ -2740,7 +2741,7 @@ assumptions:
 * **faithfulness** (`faithful`): a bookkeeping path avoiding `w`'s blade node
   projects to a navmesh path avoiding `w`'s blade, so the bookkeeping cut at
   `bladeNode w` separates at least as much as the conservative blade cut
-  `cutGraph w` (codex Lemma 6's component correspondence, in the one direction the
+  `cutGraph w` (the block-cut tree's component correspondence, in the one direction the
   separation argument needs).
 
 From these the tree-ness and the full tree-level 3-splitter configuration are
@@ -3801,6 +3802,58 @@ theorem downgrade_woken {e w : S.Work} {o : S.Vertex} (ho : o ≠ S.blade e)
     exact ⟨o', hporig, hreach',
       fun w' hw' => S.wake_downgraded_grounded (hdead _ hreach') hw'⟩
 
+/-! ### The probe-count bound (PLAN §9.6)
+
+How many probes does a single placement fire?  `probeOrigins` answers it
+structurally: every origin is either the one work-completion origin
+`stanceVertex e`, or a navmesh neighbour of the blade.  Since the navmesh has
+degree at most four (one cardinal direction each, derived from the grounded move
+graph), there are **at most four** cut-probe origins, hence at most five probes in
+all. -/
+
+/-- **Degree at most four, on the real navmesh.**  Every navmesh vertex has at most
+four neighbours: the grounded move graph gives each edge a horizontal cardinal slot
+(`World.moveGraph_adj_slot`) and a slot carries at most one edge
+(`World.moveGraph_slot_unique`).  Concrete-state form of
+`degree_le_four_of_unique_cardinal_slots`. -/
+theorem graph_degree_le_four (S : OriginalState) (v : S.Vertex) :
+    S.graph.degree v ≤ 4 :=
+  degree_le_four_of_unique_cardinal_slots S.graph S.pos v
+    (fun {_x} h => World.moveGraph_adj_slot (S.grounded.mp h))
+    (fun {_x₁ _x₂ _d} h₁ h₂ s₁ s₂ =>
+      S.pos_injective
+        (World.moveGraph_slot_unique (S.grounded.mp h₁) (S.grounded.mp h₂) s₁ s₂))
+
+/-- **At most four cut probes.**  The cut-probe origins are exactly the navmesh
+neighbours of the placement's blade (the second disjunct of `probeOrigins`), and the
+blade has at most four of them.  Combined with the single work-completion probe from
+`stanceVertex e` (the first disjunct), a placement fires at most five probes in all
+(`probeOrigins_ncard_le_five`). -/
+theorem cutProbe_count_le_four (S : OriginalState) (e : S.Work) :
+    S.graph.degree (S.blade e) ≤ 4 :=
+  S.graph_degree_le_four (S.blade e)
+
+/-- **At most five probes per placement.**  Every probe origin lies in
+`{stanceVertex e} ∪ (neighbours of blade e)`, whose size is at most `1 + 4 = 5`. -/
+theorem probeOrigins_ncard_le_five (S : OriginalState) (e : S.Work) :
+    {o : S.Vertex | S.probeOrigins e o}.ncard ≤ 5 := by
+  classical
+  have hsub : {o : S.Vertex | S.probeOrigins e o}
+      ⊆ ↑(insert (S.stanceVertex e) (S.graph.neighborFinset (S.blade e))) := by
+    intro o ho
+    rcases ho with h | h
+    · exact Finset.mem_coe.mpr (Finset.mem_insert.mpr (Or.inl h))
+    · exact Finset.mem_coe.mpr
+        (Finset.mem_insert.mpr (Or.inr ((S.graph.mem_neighborFinset _ _).mpr h)))
+  calc {o : S.Vertex | S.probeOrigins e o}.ncard
+      ≤ (↑(insert (S.stanceVertex e) (S.graph.neighborFinset (S.blade e))) : Set S.Vertex).ncard :=
+        Set.ncard_le_ncard hsub (Set.toFinite _)
+    _ = (insert (S.stanceVertex e) (S.graph.neighborFinset (S.blade e))).card :=
+        Set.ncard_coe_finset _
+    _ ≤ (S.graph.neighborFinset (S.blade e)).card + 1 := Finset.card_insert_le _ _
+    _ = S.graph.degree (S.blade e) + 1 := by rw [SimpleGraph.card_neighborFinset_eq_degree]
+    _ ≤ 5 := by have := S.graph_degree_le_four (S.blade e); omega
+
 end OriginalState
 
-end ProofCodex
+end Proof3Splitters
