@@ -46,7 +46,7 @@ states. The proof never reaches behind them; the theorems hold for *any*
 | **Vertices are placed positions** | Each navmesh vertex sits at a distinct grid position (the embedding is injective), and every vertex is a valid player position. | §4 / §8.4 |
 | **Works counted by block** | A *work* is a pending block placement, identified by its block position (the map work → block position is injective). | work = one block (§9) |
 | **One stance per work** | Each work contributes exactly **one** current navmesh vertex — its stance — to liveness. A fragment is **live** iff it holds the stance of some pending work. (Reassignable across states, never two at once.) | **Rule C-7** — load-bearing: the avoidability theorem is *false* without it |
-| **Blade is local to the block** | Committing a work changes connectivity only at one vertex, its **blade**, which is the placed cell, one below it, or two below it. | L1 (a placement severs only blade-incident edges) |
+| **Blade is local to the block** | Committing a work changes connectivity only at one vertex, its **blade**, which is the placed cell, one below it, or two below it. | §9.6 (a placement severs only its blade's edges; blade ∈ {placed cell, one below, two below}) |
 | **Frozen / proximity rule** | Two eligible works cannot conflict within one blade column: the unlock ordering never exposes two vertically-near placements in the same column at once. | frozen-zone ordering (§7) |
 
 Two modelling choices, both in the **safe** direction (they can only *over*-count
@@ -157,53 +157,45 @@ The procedure is correctness-load-bearing in its details, so here it is. Committ
 a work `e` (which is never itself a 3-splitter):
 
 ```
-commit(e):
+commit(e):                          # e is never itself a 3-splitter
     S ← block(e)                  # the cell being filled
-    D ← blade(e)                  # the ONE affected player-cell: S, S↓, or S↓↓ (L1)
+    D ← blade(e)                  # the one affected player-cell: S, S↓, or S↓↓ (§9.6)
 
     cut every navmesh edge incident to D       # fragments the tour — must be FIRST (see Ordering)
 
-    if D == S:                                 # jump-place: the stance cell S IS the removed cell
-        for each former neighbour n of D:       #   ≤ deg(D) ≤ 4, one per severed fragment
-            probe(n)
-    else:                                      # sneak-place (D below S): the stance survives
-        probe(S.dir↑)                          #   one probe, from the retained side-stance
+    for each former neighbour n of D:           # disconnection probes: ≤ deg(D) ≤ 4
+        probe(n)
+    probe(stance(e))                            # work-completion probe, from the PRE-placement stance
+                                                #   sneak-place (D≠S): the retained side-stance S.dir↑
+                                                #   jump-place  (D==S): that cell is the removed blade,
+                                                #     so this is a no-op — the cut probes above carry it
 
     wire the stub S↑ into the navmesh          # player's new position: added AFTER the probes,
-                                               #   and never itself a probe origin
+                                               #   never itself a probe origin
 
 # probe(x): walk the tour ONE direction from x to the nearest subscribed gate and
 #           decrement it (3-splitter → 2-splitter, now buildable). Almost always a no-op.
+# ≤ 5 probes total; for any dead region, whichever fired origin reaches it catches it.
 ```
 
 **Origins and count.** Every probe origin is the pre-placement stance or a navmesh
 neighbour of the blade — *never the stub*. The blade has ≤ 4 neighbours (degree ≤ 4,
 one per cardinal direction, `cutProbe_count_le_four`), so a placement fires **at most
-four probes (jump-place) or exactly one (sneak-place)**; the full origin set is
-bounded by five (`probeOrigins_ncard_le_five`).
+five probes** — the ≤ 4 disconnection probes plus the one work-completion probe
+(`probeOrigins_ncard_le_five`). This is the **residual-free** count, and it matches
+PLAN §9.6 (≤ 4 fragment probes "plus the single stance probe").
 
-**Why it splits on `D == S`.** Both downgrade mechanisms — a region *disconnected* by
-the cut, and a region whose *last work was just completed* — are covered, but by
-different origins depending on where the consumed stance ends up:
-
-- **`D == S` (jump-place):** the work's stance is `S` itself, the very cell the cut
-  removes. The cut probes from `D`'s severed neighbours then do everything — they
-  reach each disconnected fragment *and* the regions the consumed stance used to
-  enliven (those regions are exactly what the cut stranded). This branch is **fully
-  proven**: in `downgrade_woken` the stance vertex is now dead, so *every* dead region
-  is forced onto the cut-probe branch. A separate probe from the stub would be
-  redundant, so there is none.
-- **`D ≠ S` (sneak-place):** the stance survives the cut, and one probe from it
-  suffices. Its *work-completion* coverage is proven outright (`stanceProbe_wakes` —
-  the stance sits in the region that lost its work); its *disconnection* coverage is
-  the one optimization (below).
-
-Either way the woken gate is met **before any region still a 3-splitter**, so the
-one-directional walk stops at the right gate. (The residual-free statement
-`downgrade_woken` actually proves is the *unconditional* form — fire from the stance
-**and** every blade-neighbour, and whichever reaches a given dead region catches it.
-The either/or above is that, optimized: drop the origin that is dead or redundant in
-each case.)
+**Why both origins, and what each catches.** The two downgrade mechanisms — a region
+*disconnected* by the cut, and a region whose *last work was just completed* — are
+both covered, and `downgrade_woken` proves it with **no geometric residual**: for
+*any* dead region, whichever fired origin reaches it catches it (a blade-neighbour for
+a stranded region; the stance for the region that lost its work), and meets the
+downgraded gate **before any region still a 3-splitter**, so the one-directional walk
+stops at the right gate. The only hypotheses are "the dead region contains a real
+vertex" and "the region is work-free." One useful degenerate case: for a jump-place
+the stance *is* the removed blade, so the work-completion probe is a no-op and the cut
+probes alone carry that region — which is why firing all of `{stance} ∪ {blade
+neighbours}` loses nothing and assumes nothing.
 
 **What the probes walk, and when.** All probes run on the **fragmented post-cut
 navmesh** — the pre-placement navmesh with `D`'s edges removed, *before* the stub is
@@ -232,15 +224,22 @@ the area with previously-separate terrain and send the one-way walk blind into
 3-splitters this placement never touched). The Lean's not modelling a stub vertex is
 sound exactly because no probe fires from one.
 
-**The one optimization, and its residual.** The `D ≠ S` branch's *disconnection*
-coverage — the single side-stance probe reaching the stranded fragments — is
-`cutPing_redundant_of_upper`: keep-upper geometry puts those fragments on a route
-*above the placed block* that the stance also reaches, so the one stance probe
-subsumes the ≤ 4 cut probes. This is the **one** place the procedure leans on a fact
-the abstract model does not establish (that such an above-block route exists — a
-property of a specific world's horizontal layout). Drop it and the sneak case must
-also fire the cut probes, falling back to the unconditional residual-free form. It
-changes only the probe *count*, never whether a downgrade is woken.
+**The optimization PLAN does not take, and its residual.** The planner *could* fire
+fewer probes. For a sneak-place (`D ≠ S`), if the stranded fragments lie on a route
+*above the placed block* that the stance also reaches (the §9.5 keep-upper geometry),
+one stance probe subsumes the ≤ 4 cut probes — `cutPing_redundant_of_upper` —
+collapsing the count to one; symmetrically a jump-place needs only its cut probes.
+This either/or (≤ 4, or exactly one) is a genuine Lean theorem, but **only modulo an
+above-block-route hypothesis the abstract model does not establish** (`UpperReachable`).
+So it is *not* part of the residual-free guarantee, and PLAN §9.6 does not take it
+either — both fire the full ≤ 5. **Eliminating that hypothesis** would mean formalizing
+§9.5's keep-the-upper-side rule — a property the planner *maintains* (via the layer
+invariant §7, peel order Rule G-4, and the abandonment/reunion machinery §8.5), not a
+fact about an arbitrary navmesh state — so that the above-block route's *existence*
+(not just its survival of the cut, which is already proven) could be derived. That is
+a large expansion of scope, deliberately excluded here; until then the optimization
+stays a documented refinement, and the proven procedure is the ≤ 5 form above. The
+choice changes only the probe *count*, never whether a downgrade is woken.
 
 ### Why PLAN needs it
 
@@ -250,6 +249,7 @@ Without the wake, finding each next safe prong when a whole field splits at once
 class §3 exists to forbid. With it, each region's death wakes exactly the gate it
 downgraded, one probe at a time, and the cascade runs down the comb in **`O(prongs
 log²prongs)`** — the structure's ordinary per-op cost, no extra factor. So the
-wake system is not a mere tie-breaker: it is load-bearing for the §11.46
-complexity bound, and the guarantee above is what licenses replacing the rescan
-with the single probe.
+wake system is not a mere tie-breaker: it is load-bearing for the complexity
+argument — §9.6's rescan-avoidance, derived carefully in §11.46 (the "wiggly comb"
+that defeats a re-bump-based order) — and the guarantee above is what licenses
+replacing the rescan with the single probe.
