@@ -1,0 +1,112 @@
+classes:
+
+Work is a pending task. It refers to a blockpos that is currently unlocked and eligible to be placed. Note that a single Work has up to 5 possible places it can be placed from (which is called its "stance"). Same block, up-north, up-south, up-east, up-west are the possibilities. The moment one of those 5 places is now in the navmesh, we collapse down to that one possibility. Work has probably a lot of fields but some examples would be blockPos xyz, penalty int, deadnessListener boolean, playerStance xyz.
+
+Note that one playerStance xyz coordinate can have up to 5 Works (in theory, in practice only up to 4 because of slice unlock order).
+
+SubtreeSummary is what we attach to the ET-tree as the RB tree augmentation. It has three fields:
+int maxY; // not null, highest Y coord in this subtree
+Integer minPenalty; // nullable, lowest penalty work placeable from this subtree
+boolean anyDeadnessListener; // is there any deadness listener in this subtree
+
+NavMesh is basically a wrapper around ConnGraph but with helper methods specialized for our use case. Specifically relevant here, the ConnGraph is over *player* positions. It defines the player's freedom of movement within its current superposition.
+
+The mapping from work to possible stances is very simple so I won't write it out. Roughly: assume we can do work.potentialStances() and get a list<blockpos>. and, for any work that is unlocked but not currently on the navmesh (i.e. there is no current ground below/adjacent to it), we will have a map<blockpos, list<work>>, where each work is listed in 5 keys, so then whenever a new playerpos is now accessible, we look up the works that are now going to imprint on it and pick that as their chosen player stance.
+
+
+
+
+// track the superposition by representation of the most recent exact position the player was in - easier than maintaining a handle to a slippery navmesh forest that itself changes constantly
+BlockPos playerSuperposition = bottom center of the schematic;
+
+PriorityQueue<BlockPos> promisedReunionCells = new PriorityQueue<>(Comparator.comparingInt(BlockPos::getY));
+
+FinalPlan finalPlan; // a list of events, which are roughly either "place this block" or "do the return maneuver to this position"
+
+while (true) {
+	SubtreeSummary overallSummary = navmesh.lookupRootNodeSummary(playerSuperposition);
+
+	if (!overallSummary.hasWork()) {
+		// no more work here. our last placement must have just killed this area, and there was no slice above to unlock to give us new work, so this area is fully dead now.
+		if (promisedReunionCells.empty()) {
+			return; // successfully completed the schematic!
+		}
+		// (technically: at this point we would filter whether that lower returnTo's navmesh hasWork(), but for simplicity let's just say we actually unconditionally do the return maneuver to each successive promised reunion)
+		BlockPos returnTo = promisedReunionCells.popHighest();
+		returnManeuver(returnTo);
+		playerSuperposition = returnTo;
+		continue;
+	}
+
+	// find the closest work that is minimal penalty
+	// note: a rb-tree leaf is a playerpos (a player stance in this case), and that can have up to 5 Work. so the navmesh will take what it gets from conngraph (rb leaf) and for convenience apply our predicate further to get us the specific work that matches the condition.
+	Work work = navmesh.nearestWork(playerSuperposition, summary -> summary.hasWork() && summary.minPenalty == overallSummary.minPenalty);
+
+	// now we want to make a placement!
+	// first, check if it's allowed.
+	SplitSummary split = navmesh.imagineIfIPlacedAt(work.blockPos);
+	// split.surfaceCount returns the number of surfaces created, excluding ones that have no work and don't have the player.
+	if (split.surfaceCount >= 3) {
+		// the dreaded 3-splitter! boo... hiss...
+		work.penalty += 2; // ?
+		work.deadnessListener = true;
+		navmesh.propagateUpdatedAttachmentFrom(work);
+		continue;
+	}
+
+	if (split.surfaceCount == 2) {
+		// this splits the surface. is it allowed?
+		if (work.penalty == 0) {
+			// we are only just now realizing this work would split the surface. let's defer, and check back again once all non-splitting work is done:
+			work.penalty++;
+			navmesh.propagateUpdatedAttachmentFrom(work);
+			continue;
+		}
+		// it's allowed. even though it's penalized, it's the lowest penalty thing on the tree, so we have no choice but to do it.
+		BlockPos reunion = split.getReunionCell(); // returns the closest blockpos that was abandoned (i.e. NOT on the navmesh that the player is on (which is defined by pos.up()))
+		promisedReunionCells.add(reunion); // I guess it's this simple?
+	}
+
+	if (split.causedALowerSplit()) {
+		// did we sever a disjoint navmesh, lower down?
+		promisedReunionCells.addAll(split.lowerSplitReunionCells());
+	}
+
+	// we have decided to do this placement.
+
+	finalPlan.append(new PlayerWalksTo(work.playerPos));
+	finalPlan.append(new BlockPlaceAt(work.pos));
+	playerSuperposition = work.pos.up(); // the player always ends up on top of the placed block
+
+	navmesh.placeBlock(work.pos); // actually alters the et-forest to its new state
+
+	// internally to navmesh::placeBlock, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
+	// BEGIN internal pseudocode
+		for (BlockPos formerNeighbor : severedEdges) { // the up-to-four cells, formerly neighbors of work.pos, now disconnected from it.
+			Work dreaded3SplitterNearby = navmesh.nearest(formerNeighbor, summary -> summary.anyDeadnessListener);
+			if (dreaded3SplitterNearby != null) {
+				dreaded3SplitterNearby.penalty = 1; // let's take another look. not penalty 0 because this is probably still a splitter, but penalty 1 is sufficient to give it another Genuine Look
+				dreaded3SplitterNearby.deadnessListener = false;
+				navmesh.propagateUpdatedAttachmentFrom(dreaded3SplitterNearby);
+
+				// in my opinion this is really cool :) the O(log n) deadness listener is really really really cool
+			}
+		}
+	// END internal pseudocode
+
+	navmesh.unlockWork(work.pos.up()); // this is now an accessible location - any incident work can now imprint on this as its chosen player stance
+
+	Slice slice = sliceManager.lookup(work.pos);
+	slice.blockIsPlaced(work.pos);
+	if (slice.completed()) {
+		List<Slice> unlockedSlices = sliceManager.unlockImmediateDependentSlices(slice); // hand waving away the actual code for the y-1 y-2 dependencies, and the peel ordering.
+
+		for (Slice toUnlock : unlockedSlices)	{
+			for (BlockPos pos : toUnlock.blocks()) {
+				nawmesh.registerNewlyUnlockedWork(new Work(pos));
+			}
+		}
+	}
+
+	// am i forgetting anything?
+}
