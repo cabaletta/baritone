@@ -19,7 +19,9 @@ The mapping from work to possible stances is very simple so I won't write it out
 // track the superposition by representation of the most recent exact position the player was in - easier than maintaining a handle to a slippery navmesh forest that itself changes constantly
 BlockPos playerSuperposition = bottom center of the schematic;
 
-PriorityQueue<BlockPos> promisedReunionCells = new PriorityQueue<>(Comparator.comparingInt(BlockPos::getY));
+// MAX-by-Y: the head is the HIGHEST reunion cell. highest-first is a correctness rule, not a preference
+// (returns must be serviced in decreasing Y so every fall is a descent — see PLAN §8.5 / §9.5).
+PriorityQueue<BlockPos> promisedReunionCells = new PriorityQueue<>(Comparator.comparingInt(BlockPos::getY).reversed());
 
 FinalPlan finalPlan; // a list of events, which are roughly either "place this block" or "do the return maneuver to this position"
 
@@ -32,7 +34,7 @@ while (true) {
 			return; // successfully completed the schematic!
 		}
 		// (technically: at this point we would filter whether that lower returnTo's navmesh hasWork(), but for simplicity let's just say we actually unconditionally do the return maneuver to each successive promised reunion)
-		BlockPos returnTo = promisedReunionCells.popHighest();
+		BlockPos returnTo = promisedReunionCells.poll(); // highest Y, per the reversed comparator above
 		returnManeuver(returnTo);
 		playerSuperposition = returnTo;
 		continue;
@@ -46,9 +48,18 @@ while (true) {
 	// first, check if it's allowed.
 	SplitSummary split = navmesh.imagineIfIPlacedAt(work.blockPos);
 	// split.surfaceCount returns the number of surfaces created, excluding ones that have no work and don't have the player.
+	// IMPORTANT: this counts only pieces of the PLAYER'S OWN component (the prongs this placement splits the current
+	// navmesh into). The no-3-splitter guarantee is about those prongs. If instead the blade lies down in a mesh the player
+	// isn't on, the player's component is untouched (surfaceCount == 1) and that severance is reported via causedALowerSplit()
+	// below — the two are mutually exclusive, since a placement destroys exactly one standing cell, which lives in one component.
 	if (split.surfaceCount >= 3) {
 		// the dreaded 3-splitter! boo... hiss...
+		// note: we only ever DEFER here, never commit. that this terminates rests entirely on Guarantee 1
+		// (not_all_realThreeSplitters, per-area): the current area always has a <=2-split work while it has any work, and
+		// <=2 work sits at penalty <=1 (below this penalty>=2), so a genuine 3-splitter is never the in-area minimum and is
+		// never re-selected -> never bumped a second time. without Guarantee 1 this branch would re-bump forever.
 		work.penalty += 2; // ?
+		if (work.penalty > 1000) { throw new RuntimeException("we are livelocked - shouldn't be possible?"); } // defensive backstop until Guarantee 1 is actually relied on in real code
 		work.deadnessListener = true;
 		navmesh.propagateUpdatedAttachmentFrom(work);
 		continue;
@@ -68,21 +79,30 @@ while (true) {
 	}
 
 	if (split.causedALowerSplit()) {
-		// did we sever a disjoint navmesh, lower down?
+		// did we sever a disjoint navmesh, lower down? (i.e. the blade was a cell down in a mesh the player isn't on.)
 		promisedReunionCells.addAll(split.lowerSplitReunionCells());
+		// no extra wake needed here: the one <=4 cut sweep inside placeBlock below probes from the blade's severed endpoints
+		// wherever they land, so a 3-splitter subscribed in that lower mesh is already pinged by it.
 	}
 
 	// we have decided to do this placement.
 
-	finalPlan.append(new PlayerWalksTo(work.playerPos));
+	finalPlan.append(new PlayerWalksTo(work.playerStance));
 	finalPlan.append(new BlockPlaceAt(work.pos));
 	playerSuperposition = work.pos.up(); // the player always ends up on top of the placed block
 
-	navmesh.placeBlock(work.pos); // actually alters the et-forest to its new state
+	navmesh.placeBlock(work); // actually alters the et-forest to its new state. (takes the whole Work, not just pos: the internal probe below needs work.playerStance)
 
 	// internally to navmesh::placeBlock, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
 	// BEGIN internal pseudocode
-		for (BlockPos formerNeighbor : severedEdges) { // the up-to-four cells, formerly neighbors of work.pos, now disconnected from it.
+		// (a) the CUT probes: disconnection mechanism. a 3-splitter loses a prong because the cut killed a region beside it.
+		// a placement destroys exactly ONE standing cell (the "blade" — work.pos itself, or work.pos.down() when the new block
+		// steals its headroom), so it cuts at most that blade's <=4 movement edges. that is a hard physics cap, full stop —
+		// independent of how the abstraction sorts those edges into the current vs a lower navmesh. the <=4 severed endpoints
+		// can land in DIFFERENT resulting pieces: the side the player keeps AND a lower side now abandoned (even a mesh the
+		// player was never on, if the blade lived down there). so this one <=4 sweep already wakes a subscribed 3-splitter no
+		// matter which severed piece it sits in, current or lower. there is no separate lower sweep, and no extra probes.
+		for (BlockPos formerNeighbor : severedEdges) { // the <=4 cells that just lost their edge to the blade, in any resulting piece
 			Work dreaded3SplitterNearby = navmesh.nearest(formerNeighbor, summary -> summary.anyDeadnessListener);
 			if (dreaded3SplitterNearby != null) {
 				dreaded3SplitterNearby.penalty = 1; // let's take another look. not penalty 0 because this is probably still a splitter, but penalty 1 is sufficient to give it another Genuine Look
@@ -92,6 +112,22 @@ while (true) {
 				// in my opinion this is really cool :) the O(log n) deadness listener is really really really cool
 			}
 		}
+
+		// (b) the STANCE probe: work-COMPLETION mechanism. fire ONE more, from the retained pre-placement stance, on this
+		// same still-fragmented navmesh (deliberately before the new edges are added below — firing after they reconnect us
+		// to some separate old navmesh would fire blind; PLAN §9.6). this catches a parked 3-splitter whose prong just lost
+		// its LAST live work, namely the block we are placing right now — a downgrade the cut probes above cannot see,
+		// because that prong dies from work running out, not from a severed edge. (Lean: stanceProbe_wakes vs cutProbe_wakes.)
+		// this is the 5th probe: <=4 cut + 1 stance = <=5 total (Lean: probeOrigins_ncard_le_five).
+		Work dreaded3SplitterByCompletion = navmesh.nearest(work.playerStance, summary -> summary.anyDeadnessListener);
+		if (dreaded3SplitterByCompletion != null) {
+			dreaded3SplitterByCompletion.penalty = 1;
+			dreaded3SplitterByCompletion.deadnessListener = false;
+			navmesh.propagateUpdatedAttachmentFrom(dreaded3SplitterByCompletion);
+		}
+		// so a placement fires at most 5 pings, exactly: up to 4 cut edges (one ping each) plus the one stance ping for the
+		// work it just completed. false wakes (pinging a listener whose prong did NOT actually die) are fine — the loser just
+		// gets re-imagined on its next surface — and are bounded by 4x blocks placed (one per cut edge): linear, never §11.46's O(p^2).
 	// END internal pseudocode
 
 	navmesh.unlockWork(work.pos.up()); // this is now an accessible location - any incident work can now imprint on this as its chosen player stance
@@ -103,7 +139,7 @@ while (true) {
 
 		for (Slice toUnlock : unlockedSlices)	{
 			for (BlockPos pos : toUnlock.blocks()) {
-				nawmesh.registerNewlyUnlockedWork(new Work(pos));
+				navmesh.registerNewlyUnlockedWork(new Work(pos));
 			}
 		}
 	}
