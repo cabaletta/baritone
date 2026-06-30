@@ -21,26 +21,22 @@ import baritone.api.utils.BetterBlockPos;
 import baritone.builder.utils.com.github.btrekkie.connectivity.Augmentation;
 import baritone.builder.utils.com.github.btrekkie.connectivity.ConnGraph;
 
-import java.util.Arrays;
+import java.util.BitSet;
 import java.util.function.Function;
 
 public class NavigableSurface {
 
     private final CuboidBounds bounds;
 
-    private final BlockStateCachedData[] blocks; // TODO switch to xzy ordering so columnFrom is faster
+    private final BitSet blocks;
 
     private final ConnGraph connGraph;
 
     private final Function<BetterBlockPos, Object> genVertexAugmentation;
 
-    private final Column col1 = new Column();
-    private final Column col2 = new Column();
-
     public NavigableSurface(int x, int y, int z, Augmentation augmentation, Function<BetterBlockPos, Object> genVertexAugmentation) {
         this.bounds = new CuboidBounds(x, y, z);
-        this.blocks = new BlockStateCachedData[bounds.volume()];
-        Arrays.fill(blocks, FakeStates.AIR);
+        this.blocks = new BitSet(bounds.volume());
         this.genVertexAugmentation = genVertexAugmentation;
         this.connGraph = new ConnGraph(augmentation);
 
@@ -49,71 +45,62 @@ public class NavigableSurface {
         }
     }
 
-    private void columnFrom(Column column, long pos) {
-        column.underneath = getBlockOrAir((pos + Column.DOWN_1) & BetterBlockPos.POST_ADDITION_MASK);
-        column.feet = getBlockOrAir(pos);
-        column.head = getBlockOrAir((pos + Column.UP_1) & BetterBlockPos.POST_ADDITION_MASK);
-        column.above = getBlockOrAir((pos + Column.UP_2) & BetterBlockPos.POST_ADDITION_MASK);
-        column.aboveAbove = getBlockOrAir((pos + Column.UP_3) & BetterBlockPos.POST_ADDITION_MASK);
-        column.init();
-    }
-
-    protected void setBlock(long pos, BlockStateCachedData data) {
-        blocks[bounds.toIndex(pos)] = data;
-        for (int dy = -2; dy <= 1; dy++) {
-            long couldHaveChanged = BetterBlockPos.offsetBy(pos, 0, dy, 0);
-            columnFrom(col1, couldHaveChanged);
-            boolean currentlyAllowed = col1.standing();
-            if (currentlyAllowed) {
-                // TODO skip the next line if it already has an augmentation?
-                connGraph.setVertexAugmentation(couldHaveChanged, genVertexAugmentation.apply(BetterBlockPos.fromLong(couldHaveChanged)));
-
-                for (Face dir : Face.HORIZONTALS) {
-                    long adj = dir.offset(couldHaveChanged);
-                    columnFrom(col2, adj);
-                    Integer connDy = PlayerPhysics.bidirectionalPlayerTravel(col1, col2, getBlockOrAir((adj + Column.DOWN_2) & BetterBlockPos.POST_ADDITION_MASK), getBlockOrAir((adj + Column.DOWN_3) & BetterBlockPos.POST_ADDITION_MASK));
-                    for (int fakeDy = -2; fakeDy <= 2; fakeDy++) {
-                        long neighbor = BetterBlockPos.offsetBy(adj, 0, fakeDy, 0);
-                        if (((Integer) fakeDy).equals(connDy)) {
-                            connGraph.addEdge(couldHaveChanged, neighbor);
-                        } else {
-                            connGraph.removeEdge(couldHaveChanged, neighbor);
-                        }
-                    }
-                }
+    // as blocks are added and removed, maintain where the player can stand and which of those stances connect to each other
+    protected void setBlock(BetterBlockPos where, boolean solid) {
+        if (hasBlock(where) == solid) {
+            return; // already the case
+        }
+        blocks.set(bounds.toIndex(where.x, where.y, where.z), solid);
+        // changing `where` can flip standability at the columns one above, level with, and one below it
+        for (int dy = -1; dy <= 1; dy++) {
+            BetterBlockPos stance = where.up(dy);
+            if (canStand(stance)) {
+                connGraph.setVertexAugmentation(stance.toLong(), genVertexAugmentation.apply(stance));
             } else {
-                connGraph.removeVertexAugmentation(couldHaveChanged);
-                for (Face dir : Face.HORIZONTALS) {
-                    long adj = dir.offset(couldHaveChanged);
-                    for (int fakeDy = -2; fakeDy <= 2; fakeDy++) {
-                        connGraph.removeEdge(couldHaveChanged, BetterBlockPos.offsetBy(adj, 0, fakeDy, 0));
-                    }
-                }
+                connGraph.removeVertexAugmentation(stance.toLong());
             }
+        }
+        // and it can change the moves leaving any column from two below (an ascent into `where`-1 clears its head through `where`) up to one above
+        for (int dy = -2; dy <= 1; dy++) {
+            recomputeMoves(where.up(dy));
         }
     }
 
-    protected void setBlock(int x, int y, int z, BlockStateCachedData data) {
-        setBlock(BetterBlockPos.toLong(x, y, z), data);
+    private boolean canStand(BetterBlockPos where) {
+        return hasBlock(where.down()) && !hasBlock(where) && !hasBlock(where.up());
+    }
+
+    private void recomputeMoves(BetterBlockPos feet) {
+        boolean standable = canStand(feet);
+        // even when every move fails we still have to remove the stale edges, so don't bail early
+        for (int[] move : MOVES) {
+            BetterBlockPos dest = new BetterBlockPos(feet.x + move[0], feet.y + move[1], feet.z + move[2]);
+            boolean ok = standable && canStand(dest);
+            if (move[1] == -1) {
+                // descending moves the head down through one extra block, so the destination must be 3 tall
+                ok &= !hasBlock(dest.up(2));
+            }
+            if (move[1] == 1) {
+                // ascending needs the same extra clearance, above the starting stance
+                ok &= !hasBlock(feet.up(2));
+            }
+            if (ok) {
+                connGraph.addEdge(feet.toLong(), dest.toLong());
+            } else {
+                connGraph.removeEdge(feet.toLong(), dest.toLong());
+            }
+        }
     }
 
     public CuboidBounds bounds() {
         return bounds;
     }
 
-    public BlockStateCachedData getBlock(long pos) {
-        return blocks[bounds.toIndex(pos)];
-    }
-
-    public BlockStateCachedData getBlockOrAir(long pos) {
-        if (!bounds.inRangePos(pos)) {
-            return FakeStates.AIR;
+    public boolean hasBlock(BetterBlockPos where) {
+        if (!bounds.inRange(where.x, where.y, where.z)) {
+            return false; // outside the build region reads as air
         }
-        return getBlock(pos);
-    }
-
-    public boolean hasBlock(BetterBlockPos pos) {
-        return getBlockOrAir(pos.toLong()).collidesWithPlayer;
+        return blocks.get(bounds.toIndex(where.x, where.y, where.z));
     }
 
     public boolean connected(BetterBlockPos a, BetterBlockPos b) {
@@ -123,4 +110,21 @@ public class NavigableSurface {
     public Object getComponentAugmentation(BetterBlockPos pos) { // maybe should be protected? subclass defines it anyway
         return connGraph.getComponentAugmentation(pos.toLong());
     }
+
+    private static final int[][] MOVES = {
+            {1, -1, 0},
+            {-1, -1, 0},
+            {0, -1, 1},
+            {0, -1, -1},
+
+            {1, 0, 0},
+            {-1, 0, 0},
+            {0, 0, 1},
+            {0, 0, -1},
+
+            {1, 1, 0},
+            {-1, 1, 0},
+            {0, 1, 1},
+            {0, 1, -1},
+    };
 }
