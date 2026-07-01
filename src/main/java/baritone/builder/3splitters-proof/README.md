@@ -45,50 +45,9 @@ states. The proof never reaches behind them; the theorems hold for *any*
 | **One connected area** | The navmesh is connected — it models one current area. | the area abstraction (§9.5) |
 | **Vertices are placed positions** | Each navmesh vertex sits at a distinct grid position (the embedding is injective), and every vertex is a valid player position. | §4 / §8.4 |
 | **Works counted by block** | A *work* is a pending block placement, identified by its block position (the map work → block position is injective). | work = one block (§9) |
-| **Representative stance per work** | Each work has one current representative stance vertex, used by the original one-stance theorem. The multi-stance layer separately allows an arbitrary subset of that work's physical `PotentialStance`s to enliven components, provided those live stances are actual navmesh vertices. | Rule C-7 plus the stance pre-pass |
+| **One stance per work** | Each work contributes exactly **one** current navmesh vertex — its stance — to liveness. A fragment is **live** iff it holds the stance of some pending work. (Reassignable across states, never two at once.) | **Rule C-7** — load-bearing: the avoidability theorem is *false* without it |
 | **Blade is local to the block** | Committing a work changes connectivity only at one vertex, its **blade**, which is the placed cell, one below it, or two below it. | §9.6 (a placement severs only its blade's edges; blade ∈ {placed cell, one below, two below}) |
 | **Frozen / proximity rule** | Two eligible works cannot conflict within one blade column: the unlock ordering never exposes two vertically-near placements in the same column at once. | frozen-zone ordering (§7) |
-| **Open sky over current work** | For every current work, the 3×2×3 cuboid immediately above it is air, and no other current work intends to place a block in that cuboid. This is the formal `open_sky_air` / `open_sky_no_work` half of the open-sky lemma. | layer invariant / open-sky lemma (§4.4) |
-
-### Multi-stance proof status
-
-The original headline theorem still phrases liveness through one representative
-`stanceVertex`, but the Lean now has most of the reduction needed to remove that
-as a semantic restriction. `GraphThreeSplitterMulti.to_single_of_connected_to_rep`
-and `not_all_realThreeSplittersMulti_of_connected_to_stance` prove: if every active
-stance of a still-pending work remains connected to that work's representative
-after any other commit, then arbitrary stance-subset liveness collapses to the
-existing one-stance theorem.
-
-Open-sky now discharges the jump/side cases. `jump_side_reachable_after_other_commit`
-proves that a jump stance and a side stance of the same work remain directly
-connected after any other work is committed, because the other work cannot occupy
-the required 3×2×3 open-sky cells. Therefore
-`separated_physical_stances_are_side_side` proves any separated same-work physical
-stance pair must be two side stances in distinct directions.
-
-The remaining geometric obligation is consequently narrower still:
-`LowerBladeSideSideSeparationObstruction`. Open-sky rules out the block-blade
-side/side separation case, and physical stance validity plus open-sky rule out the
-middle-blade case. Under just the lower-blade side/side obligation,
-`not_all_realThreeSplittersMulti_of_physical_lowerBlade` rules out an
-all-multi-3-splitter state for any physically valid live-stance subset. Supporting
-checked geometry already includes: side stances reserve directions by survival,
-not by absence (`sideStance_same_slot_edge_survives_place`,
-`sideStance_same_slot_edge_in_committedGraph`); in the middle-blade case,
-side-stance directions carry no blade edge at all and no other physical live
-stance can sit at the blade (`middleBlade_no_sideStance_slot_edge`,
-`middleBlade_sideSide_not_realThreeSplitterMulti`); conservative splitter
-components now expose boundary slots with component membership
-(`isThreeSplitterMulti_boundary_slots_or_blade_live`); and the lower-blade
-five-direction contradiction is packaged as
-`lowerBlade_two_sideStances_plus_kept_dir_forbid_two_cut_dirs`.
-What is left is the final lower-blade extraction: from a side/side separation and
-an alleged lower-blade multi-3-splitter, prove the kept/player connection gives a
-third direction distinct from both side-stance directions and from the two actual
-abandoned cut directions. In Lean this is isolated as
-`LowerBladeDirectionExtraction`; `lowerBladeSideSideSeparationObstruction_of_directionExtraction`
-already proves that this concrete extraction closes the remaining obstruction.
 
 Two modelling choices, both in the **safe** direction (they can only *over*-count
 splitters, never hide one):
