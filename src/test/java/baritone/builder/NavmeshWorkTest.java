@@ -44,7 +44,7 @@ public class NavmeshWorkTest {
 
     private static void floor(Navmesh nav, int x0, int x1, int z) {
         for (int x = x0; x <= x1; x++) {
-            nav.placeBlock(x, 0, z);
+            nav.testOnlyManualPlace(x, 0, z);
         }
     }
 
@@ -73,7 +73,7 @@ public class NavmeshWorkTest {
         assertNull(work.playerStance);
 
         // give its jump-place stance a floor, then announce it - now it imprints
-        nav.placeBlock(10, 4, 0);
+        nav.testOnlyManualPlace(10, 4, 0);
         assertFalse(nav.lookupRootNodeSummary(bp(10, 5, 0)).hasWork());
         nav.unlockWork(bp(10, 5, 0));
 
@@ -86,7 +86,7 @@ public class NavmeshWorkTest {
     public void nearestWorkResolvesAmongCoLocatedWorks() {
         // a pillar at (5,1,0) makes (5,2,0) standable; two works end up sharing it as their stance
         Navmesh nav = new Navmesh(20, 20, 20);
-        nav.placeBlock(5, 1, 0);
+        nav.testOnlyManualPlace(5, 1, 0);
         floor(nav, 6, 8, 0);
 
         Work jump = new Work(bp(5, 2, 0)); // jump-places from (5,2,0) itself
@@ -122,7 +122,7 @@ public class NavmeshWorkTest {
 
         // jump-place: the stance IS the removed blade, so the stance probe no-ops and a CUT probe (from the right severed
         // neighbour, which reaches the listener on the still-fragmented graph) is what wakes it
-        nav.placeBlock(toPlace);
+        nav.commit(toPlace);
 
         assertEquals(1, listener.penalty);
         assertFalse(listener.deadnessListener);
@@ -144,9 +144,9 @@ public class NavmeshWorkTest {
         // regression for the S.down2 blade: placing high at (0,3,0) severs the ascend edge (0,1,0)->(1,2,0) two below.
         // cap (0,4,0)'s head so the player's new perch is not itself a spurious third piece.
         Navmesh nav = new Navmesh(20, 20, 20);
-        nav.placeBlock(0, 0, 0); // floor for stance (0,1,0)
-        nav.placeBlock(1, 1, 0); // floor for stance (1,2,0)
-        nav.placeBlock(0, 5, 0); // caps the head of (0,4,0)
+        nav.testOnlyManualPlace(0, 0, 0); // floor for stance (0,1,0)
+        nav.testOnlyManualPlace(1, 1, 0); // floor for stance (1,2,0)
+        nav.testOnlyManualPlace(0, 5, 0); // caps the head of (0,4,0)
 
         Work low = new Work(bp(0, 1, 0));
         nav.registerNewlyUnlockedWork(low);
@@ -168,9 +168,9 @@ public class NavmeshWorkTest {
         // regression for the S.down2 blade in the lower-mesh case: the player is on a separate high perch, and the
         // placement severs a two-part lower mesh it is not standing on
         Navmesh nav = new Navmesh(20, 20, 20);
-        nav.placeBlock(0, 0, 0); // floor for lower stance (0,1,0)
-        nav.placeBlock(1, 1, 0); // floor for lower stance (1,2,0)
-        nav.placeBlock(0, 9, 0); // floor for the player's isolated high stance (0,10,0)
+        nav.testOnlyManualPlace(0, 0, 0); // floor for lower stance (0,1,0)
+        nav.testOnlyManualPlace(1, 1, 0); // floor for lower stance (1,2,0)
+        nav.testOnlyManualPlace(0, 9, 0); // floor for the player's isolated high stance (0,10,0)
 
         Work a = new Work(bp(0, 1, 0));
         nav.registerNewlyUnlockedWork(a);

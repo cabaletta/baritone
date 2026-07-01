@@ -131,16 +131,20 @@ public class Navmesh {
         return summarize(stance, worksByStance.get(stance.toLong()));
     }
 
+    /** Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place. */
     private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works) {
-        Integer minPenalty = null;
-        boolean anyDeadnessListener = false;
+        SubtreeSummary summary = new SubtreeSummary(1, stance.y, null, false); // the bare stance: one surface cell, no work
         if (works != null) {
             for (Work work : works) {
-                minPenalty = nullableMin(minPenalty, work.penalty);
-                anyDeadnessListener |= work.deadnessListener;
+                summary = (SubtreeSummary) AUGMENTATION.combine(summary, workContribution(work, stance.y));
             }
         }
-        return new SubtreeSummary(1, stance.y, minPenalty, anyDeadnessListener);
+        return summary;
+    }
+
+    /** One work's contribution to its stance's summary: no surface cell of its own (the stance counted that), just its work-fields. */
+    private static SubtreeSummary workContribution(Work work, int y) {
+        return new SubtreeSummary(0, y, work.penalty, work.deadnessListener);
     }
 
     private static Integer nullableMin(Integer a, Integer b) {
@@ -253,22 +257,25 @@ public class Navmesh {
         return connGraph.connected(a.toLong(), b.toLong());
     }
 
-    // ==================== simple block placement (test harness + speculative rollback) ====================
+    // ==================== test-only manual mutation ====================
 
-    public void placeBlock(BetterBlockPos where) {
+    // The planner drives all real topology through commit(Work); nothing else should flip a block directly. These exist
+    // only so tests can hand-build geometry. Package-private fences them off from other modules - but the planner shares
+    // this package, so the testOnly name is what actually warns an in-package reader off the dumb path.
+    void testOnlyManualPlace(BetterBlockPos where) {
         setBlock(where, true, null);
     }
 
-    public void placeBlock(int x, int y, int z) {
-        placeBlock(new BetterBlockPos(x, y, z));
+    void testOnlyManualPlace(int x, int y, int z) {
+        testOnlyManualPlace(new BetterBlockPos(x, y, z));
     }
 
-    public void removeBlock(BetterBlockPos where) {
+    void testOnlyManualRemove(BetterBlockPos where) {
         setBlock(where, false, null);
     }
 
-    public void removeBlock(int x, int y, int z) {
-        removeBlock(new BetterBlockPos(x, y, z));
+    void testOnlyManualRemove(int x, int y, int z) {
+        testOnlyManualRemove(new BetterBlockPos(x, y, z));
     }
 
     public OptionalInt surfaceSize(BetterBlockPos pos) {
@@ -287,18 +294,29 @@ public class Navmesh {
     }
 
     /**
-     * The nearest work reachable from {@code from} whose contribution satisfies {@code filter} - the deadness probe's
-     * {@code nearest} is the same call with a different filter. ConnGraph finds the closest matching stance; because a
-     * stance can host several works, we then pick the one there that actually carries the matched property.
+     * The nearest stance (player position) reachable from {@code from} whose subtree summary satisfies {@code filter},
+     * or null if none. A thin wrapper over {@link ConnGraph#nearestMatchingVertex}: {@code filter} must be existence-
+     * distributive (that method's combined-augmentation contract) or it throws. Used by the return maneuver to find the
+     * highest cell of a now-dead area, where there is no Work to resolve down to.
+     */
+    public BetterBlockPos nearestStance(BetterBlockPos from, Predicate<SubtreeSummary> filter) {
+        OptionalLong stance = connGraph.nearestMatchingVertex(from.toLong(), o -> filter.test((SubtreeSummary) o));
+        return stance.isPresent() ? BetterBlockPos.fromLong(stance.getAsLong()) : null;
+    }
+
+    /**
+     * The nearest work reachable from {@code from} whose contribution satisfies {@code filter} - the deadness probe is
+     * the same call with a different filter. {@link #nearestStance} finds the closest matching stance; because a stance
+     * can host several works, we then pick the one there that actually carries the matched property. For any existence-
+     * distributive filter (the class nearestStance already requires) such a witness must exist, so the trailing throw is
+     * unreachable in correct use.
      */
     public Work nearestWork(BetterBlockPos from, Predicate<SubtreeSummary> filter) {
-        OptionalLong stance = connGraph.nearestMatchingVertex(from.toLong(), o -> filter.test((SubtreeSummary) o));
-        if (!stance.isPresent()) {
+        BetterBlockPos stancePos = nearestStance(from, filter);
+        if (stancePos == null) {
             return null;
         }
-        long stanceId = stance.getAsLong();
-        BetterBlockPos stancePos = BetterBlockPos.fromLong(stanceId);
-        List<Work> works = worksByStance.get(stanceId);
+        List<Work> works = worksByStance.get(stancePos.toLong());
         if (works != null) {
             for (Work work : works) {
                 if (filter.test(summarize(stancePos, java.util.Collections.singletonList(work)))) {
@@ -327,7 +345,7 @@ public class Navmesh {
      * probe harmlessly finds nothing, and the cut probes above carry the work-completion wake. The 3-splitters proof
      * relies on exactly this: downgrade_woken's blade==stance branch (placement_trichotomy) is covered by a cut probe.
      */
-    public void placeBlock(Work work) {
+    public void commit(Work work) {
         setBlock(work.blockPos, true, severedNeighbors -> {
             for (long neighbor : severedNeighbors) {
                 fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
@@ -413,39 +431,45 @@ public class Navmesh {
         // seed the prongs from the ACTUAL severed edges (the surviving endpoint of each), captured during the simulated
         // place - robust to where the cut lands, including clearance cuts down at the blade's own upward moves
         LongSet seeds = new LongOpenHashSet();
+        boolean placed = !hasBlock(placeAt); // only roll back a mutation we actually made (imagining an already-solid cell is a no-op)
         setBlock(placeAt, true, severed -> seeds.addAll(severed));
-        BetterBlockPos playerEnds = placeAt.up();
+        try {
+            BetterBlockPos playerEnds = placeAt.up();
 
-        int surfaceCount;
-        BetterBlockPos reunionCell = null;
-        List<BetterBlockPos> lowerSplitReunionCells = new ArrayList<>();
-        if (!bladeInPlayerComponent) {
-            // the player's own surface is untouched; any fragmentation is down in a disjoint mesh the player is not on
-            surfaceCount = 1;
-            List<BetterBlockPos> pieces = distinctComponentReps(seeds);
-            if (pieces.size() >= 2) {
-                lowerSplitReunionCells.addAll(pieces);
+            int surfaceCount;
+            BetterBlockPos reunionCell = null;
+            List<BetterBlockPos> lowerSplitReunionCells = new ArrayList<>();
+            if (!bladeInPlayerComponent) {
+                // the player's own surface is untouched; any fragmentation is down in a disjoint mesh the player is not on
+                surfaceCount = 1;
+                List<BetterBlockPos> pieces = distinctComponentReps(seeds);
+                if (pieces.size() >= 2) {
+                    lowerSplitReunionCells.addAll(pieces);
+                }
+            } else {
+                // the placement splits the player's own component; count the prongs that still hold work or the player
+                seeds.add(playerEnds.toLong());
+                List<BetterBlockPos> prongs = distinctComponentReps(seeds);
+                surfaceCount = 0;
+                for (BetterBlockPos prong : prongs) {
+                    boolean isPlayers = connGraph.connected(prong.toLong(), playerEnds.toLong());
+                    boolean hasWork = lookupRootNodeSummary(prong).hasWork();
+                    if (isPlayers || hasWork) {
+                        surfaceCount++;
+                    }
+                    if (!isPlayers && hasWork && reunionCell == null) {
+                        // no 3-splitters => at most one abandoned work-bearing piece, all one mesh, so pick any of its cells
+                        reunionCell = prong;
+                    }
+                }
             }
-        } else {
-            // the placement splits the player's own component; count the prongs that still hold work or the player
-            seeds.add(playerEnds.toLong());
-            List<BetterBlockPos> prongs = distinctComponentReps(seeds);
-            surfaceCount = 0;
-            for (BetterBlockPos prong : prongs) {
-                boolean isPlayers = connGraph.connected(prong.toLong(), playerEnds.toLong());
-                boolean hasWork = lookupRootNodeSummary(prong).hasWork();
-                if (isPlayers || hasWork) {
-                    surfaceCount++;
-                }
-                if (!isPlayers && hasWork && reunionCell == null) {
-                    // no 3-splitters => at most one abandoned work-bearing piece, all one mesh, so pick any of its cells
-                    reunionCell = prong;
-                }
+            return new SplitSummary(surfaceCount, reunionCell, lowerSplitReunionCells);
+        } finally {
+            // leave no trace, even if a query above threw: the rollback is the whole contract of "imagine"
+            if (placed) {
+                setBlock(placeAt, false, null);
             }
         }
-
-        setBlock(placeAt, false, null); // roll back
-        return new SplitSummary(surfaceCount, reunionCell, lowerSplitReunionCells);
     }
 
     /**

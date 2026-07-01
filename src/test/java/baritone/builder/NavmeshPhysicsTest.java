@@ -32,24 +32,24 @@ public class NavmeshPhysicsTest {
     @Test
     public void testBasic() {
         Navmesh surface = new Navmesh(10, 10, 10);
-        surface.placeBlock(0, 0, 0);
+        surface.testOnlyManualPlace(0, 0, 0);
         assertEquals(OptionalInt.empty(), surface.surfaceSize(new BetterBlockPos(0, 0, 0)));
         assertEquals(1, surface.requireSurfaceSize(0, 1, 0));
-        surface.placeBlock(1, 0, 0);
+        surface.testOnlyManualPlace(1, 0, 0);
         assertEquals(2, surface.requireSurfaceSize(0, 1, 0));
-        surface.placeBlock(1, 0, 0);
-        surface.placeBlock(2, 0, 0);
-        surface.placeBlock(3, 0, 0);
-        surface.placeBlock(4, 0, 0);
-        surface.placeBlock(5, 0, 0);
+        surface.testOnlyManualPlace(1, 0, 0);
+        surface.testOnlyManualPlace(2, 0, 0);
+        surface.testOnlyManualPlace(3, 0, 0);
+        surface.testOnlyManualPlace(4, 0, 0);
+        surface.testOnlyManualPlace(5, 0, 0);
         // XXXXXX
         assertEquals(6, surface.requireSurfaceSize(2, 1, 0));
 
-        surface.placeBlock(2, 1, 0);
+        surface.testOnlyManualPlace(2, 1, 0);
         assertEquals(OptionalInt.empty(), surface.surfaceSize(new BetterBlockPos(2, 1, 0)));
         assertEquals(6, surface.requireSurfaceSize(2, 2, 0));
 
-        surface.placeBlock(2, 2, 0);
+        surface.testOnlyManualPlace(2, 2, 0);
         //   X
         //   X
         // XXXXXX
@@ -57,51 +57,51 @@ public class NavmeshPhysicsTest {
         assertEquals(1, surface.requireSurfaceSize(2, 3, 0));
         assertEquals(3, surface.requireSurfaceSize(3, 1, 0));
 
-        surface.placeBlock(1, 1, 0);
+        surface.testOnlyManualPlace(1, 1, 0);
         //   X
         //  XX
         // XXXXXX
         assertEquals(3, surface.requireSurfaceSize(0, 1, 0));
         assertEquals(3, surface.requireSurfaceSize(3, 1, 0));
 
-        surface.placeBlock(3, 2, 0);
+        surface.testOnlyManualPlace(3, 2, 0);
         //   XX
         //  XX
         // XXXXXX
         assertEquals(4, surface.requireSurfaceSize(0, 1, 0));
         assertEquals(2, surface.requireSurfaceSize(4, 1, 0));
 
-        surface.placeBlock(4, 1, 0);
+        surface.testOnlyManualPlace(4, 1, 0);
         //   XX
         //  XX X
         // XXXXXX
         assertEquals(6, surface.requireSurfaceSize(0, 1, 0));
         assertEquals(OptionalInt.empty(), surface.surfaceSize(new BetterBlockPos(3, 1, 0)));
 
-        surface.removeBlock(2, 2, 0);
+        surface.testOnlyManualRemove(2, 2, 0);
         //    X
         //  XX X
         // XXXXXX
         assertEquals(6, surface.requireSurfaceSize(2, 2, 0));
 
-        surface.removeBlock(2, 1, 0);
+        surface.testOnlyManualRemove(2, 1, 0);
         //    X
         //  X  X
         // XXXXXX
         assertEquals(3, surface.requireSurfaceSize(1, 2, 0));
         assertEquals(3, surface.requireSurfaceSize(3, 3, 0));
 
-        surface.removeBlock(3, 2, 0);
+        surface.testOnlyManualRemove(3, 2, 0);
         //  X  X
         // XXXXXX
         assertEquals(6, surface.requireSurfaceSize(0, 1, 0));
 
-        surface.removeBlock(1, 0, 0);
+        surface.testOnlyManualRemove(1, 0, 0);
         //  X  X
         // X XXXX
         assertEquals(6, surface.requireSurfaceSize(0, 1, 0));
 
-        surface.removeBlock(1, 1, 0);
+        surface.testOnlyManualRemove(1, 1, 0);
         //     X
         // X XXXX
         assertEquals(1, surface.requireSurfaceSize(0, 1, 0));
@@ -112,7 +112,7 @@ public class NavmeshPhysicsTest {
         Navmesh surface = new Navmesh(width, height, width);
         for (int x = 0; x < width; x++) {
             for (int z = 0; z < width; z++) {
-                surface.placeBlock(new BetterBlockPos(x, 0, z));
+                surface.testOnlyManualPlace(new BetterBlockPos(x, 0, z));
             }
         }
         assertEquals(width * width, surface.requireSurfaceSize(0, 1, 0));
@@ -145,7 +145,7 @@ public class NavmeshPhysicsTest {
         int lineAt = SZ / 2;
         Navmesh surface = makeFlatSurface(SZ);
         for (int x = 0; x < SZ; x++) {
-            surface.placeBlock(x, 1, lineAt); // doesn't block the player since you can step over 1 block
+            surface.testOnlyManualPlace(x, 1, lineAt); // doesn't block the player since you can step over 1 block
         }
         assertEquals(SZ * SZ, surface.requireSurfaceSize(0, 1, 0));
     }
@@ -156,7 +156,7 @@ public class NavmeshPhysicsTest {
         int lineAt = SZ / 2;
         Navmesh surface = makeFlatSurface(SZ);
         for (int x = 0; x < SZ; x++) {
-            surface.placeBlock(x, 2, lineAt); // does block the player since you can't step over 2 blocks
+            surface.testOnlyManualPlace(x, 2, lineAt); // does block the player since you can't step over 2 blocks
         }
         assertEquals(SZ * lineAt, surface.requireSurfaceSize(0, 1, 0));
         assertEquals(SZ * (SZ - lineAt - 1), surface.requireSurfaceSize(0, 1, SZ - 1));
@@ -194,7 +194,7 @@ public class NavmeshPhysicsTest {
                     continue;
                 }
                 // let's try placing
-                surface.placeBlock(candidate);
+                surface.testOnlyManualPlace(candidate);
                 if (surface.connected(candidate.up(), maintainConnectionTo)) {
                     qty++;
                     // success, placed a block while retaining the path down to the ground
@@ -209,7 +209,7 @@ public class NavmeshPhysicsTest {
                     continue outer;
                 }
                 // fail :(
-                surface.removeBlock(candidate);
+                surface.testOnlyManualRemove(candidate);
             }
             return;
         }

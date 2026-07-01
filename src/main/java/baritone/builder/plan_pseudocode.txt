@@ -35,6 +35,13 @@ while (true) {
 		}
 		// (technically: at this point we would filter whether that lower returnTo's navmesh hasWork(), but for simplicity let's just say we actually unconditionally do the return maneuver to each successive promised reunion)
 		BlockPos returnTo = promisedReunionCells.poll(); // highest Y, per the reversed comparator above
+		// first walk to the roof of this now-dead area: the closest stance whose maxY equals this component's maxY. departing
+		// from the highest cell we can reach makes the ensuing return maneuver always a descent (a fall) onto returnTo, never an
+		// ascent. (this is the sole consumer of SubtreeSummary.maxY. it's OR-distributive - a subtree hits the component max iff
+		// it contains a cell at that height - so nearestMatchingVertex can find it. it returns a stance, not a Work: the area is
+		// dead, so nearestWork would find nothing; we need a raw nearestStance that returns the blockpos directly.)
+		BlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == overallSummary.maxY);
+		playerSuperposition = roof;
 		returnManeuver(returnTo);
 		playerSuperposition = returnTo;
 		continue;
@@ -81,7 +88,7 @@ while (true) {
 	if (split.causedALowerSplit()) {
 		// did we sever a disjoint navmesh, lower down? (i.e. the blade was a cell down in a mesh the player isn't on.)
 		promisedReunionCells.addAll(split.lowerSplitReunionCells());
-		// no extra wake needed here: the one <=4 cut sweep inside placeBlock below probes from the blade's severed endpoints
+		// no extra wake needed here: the one <=4 cut sweep inside commit below probes from the blade's severed endpoints
 		// wherever they land, so a 3-splitter subscribed in that lower mesh is already pinged by it.
 	}
 
@@ -91,9 +98,9 @@ while (true) {
 	finalPlan.append(new BlockPlaceAt(work.pos));
 	playerSuperposition = work.pos.up(); // the player always ends up on top of the placed block
 
-	navmesh.placeBlock(work); // actually alters the et-forest to its new state. (takes the whole Work, not just pos: the internal probe below needs work.playerStance)
+	navmesh.commit(work); // actually alters the et-forest to its new state. (takes the whole Work, not just pos: the internal probe below needs work.playerStance)
 
-	// internally to navmesh::placeBlock, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
+	// internally to navmesh::commit, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
 	// BEGIN internal pseudocode
 		// (a) the CUT probes: disconnection mechanism. a 3-splitter loses a prong because the cut killed a region beside it.
 		// a placement destroys exactly ONE standing cell (the "blade" — work.pos itself, or work.pos.down() when the new block

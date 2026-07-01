@@ -33,7 +33,7 @@ public class SplitSummary {
      */
     public final int surfaceCount;
 
-    private final BetterBlockPos reunionCell; // closest cell abandoned by a 2-split of the player's component, else null
+    private final BetterBlockPos reunionCell; // an (arbitrary) cell abandoned by a 2-split of the player's component, else null
 
     private final List<BetterBlockPos> lowerSplitReunionCells; // reunion cells from a severed disjoint lower mesh, possibly empty
 
@@ -44,8 +44,9 @@ public class SplitSummary {
     }
 
     /**
-     * The closest cell that would be abandoned (i.e. not on the navmesh the player ends up on). Only meaningful when
-     * {@link #surfaceCount} is 2.
+     * A cell that would be abandoned (left off the navmesh the player ends up on), to be promised for re-reaching later.
+     * There is no "closest" to pick: with no 3-splitters the abandoned side is a single mesh, reached through the blade's
+     * immediate neighbours - all equidistant - so any one of them serves. Only meaningful when {@link #surfaceCount} is 2.
      */
     public BetterBlockPos getReunionCell() {
         return reunionCell;
