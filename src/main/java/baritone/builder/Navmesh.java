@@ -278,6 +278,17 @@ public class Navmesh {
         testOnlyManualRemove(new BetterBlockPos(x, y, z));
     }
 
+    void testOnlyImprint(Work work, BetterBlockPos stance) {
+        if (!canStand(stance)) {
+            throw new IllegalArgumentException("test tried to imprint " + work.blockPos + " on non-standable stance " + stance);
+        }
+        imprint(work, stance);
+    }
+
+    void testOnlyRemoveImprintedWorksAt(BetterBlockPos blockPos) {
+        removeImprintedWorksAt(blockPos);
+    }
+
     public OptionalInt surfaceSize(BetterBlockPos pos) {
         SubtreeSummary summary = lookupRootNodeSummary(pos);
         return summary == null ? OptionalInt.empty() : OptionalInt.of(summary.surfaceSize);
@@ -419,6 +430,53 @@ public class Navmesh {
         refreshVertexAugmentation(stance);
     }
 
+    private static final class RemovedWorks {
+        final long stanceKey;
+        final BetterBlockPos stance;
+        final List<Work> originalWorks;
+
+        RemovedWorks(long stanceKey, BetterBlockPos stance, List<Work> originalWorks) {
+            this.stanceKey = stanceKey;
+            this.stance = stance;
+            this.originalWorks = originalWorks;
+        }
+    }
+
+    private List<RemovedWorks> removeImprintedWorksAt(BetterBlockPos blockPos) {
+        List<RemovedWorks> removed = new ArrayList<>();
+        for (Map.Entry<Long, List<Work>> entry : new ArrayList<>(worksByStance.entrySet())) {
+            List<Work> original = entry.getValue();
+            List<Work> kept = new ArrayList<>(original.size());
+            boolean removedAny = false;
+            for (Work work : original) {
+                if (work.blockPos.equals(blockPos)) {
+                    removedAny = true;
+                } else {
+                    kept.add(work);
+                }
+            }
+            if (removedAny) {
+                long stanceKey = entry.getKey();
+                BetterBlockPos stance = BetterBlockPos.fromLong(stanceKey);
+                removed.add(new RemovedWorks(stanceKey, stance, original));
+                if (kept.isEmpty()) {
+                    worksByStance.remove(stanceKey);
+                } else {
+                    worksByStance.put(stanceKey, kept);
+                }
+                refreshVertexAugmentation(stance);
+            }
+        }
+        return removed;
+    }
+
+    private void restoreImprintedWorks(List<RemovedWorks> removed) {
+        for (RemovedWorks snapshot : removed) {
+            worksByStance.put(snapshot.stanceKey, snapshot.originalWorks);
+            refreshVertexAugmentation(snapshot.stance);
+        }
+    }
+
     /**
      * Speculatively evaluate placing at {@code placeAt} while the player stands in {@code playerPos}'s component, without
      * committing: place the block, measure how the surface fragments around the blade, then roll the placement back.
@@ -427,13 +485,14 @@ public class Navmesh {
     public SplitSummary imagineIfIPlacedAt(BetterBlockPos playerPos, BetterBlockPos placeAt) {
         BetterBlockPos blade = bladeCell(placeAt);
         boolean bladeInPlayerComponent = blade != null && connGraph.connected(blade.toLong(), playerPos.toLong());
+        List<RemovedWorks> removedCompletedWorks = removeImprintedWorksAt(placeAt);
 
         // seed the prongs from the ACTUAL severed edges (the surviving endpoint of each), captured during the simulated
         // place - robust to where the cut lands, including clearance cuts down at the blade's own upward moves
         LongSet seeds = new LongOpenHashSet();
         boolean placed = !hasBlock(placeAt); // only roll back a mutation we actually made (imagining an already-solid cell is a no-op)
-        setBlock(placeAt, true, severed -> seeds.addAll(severed));
         try {
+            setBlock(placeAt, true, severed -> seeds.addAll(severed));
             BetterBlockPos playerEnds = placeAt.up();
 
             int surfaceCount;
@@ -442,9 +501,10 @@ public class Navmesh {
             if (!bladeInPlayerComponent) {
                 // the player's own surface is untouched; any fragmentation is down in a disjoint mesh the player is not on
                 surfaceCount = 1;
-                List<BetterBlockPos> pieces = distinctComponentReps(seeds);
-                if (pieces.size() >= 2) {
-                    lowerSplitReunionCells.addAll(pieces);
+                List<BetterBlockPos> pieces = distinctComponentReps(seeds); // ehhhhh
+                // do we need a new augmentaiton for "has a reunion cell"?
+                if (pieces.size() >= 2) { //ehhhhhhhhh
+                    lowerSplitReunionCells.addAll(pieces); //ehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh i doubt this is correct...
                 }
             } else {
                 // the placement splits the player's own component; count the prongs that still hold work or the player
@@ -469,6 +529,7 @@ public class Navmesh {
             if (placed) {
                 setBlock(placeAt, false, null);
             }
+            restoreImprintedWorks(removedCompletedWorks);
         }
     }
 
