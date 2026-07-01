@@ -32,7 +32,7 @@ public class Work {
 
     public int penalty;
 
-    public boolean deadnessListener;
+    public BetterBlockPos subscribedBlade; // null unless parked as a splitter with a deadness subscription; the cell carrying the mark, maintained by Navmesh.subscribeDeadness/unsubscribeDeadness
 
     public BetterBlockPos playerStance; // null until a potential stance becomes standable and this work imprints on it
 

@@ -51,6 +51,8 @@ public class Navmesh {
 
     private final Map<Long, List<Work>> pendingByStance = new HashMap<>(); // unlocked, not-yet-on-mesh works, listed under each of their potential stances
 
+    private final Map<Long, Work> listenerByBlade = new HashMap<>(); // parked splitters' deadness subscriptions, keyed by the BLADE cell that carries the mark (one work per blade: the frozen zone keeps blades distinct)
+
     public Navmesh(int x, int y, int z) {
         this.bounds = new CuboidBounds(x, y, z);
         this.blocks = new BitSet(bounds.volume());
@@ -61,7 +63,9 @@ public class Navmesh {
 
     /**
      * What each stance contributes to its Euler-tour subtree. {@link #surfaceSize} is additive (a headcount of stances);
-     * the other three are idempotent aggregates over the work at (or reachable through) the subtree.
+     * {@link #maxY} and {@link #minPenalty} are idempotent aggregates over the work at the subtree's stances, and
+     * {@link #anyDeadnessListener} ORs the subscription marks carried by the subtree's blade cells
+     * ({@link #subscribeDeadness}) - it is a property of the cell, not of the work imprinted there.
      */
     public static final class SubtreeSummary {
 
@@ -128,12 +132,12 @@ public class Navmesh {
     };
 
     private SubtreeSummary vertexAugmentation(BetterBlockPos stance) {
-        return summarize(stance, worksByStance.get(stance.toLong()));
+        return summarize(stance, worksByStance.get(stance.toLong()), listenerByBlade.containsKey(stance.toLong()));
     }
 
     /** Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place. */
-    private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works) {
-        SubtreeSummary summary = new SubtreeSummary(1, stance.y, null, false); // the bare stance: one surface cell, no work
+    private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works, boolean bladeMark) {
+        SubtreeSummary summary = new SubtreeSummary(1, stance.y, null, bladeMark); // the bare cell: one surface cell, plus the blade mark if a subscribed splitter's blade sits here
         if (works != null) {
             for (Work work : works) {
                 summary = (SubtreeSummary) AUGMENTATION.combine(summary, workContribution(work, stance.y));
@@ -142,9 +146,13 @@ public class Navmesh {
         return summary;
     }
 
-    /** One work's contribution to its stance's summary: no surface cell of its own (the stance counted that), just its work-fields. */
+    /**
+     * One work's contribution to its stance's summary: no surface cell of its own (the stance counted that), just its
+     * work-fields. The deadness mark is not among them - it rides the work's blade cell, not its stance
+     * ({@link #subscribeDeadness}).
+     */
     private static SubtreeSummary workContribution(Work work, int y) {
-        return new SubtreeSummary(0, y, work.penalty, work.deadnessListener);
+        return new SubtreeSummary(0, y, work.penalty, false);
     }
 
     private static Integer nullableMin(Integer a, Integer b) {
@@ -319,9 +327,10 @@ public class Navmesh {
     }
 
     /**
-     * The nearest work reachable from {@code from} whose contribution satisfies {@code filter} - the deadness probe is
-     * the same call with a different filter. {@link #nearestStance} finds the closest matching stance; because a stance
-     * can host several works, we then pick the one there that actually carries the matched property. For any existence-
+     * The nearest work reachable from {@code from} whose contribution satisfies {@code filter}, over the work-fields
+     * published at stances (penalty and the like - the deadness mark is not one of them; it resolves through
+     * {@link #nearestSubscriber}). {@link #nearestStance} finds the closest matching stance; because a stance can host
+     * several works, we then pick the one there that actually carries the matched property. For any existence-
      * distributive filter (the class nearestStance already requires) such a witness must exist, so the trailing throw is
      * unreachable in correct use.
      */
@@ -333,7 +342,7 @@ public class Navmesh {
         List<Work> works = worksByStance.get(stancePos.toLong());
         if (works != null) {
             for (Work work : works) {
-                if (filter.test(summarize(stancePos, java.util.Collections.singletonList(work)))) {
+                if (filter.test(summarize(stancePos, java.util.Collections.singletonList(work), false))) {
                     return work;
                 }
             }
@@ -341,9 +350,58 @@ public class Navmesh {
         throw new IllegalStateException("nearestMatchingVertex matched stance " + stancePos + " but no single work there satisfied the filter");
     }
 
-    /** Re-publish a work's stance summary after its penalty or deadnessListener changed (no block moved). */
+    /** Re-publish a work's stance summary after its penalty changed (no block moved). */
     public void propagateUpdatedAttachmentFrom(Work work) {
         refreshVertexAugmentation(work.playerStance);
+    }
+
+    /**
+     * Park a splitter's deadness subscription: mark the tour visits of its BLADE - the standing cell its own placement
+     * would sever, i.e. the gate joining the regions it would strand - so a probe walking a freshly-dead region meets the
+     * mark at that region's own boundary, ahead of any other subscriber (the proof's receiver: {@code downgrade_woken}
+     * orders the tour by blade positions). The work's stance is the wrong home for the mark: it carries the penalty key,
+     * but nothing ties it to the dying region - it can land in a different post-cut fragment, where no probe can walk to
+     * it. The blade key is unique (two works sharing a blade would violate the frozen zone) and a parked work's blade
+     * never re-seats (candidate standability depends only on its own column, which the frozen zone locks while it is
+     * pending), so the mark is seated exactly once, here.
+     */
+    public void subscribeDeadness(Work work) {
+        if (work.subscribedBlade != null) {
+            throw new IllegalStateException("work at " + work.blockPos + " is already subscribed at blade " + work.subscribedBlade);
+        }
+        BetterBlockPos blade = bladeCell(work.blockPos);
+        if (blade == null) {
+            throw new IllegalStateException("subscribing work at " + work.blockPos + " whose placement severs nothing - it cannot be a splitter");
+        }
+        Work prior = listenerByBlade.putIfAbsent(blade.toLong(), work);
+        if (prior != null) {
+            throw new IllegalStateException("blade " + blade + " already carries the subscription of the work at " + prior.blockPos);
+        }
+        work.subscribedBlade = blade;
+        refreshVertexAugmentation(blade);
+    }
+
+    /** Consume a deadness subscription - a fired wake, or the work being committed: clear its blade mark. */
+    public void unsubscribeDeadness(Work work) {
+        if (work.subscribedBlade == null) {
+            return;
+        }
+        listenerByBlade.remove(work.subscribedBlade.toLong());
+        refreshVertexAugmentation(work.subscribedBlade);
+        work.subscribedBlade = null;
+    }
+
+    /** The subscribed splitter whose blade mark is tour-nearest to {@code from}, or null if its piece carries none. */
+    public Work nearestSubscriber(BetterBlockPos from) {
+        BetterBlockPos blade = nearestStance(from, summary -> summary.anyDeadnessListener);
+        if (blade == null) {
+            return null;
+        }
+        Work subscriber = listenerByBlade.get(blade.toLong());
+        if (subscriber == null) {
+            throw new IllegalStateException("deadness mark at " + blade + " with no subscription behind it");
+        }
+        return subscriber;
     }
 
     /**
@@ -358,8 +416,10 @@ public class Navmesh {
      * so this is a real probe. For a jump-place, playerStance IS the block cell - the blade we just removed - so the
      * probe harmlessly finds nothing, and the cut probes above carry the work-completion wake. The 3-splitters proof
      * relies on exactly this: downgrade_woken's blade==stance branch (placement_trichotomy) is covered by a cut probe.
+     * The receivers these probes walk to are the subscribed splitters' BLADE marks ({@link #subscribeDeadness}).
      */
     public void commit(Work work) {
+        unsubscribeDeadness(work); // a terminally-surfaced subscriber: its own mark must not catch this commit's probes
         setBlock(work.blockPos, true, severedNeighbors -> {
             for (long neighbor : severedNeighbors) {
                 fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
@@ -370,11 +430,11 @@ public class Navmesh {
     }
 
     private void fireDeadnessProbe(BetterBlockPos from) {
-        Work dreaded = nearestWork(from, summary -> summary.anyDeadnessListener);
+        Work dreaded = nearestSubscriber(from);
         if (dreaded != null) {
             dreaded.penalty = 1; // not 0: still probably a splitter, but worth another genuine look
-            dreaded.deadnessListener = false;
-            propagateUpdatedAttachmentFrom(dreaded);
+            unsubscribeDeadness(dreaded);
+            propagateUpdatedAttachmentFrom(dreaded); // the penalty rides the stance summary
         }
     }
 

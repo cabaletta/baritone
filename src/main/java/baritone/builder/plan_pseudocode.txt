@@ -1,13 +1,13 @@
 classes:
 
-Work is a pending task. It refers to a blockpos that is currently unlocked and eligible to be placed. Note that a single Work has up to 5 possible places it can be placed from (which is called its "stance"). Same block, up-north, up-south, up-east, up-west are the possibilities. The moment one of those 5 places is now in the navmesh, we collapse down to that one possibility. Work has probably a lot of fields but some examples would be blockPos xyz, penalty int, deadnessListener boolean, playerStance xyz.
+Work is a pending task. It refers to a blockpos that is currently unlocked and eligible to be placed. Note that a single Work has up to 5 possible places it can be placed from (which is called its "stance"). Same block, up-north, up-south, up-east, up-west are the possibilities. The moment one of those 5 places is now in the navmesh, we collapse down to that one possibility. Work has probably a lot of fields but some examples would be blockPos xyz, penalty int, subscribedBlade xyz (null unless parked with a deadness subscription - the cell carrying its mark), playerStance xyz.
 
 Note that one playerStance xyz coordinate can have up to 5 Works (in theory, in practice only up to 4 because of slice unlock order).
 
 SubtreeSummary is what we attach to the ET-tree as the RB tree augmentation. It has three fields:
 int maxY; // not null, highest Y coord in this subtree
 Integer minPenalty; // nullable, lowest penalty work placeable from this subtree
-boolean anyDeadnessListener; // is there any deadness listener in this subtree
+boolean anyDeadnessListener; // is there any deadness subscription's BLADE mark in this subtree (the mark rides the subscribed splitter's blade cell, not its stance - see the subscribe call below)
 
 NavMesh is basically a wrapper around ConnGraph but with helper methods specialized for our use case. Specifically relevant here, the ConnGraph is over *player* positions. It defines the player's freedom of movement within its current superposition.
 
@@ -67,8 +67,14 @@ while (true) {
 		// never re-selected -> never bumped a second time. without Guarantee 1 this branch would re-bump forever.
 		work.penalty += 2; // ?
 		if (work.penalty > 1000) { throw new RuntimeException("we are livelocked - shouldn't be possible?"); } // defensive backstop until Guarantee 1 is actually relied on in real code
-		work.deadnessListener = true;
-		navmesh.propagateUpdatedAttachmentFrom(work);
+		// subscribe at the work's BLADE, not its stance: the mark must sit on the gate cell joining the regions this
+		// placement would strand, because that cell is what borders a dying region and so shares a post-cut fragment with
+		// a probe origin no matter how a later cut shatters the tour. the stance carries the penalty key but nothing ties
+		// it to the dying region - it can land in a fragment no probe walks (Lean: downgrade_woken orders the tour by
+		// blade positions, the receiver is bladeNode). one work per blade (frozen zone), and a parked work's blade never
+		// re-seats (candidate standability depends only on its own column, which the frozen zone locks), so seat it once here.
+		navmesh.subscribeDeadness(work); // sets work.subscribedBlade and marks every tour visit of that cell
+		navmesh.propagateUpdatedAttachmentFrom(work); // re-publish the bumped penalty at the stance
 		continue;
 	}
 
@@ -102,19 +108,25 @@ while (true) {
 
 	// internally to navmesh::commit, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
 	// BEGIN internal pseudocode
+		// first, clear the committed work's own subscription if it has one (a terminally-surfaced subscriber): its own
+		// blade mark must not catch the probes this very commit is about to fire.
+		navmesh.unsubscribeDeadness(work);
+
 		// (a) the CUT probes: disconnection mechanism. a 3-splitter loses a prong because the cut killed a region beside it.
-		// a placement destroys exactly ONE standing cell (the "blade" — work.pos itself, or work.pos.down() when the new block
-		// steals its headroom), so it cuts at most that blade's <=4 movement edges. that is a hard physics cap, full stop —
+		// a placement affects exactly ONE standing cell (the "blade" — work.pos itself, work.pos.down() when the new block
+		// steals its headroom, or work.pos.down2() when it steals only the jump/step clearance: that last cell survives but
+		// loses its ascend edges), so it cuts at most that blade's <=4 movement edges. that is a hard physics cap, full stop —
 		// independent of how the abstraction sorts those edges into the current vs a lower navmesh. the <=4 severed endpoints
 		// can land in DIFFERENT resulting pieces: the side the player keeps AND a lower side now abandoned (even a mesh the
 		// player was never on, if the blade lived down there). so this one <=4 sweep already wakes a subscribed 3-splitter no
 		// matter which severed piece it sits in, current or lower. there is no separate lower sweep, and no extra probes.
 		for (BlockPos formerNeighbor : severedEdges) { // the <=4 cells that just lost their edge to the blade, in any resulting piece
-			Work dreaded3SplitterNearby = navmesh.nearest(formerNeighbor, summary -> summary.anyDeadnessListener);
+			// the probe walks formerNeighbor's piece of the tour to the nearest marked BLADE and resolves it to its subscriber
+			Work dreaded3SplitterNearby = navmesh.nearestSubscriber(formerNeighbor);
 			if (dreaded3SplitterNearby != null) {
 				dreaded3SplitterNearby.penalty = 1; // let's take another look. not penalty 0 because this is probably still a splitter, but penalty 1 is sufficient to give it another Genuine Look
-				dreaded3SplitterNearby.deadnessListener = false;
-				navmesh.propagateUpdatedAttachmentFrom(dreaded3SplitterNearby);
+				navmesh.unsubscribeDeadness(dreaded3SplitterNearby); // consume: clear its blade mark
+				navmesh.propagateUpdatedAttachmentFrom(dreaded3SplitterNearby); // re-publish the penalty at its stance
 
 				// in my opinion this is really cool :) the O(log n) deadness listener is really really really cool
 			}
@@ -126,10 +138,10 @@ while (true) {
 		// its LAST live work, namely the block we are placing right now — a downgrade the cut probes above cannot see,
 		// because that prong dies from work running out, not from a severed edge. (Lean: stanceProbe_wakes vs cutProbe_wakes.)
 		// this is the 5th probe: <=4 cut + 1 stance = <=5 total (Lean: probeOrigins_ncard_le_five).
-		Work dreaded3SplitterByCompletion = navmesh.nearest(work.playerStance, summary -> summary.anyDeadnessListener);
+		Work dreaded3SplitterByCompletion = navmesh.nearestSubscriber(work.playerStance);
 		if (dreaded3SplitterByCompletion != null) {
 			dreaded3SplitterByCompletion.penalty = 1;
-			dreaded3SplitterByCompletion.deadnessListener = false;
+			navmesh.unsubscribeDeadness(dreaded3SplitterByCompletion);
 			navmesh.propagateUpdatedAttachmentFrom(dreaded3SplitterByCompletion);
 		}
 		// so a placement fires at most 5 pings, exactly: up to 4 cut edges (one ping each) plus the one stance ping for the

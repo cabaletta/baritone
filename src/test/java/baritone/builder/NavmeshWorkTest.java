@@ -127,18 +127,19 @@ public class NavmeshWorkTest {
 
         Work listener = new Work(bp(8, 1, 0));
         listener.penalty = 5;
-        listener.deadnessListener = true;
         nav.registerNewlyUnlockedWork(listener);
+        nav.subscribeDeadness(listener);
+        assertEquals(bp(8, 1, 0), listener.subscribedBlade); // jump-place geometry: its blade is its own cell
 
         Work toPlace = new Work(bp(5, 1, 0));
         nav.registerNewlyUnlockedWork(toPlace);
 
         // jump-place: the stance IS the removed blade, so the stance probe no-ops and a CUT probe (from the right severed
-        // neighbour, which reaches the listener on the still-fragmented graph) is what wakes it
+        // neighbour, which reaches the listener's blade mark on the still-fragmented graph) is what wakes it
         nav.commit(toPlace);
 
         assertEquals(1, listener.penalty);
-        assertFalse(listener.deadnessListener);
+        assertNull(listener.subscribedBlade);
     }
 
     @Test
@@ -199,9 +200,12 @@ public class NavmeshWorkTest {
         assertEquals(2, split.lowerSplitReunionCells().size());
     }
 
-    @Test
-    public void multiStanceWorksCanBothBeThreeSplitters() {
-        Navmesh nav = new Navmesh(8, 8, 8);
+    /**
+     * The scissors-interlock courtyard (counterexample.txt): two lower-blade works A=(2,3,2) and B=(5,3,5), blades on the
+     * courtyard floor at (2,1,2)/(5,1,5), side stances up on the walls; each work's two ascend prongs carry the OTHER
+     * work's stances. Returns the number of blocks placed (= the connected surface's size).
+     */
+    private static int buildScissorsCourtyard(Navmesh nav) {
         int placedBlocks = 0;
         placedBlocks += layer(nav, 3,
                 "..XXXXXX",
@@ -239,6 +243,13 @@ public class NavmeshWorkTest {
                 "XXXXXX..",
                 "........",
                 "........");
+        return placedBlocks;
+    }
+
+    @Test
+    public void multiStanceWorksCanBothBeThreeSplitters() {
+        Navmesh nav = new Navmesh(8, 8, 8);
+        int placedBlocks = buildScissorsCourtyard(nav);
 
         BetterBlockPos aWork = bp(2, 3, 2);
         BetterBlockPos bWork = bp(5, 3, 5);
@@ -278,30 +289,83 @@ public class NavmeshWorkTest {
 
     @Test
     public void nearestListenerIsTourNearest_monotonicOutThenWrap() {
-        // a 1D line of stances (x,1,0), connected only left<->right, so the Euler tour is a single path. every stance
-        // hosts a subscribed listener. firing repeatedly from the middle consumes them in tour order: outward in the
-        // tour's (arbitrary) direction to one end, then wrapping through the far end to sweep the other side near->far.
+        // a 1D line of stances (x,1,0), connected only left<->right, so the Euler tour is a single path. every cell
+        // carries a subscribed blade mark (jump-place geometry: blade == block cell). firing repeatedly from the middle
+        // consumes them in tour order: outward in the tour's (arbitrary) direction to one end, then wrapping through the
+        // far end to sweep the other side near->far.
         // NOT euclidean-nearest per ping (it would never be 5,4,6,3,...) - it is exactly one of two monotonic sweeps.
         Navmesh nav = new Navmesh(20, 20, 20);
         floor(nav, 0, 9, 0);
         for (int x = 0; x <= 9; x++) {
             Work w = new Work(bp(x, 1, 0));
             w.penalty = 10;
-            w.deadnessListener = true;
             nav.registerNewlyUnlockedWork(w);
+            nav.subscribeDeadness(w);
         }
 
         List<Integer> wakeOrder = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
-            Work woken = nav.nearestWork(bp(5, 1, 0), summary -> summary.anyDeadnessListener);
+            Work woken = nav.nearestSubscriber(bp(5, 1, 0));
             wakeOrder.add(woken.blockPos.x);
-            woken.deadnessListener = false; // consume, exactly as a fired probe would
-            nav.propagateUpdatedAttachmentFrom(woken);
+            nav.unsubscribeDeadness(woken); // consume, exactly as a fired probe would
         }
 
         List<Integer> sweepUpThenWrap = Arrays.asList(5, 6, 7, 8, 9, 4, 3, 2, 1, 0);
         List<Integer> sweepDownThenWrap = Arrays.asList(5, 4, 3, 2, 1, 0, 6, 7, 8, 9);
         assertTrue("wake order was " + wakeOrder + ", expected " + sweepUpThenWrap + " or " + sweepDownThenWrap,
                 wakeOrder.equals(sweepUpThenWrap) || wakeOrder.equals(sweepDownThenWrap));
+    }
+
+    @Test
+    public void deadnessWakeReachesAGateWhoseStanceIsStrandedInAnotherFragment() {
+        // the receiver-location case the comb never exercises (there, stance == blade): A is a lower-blade splitter whose
+        // blade (2,1,2) sits on the courtyard floor while its imprinted stance (2,4,1) sits up on the north wall.
+        // committing B consumes the last work of A's east prong (B itself) and strands the wall run holding A's stance in
+        // a different fragment from A's blade. the wake lands via a kept-fragment probe meeting A's BLADE mark - the blade
+        // borders the dying region, so it shares a fragment with a probe origin no matter how the cut shatters the tour,
+        // which is exactly what a stance mark cannot promise. the wake owes nothing to where the stance landed.
+        Navmesh nav = new Navmesh(8, 8, 8);
+        buildScissorsCourtyard(nav);
+
+        Work a = new Work(bp(2, 3, 2));
+        nav.testOnlyImprint(a, bp(2, 4, 1)); // Rule C-7: credited to this single stance
+        a.penalty = 2;
+        nav.propagateUpdatedAttachmentFrom(a);
+        nav.subscribeDeadness(a);
+        assertEquals(bp(2, 1, 2), a.subscribedBlade); // the lower blade, two below the block and far from the stance
+
+        Work b = new Work(bp(5, 3, 5));
+        nav.testOnlyImprint(b, bp(5, 4, 4));
+        assertTrue(nav.connected(bp(2, 1, 2), bp(2, 4, 1)));
+
+        nav.commit(b);
+
+        assertFalse(nav.connected(bp(2, 1, 2), bp(2, 4, 1))); // A's stance really is severed from A's blade now
+        assertEquals(1, a.penalty);
+        assertNull(a.subscribedBlade);
+    }
+
+    @Test
+    public void workCompletionStanceProbeWakesTheGateThroughItsBladeMark() {
+        // the pure work-completion mechanism: E's block at (4,3,3) severs nothing (no standing cell in its column below,
+        // so it has no blade), so committing it fires NO cut probes - only the single stance probe from E's pre-placement
+        // perch (5,4,3). that perch sits in A's east prong, and E was that prong's last work, so the probe must wake A:
+        // it walks from the just-emptied region and meets A's blade mark at (2,1,2), the gate at the region's boundary.
+        Navmesh nav = new Navmesh(8, 8, 8);
+        buildScissorsCourtyard(nav);
+
+        Work a = new Work(bp(2, 3, 2));
+        nav.testOnlyImprint(a, bp(2, 4, 1));
+        a.penalty = 2;
+        nav.propagateUpdatedAttachmentFrom(a);
+        nav.subscribeDeadness(a);
+
+        Work e = new Work(bp(4, 3, 3));
+        nav.testOnlyImprint(e, bp(5, 4, 3));
+
+        nav.commit(e);
+
+        assertEquals(1, a.penalty);
+        assertNull(a.subscribedBlade);
     }
 }
