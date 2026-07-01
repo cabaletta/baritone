@@ -48,6 +48,19 @@ public class NavmeshWorkTest {
         }
     }
 
+    private static int layer(Navmesh nav, int y, String... rows) {
+        int placed = 0;
+        for (int z = 0; z < rows.length; z++) {
+            for (int x = 0; x < rows[z].length(); x++) {
+                if (rows[z].charAt(x) == 'X') {
+                    nav.testOnlyManualPlace(x, y, z);
+                    placed++;
+                }
+            }
+        }
+        return placed;
+    }
+
     @Test
     public void registerImprintsImmediatelyOnStandableStance() {
         // flat floor: a work's jump-place stance (blockPos itself) is standable right away, so it imprints on registration
@@ -184,6 +197,83 @@ public class NavmeshWorkTest {
         assertEquals(1, split.surfaceCount); // the player's own mesh is untouched
         assertTrue(split.causedALowerSplit());
         assertEquals(2, split.lowerSplitReunionCells().size());
+    }
+
+    @Test
+    public void multiStanceWorksCanBothBeThreeSplitters() {
+        Navmesh nav = new Navmesh(8, 8, 8);
+        int placedBlocks = 0;
+        placedBlocks += layer(nav, 3,
+                "..XXXXXX",
+                "..X....X",
+                "XX...X.X",
+                "X....X.X",
+                "X....X.X",
+                "X.XXX...",
+                "X.......",
+                "XXXXX...");
+        placedBlocks += layer(nav, 2,
+                "........",
+                "........",
+                "....X...",
+                "........",
+                "..X.....",
+                ".......X",
+                "........",
+                ".....X..");
+        placedBlocks += layer(nav, 1,
+                "........",
+                "........",
+                "...X....",
+                "..X.....",
+                "........",
+                "......X.",
+                ".....X..",
+                "........");
+        placedBlocks += layer(nav, 0,
+                "..XXXX..",
+                "..X..X..",
+                "XXX..X..",
+                "X....X..",
+                "X....X..",
+                "XXXXXX..",
+                "........",
+                "........");
+
+        BetterBlockPos aWork = bp(2, 3, 2);
+        BetterBlockPos bWork = bp(5, 3, 5);
+        BetterBlockPos aStance1 = bp(2, 4, 1);
+        BetterBlockPos aStance2 = bp(1, 4, 2);
+        BetterBlockPos bStance1 = bp(5, 4, 4);
+        BetterBlockPos bStance2 = bp(4, 4, 5);
+        assertEquals(placedBlocks, nav.requireSurfaceSize(aStance1.x, aStance1.y, aStance1.z));
+
+        Work aAtStance1 = new Work(aWork);
+        Work aAtStance2 = new Work(aWork);
+        Work bAtStance1 = new Work(bWork);
+        Work bAtStance2 = new Work(bWork);
+        nav.testOnlyImprint(aAtStance1, aStance1);
+        nav.testOnlyImprint(aAtStance2, aStance2);
+        nav.testOnlyImprint(bAtStance1, bStance1);
+        nav.testOnlyImprint(bAtStance2, bStance2);
+
+        SplitSummary splitA = nav.imagineIfIPlacedAt(aStance1, aWork);
+        SplitSummary splitB = nav.imagineIfIPlacedAt(bStance1, bWork);
+
+        assertEquals(3, splitA.surfaceCount);
+        assertEquals(3, splitB.surfaceCount);
+
+        nav.testOnlyManualPlace(aWork);
+        assertFalse(nav.connected(aWork.up(), bStance1));
+        assertFalse(nav.connected(aWork.up(), bStance2));
+        assertFalse(nav.connected(bStance1, bStance2));
+        nav.testOnlyManualRemove(aWork);
+
+        nav.testOnlyManualPlace(bWork);
+        assertFalse(nav.connected(bWork.up(), aStance1));
+        assertFalse(nav.connected(bWork.up(), aStance2));
+        assertFalse(nav.connected(aStance1, aStance2));
+        nav.testOnlyManualRemove(bWork);
     }
 
     @Test

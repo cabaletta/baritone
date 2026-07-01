@@ -49,6 +49,16 @@ states. The proof never reaches behind them; the theorems hold for *any*
 | **Blade is local to the block** | Committing a work changes connectivity only at one vertex, its **blade**, which is the placed cell, one below it, or two below it. | §9.6 (a placement severs only its blade's edges; blade ∈ {placed cell, one below, two below}) |
 | **Frozen / proximity rule** | Two eligible works cannot conflict within one blade column: the unlock ordering never exposes two vertically-near placements in the same column at once. | frozen-zone ordering (§7) |
 
+The **one stance per work** input is not a harmless simplification. If a single
+pending block can make multiple currently valid physical stances live at once, the
+avoidability theorem is false: the executable Navmesh counterexample is
+`multiStanceWorksCanBothBeThreeSplitters` in
+[`NavmeshWorkTest`](../../../../../test/java/baritone/builder/NavmeshWorkTest.java).
+It builds one connected 8×8×4 surface with two pending blocks `A` and `B`, gives
+each block two valid side-place stances, and shows that placing either block
+creates three pairwise disconnected live components. So this Lean proof applies
+only to the Rule C-7 semantics where each work has exactly one imprinted stance.
+
 Two modelling choices, both in the **safe** direction (they can only *over*-count
 splitters, never hide one):
 

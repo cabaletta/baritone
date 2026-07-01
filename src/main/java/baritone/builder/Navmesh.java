@@ -279,6 +279,9 @@ public class Navmesh {
     }
 
     void testOnlyImprint(Work work, BetterBlockPos stance) {
+        if (!work.potentialStances().contains(stance)) {
+            throw new IllegalArgumentException("test tried to imprint " + work.blockPos + " on impossible stance " + stance);
+        }
         if (!canStand(stance)) {
             throw new IllegalArgumentException("test tried to imprint " + work.blockPos + " on non-standable stance " + stance);
         }
