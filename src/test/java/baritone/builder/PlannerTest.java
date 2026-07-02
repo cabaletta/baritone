@@ -544,6 +544,149 @@ public class PlannerTest {
     }
 
     @Test
+    public void onionOfOneHighRingsDrainsStrictlyInsideOut() {
+        // a four-peel onion in a single band: three concentric rings and a center block, every one of them ONE block
+        // high. nothing here ever strands the player - each course tops out one step above the slab and is walked
+        // over freely - and indeed the plan needs zero returns. the order is still forced strictly inside-out,
+        // because what the peel guards is not this build's actual walking but the RETURN PATH MODEL: a return lands
+        // at slab-top level and must walk flat out of the build at that strict Y (G-7/§8.5), and to that flat walk
+        // even a one-block ring is a wall. the barrier ladder pops three times, each ring releasing only when
+        // everything inside it is genuinely built.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############"},
+                new String[]{
+                        "@..............",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        "..............."},
+                new String[]{
+                        "...............",
+                        ".DDDDDDDDDDDDD.",
+                        ".D...........D.",
+                        ".D.CCCCCCCCC.D.",
+                        ".D.C.......C.D.",
+                        ".D.C.BBBBB.C.D.",
+                        ".D.C.B...B.C.D.",
+                        ".D.C.B.A.B.C.D.",
+                        ".D.C.B...B.C.D.",
+                        ".D.C.BBBBB.C.D.",
+                        ".D.C.......C.D.",
+                        ".D.CCCCCCCCC.D.",
+                        ".D...........D.",
+                        ".DDDDDDDDDDDDD.",
+                        "..............."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan,
+                letters('X', 169) + "A" + letters('B', 16) + letters('C', 32) + letters('D', 48));
+        assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+    }
+
+    @Test
+    public void nestedCourtyardsRechargeTheOuterBarrier() {
+        // truly nested barriers: an outer courtyard (slab, one-high ring D) whose deep interior is a raised platform
+        // A carrying its own courtyard (ring C, two-course tower B). the slab's barrier opens first and holds D; the
+        // platform's completion opens a SECOND barrier inside it, holding C for the tower drain. the tower's upper
+        // course unlocks above both bands and is charged to BOTH open barriers by inheritance - the re-charge that
+        // keeps the outer ladder held until the inner one fully drains, advanced innermost-first when it tops out.
+        // the plan carries exactly two returns, both descents: the two-course tower strands the player, so the inner
+        // ring C arrives as a peel unlock with a reunion promise; and leaving the finished inner courtyard for the
+        // slab is itself a return - platform plus ring-top stand two above the slab, more than a walkable step. the
+        // one-high D never hinders either return (it sits below both walk planes), which is precisely why the peel
+        // holds it at slab level until everything above is done.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########"},
+                new String[]{
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        ".DDDDDDDDD.",
+                        ".D.......D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.......D.",
+                        ".DDDDDDDDD.",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...CCCCC...",
+                        "...C...C...",
+                        "...C.B.C...",
+                        "...C...C...",
+                        "...CCCCC...",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....B.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan,
+                letters('X', 81) + letters('A', 25) + "BB" + letters('C', 16) + letters('D', 32));
+        assertEquals(2, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+    }
+
+    @Test
     public void capSeededAtopASpireIsPillaredAtTheLastColumn() {
         // the full-width cap gates on the spire and both outer columns; its only real seed imprints on the abandoned
         // spire top, but the cap's outer end sits exactly one air above the just-finished outer column - the vertical
@@ -558,6 +701,8 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "XXXXXAAABCDB.WYZYW");
 
+        // the narrow cap doesn't reach over the outer columns, so no gap exists anywhere beneath it: the pillar is
+        // the two-tall dy2-lateral shape instead, rising beside the cap's end from the last column's top
         world = AsciiWorld.parse(
                 " YZY ",
                 "  D  ",
@@ -603,6 +748,13 @@ public class PlannerTest {
 
     @Test
     public void tridentWithOverhang() {
+        // this world exercises the suffocate-and-re-mint pair in the reunion repair (verified by tracing both mint
+        // sites): the first side prong strands the player and mints its promise at the seed right beside the prong;
+        // the overhang then grows over that very cell, and each overhang placement SUFFOCATES the promised cell and
+        // the same placement's repair re-mints it at the surviving seed one column further out - the promise is
+        // nudged along ahead of the build. it happens three times here: once under the first side prong's overhang,
+        // twice under the middle head's overhangs on its still-live side. the middle's other overhangs, and the whole
+        // last prong, grow over already-dead area - nothing there to nudge.
         AsciiWorld world = AsciiWorld.parse(
                 "BC FEDEF CB",
                 "A    A    A",
@@ -622,4 +774,28 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAABCDEFEDCB");
     }
+
+
+    @Test
+    public void vCanyonKeepsTwoReunionsAliveAndReturnsHighestFirst() {
+        // a V canyon whose arms each carry TWO tower prongs (C base, D tip). the chokepoint B is part of the y3
+        // course itself, so the towers are gate-blocked on it - B is a structural prerequisite, not a scheduling
+        // accident - and B is a 2-splitter (placing it severs the arm's surface from the valley), so the whole arm
+        // dance starts only when the penalty tier opens. per arm: B severs the valley and mints its promise; the C's
+        // go up; the first D tip strands the player and mints a SECOND promise for the arm surface still owing the
+        // other tip - two reunions alive at once, and the return schedule services them strictly highest-first: back
+        // onto the arm (y4) for the other D, only then down to the valley (y2) for the mirror arm. a min-Y-first
+        // schedule would spell the tail BCCD..BCCDD..D instead; the exact string is what pins the queue discipline.
+        AsciiWorld world = AsciiWorld.parse(
+                "D D       D D",
+                "C C       C C",
+                "AAAAB   BAAAA",
+                "AAAAA   AAAAA",
+                "AAAAAAAAAAAAA@",
+                "##############");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('A', 31) + "BCCDDBCCDD");
+        assertEquals(3, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+    }
 }
+
