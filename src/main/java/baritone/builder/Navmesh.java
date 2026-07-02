@@ -463,9 +463,10 @@ public class Navmesh {
      * The receivers these probes walk to are the subscribed splitters' BLADE marks ({@link #subscribeDeadness}).
      * <p>
      * Returns the severed seeds - the surviving endpoints of the cut edges. The caller must pass them back into
-     * {@link #repairReunionPromises} AFTER registering whatever work this placement unlocked: reunion cells originate
-     * only from cuts, and the work a placement's own slice-unlocks spawn must already be imprinted when the repair
-     * decides which severed pieces are owed a return.
+     * {@link #repairReunionPromises} AFTER registering whatever work this placement unlocked: the repair judges each
+     * severed piece by whether it holds work, so work this placement spawns must already be imprinted when it decides
+     * which pieces are owed a return. (Peel-order unlocks mint their own promises at their work as they register;
+     * the repair covers pieces made workful any other way, plus suffocation and orphan cleanup.)
      */
     public LongSet commit(Work work) {
         requireAir(work.blockPos);

@@ -290,8 +290,9 @@ public class PlannerTest {
         // the barrier); the ring C releases and rises; the ring satisfies the arm level's second gate and it builds;
         // then the level above re-runs the whole story in miniature - pillar tip E deep inside ring G, a second
         // barrier owned by the arm slice itself. the placement that tops out the pillar is the same cut that strands
-        // the player above the floor AND unlocks the ring below: the repair runs after that placement's registrations,
-        // sees the severed floor piece now live with the ring's work, and mints its return at the severed seed.
+        // the player above the floor AND peel-unlocks the ring below: handleUnlockedSlice mints the ring's reunion
+        // promise at its freshly imprinted stance in the severed floor piece, and the repair, running after, finds
+        // that piece already promised and leaves it alone.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#######",
@@ -344,6 +345,59 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
                 letters('X', 25) + "AB" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
+    }
+
+    @Test
+    public void fracturedCourtyardBuildsFragmentsThenFountainThenRing() {
+        // the fractured courtyard, end to end: the pad's completion charges the deep fountain D, which rests on BOTH
+        // floor fragments (all drawn 'A': they unlock together, exempted from the peel hold because the charged
+        // fountain is gated on them, and their interleaving is a don't-care) - proximity beats peel, but only one
+        // proximity-radius wide: the ring C stays held through the fragments AND the fountain, and releases only when
+        // the drain truly finishes. without the charge-at-release fix the barrier would advance vacuously at the pad
+        // and start the ring before the fountain - the snowglobe seed.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########",
+                        "#########"},
+                new String[]{
+                        "@........",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".AAAA.AA.",
+                        ".AAAA.AA.",
+                        ".AAAA.AA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".CCCCCCC.",
+                        ".C.....C.",
+                        ".C..D..C.",
+                        ".C.....C.",
+                        ".C.....C.",
+                        ".C.....C.",
+                        ".CCCCCCC.",
+                        "........."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + "D" + letters('C', 24));
     }
 
     @Test

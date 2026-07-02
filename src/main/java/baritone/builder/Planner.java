@@ -33,8 +33,8 @@ import java.util.Set;
  * subscription and is woken by {@link Navmesh#commit}'s probes), and servicing abandoned components through the
  * promised-reunion schedule, highest-Y first so every return is a descent.
  * <p>
- * This is the v0 cut: placeability is gated by {@link SliceManager} (direct-touch dependencies, single bottom slice,
- * and the G-4 peel order - interiors drain before the ring that would seal them; the air-gap y-2 gate comes next)
+ * This is the v0 cut: placeability is gated by {@link SliceManager} (the G-1 dilated gate box, single bottom slice,
+ * and the G-4 peel order - interiors drain before the ring that would seal them)
  * plus a support-face frontier within the unlocked slices - a block registers as work once its slice is unlocked and
  * any of its six neighbours is solid, seeded when a slice unlocks (the completed slice below is the seed support) and
  * advanced by each placement. Floating parts (the scaffolder's job) are out of scope and fail loudly.
@@ -163,9 +163,10 @@ public class Planner {
                     register(neighbor);
                 }
             }
-            // the reunion repair runs LAST, after this placement's slice-unlocks have imprinted their work: a peel
-            // advance triggered by the very cut that strands the player (the pillar tops out, the ring's work appears
-            // below) makes the severed ground piece live, and the repair mints its return at the severed seed.
+            // the reunion repair runs LAST, after this placement's registrations have imprinted their work: the
+            // repair judges severed pieces by liveness, and a piece whose only work arrived via the loops above
+            // (the neighbour advance imprints without minting a promise) must read workful - run earlier, the repair
+            // would skip its mint, or worse, orphan-delete a promise the piece still needs.
             promisedReunionCells.addAll(navmesh.repairReunionPromises(work.blockPos, severedSeeds));
         }
         if (placed.size() != schematic.size()) {
@@ -188,13 +189,15 @@ public class Planner {
     /**
      * PLAN §7.3.e's two unlock cases need opposite handling, so they arrive tagged. A slice freed by PROXIMITY - its
      * last gating slice just finished - sits one or two levels above the surface the player stands on, and its work
-     * imprints right there; if NONE of it attaches to the player's component (a cap whose only seed is an abandoned
-     * stub, or an air-gapped/diagonal slice with no seed at all), reaching it needs transient scaffolding, which is
-     * not implemented: fail at the unlock, by name. A slice freed by a PEEL ADVANCE - the deep drain above its
-     * baseline finished - lies back down at that baseline, necessarily BELOW the player who just topped the interior
-     * out; it is owed the §9.5 peel-unlock obligation, a reunion promise at its work (unless the player is still
-     * connected to it, the one-course-sculpture case, where it is simply worked inline). A peel unlock at or above
-     * the player would violate the peel invariant outright.
+     * imprints right there; if none of it attaches to the player's component but every imprint landed in a component
+     * already owed a return, the slice simply waits - the scheduled descent services that component's whole area,
+     * this work included. If some of it attaches to neither (a cap whose only seed is an abandoned workless stub, or
+     * an air-gapped/diagonal slice with no seed at all), reaching it needs transient scaffolding, which is not
+     * implemented: fail at the unlock, by name. A slice freed by a PEEL ADVANCE - the deep drain above its baseline
+     * finished - lies back down at that baseline, necessarily BELOW the player who just topped the interior out; it
+     * is owed the §9.5 peel-unlock obligation, a reunion promise at its work (unless the player is still connected to
+     * it, the one-course-sculpture case, where it is simply worked inline). A peel unlock at or above the player
+     * would violate the peel invariant outright.
      */
     private void handleUnlockedSlice(SliceManager.Unlock freed, List<Work> registeredWorks) {
         List<Work> imprinted = new ArrayList<>();
@@ -208,8 +211,19 @@ public class Planner {
             imprinted.add(work);
         }
         if (!freed.peelAdvanced) {
-            throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
-                    + " does not attach to the player's navmesh (too high up, or diagonal) - needs transient scaffolding");
+            boolean allPromised = !imprinted.isEmpty();
+            // every single imprinted work must be reachable, *because* it has imprinted onto that specific stance: we
+            // have decided to place it from exactly there. theoretically we could change our minds on the imprinted
+            // stance, and in that world ANY one promised imprint would do (an entire slice is placeable from any one
+            // of its blocks as a seed!) - but re-imprinting is not (yet) implemented, so ALL imprints must be promised.
+            for (Work work : imprinted) {
+                allPromised &= navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell;
+            }
+            if (!allPromised) {
+                throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
+                        + " does not attach to the player's navmesh (too high up, or diagonal) - needs transient scaffolding");
+            }
+            return; // every imprint is in a promised component: delivered on its scheduled return
         }
         if (imprinted.isEmpty()) {
             throw new IllegalStateException("TODO: peel-unlocked slice " + freed.blocks

@@ -43,15 +43,19 @@ import java.util.TreeSet;
  * band (the two levels above it), from the exterior inward, stamping each slice it touches with a peel and erasing it
  * whole - so a slice carries one peel per baseline that sees it, and a fountain's upper course reads deep from the
  * courtyard floor's band even though its own level is all exterior. When a completed slice's dependents span more
- * than one peel of its band, it opens a {@link Barrier}: only the deepest peel unlocks, and the next peel out is held
- * until the deep drain is exhausted. "Exhausted" is counted, not searched (§7.3.e's satisfiability-gated drain):
- * every slice, when it unlocks, is charged to the open barriers it is under - its gates' barriers plus their
- * inherited charges, so a courtyard fountain's whole tower counts against the courtyard baseline's barrier - and
- * every completion decrements them; a barrier at zero releases its next peel. A dependent still gated elsewhere
- * (§7.3.d's arm, waiting on the wall) never unlocks during the drain, so it is never counted and never deadlocks the
- * advance: it simply builds after the shallower peel satisfies its other gate. When one completion zeroes several
- * nested barriers at once, the innermost (most recently opened) advances first - its released slices re-charge the
- * outer barriers, which correctly stay held until the inner ladder fully drains.
+ * than one peel of its band, it opens a {@link Barrier}: only the deepest peel releases, and the next peel out is
+ * held until the deep drain is exhausted. "Exhausted" is counted, not searched: a released peel's slices are charged
+ * to the barrier immediately - unlockable right now or not - and slices unlocking above the band are charged to the
+ * open barriers their gates are under (gates' barriers plus inherited charges), so a courtyard fountain's whole tower
+ * counts against the courtyard baseline's barrier; every completion decrements, and a barrier at zero has genuinely
+ * built everything inside, so it releases its next peel. A charged slice still gated elsewhere holds the advance
+ * until the other route completes it - the drain waits, and the planner meanwhile services its return schedule. The
+ * one exception is a proximity/peel cycle, where the blocking gate is itself held behind this same barrier: there
+ * proximity wins and the gate is released early ({@link #exemptBlockingGates}). A dependent gated elsewhere in the
+ * outermost peel (§7.3.d's arm, waiting on the wall) never holds anything: the final release dissolves the barrier
+ * and the arm simply unlocks when the wall completes. When one completion zeroes several nested barriers at once, the
+ * innermost (most recently opened) advances first - its released slices re-charge the outer barriers, which correctly
+ * stay held until the inner ladder fully drains.
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
@@ -81,8 +85,11 @@ public class SliceManager {
         final Slice owner;
         final int seq; // creation order: barriers opened later are never outside earlier ones, so advance highest-first
         final Deque<Integer> unreleasedPeels; // distinct dependent peels, deepest first; head of ladder = next release
+        // slices released EARLY, out of peel order, to break a proximity/peel cycle: a charged slice of the drain
+        // rests on them, and proximity wins (see exemptBlockingGates)
+        final Set<Slice> exempted = new LinkedHashSet<>();
         int releasedFloor; // peels >= this are released
-        int outstanding; // unlocked-but-incomplete slices charged to this barrier
+        int outstanding; // charged-but-incomplete slices this barrier waits on
 
         Barrier(Slice owner, int seq, TreeSet<Integer> peels) {
             this.owner = owner;
@@ -92,14 +99,15 @@ public class SliceManager {
         }
 
         boolean admits(Slice dependent) {
-            return dependent.peelFromBaseline.get(owner.level) >= releasedFloor;
+            return exempted.contains(dependent) || dependent.peelFromBaseline.get(owner.level) >= releasedFloor;
         }
     }
 
     /**
      * One newly unlocked slice, tagged with which of §7.3.e's two unlock cases freed it: its last gating slice just
-     * finished (proximity - the slice sits one or two levels above the surface the player is standing on), or the
-     * peel advanced (the deep drain finished - the freed slice is back down at its baseline, below the player).
+     * finished (proximity - the slice sits one or two levels above the surface the player is standing on; a slice
+     * released early to break a proximity/peel cycle counts here too), or the peel advanced (the deep drain genuinely
+     * finished - the freed slice is back down at its baseline, below the player).
      */
     public static final class Unlock {
         public final List<BetterBlockPos> blocks;
@@ -187,7 +195,7 @@ public class SliceManager {
         }
         if (!slices.isEmpty() && bottoms.size() != 1) {
             throw new IllegalArgumentException("expected exactly one bottommost slice; found " + bottoms.size()
-                    + " slices with no slice directly beneath them (air-gapped support and multiple ground features are deferred)");
+                    + " slices with no gate in the two levels beneath their dilated footprint (multiple ground features are deferred)");
         }
         for (Slice bottom : bottoms) {
             bottom.unlocked = true;
@@ -300,9 +308,11 @@ public class SliceManager {
         if (dependentPeels.size() > 1) {
             slice.barrier = new Barrier(slice, barrierSeq++, dependentPeels);
             openBarriers.add(slice.barrier);
-        }
-        for (Slice dependent : slice.dependents) {
-            tryUnlock(dependent, newlyUnlocked, false); // charge the deep drain BEFORE this slice's own charges release
+            releasePeel(slice.barrier, false, newlyUnlocked); // charge the deep drain BEFORE this slice's own charges release
+        } else {
+            for (Slice dependent : slice.dependents) {
+                tryUnlock(dependent, newlyUnlocked, false);
+            }
         }
         for (Barrier charged : slice.charges) {
             charged.outstanding--;
@@ -325,12 +335,74 @@ public class SliceManager {
             }
             drained.releasedFloor = drained.unreleasedPeels.pop();
             if (drained.unreleasedPeels.isEmpty()) {
-                openBarriers.remove(drained); // fully released: it admits everything and holds nothing
-            }
-            for (Slice dependent : drained.owner.dependents) {
-                tryUnlock(dependent, newlyUnlocked, true);
+                openBarriers.remove(drained); // fully released: it admits everything, holds nothing, waits on nothing
+                for (Slice dependent : drained.owner.dependents) {
+                    tryUnlock(dependent, newlyUnlocked, true);
+                }
+            } else {
+                releasePeel(drained, true, newlyUnlocked);
             }
         }
+    }
+
+    /**
+     * Release the peel at the barrier's current floor: charge every one of its slices immediately - unlockable right
+     * now or not, so the barrier cannot advance past work that has not actually been built - then unlock whatever the
+     * gates and the other barriers allow, and finally break any proximity/peel cycles among the still-locked charges.
+     */
+    private void releasePeel(Barrier barrier, boolean peelAdvanced, List<Unlock> newlyUnlocked) {
+        for (Slice dependent : barrier.owner.dependents) {
+            if (dependent.peelFromBaseline.get(barrier.owner.level) == barrier.releasedFloor) {
+                charge(dependent, barrier);
+            }
+        }
+        for (Slice dependent : barrier.owner.dependents) {
+            tryUnlock(dependent, newlyUnlocked, peelAdvanced);
+        }
+        for (Slice dependent : barrier.owner.dependents) {
+            if (dependent.peelFromBaseline.get(barrier.owner.level) == barrier.releasedFloor && !dependent.unlocked) {
+                exemptBlockingGates(barrier, dependent, newlyUnlocked);
+            }
+        }
+    }
+
+    /**
+     * A charged slice of the drain that cannot unlock is waiting on an incomplete gate. If that gate is held behind
+     * THIS barrier's unreleased peels, the two orders conflict: the gate must precede the slice (proximity - physics,
+     * inviolable), the slice must precede the gate (peel). Proximity wins, and the gate is released early: the
+     * charged slice touching it within the G-1 box bounds the recovery - after the gate exists, the slice stays
+     * buildable from the gate's immediate vicinity, with local scaffolding between two adjacent cells at worst. The
+     * exempted gate joins the drain (charged, tagged as a plain proximity unlock - it sits above the player, never
+     * owed a reunion), while the rest of its peel keeps waiting for the full drain. A gate that is incomplete but NOT
+     * held here is simply waited for: another route builds it, the return schedule keeps the planner busy meanwhile.
+     */
+    private void exemptBlockingGates(Barrier barrier, Slice stuck, List<Unlock> newlyUnlocked) {
+        for (Slice gate : stuck.gates) {
+            if (gate.blocksRemaining == 0 || gate.unlocked) {
+                continue; // complete or already in progress: not what stalls the drain
+            }
+            Integer peel = gate.peelFromBaseline.get(barrier.owner.level);
+            if (peel == null || peel >= barrier.releasedFloor || !barrier.owner.dependents.contains(gate)) {
+                continue; // already in the drain, or held elsewhere entirely: wait for it
+            }
+            if (barrier.exempted.add(gate)) {
+                charge(gate, barrier);
+                tryUnlock(gate, newlyUnlocked, false);
+                exemptBlockingGates(barrier, gate, newlyUnlocked); // the gate may itself rest on a held slice
+            }
+        }
+    }
+
+    /** Charge {@code slice} to {@code barrier} exactly once: its completion decrement must match one increment. */
+    private static void charge(Slice slice, Barrier barrier) {
+        if (slice.charges.contains(barrier)) {
+            return;
+        }
+        if (slice.charges.isEmpty()) {
+            slice.charges = new ArrayList<>();
+        }
+        slice.charges.add(barrier);
+        barrier.outstanding++;
     }
 
     private void tryUnlock(Slice slice, List<Unlock> newlyUnlocked, boolean peelAdvanced) {
@@ -344,21 +416,17 @@ public class SliceManager {
         }
         slice.unlocked = true;
         // charge every open barrier this slice is under: its gates' own barriers, plus the charges they inherited -
-        // this is what makes a courtyard's whole interior tower count against the courtyard baseline's barrier
-        Set<Barrier> charges = new LinkedHashSet<>();
+        // this is what makes a courtyard's whole interior tower count against the courtyard baseline's barrier.
+        // charge() dedupes, so a slice already charged at its peel's release is not double-counted here.
         for (Slice gate : slice.gates) {
             for (Barrier inherited : gate.charges) {
                 if (openBarriers.contains(inherited)) {
-                    charges.add(inherited);
+                    charge(slice, inherited);
                 }
             }
             if (gate.barrier != null && openBarriers.contains(gate.barrier)) {
-                charges.add(gate.barrier);
+                charge(slice, gate.barrier);
             }
-        }
-        slice.charges = new ArrayList<>(charges);
-        for (Barrier charged : slice.charges) {
-            charged.outstanding++;
         }
         newlyUnlocked.add(new Unlock(Collections.unmodifiableList(slice.blocks), peelAdvanced));
     }
