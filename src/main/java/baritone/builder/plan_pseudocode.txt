@@ -65,6 +65,13 @@ while (true) {
 	// note: a rb-tree leaf is a playerpos (a player stance in this case), and that can have up to 5 Work. so the navmesh will take what it gets from conngraph (rb leaf) and for convenience apply our predicate further to get us the specific work that matches the condition.
 	Work work = navmesh.nearestWork(playerSuperposition, summary -> summary.hasWork() && summary.minPenalty == overallSummary.minPenalty);
 
+	if (overallSummary.minPenalty > 1) {
+		// Guarantee 1 (not_all_realThreeSplitters): while an area has work it has a <=2-split work, and <=2-split work
+		// sits at penalty <=1. a parked 3-splitter surfacing as the area MINIMUM therefore means a deadness wake was
+		// missed - fail at the first symptom, don't limp on.
+		throw new RuntimeException("a parked splitter is the best remaining work - the deadness wake failed");
+	}
+
 	// now we want to make a placement!
 	// first, check if it's allowed.
 	int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(work.blockPos);
@@ -81,7 +88,6 @@ while (true) {
 		// <=2 work sits at penalty <=1 (below this penalty>=2), so a genuine 3-splitter is never the in-area minimum and is
 		// never re-selected -> never bumped a second time. without Guarantee 1 this branch would re-bump forever.
 		work.penalty += 2; // ?
-		if (work.penalty > 1000) { throw new RuntimeException("we are livelocked - shouldn't be possible?"); } // defensive backstop until Guarantee 1 is actually relied on in real code
 		// subscribe at the work's BLADE, not its stance: the mark must sit on the gate cell joining the regions this
 		// placement would strand, because that cell is what borders a dying region and so shares a post-cut fragment with
 		// a probe origin no matter how a later cut shatters the tour. the stance carries the penalty key but nothing ties

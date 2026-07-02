@@ -20,6 +20,7 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -82,16 +83,43 @@ public class PlannerTest {
 
     /** Every placement at height {@code lowerY} must precede every placement at {@code upperY} (the slice gate). */
     private static void assertLevelBefore(List<BetterBlockPos> order, int lowerY, int upperY) {
-        int lastLower = -1, firstUpper = Integer.MAX_VALUE;
+        assertTrue("a y=" + upperY + " block was placed before y=" + lowerY + " completed: " + order,
+                lastIndexAtY(order, lowerY) < firstIndexAtY(order, upperY));
+    }
+
+    private static int firstIndexAtY(List<BetterBlockPos> order, int y) {
         for (int i = 0; i < order.size(); i++) {
-            if (order.get(i).y == lowerY) {
-                lastLower = Math.max(lastLower, i);
-            }
-            if (order.get(i).y == upperY) {
-                firstUpper = Math.min(firstUpper, i);
+            if (order.get(i).y == y) {
+                return i;
             }
         }
-        assertTrue("a y=" + upperY + " block was placed before y=" + lowerY + " completed: " + order, lastLower < firstUpper);
+        return Integer.MAX_VALUE;
+    }
+
+    private static int lastIndexAtY(List<BetterBlockPos> order, int y) {
+        int last = -1;
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i).y == y) {
+                last = i;
+            }
+        }
+        return last;
+    }
+
+    /**
+     * The whole schedule as a string: the drawn letters of the schematic blocks, in the order placed. Blocks whose
+     * relative order is a don't-care share a letter (all prong bottoms 'A'), so every acceptable schedule collapses to
+     * a small set of exact strings.
+     */
+    private static void assertPlacementOrder(AsciiWorld world, List<Planner.PlanStep> plan, String... acceptable) {
+        StringBuilder order = new StringBuilder();
+        for (Planner.PlanStep step : plan) {
+            if (step.type == Planner.PlanStep.Type.PLACE_AT) {
+                order.append(world.letterAt(step.pos));
+            }
+        }
+        assertTrue("placement order was " + order + ", expected one of " + Arrays.asList(acceptable),
+                Arrays.asList(acceptable).contains(order.toString()));
     }
 
     @Test
@@ -129,30 +157,38 @@ public class PlannerTest {
     }
 
     @Test
-    public void tridentParksTheThreeSplitterUntilAWakeDowngradesIt() {
-        // the PLAN §9.7 trident. the baseline slice goes down first (its completion unlocks all three prong slices at
-        // once). the middle prong's FIRST course M splits nothing - its own stub heals the walkway, both sides ascend
-        // onto it - which is exactly PLAN §9.7's sharpening: "the player's stub is live at a split exactly when the
-        // splitting block is not its feature's last; the center prong splits on its second course". so the 3-splitter
-        // is the second course T: tried while both side prongs still hold work, it strands them BOTH and parks at
-        // penalty 2 with a deadness subscription. one whole side prong dying (its tip L or R placed) wakes T, which
-        // then commits as a mere 2-splitter, and the returns collect the stranded pieces.
+    public void tridentBuildsBottomsThenProngByProngWithTheMiddleParked() {
+        // the PLAN §9.7 trident, prongs three tall. the baseline goes down first; then every prong's bottom course
+        // (all drawn 'A': their own stubs heal the walkway, so they commit freely and their relative order is a
+        // don't-care). above that the build is TRANSPOSED - prong by prong, never level by level: a prong's second
+        // course strands the player on it, and its slice unlocks keep feeding work at the player's feet until the tip.
+        // the middle prong's second course D is the 3-splitter (its cut strands BOTH sides): it parks at penalty 2
+        // with a deadness subscription until the first side prong dies; that wake, plus the return landing on the
+        // severed seed beside it, puts the middle prong strictly between the two side prongs. so the schedule is
+        // exactly one of two strings, by which side prong goes first.
         AsciiWorld world = AsciiWorld.parse(
-                "..L.T.R..",
-                "..A.M.B..",
-                "@.XXXXX..",
-                "#########");
+                "C E G",
+                "B D F",
+                "A A A",
+                "XXXXX@",
+                "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertEquals(11, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        List<BetterBlockPos> order = placeOrder(plan);
-        assertLevelBefore(order, 1, 2); // the whole baseline before any prong bottom
-        assertLevelBefore(order, 1, 3);
-        // T parks while any penalty-0 work remains, so both side bottoms land first...
-        assertTrue("T was not deferred past the left prong bottom", order.indexOf(world.pos('T')) > order.indexOf(world.pos('A')));
-        assertTrue("T was not deferred past the right prong bottom", order.indexOf(world.pos('T')) > order.indexOf(world.pos('B')));
-        // ...and it stays parked until a whole side is dead: some side's tip precedes it (that death is its wake)
-        assertTrue("T committed before either side prong died - the park/wake never happened",
-                order.indexOf(world.pos('T')) > Math.min(order.indexOf(world.pos('L')), order.indexOf(world.pos('R'))));
-        assertTrue("prong tips must strand the player at least once", count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO) >= 1);
+        assertPlacementOrder(world, plan, "XXXXXAAABCDEFG", "XXXXXAAAFGDEBC");
+    }
+
+    @Test
+    public void cappedTridentDrainsEachProngThenBridgesTheCap() {
+        // the trident again, now carrying a cap slice Z gated on all three prong tips. same schedule as above, and
+        // only then the cap: its two over-air blocks imprint on side stances atop their placed neighbours
+        // (sneak-places with lower blades) as the row bridges across the top.
+        AsciiWorld world = AsciiWorld.parse(
+                "ZZZZZ",
+                "C E G",
+                "B D F",
+                "A A A",
+                "XXXXX@",
+                "######");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXAAABCDEFGZZZZZ", "XXXXXAAAFGDEBCZZZZZ");
     }
 }

@@ -66,8 +66,6 @@ public class Planner {
         }
     }
 
-    private static final int LIVELOCK_BACKSTOP = 1000; // defensive until Guarantee 1 (not_all_realThreeSplitters) is relied on
-
     private final Navmesh navmesh;
     private final Set<BetterBlockPos> schematic;
     private final SliceManager sliceManager;
@@ -110,6 +108,13 @@ public class Planner {
                 continue;
             }
             int minPenalty = area.minPenalty;
+            if (minPenalty > 1) {
+                // Guarantee 1 (not_all_realThreeSplitters): while an area has work, it has a <=2-split work, and
+                // <=2-split work sits at penalty <=1. a parked 3-splitter surfacing as the area MINIMUM therefore
+                // means the deadness wake failed to downgrade it when its region died - fail at the first symptom.
+                throw new IllegalStateException("area minimum penalty is " + minPenalty
+                        + ": a parked splitter is the best remaining work, so a deadness wake was missed");
+            }
             Work work = navmesh.nearestWork(playerSuperposition,
                     summary -> summary.hasWork() && summary.minPenalty == minPenalty);
             int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
@@ -117,9 +122,6 @@ public class Planner {
                 // the dreaded 3-splitter: defer, never commit. park it with a deadness subscription on its blade;
                 // a region dying beside it wakes it back to penalty 1 (Navmesh.fireDeadnessProbe).
                 work.penalty += 2;
-                if (work.penalty > LIVELOCK_BACKSTOP) {
-                    throw new IllegalStateException("livelocked re-deferring " + work.blockPos + " - shouldn't be possible");
-                }
                 if (work.subscribedBlade == null) { // a terminal resurface while still parked keeps its existing mark
                     navmesh.subscribeDeadness(work);
                 }

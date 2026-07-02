@@ -30,7 +30,7 @@ import java.util.Set;
  * A test world drawn as a vertical cross-section at z=0: rows top to bottom are decreasing Y, columns are X.
  * <ul>
  * <li>{@code '#'} pre-existing terrain (solid before the plan starts);
- * <li>{@code '.'} air;
+ * <li>{@code '.'} or {@code ' '} air;
  * <li>{@code '@'} the player's start (an air cell, standable once terrain is built);
  * <li>{@code 'A'}-{@code 'Z'} a schematic block. Letters may repeat for anonymous blocks (conventionally {@code 'X'});
  * a letter used exactly once can be looked up by {@link #pos} so assertions never mention coordinates.
@@ -42,6 +42,7 @@ final class AsciiWorld {
     final Set<BetterBlockPos> schematic = new LinkedHashSet<>();
     BetterBlockPos start;
     private final Map<Character, List<BetterBlockPos>> letters = new HashMap<>();
+    private final Map<Long, Character> letterByPos = new HashMap<>();
 
     static AsciiWorld parse(String... rows) {
         AsciiWorld world = new AsciiWorld();
@@ -60,7 +61,8 @@ final class AsciiWorld {
                 } else if (c >= 'A' && c <= 'Z') {
                     world.schematic.add(pos);
                     world.letters.computeIfAbsent(c, k -> new ArrayList<>()).add(pos);
-                } else if (c != '.') {
+                    world.letterByPos.put(pos.toLong(), c);
+                } else if (c != '.' && c != ' ') {
                     throw new IllegalArgumentException("unknown map char '" + c + "'");
                 }
             }
@@ -75,6 +77,15 @@ final class AsciiWorld {
             nav.testOnlyManualPlace(t);
         }
         return nav;
+    }
+
+    /** The letter drawn at a schematic position. */
+    char letterAt(BetterBlockPos pos) {
+        Character c = letterByPos.get(pos.toLong());
+        if (c == null) {
+            throw new IllegalArgumentException("no schematic block drawn at " + pos);
+        }
+        return c;
     }
 
     /** The position of a letter that appears exactly once. */
