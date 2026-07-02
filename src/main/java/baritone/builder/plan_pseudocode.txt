@@ -8,6 +8,7 @@ SubtreeSummary is what we attach to the ET-tree as the RB tree augmentation. It 
 int maxY; // not null, highest Y coord in this subtree
 Integer minPenalty; // nullable, lowest penalty work placeable from this subtree
 boolean anyDeadnessListener; // is there any deadness subscription's BLADE mark in this subtree (the mark rides the subscribed splitter's blade cell, not its stance - see the subscribe call below)
+boolean hasReunionCell; // is there a promised reunion cell in this subtree - the navmesh-side mark of a promise; lets commit's repair ask "does this piece already have a promise" in O(log)
 
 NavMesh is basically a wrapper around ConnGraph but with helper methods specialized for our use case. Specifically relevant here, the ConnGraph is over *player* positions. It defines the player's freedom of movement within its current superposition.
 
@@ -21,6 +22,11 @@ BlockPos playerSuperposition = bottom center of the schematic;
 
 // MAX-by-Y: the head is the HIGHEST reunion cell. highest-first is a correctness rule, not a preference
 // (returns must be serviced in decreasing Y so every fall is a descent — see PLAN §8.5 / §9.5).
+// this queue is only the SCHEDULE. the navmesh owns the marks (promiseReunion/unpromiseReunion + the hasReunionCell
+// bit), because a promise's validity is a connectivity fact: commit repairs the REUNION INVARIANT - every component
+// that is not the player's and holds work carries at least one promised cell - by deleting marks its placement
+// suffocated or orphaned and minting replacements at the severed seeds. a queue entry whose cell is no longer marked
+// is stale; the poll below filters it out lazily.
 PriorityQueue<BlockPos> promisedReunionCells = new PriorityQueue<>(Comparator.comparingInt(BlockPos::getY).reversed());
 
 FinalPlan finalPlan; // a list of events, which are roughly either "place this block" or "do the return maneuver to this position"
@@ -33,8 +39,13 @@ while (true) {
 		if (promisedReunionCells.empty()) {
 			return; // successfully completed the schematic!
 		}
-		// (technically: at this point we would filter whether that lower returnTo's navmesh hasWork(), but for simplicity let's just say we actually unconditionally do the return maneuver to each successive promised reunion)
+		// polling filters lazily against the navmesh's marks: an entry whose cell commit un-marked (suffocated or
+		// orphaned) is skipped; an entry whose component the player has since merged onto is moot; a serviced or
+		// skipped poll always clears its mark, so mark <-> live queue entry stays paired. (for simplicity the
+		// pseudocode below still just returns to each surviving promise in turn.)
 		BlockPos returnTo = promisedReunionCells.poll(); // highest Y, per the reversed comparator above
+		if (!navmesh.isPromisedReunion(returnTo)) { continue; } // stale entry: its mark was deleted by a later commit's repair
+		navmesh.unpromiseReunion(returnTo); // consuming the promise; if this component splits again, commit re-mints
 		// first walk to the roof of this now-dead area: the closest stance whose maxY equals this component's maxY. departing
 		// from the highest cell we can reach makes the ensuing return maneuver always a descent (a fall) onto returnTo, never an
 		// ascent. (this is the sole consumer of SubtreeSummary.maxY. it's OR-distributive - a subtree hits the component max iff
@@ -53,13 +64,14 @@ while (true) {
 
 	// now we want to make a placement!
 	// first, check if it's allowed.
-	SplitSummary split = navmesh.imagineIfIPlacedAt(work.blockPos);
-	// split.surfaceCount returns the number of surfaces created, excluding ones that have no work and don't have the player.
+	int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(work.blockPos);
+	// the number of surfaces created, excluding ones that have no work and don't have the player.
 	// IMPORTANT: this counts only pieces of the PLAYER'S OWN component (the prongs this placement splits the current
 	// navmesh into). The no-3-splitter guarantee is about those prongs. If instead the blade lies down in a mesh the player
-	// isn't on, the player's component is untouched (surfaceCount == 1) and that severance is reported via causedALowerSplit()
-	// below — the two are mutually exclusive, since a placement destroys exactly one standing cell, which lives in one component.
-	if (split.surfaceCount >= 3) {
+	// isn't on, the player's component is untouched (surfaceCount == 1) — the two are mutually exclusive, since a placement
+	// affects exactly one standing cell, which lives in one component — and whatever that lower severance breaks is
+	// commit's repair below, nothing the speculation needs to report.
+	if (surfaceCount >= 3) {
 		// the dreaded 3-splitter! boo... hiss...
 		// note: we only ever DEFER here, never commit. that this terminates rests entirely on Guarantee 1
 		// (not_all_realThreeSplitters, per-area): the current area always has a <=2-split work while it has any work, and
@@ -78,7 +90,7 @@ while (true) {
 		continue;
 	}
 
-	if (split.surfaceCount == 2) {
+	if (surfaceCount == 2) {
 		// this splits the surface. is it allowed?
 		if (work.penalty == 0) {
 			// we are only just now realizing this work would split the surface. let's defer, and check back again once all non-splitting work is done:
@@ -86,16 +98,13 @@ while (true) {
 			navmesh.propagateUpdatedAttachmentFrom(work);
 			continue;
 		}
-		// it's allowed. even though it's penalized, it's the lowest penalty thing on the tree, so we have no choice but to do it.
-		BlockPos reunion = split.getReunionCell(); // returns the closest blockpos that was abandoned (i.e. NOT on the navmesh that the player is on (which is defined by pos.up()))
-		promisedReunionCells.add(reunion); // I guess it's this simple?
-	}
-
-	if (split.causedALowerSplit()) {
-		// did we sever a disjoint navmesh, lower down? (i.e. the blade was a cell down in a mesh the player isn't on.)
-		promisedReunionCells.addAll(split.lowerSplitReunionCells());
-		// no extra wake needed here: the one <=4 cut sweep inside commit below probes from the blade's severed endpoints
-		// wherever they land, so a 3-splitter subscribed in that lower mesh is already pinged by it.
+		// it's allowed. even though it's penalized, it's the lowest penalty thing on the tree, so we have no choice but
+		// to do it. the promise for the abandoned side is minted by commit's repair below (at the severed seed - the
+		// exact cell the player was last connected to it from), not here: a speculation stays side-effect-free. the
+		// same repair covers a blade down in a mesh the player isn't on (deleting promises the placement suffocates or
+		// orphans, re-minting one per workful piece it strands), so lower severance needs no branch here at all - and
+		// no extra wake either: the one <=4 cut sweep inside commit probes from the blade's severed endpoints wherever
+		// they land, so a 3-splitter subscribed in that lower mesh is already pinged by it.
 	}
 
 	// we have decided to do this placement.
@@ -104,7 +113,9 @@ while (true) {
 	finalPlan.append(new BlockPlaceAt(work.pos));
 	playerSuperposition = work.pos.up(); // the player always ends up on top of the placed block
 
-	navmesh.commit(work); // actually alters the et-forest to its new state. (takes the whole Work, not just pos: the internal probe below needs work.playerStance)
+	// commit actually alters the et-forest to its new state. (takes the whole Work, not just pos: the internal probe
+	// below needs work.playerStance.) it returns the reunion promises its repair minted; scheduling them is ours.
+	promisedReunionCells.addAll(navmesh.commit(work));
 
 	// internally to navmesh::commit, AFTER it cuts the old edges, but BEFORE it adds the new edges, it does something like this:
 	// BEGIN internal pseudocode
@@ -147,6 +158,19 @@ while (true) {
 		// so a placement fires at most 5 pings, exactly: up to 4 cut edges (one ping each) plus the one stance ping for the
 		// work it just completed. false wakes (pinging a listener whose prong did NOT actually die) are fine — the loser just
 		// gets re-imagined on its next surface — and are bounded by 4x blocks placed (one per cut edge): linear, never §11.46's O(p^2).
+
+		// (c) AFTER the new edges are added (the stub can re-merge pieces the cut just made, so this must see the FINAL
+		// components), repair the REUNION INVARIANT — every component that is not the player's and holds work carries a
+		// promised reunion cell:
+		//   - a promise on the cell this placement suffocated (the destroyed blade: work.pos or work.pos.down) dies with
+		//     the cell — un-mark it; its queue entry goes stale and the poll filter above discards it.
+		//   - for each distinct piece among the severed seeds, skipping the piece connected to the player's stub:
+		//       if it has work and no reunion mark, mint one AT THE SEED — the surviving endpoint of a cut edge, which
+		//       every piece of the cut has, and which is exactly "the cell the player was last connected to it from"
+		//       (PLAN §9.5) — and return it to the caller for scheduling;
+		//       if it has no work, its promises are orphans (nothing to return for): walk to each mark and delete it.
+		// this is self-healing (it fixes any workful piece it touches, not just breakage this placement caused), and it
+		// subsumes the old imagine-side reunion bookkeeping for both the 2-split and the lower-split cases.
 	// END internal pseudocode
 
 	navmesh.unlockWork(work.pos.up()); // this is now an accessible location - any incident work can now imprint on this as its chosen player stance
