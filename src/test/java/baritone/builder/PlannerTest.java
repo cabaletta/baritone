@@ -123,10 +123,11 @@ public class PlannerTest {
 
     /**
      * The whole schedule as a string: the drawn letters of the schematic blocks in the order placed, with a '.' for
-     * each scaffold placement - the string pins not just how many scaffolds but exactly when in the schedule they
-     * happen. Blocks whose relative order is a don't-care share a letter - all prong bottoms 'A', symmetric prongs
-     * lettered identically - so every acceptable schedule collapses to ONE exact string. If a world admits two
-     * spellings, the letters are wrong, not the assertion: encode the symmetry in the letter choice.
+     * each scaffold placement and a '-' for each return maneuver - one string pins the letters, the scaffolds, and
+     * every abandonment, exactly where they happen. Blocks whose relative order is a don't-care share a letter - all
+     * prong bottoms 'A', symmetric prongs lettered identically - so every acceptable schedule collapses to ONE exact
+     * string. If a world admits two spellings, the letters are wrong, not the assertion: encode the symmetry in the
+     * letter choice.
      */
     private static void assertPlacementOrder(AsciiWorld world, List<Planner.PlanStep> plan, String expected) {
         StringBuilder order = new StringBuilder();
@@ -136,6 +137,9 @@ public class PlannerTest {
             }
             if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT) {
                 order.append(".");
+            }
+            if (step.type == Planner.PlanStep.Type.RETURN_MANEUVER_TO) {
+                order.append("-");
             }
         }
         assertEquals(expected, order.toString());
@@ -193,7 +197,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDEBC");
+        assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BC");
     }
 
     @Test
@@ -209,7 +213,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDEBCWYZYW");
+        assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BCWYZYW");
     }
 
     private static String letters(char c, int n) {
@@ -324,7 +328,7 @@ public class PlannerTest {
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
-                letters('X', 25) + "AB" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
+                letters('X', 25) + "AB-" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
     }
 
     @Test
@@ -397,7 +401,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCB.YZY");
+        assertPlacementOrder(world, plan, "XXXXXAAAB-C-B.YZY");
     }
 
     @Test
@@ -604,7 +608,6 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
                 letters('X', 169) + "A" + letters('B', 16) + letters('C', 32) + letters('D', 48));
-        assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
     }
 
     @Test
@@ -682,8 +685,7 @@ public class PlannerTest {
                         "..........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
-                letters('X', 81) + letters('A', 25) + "BB" + letters('C', 16) + letters('D', 32));
-        assertEquals(2, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
     }
 
     @Test
@@ -699,7 +701,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDB.WYZYW");
+        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B.WYZYW");
 
         // the narrow cap doesn't reach over the outer columns, so no gap exists anywhere beneath it: the pillar is
         // the two-tall dy2-lateral shape instead, rising beside the cap's end from the last column's top
@@ -711,7 +713,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDB..YZY");
+        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B..YZY");
     }
 
     @Test
@@ -761,7 +763,7 @@ public class PlannerTest {
                 "XXXXXXXXXXX@",
                 "############");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXXXXXXXAAABCDEFEFBC");
+        assertPlacementOrder(world, plan, "XXXXXXXXXXXAAABC-DEFEF-BC");
     }
 
     @Test
@@ -772,7 +774,7 @@ public class PlannerTest {
                 "XXXXXXXXXXXXXXXXX@",
                 "##################");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAABCDEFEDCB");
+        assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAAB-C-D-E-F-E-D-C-B");
     }
 
 
@@ -794,8 +796,7 @@ public class PlannerTest {
                 "AAAAAAAAAAAAA@",
                 "##############");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('A', 31) + "BCCDDBCCDD");
-        assertEquals(3, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+        assertPlacementOrder(world, plan, letters('A', 31) + "BCCD-D-BCCD-D");
     }
 }
 
