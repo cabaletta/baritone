@@ -32,11 +32,11 @@ import java.util.Set;
  * subscription and is woken by {@link Navmesh#commit}'s probes), and servicing abandoned components through the
  * promised-reunion schedule, highest-Y first so every return is a descent.
  * <p>
- * This is the v0 cut: placeability is gated by {@link SliceManager} (direct-touch dependencies, single bottom slice;
- * peel order G-4 and the air-gap y-2 gate come next) plus a support-face frontier within the unlocked slices - a block
- * registers as work once its slice is unlocked and any of its six neighbours is solid, seeded when a slice unlocks
- * (the completed slice below is the seed support) and advanced by each placement. Floating parts (the scaffolder's
- * job) and enclosure ordering are out of scope and fail loudly.
+ * This is the v0 cut: placeability is gated by {@link SliceManager} (direct-touch dependencies, single bottom slice,
+ * and the G-4 peel order - interiors drain before the ring that would seal them; the air-gap y-2 gate comes next)
+ * plus a support-face frontier within the unlocked slices - a block registers as work once its slice is unlocked and
+ * any of its six neighbours is solid, seeded when a slice unlocks (the completed slice below is the seed support) and
+ * advanced by each placement. Floating parts (the scaffolder's job) are out of scope and fail loudly.
  */
 public class Planner {
 
@@ -166,7 +166,18 @@ public class Planner {
 
     private void register(BetterBlockPos block) {
         if (registered.add(block)) {
-            navmesh.registerNewlyUnlockedWork(new Work(block));
+            Work work = new Work(block);
+            navmesh.registerNewlyUnlockedWork(work);
+            // a peel advance can free work in a component the player is no longer on (PLAN §7.3.e's second unlock
+            // case: the interior drain topped out with the player stranded above it, and the next ring out came
+            // free). commit's repair only covers breakage from placements, so the reunion invariant must be restored
+            // here, at the moment the foreign component gains its work: promise its imprinted stance and schedule it.
+            // the max-Y queue then services it dead last - exactly §9.5's peel obligation keyed at the baseline's Y.
+            if (work.playerStance != null && !navmesh.connected(work.playerStance, playerSuperposition)
+                    && !navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell) {
+                navmesh.promiseReunion(work.playerStance);
+                promisedReunionCells.add(work.playerStance);
+            }
         }
     }
 

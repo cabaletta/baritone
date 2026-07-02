@@ -83,6 +83,95 @@ public class SliceManagerTest {
     }
 
     @Test
+    public void peelBarrierHoldsTheRingUntilTheFountainStackDrains() {
+        // the floor slab's dependents span two peels: the fountain A (deep, released alone) and the ring B (shallow,
+        // held). the fountain's whole two-block stack is charged to the barrier - only its LAST completion releases
+        // the ring
+        // (the air ring between fountain and wall matters: without it they touch, fuse into one slice, and share a
+        // peel - the §7.3.d chimera rule)
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX"},
+                new String[]{
+                        "BBBBB",
+                        "B...B",
+                        "B.A.B",
+                        "B...B",
+                        "BBBBB"},
+                new String[]{
+                        ".....",
+                        ".....",
+                        "..F..",
+                        ".....",
+                        "....."});
+        SliceManager slices = new SliceManager(world.schematic);
+        LinkedHashSet<BetterBlockPos> unlocked = new LinkedHashSet<>();
+        for (BetterBlockPos block : slices.initiallyUnlockedBlocks()) {
+            unlocked.addAll(slices.blockPlaced(block));
+        }
+        assertEquals(1, unlocked.size()); // only the fountain bottom: the ring is a shallower peel
+        assertTrue(slices.isUnlocked(world.pos('A')));
+        assertFalse(slices.isUnlocked(world.pos('F')));
+
+        List<BetterBlockPos> afterA = slices.blockPlaced(world.pos('A'));
+        assertEquals(1, afterA.size()); // the fountain's second course: still inside the drain, ring still held
+        assertEquals(world.pos('F'), afterA.get(0));
+
+        List<BetterBlockPos> afterF = slices.blockPlaced(world.pos('F'));
+        assertEquals(16, afterF.size()); // the drain hit zero: the whole ring releases
+        for (BetterBlockPos ring : afterF) {
+            assertEquals('B', world.letterAt(ring));
+        }
+    }
+
+    @Test
+    public void armGatedThroughTheRingDoesNotDeadlockTheDrain() {
+        // §7.3.d: the arm level D (ring, arm, and pillar cell fused into one slice) is gated on the pillar AND the
+        // ring beneath it. it cannot unlock during the deep drain, so it is never charged to the barrier - the pillar
+        // tops out at the arm and the ring releases anyway
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX",
+                        "XXXXX"},
+                new String[]{
+                        "CCCCC",
+                        "C...C",
+                        "C.A.C",
+                        "C...C",
+                        "CCCCC"},
+                new String[]{
+                        "DDDDD",
+                        "D...D",
+                        "D.DDD",
+                        "D...D",
+                        "DDDDD"});
+        SliceManager slices = new SliceManager(world.schematic);
+        LinkedHashSet<BetterBlockPos> unlocked = new LinkedHashSet<>();
+        for (BetterBlockPos block : slices.initiallyUnlockedBlocks()) {
+            unlocked.addAll(slices.blockPlaced(block));
+        }
+        assertEquals(1, unlocked.size()); // just the pillar bottom A, deep inside the ring
+        // placing A tops out the pillar: the arm level stays locked (ring gate unmet), the ring releases
+        List<BetterBlockPos> afterA = slices.blockPlaced(world.pos('A'));
+        assertEquals(16, afterA.size());
+        for (BetterBlockPos freed : afterA) {
+            assertEquals('C', world.letterAt(freed));
+        }
+        for (BetterBlockPos armLevel : world.schematic) {
+            if (world.letterAt(armLevel) == 'D') {
+                assertFalse(slices.isUnlocked(armLevel));
+            }
+        }
+    }
+
+    @Test
     public void intermediatePlacementsUnlockNothing() {
         AsciiWorld world = AsciiWorld.parse(
                 ".XXX.",

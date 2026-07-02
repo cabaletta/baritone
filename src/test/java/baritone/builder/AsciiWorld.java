@@ -49,25 +49,44 @@ final class AsciiWorld {
         for (int r = 0; r < rows.length; r++) {
             int y = rows.length - 1 - r;
             for (int x = 0; x < rows[r].length(); x++) {
-                char c = rows[r].charAt(x);
-                BetterBlockPos pos = new BetterBlockPos(x, y, 0);
-                if (c == '#') {
-                    world.terrain.add(pos);
-                } else if (c == '@') {
-                    if (world.start != null) {
-                        throw new IllegalArgumentException("two player starts");
-                    }
-                    world.start = pos;
-                } else if (c >= 'A' && c <= 'Z') {
-                    world.schematic.add(pos);
-                    world.letters.computeIfAbsent(c, k -> new ArrayList<>()).add(pos);
-                    world.letterByPos.put(pos.toLong(), c);
-                } else if (c != '.' && c != ' ') {
-                    throw new IllegalArgumentException("unknown map char '" + c + "'");
+                world.consume(rows[r].charAt(x), new BetterBlockPos(x, y, 0));
+            }
+        }
+        return world;
+    }
+
+    /**
+     * A fully 3D test world drawn as stacked plan views, for shapes a cross-section cannot express - genuine
+     * enclosure needs a ring. Each level is a grid of rows-of-z by columns-of-x at one Y; levels are given bottom to
+     * top, the first at y=0. Same characters as {@link #parse}.
+     */
+    static AsciiWorld parseLevels(String[]... levels) {
+        AsciiWorld world = new AsciiWorld();
+        for (int y = 0; y < levels.length; y++) {
+            for (int z = 0; z < levels[y].length; z++) {
+                for (int x = 0; x < levels[y][z].length(); x++) {
+                    world.consume(levels[y][z].charAt(x), new BetterBlockPos(x, y, z));
                 }
             }
         }
         return world;
+    }
+
+    private void consume(char c, BetterBlockPos pos) {
+        if (c == '#') {
+            terrain.add(pos);
+        } else if (c == '@') {
+            if (start != null) {
+                throw new IllegalArgumentException("two player starts");
+            }
+            start = pos;
+        } else if (c >= 'A' && c <= 'Z') {
+            schematic.add(pos);
+            letters.computeIfAbsent(c, k -> new ArrayList<>()).add(pos);
+            letterByPos.put(pos.toLong(), c);
+        } else if (c != '.' && c != ' ') {
+            throw new IllegalArgumentException("unknown map char '" + c + "'");
+        }
     }
 
     /** A fresh navmesh with only the terrain built - call again for an independent replay copy. */

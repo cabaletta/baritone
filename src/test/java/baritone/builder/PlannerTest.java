@@ -60,6 +60,10 @@ public class PlannerTest {
                     assertTrue("reunion cell " + step.pos + " not standable", replay.canStand(step.pos));
                     assertFalse("return to " + step.pos + " is not a real return: still connected to " + player, replay.connected(player, step.pos));
                     assertTrue("return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)", step.pos.y <= player.y);
+                    // the openness invariant, §8.5's physical premise: the launch must bridge out flat to the margin,
+                    // and the fall's landing must be walkable in flat - both ends open to the outside at their own Y
+                    assertOpenToTheOutside(replay, world, "return launch", player);
+                    assertOpenToTheOutside(replay, world, "reunion cell", step.pos);
                     player = step.pos;
                     break;
             }
@@ -68,6 +72,41 @@ public class PlannerTest {
             assertTrue("schematic block " + block + " never placed", replay.hasBlock(block));
         }
         return plan;
+    }
+
+    /**
+     * A strictly flat flood from these feet - a cell is passable iff its two body cells are air (floors don't matter:
+     * a gap is one-block-bridgeable, PLAN's return-maneuver fact (i)) - must be able to leave the schematic's x/z
+     * bounds. This is the openness invariant: no end of a return maneuver may be sealed inside the build.
+     */
+    private static void assertOpenToTheOutside(Navmesh replay, AsciiWorld world, String role, BetterBlockPos feet) {
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (BetterBlockPos block : world.schematic) {
+            minX = Math.min(minX, block.x);
+            maxX = Math.max(maxX, block.x);
+            minZ = Math.min(minZ, block.z);
+            maxZ = Math.max(maxZ, block.z);
+        }
+        java.util.ArrayDeque<BetterBlockPos> frontier = new java.util.ArrayDeque<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        frontier.push(feet);
+        seen.add(feet.toLong());
+        while (!frontier.isEmpty()) {
+            BetterBlockPos cell = frontier.pop();
+            if (replay.hasBlock(cell) || replay.hasBlock(cell.up())) {
+                continue; // body blocked: not walkable through
+            }
+            if (cell.x < minX || cell.x > maxX || cell.z < minZ || cell.z > maxZ) {
+                return; // escaped the schematic's bounds
+            }
+            for (Face face : Face.HORIZONTALS) {
+                BetterBlockPos next = cell.offset(face.toMC());
+                if (seen.add(next.toLong())) {
+                    frontier.push(next);
+                }
+            }
+        }
+        throw new AssertionError(role + " " + feet + " cannot walk flat out of the schematic bounds - sealed in");
     }
 
     private static long count(List<Planner.PlanStep> plan, Planner.PlanStep.Type type) {
@@ -190,5 +229,118 @@ public class PlannerTest {
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "XXXXXAAABCDEFGZZZZZ", "XXXXXAAAFGDEBCZZZZZ");
+    }
+
+    private static String letters(char c, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    @Test
+    public void courtyardBuildsTheFountainBeforeTheWalls() {
+        // the PLAN §7.3.a castle rule: the fountain A is the deepest peel over the courtyard floor, so it is the ONLY
+        // thing the floor's completion unlocks; the ring B - without the peel barrier the greedy would start on it,
+        // it's nearer - stays locked until the fountain drain is exhausted, whole sculpture then whole wall
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".BBBBB.",
+                        ".B...B.",
+                        ".B.A.B.",
+                        ".B...B.",
+                        ".BBBBB.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".BBBBB.",
+                        ".B...B.",
+                        ".B...B.",
+                        ".B...B.",
+                        ".BBBBB.",
+                        "......."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 25) + "A" + letters('B', 32));
+    }
+
+    @Test
+    public void nonMonotonicColumnBuildsInTwoPassesHingedOnTheArm() {
+        // the PLAN §7.3.d figure: a pillar A,B interior to a ring C, throwing an arm out to the ring one level up -
+        // the arm level D is ONE slice (ring, arm, and pillar cell fused), gated on both the pillar beneath and the
+        // ring beside. the deep drain builds the pillar and tops out AT the arm (gated elsewhere, so never counted by
+        // the barrier); the ring C releases and rises; the ring satisfies the arm level's second gate and it builds;
+        // then the level above re-runs the whole story in miniature - pillar tip E deep inside ring G, a second
+        // barrier owned by the arm slice itself. topping out the pillar strands the player above a workless floor, so
+        // the freed ring imprints into a foreign component, exercising the register-time reunion promise.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C.A.C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C.B.C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".DDDDD.",
+                        ".D...D.",
+                        ".D.DDD.",
+                        ".D...D.",
+                        ".DDDDD.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".GGGGG.",
+                        ".G...G.",
+                        ".G.E.G.",
+                        ".G...G.",
+                        ".GGGGG.",
+                        "......."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan,
+                letters('X', 25) + "AB" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
     }
 }
