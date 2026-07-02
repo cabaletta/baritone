@@ -32,10 +32,11 @@ import java.util.Set;
  * subscription and is woken by {@link Navmesh#commit}'s probes), and servicing abandoned components through the
  * promised-reunion schedule, highest-Y first so every return is a descent.
  * <p>
- * This is the v0 cut: the slice manager (layer gates G-1, peel order G-4) is not built yet, so placeability is gated
- * by a support-face frontier instead - a schematic block registers as work the moment any of its six neighbours is
- * solid, seeded from the terrain and advanced by each placement. That covers ground-connected full-cube schematics;
- * floating parts (the scaffolder's job) and enclosure ordering are out of scope and fail loudly.
+ * This is the v0 cut: placeability is gated by {@link SliceManager} (direct-touch dependencies, single bottom slice;
+ * peel order G-4 and the air-gap y-2 gate come next) plus a support-face frontier within the unlocked slices - a block
+ * registers as work once its slice is unlocked and any of its six neighbours is solid, seeded when a slice unlocks
+ * (the completed slice below is the seed support) and advanced by each placement. Floating parts (the scaffolder's
+ * job) and enclosure ordering are out of scope and fail loudly.
  */
 public class Planner {
 
@@ -69,7 +70,8 @@ public class Planner {
 
     private final Navmesh navmesh;
     private final Set<BetterBlockPos> schematic;
-    private final Set<BetterBlockPos> registered = new LinkedHashSet<>(); // schematic blocks turned into Work (support-face frontier)
+    private final SliceManager sliceManager;
+    private final Set<BetterBlockPos> registered = new LinkedHashSet<>(); // schematic blocks turned into Work (unlocked slices' support frontier)
     private final Set<BetterBlockPos> placed = new LinkedHashSet<>();
     // MAX-by-Y: returns must be serviced in decreasing Y so every fall is a descent (PLAN §8.5/§9.5). this queue is
     // only the schedule; the navmesh owns the promise marks, and stale entries are filtered lazily at poll below.
@@ -80,6 +82,7 @@ public class Planner {
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
         this.navmesh = navmesh;
         this.schematic = new LinkedHashSet<>(schematic);
+        this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
         this.playerSuperposition = playerStart;
         if (!navmesh.canStand(playerStart)) {
             throw new IllegalArgumentException("player start " + playerStart + " is not standable");
@@ -91,6 +94,8 @@ public class Planner {
             if (navmesh.hasBlock(block)) {
                 throw new IllegalArgumentException("schematic block " + block + " is already solid in the terrain");
             }
+        }
+        for (BetterBlockPos block : sliceManager.initiallyUnlockedBlocks()) {
             if (supportable(navmesh, block)) {
                 register(block);
             }
@@ -133,9 +138,15 @@ public class Planner {
             promisedReunionCells.addAll(navmesh.commit(work)); // schedule whatever reunions this placement now owes
             navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
             placed.add(work.blockPos);
+            // gates first: a completed slice unlocks its dependents, whose blocks over it are already supported
+            for (BetterBlockPos unlocked : sliceManager.blockPlaced(work.blockPos)) {
+                if (supportable(navmesh, unlocked)) {
+                    register(unlocked);
+                }
+            }
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
-                if (schematic.contains(neighbor) && !registered.contains(neighbor)) {
+                if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {
                     register(neighbor);
                 }
             }
@@ -149,8 +160,9 @@ public class Planner {
     }
 
     private void register(BetterBlockPos block) {
-        registered.add(block);
-        navmesh.registerNewlyUnlockedWork(new Work(block));
+        if (registered.add(block)) {
+            navmesh.registerNewlyUnlockedWork(new Work(block));
+        }
     }
 
     /**

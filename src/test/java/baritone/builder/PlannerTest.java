@@ -20,46 +20,26 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
-import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
-import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
- * End-to-end tests for the v0 {@link Planner}: build the terrain, run the greedy loop, then replay the finished plan
- * step by step against a fresh navmesh (the PLAN §13 validator posture: legality is re-derived from physics, never
- * trusted from the planner's own bookkeeping).
+ * End-to-end tests for the v0 {@link Planner} on {@link AsciiWorld} cross-sections: build the terrain, run the greedy
+ * loop, then replay the finished plan step by step against a fresh navmesh (the PLAN §13 validator posture: legality
+ * is re-derived from physics, never trusted from the planner's own bookkeeping).
  */
 public class PlannerTest {
 
-    private static BetterBlockPos bp(int x, int y, int z) {
-        return new BetterBlockPos(x, y, z);
-    }
+    /** Run the planner on the drawn world, then replay its plan on an independent copy. */
+    private static List<Planner.PlanStep> solveAndValidate(AsciiWorld world) {
+        List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
 
-    private static Set<BetterBlockPos> schematic(BetterBlockPos... blocks) {
-        return new LinkedHashSet<>(Arrays.asList(blocks));
-    }
-
-    private static void floor(Navmesh nav, int x0, int x1) {
-        for (int x = x0; x <= x1; x++) {
-            nav.testOnlyManualPlace(x, 0, 0);
-        }
-    }
-
-    /** Run the planner on freshly built terrain, then replay its plan on a second fresh copy. */
-    private static List<Planner.PlanStep> solveAndValidate(Consumer<Navmesh> terrain, Set<BetterBlockPos> schematic, BetterBlockPos start) {
-        Navmesh nav = new Navmesh(20, 20, 20);
-        terrain.accept(nav);
-        List<Planner.PlanStep> plan = new Planner(nav, schematic, start).solve();
-
-        Navmesh replay = new Navmesh(20, 20, 20);
-        terrain.accept(replay);
-        BetterBlockPos player = start;
+        Navmesh replay = world.buildNavmesh();
+        BetterBlockPos player = world.start;
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
                 case WALK_TO:
@@ -83,7 +63,7 @@ public class PlannerTest {
                     break;
             }
         }
-        for (BetterBlockPos block : schematic) {
+        for (BetterBlockPos block : world.schematic) {
             assertTrue("schematic block " + block + " never placed", replay.hasBlock(block));
         }
         return plan;
@@ -93,70 +73,86 @@ public class PlannerTest {
         return plan.stream().filter(step -> step.type == type).count();
     }
 
+    private static List<BetterBlockPos> placeOrder(List<Planner.PlanStep> plan) {
+        return plan.stream()
+                .filter(step -> step.type == Planner.PlanStep.Type.PLACE_AT)
+                .map(step -> step.pos)
+                .collect(Collectors.toList());
+    }
+
+    /** Every placement at height {@code lowerY} must precede every placement at {@code upperY} (the slice gate). */
+    private static void assertLevelBefore(List<BetterBlockPos> order, int lowerY, int upperY) {
+        int lastLower = -1, firstUpper = Integer.MAX_VALUE;
+        for (int i = 0; i < order.size(); i++) {
+            if (order.get(i).y == lowerY) {
+                lastLower = Math.max(lastLower, i);
+            }
+            if (order.get(i).y == upperY) {
+                firstUpper = Math.min(firstUpper, i);
+            }
+        }
+        assertTrue("a y=" + upperY + " block was placed before y=" + lowerY + " completed: " + order, lastLower < firstUpper);
+    }
+
     @Test
     public void flatRowPlacesEverythingWithoutReturns() {
-        List<Planner.PlanStep> plan = solveAndValidate(
-                nav -> floor(nav, 0, 9),
-                schematic(bp(2, 1, 0), bp(3, 1, 0), bp(4, 1, 0)),
-                bp(0, 1, 0));
+        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
+                "@.XXX.....",
+                "##########"));
         assertEquals(3, count(plan, Planner.PlanStep.Type.PLACE_AT));
         assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
     }
 
     @Test
     public void pillarRisesOnItsOwnStubsAndAbandonsTheWorklessGround() {
-        // each course registers only once the one below is placed (the support frontier), imprints on the stub the
-        // player is standing on, and the ground left behind holds no work so no reunion is ever owed
-        List<Planner.PlanStep> plan = solveAndValidate(
-                nav -> floor(nav, 0, 9),
-                schematic(bp(5, 1, 0), bp(5, 2, 0), bp(5, 3, 0)),
-                bp(0, 1, 0));
+        // three one-block slices, each unlocking as the one below completes; the player rides its own stubs up, and
+        // the ground left behind holds no work so no reunion is ever owed
+        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
+                ".....X....",
+                ".....X....",
+                "@....X....",
+                "##########"));
         assertEquals(3, count(plan, Planner.PlanStep.Type.PLACE_AT));
         assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
     }
 
     @Test
-    public void twoSplittersDeferThenCommitWithOneReturn() {
-        // caps around both placements make each a genuine 2-split (the stub cannot heal back). both defer once at
-        // penalty 0; the far one commits first (nearest to the player), stranding the side that still holds the other
-        // work - commit mints that side's promise, and the return maneuver services it.
-        List<Planner.PlanStep> plan = solveAndValidate(
-                nav -> {
-                    floor(nav, 0, 9);
-                    nav.testOnlyManualPlace(2, 3, 0);
-                    nav.testOnlyManualPlace(4, 3, 0);
-                    nav.testOnlyManualPlace(5, 3, 0);
-                    nav.testOnlyManualPlace(7, 3, 0);
-                },
-                schematic(bp(3, 1, 0), bp(6, 1, 0)),
-                bp(9, 1, 0));
-        assertEquals(2, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertEquals(1, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
+    public void wallCoursesGoUpStrictlyInSliceOrder() {
+        // the upper course is one slice gated on the lower course being COMPLETE - without the gate, the support
+        // frontier alone would happily stack the second course onto a half-finished first
+        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
+                ".XXX.",
+                "@XXX.",
+                "#####"));
+        assertEquals(6, count(plan, Planner.PlanStep.Type.PLACE_AT));
+        assertLevelBefore(placeOrder(plan), 1, 2);
     }
 
     @Test
     public void tridentParksTheThreeSplitterUntilAWakeDowngradesIt() {
-        // the §9.6 story end to end: the middle block, tried first (the player starts on its jump stance), would
-        // strand live work on BOTH sides - a 3-splitter. it parks at penalty 2 with a deadness subscription on its
-        // blade. the sides defer once each as 2-splitters, then commit; completing a side empties one of the middle's
-        // prongs, and the commit's probe wakes it (penalty 1). it then commits as a mere 2-splitter, and the two
-        // returns collect the pieces.
-        List<Planner.PlanStep> plan = solveAndValidate(
-                nav -> {
-                    floor(nav, 0, 6);
-                    nav.testOnlyManualPlace(2, 3, 0);
-                    nav.testOnlyManualPlace(4, 3, 0);
-                },
-                schematic(bp(1, 1, 0), bp(3, 1, 0), bp(5, 1, 0)),
-                bp(3, 1, 0));
-        assertEquals(3, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertEquals(2, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
-        // the cascade's signature: the middle is NOT placed first (it parked as a 3-splitter while a side went down),
-        // and NOT last (the side's completion woke it, and it committed as a 2-splitter before the far side)
-        List<BetterBlockPos> placeOrder = plan.stream()
-                .filter(step -> step.type == Planner.PlanStep.Type.PLACE_AT)
-                .map(step -> step.pos)
-                .collect(java.util.stream.Collectors.toList());
-        assertEquals(bp(3, 1, 0), placeOrder.get(1));
+        // the PLAN §9.7 trident. the baseline slice goes down first (its completion unlocks all three prong slices at
+        // once). the middle prong's FIRST course M splits nothing - its own stub heals the walkway, both sides ascend
+        // onto it - which is exactly PLAN §9.7's sharpening: "the player's stub is live at a split exactly when the
+        // splitting block is not its feature's last; the center prong splits on its second course". so the 3-splitter
+        // is the second course T: tried while both side prongs still hold work, it strands them BOTH and parks at
+        // penalty 2 with a deadness subscription. one whole side prong dying (its tip L or R placed) wakes T, which
+        // then commits as a mere 2-splitter, and the returns collect the stranded pieces.
+        AsciiWorld world = AsciiWorld.parse(
+                "..L.T.R..",
+                "..A.M.B..",
+                "@.XXXXX..",
+                "#########");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertEquals(11, count(plan, Planner.PlanStep.Type.PLACE_AT));
+        List<BetterBlockPos> order = placeOrder(plan);
+        assertLevelBefore(order, 1, 2); // the whole baseline before any prong bottom
+        assertLevelBefore(order, 1, 3);
+        // T parks while any penalty-0 work remains, so both side bottoms land first...
+        assertTrue("T was not deferred past the left prong bottom", order.indexOf(world.pos('T')) > order.indexOf(world.pos('A')));
+        assertTrue("T was not deferred past the right prong bottom", order.indexOf(world.pos('T')) > order.indexOf(world.pos('B')));
+        // ...and it stays parked until a whole side is dead: some side's tip precedes it (that death is its wake)
+        assertTrue("T committed before either side prong died - the park/wake never happened",
+                order.indexOf(world.pos('T')) > Math.min(order.indexOf(world.pos('L')), order.indexOf(world.pos('R'))));
+        assertTrue("prong tips must strand the player at least once", count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO) >= 1);
     }
 }

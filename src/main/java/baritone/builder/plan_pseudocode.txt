@@ -1,4 +1,4 @@
-STATUS: the loop below is implemented as Planner.java (v0), validated by replay in PlannerTest. v0 substitutes a support-face frontier for the slice manager (a schematic block registers as work once any of its six neighbours is solid) - the slice section near the bottom remains the design for the real gating (G-1 layers, G-4 peel), which is the next layer to build.
+STATUS: the loop below is implemented as Planner.java (v0), validated by replay in PlannerTest (scenarios drawn as ascii cross-sections). slices are SliceManager.java: flood-filled same-level connected components (everything assumed placeable against everything), gated by direct touch bottom-to-top, with exactly one bottommost slice required - the y-2 one-air-gap dependency and multiple ground features are rejected for now, and peel order (G-4) is the next layer. within an unlocked slice, placeability advances by support faces (a block registers once any of its six neighbours is solid).
 
 classes:
 
