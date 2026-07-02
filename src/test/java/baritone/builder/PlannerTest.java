@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 /**
  * End-to-end tests for the v0 {@link Planner} on {@link AsciiWorld} cross-sections: build the terrain, run the greedy
@@ -288,8 +289,9 @@ public class PlannerTest {
         // ring beside. the deep drain builds the pillar and tops out AT the arm (gated elsewhere, so never counted by
         // the barrier); the ring C releases and rises; the ring satisfies the arm level's second gate and it builds;
         // then the level above re-runs the whole story in miniature - pillar tip E deep inside ring G, a second
-        // barrier owned by the arm slice itself. topping out the pillar strands the player above a workless floor, so
-        // the freed ring imprints into a foreign component, exercising the register-time reunion promise.
+        // barrier owned by the arm slice itself. the placement that tops out the pillar is the same cut that strands
+        // the player above the floor AND unlocks the ring below: the repair runs after that placement's registrations,
+        // sees the severed floor piece now live with the ring's work, and mints its return at the severed seed.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#######",
@@ -342,5 +344,62 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
                 letters('X', 25) + "AB" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
+    }
+
+    @Test
+    public void floatingCapThatAttachesNowhereNeedsScaffolding() {
+        // the cap touches only the middle prong, and the dilated gate box (3x2x3 below each block, G-1) rightly makes
+        // it wait for ALL prongs - without that gate it would go up early, inside the pending side prongs' open-sky
+        // boxes. this is a PROXIMITY unlock (no peel is involved: nothing encloses here), so no reunion machinery
+        // applies; its one seed imprints on the abandoned middle-prong stub, none of its work attaches to the
+        // player's navmesh, and reaching it needs transient scaffolding - not implemented, fail by name.
+        AsciiWorld world = AsciiWorld.parse(
+                " ZZZ",
+                "B C D",
+                "A A A",
+                "XXXXX@",
+                "######");
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            fail("expected the does-not-attach check to fire");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
+        }
+    }
+
+    @Test
+    public void oneAirGapIsGatedButNeedsScaffolding() {
+        // the y-2 gate makes the floating block's ordering legal, but nothing gives it a support face or a stance -
+        // the same does-not-attach category as the caps, caught eagerly at its (proximity) unlock
+        AsciiWorld world = AsciiWorld.parse(
+                "X.",
+                "..",
+                "X@",
+                "##");
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            fail("expected the does-not-attach check to fire");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
+        }
+    }
+
+    @Test
+    public void capSeededOnlyAtopASpireNeedsScaffolding() {
+        // same failure, taller: the full-width cap gates on all prongs (a proximity unlock - no peel anywhere), its
+        // only support seed is the abandoned spire top, and nothing attaches to the player's navmesh.
+        AsciiWorld world = AsciiWorld.parse(
+                "XXXXX",
+                "  X",
+                "X X X",
+                "X X X",
+                "XXXXX@",
+                "######");
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            fail("expected the does-not-attach check to fire");
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
+        }
     }
 }

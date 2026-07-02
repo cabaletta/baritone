@@ -325,7 +325,7 @@ public class NavmeshWorkTest {
         nav.testOnlyImprint(b, bp(5, 4, 4));
         assertTrue(nav.connected(bp(2, 1, 2), bp(2, 4, 1)));
 
-        List<BetterBlockPos> minted = nav.commit(b);
+        List<BetterBlockPos> minted = nav.repairReunionPromises(b.blockPos, nav.commit(b));
 
         assertFalse(nav.connected(bp(2, 1, 2), bp(2, 4, 1))); // A's stance really is severed from A's blade now
         assertEquals(1, a.penalty);
@@ -357,7 +357,7 @@ public class NavmeshWorkTest {
         Work e = new Work(bp(4, 3, 3));
         nav.testOnlyImprint(e, bp(5, 4, 3));
 
-        assertTrue(nav.commit(e).isEmpty()); // severs nothing, so it abandons nothing and owes no promises
+        assertTrue(nav.repairReunionPromises(e.blockPos, nav.commit(e)).isEmpty()); // severs nothing, so it abandons nothing and owes no promises
 
         assertEquals(1, a.penalty);
         assertNull(a.subscribedBlade);
@@ -377,7 +377,7 @@ public class NavmeshWorkTest {
         Work toPlace = new Work(bp(5, 1, 0));
         nav.registerNewlyUnlockedWork(toPlace);
 
-        List<BetterBlockPos> minted = nav.commit(toPlace);
+        List<BetterBlockPos> minted = nav.repairReunionPromises(toPlace.blockPos, nav.commit(toPlace));
 
         assertFalse(nav.connected(bp(4, 1, 0), bp(5, 2, 0))); // left side really is abandoned
         assertEquals(1, minted.size());
@@ -406,7 +406,7 @@ public class NavmeshWorkTest {
         nav.testOnlyImprint(t, bp(3, 3, 0));
         assertFalse(nav.connected(bp(2, 1, 0), bp(3, 3, 0))); // the perch mesh and the lower mesh are already disjoint
 
-        List<BetterBlockPos> minted = nav.commit(t);
+        List<BetterBlockPos> minted = nav.repairReunionPromises(t.blockPos, nav.commit(t));
 
         assertFalse(nav.isPromisedReunion(bp(2, 1, 0))); // suffocated with its cell
         assertEquals(1, minted.size());
@@ -437,7 +437,7 @@ public class NavmeshWorkTest {
         Work e = new Work(bp(2, 3, 0));
         nav.testOnlyImprint(e, bp(2, 4, 1));
 
-        List<BetterBlockPos> minted = nav.commit(e);
+        List<BetterBlockPos> minted = nav.repairReunionPromises(e.blockPos, nav.commit(e));
 
         assertFalse(nav.connected(bp(2, 1, 0), bp(3, 2, 0))); // the step ascend is severed
         assertFalse(nav.isPromisedReunion(bp(5, 2, 0))); // orphaned: its piece has nothing to return for

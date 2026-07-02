@@ -462,10 +462,12 @@ public class Navmesh {
      * relies on exactly this: downgrade_woken's blade==stance branch (placement_trichotomy) is covered by a cut probe.
      * The receivers these probes walk to are the subscribed splitters' BLADE marks ({@link #subscribeDeadness}).
      * <p>
-     * After the reconnect, {@link #repairReunionPromises} restores the reunion invariant on the final component
-     * structure; the returned cells are the promises this placement minted, for the planner to schedule.
+     * Returns the severed seeds - the surviving endpoints of the cut edges. The caller must pass them back into
+     * {@link #repairReunionPromises} AFTER registering whatever work this placement unlocked: reunion cells originate
+     * only from cuts, and the work a placement's own slice-unlocks spawn must already be imprinted when the repair
+     * decides which severed pieces are owed a return.
      */
-    public List<BetterBlockPos> commit(Work work) {
+    public LongSet commit(Work work) {
         requireAir(work.blockPos);
         unsubscribeDeadness(work); // a terminally-surfaced subscriber: its own mark must not catch this commit's probes
         LongSet seeds = new LongOpenHashSet();
@@ -476,14 +478,15 @@ public class Navmesh {
             fireDeadnessProbe(work.playerStance);
             seeds.addAll(severedNeighbors);
         });
-        consume(work); // before the repair below, so the completed work no longer counts as a piece being live
-        return repairReunionPromises(work.blockPos, seeds);
+        consume(work); // before the repair, so the completed work no longer counts as a piece being live
+        return seeds;
     }
 
     /**
      * Restore the <b>reunion invariant</b> - every component that is not the player's and holds work carries at least
      * one promised reunion cell - after a placement at {@code placed}. Runs on the final (post-reconnect) component
-     * structure, since the stub can re-merge pieces the cut just made. Three repairs:
+     * structure, since the stub can re-merge pieces the cut just made, and after the placement's slice-unlocks have
+     * registered their work, since that work makes a just-severed piece live. Three repairs:
      * <ul>
      * <li>a promise on the cell the placement suffocated dies with the cell (only the blade can lose standability);
      * <li>a workful piece with no promise gets one, minted at its severed seed - a surviving endpoint of a cut edge,
@@ -494,7 +497,7 @@ public class Navmesh {
      * revalidate if a later cut abandons them. The repair is self-healing: it fixes any workful piece it touches, not
      * just breakage this placement caused.
      */
-    private List<BetterBlockPos> repairReunionPromises(BetterBlockPos placed, LongSet severedNeighbors) {
+    public List<BetterBlockPos> repairReunionPromises(BetterBlockPos placed, LongSet severedNeighbors) {
         for (BetterBlockPos suffocated : new BetterBlockPos[]{placed, placed.down()}) {
             if (isPromisedReunion(suffocated) && !canStand(suffocated)) {
                 unpromiseReunion(suffocated);

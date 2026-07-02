@@ -18,6 +18,7 @@
 package baritone.builder;
 
 import baritone.api.utils.BetterBlockPos;
+import it.unimi.dsi.fastutil.longs.LongSet;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -140,14 +141,21 @@ public class Planner {
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
             plan.add(new PlanStep(PlanStep.Type.PLACE_AT, work.blockPos));
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed block
-            promisedReunionCells.addAll(navmesh.commit(work)); // schedule whatever reunions this placement now owes
+            LongSet severedSeeds = navmesh.commit(work);
             navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
             placed.add(work.blockPos);
             // gates first: a completed slice unlocks its dependents, whose blocks over it are already supported
-            for (BetterBlockPos unlocked : sliceManager.blockPlaced(work.blockPos)) {
-                if (supportable(navmesh, unlocked)) {
-                    register(unlocked);
+            for (SliceManager.Unlock freed : sliceManager.blockPlaced(work.blockPos)) {
+                List<Work> registeredWorks = new ArrayList<>();
+                for (BetterBlockPos block : freed.blocks) {
+                    if (supportable(navmesh, block)) {
+                        Work registeredWork = register(block);
+                        if (registeredWork != null) {
+                            registeredWorks.add(registeredWork);
+                        }
+                    }
                 }
+                handleUnlockedSlice(freed, registeredWorks);
             }
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
@@ -155,6 +163,10 @@ public class Planner {
                     register(neighbor);
                 }
             }
+            // the reunion repair runs LAST, after this placement's slice-unlocks have imprinted their work: a peel
+            // advance triggered by the very cut that strands the player (the pillar tops out, the ring's work appears
+            // below) makes the severed ground piece live, and the repair mints its return at the severed seed.
+            promisedReunionCells.addAll(navmesh.repairReunionPromises(work.blockPos, severedSeeds));
         }
         if (placed.size() != schematic.size()) {
             Set<BetterBlockPos> remaining = new LinkedHashSet<>(schematic);
@@ -164,20 +176,55 @@ public class Planner {
         return plan;
     }
 
-    private void register(BetterBlockPos block) {
-        if (registered.add(block)) {
-            Work work = new Work(block);
-            navmesh.registerNewlyUnlockedWork(work);
-            // a peel advance can free work in a component the player is no longer on (PLAN §7.3.e's second unlock
-            // case: the interior drain topped out with the player stranded above it, and the next ring out came
-            // free). commit's repair only covers breakage from placements, so the reunion invariant must be restored
-            // here, at the moment the foreign component gains its work: promise its imprinted stance and schedule it.
-            // the max-Y queue then services it dead last - exactly §9.5's peel obligation keyed at the baseline's Y.
-            if (work.playerStance != null && !navmesh.connected(work.playerStance, playerSuperposition)
-                    && !navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell) {
-                navmesh.promiseReunion(work.playerStance);
-                promisedReunionCells.add(work.playerStance);
+    private Work register(BetterBlockPos block) {
+        if (!registered.add(block)) {
+            return null;
+        }
+        Work work = new Work(block);
+        navmesh.registerNewlyUnlockedWork(work);
+        return work;
+    }
+
+    /**
+     * PLAN §7.3.e's two unlock cases need opposite handling, so they arrive tagged. A slice freed by PROXIMITY - its
+     * last gating slice just finished - sits one or two levels above the surface the player stands on, and its work
+     * imprints right there; if NONE of it attaches to the player's component (a cap whose only seed is an abandoned
+     * stub, or an air-gapped/diagonal slice with no seed at all), reaching it needs transient scaffolding, which is
+     * not implemented: fail at the unlock, by name. A slice freed by a PEEL ADVANCE - the deep drain above its
+     * baseline finished - lies back down at that baseline, necessarily BELOW the player who just topped the interior
+     * out; it is owed the §9.5 peel-unlock obligation, a reunion promise at its work (unless the player is still
+     * connected to it, the one-course-sculpture case, where it is simply worked inline). A peel unlock at or above
+     * the player would violate the peel invariant outright.
+     */
+    private void handleUnlockedSlice(SliceManager.Unlock freed, List<Work> registeredWorks) {
+        List<Work> imprinted = new ArrayList<>();
+        for (Work work : registeredWorks) {
+            if (work.playerStance == null) {
+                continue; // no stance yet: delivered by in-slice adjacency as its neighbours are placed
             }
+            if (navmesh.connected(work.playerStance, playerSuperposition)) {
+                return; // attached to the player's navmesh: worked inline, nothing owed
+            }
+            imprinted.add(work);
+        }
+        if (!freed.peelAdvanced) {
+            throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
+                    + " does not attach to the player's navmesh (too high up, or diagonal) - needs transient scaffolding");
+        }
+        if (imprinted.isEmpty()) {
+            throw new IllegalStateException("TODO: peel-unlocked slice " + freed.blocks
+                    + " has no imprintable work at all - needs transient scaffolding");
+        }
+        for (Work work : imprinted) {
+            if (navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell) {
+                continue;
+            }
+            if (work.playerStance.y >= playerSuperposition.y) {
+                throw new IllegalStateException("peel-order unlock freed work at " + work.playerStance
+                        + " which is not below the player at " + playerSuperposition + " - the peel invariant is violated");
+            }
+            navmesh.promiseReunion(work.playerStance);
+            promisedReunionCells.add(work.playerStance);
         }
     }
 
@@ -202,6 +249,13 @@ public class Planner {
             if (area != null) {
                 int roofY = area.maxY;
                 BetterBlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == roofY);
+                if (returnTo.y > roof.y) {
+                    // §8.5: returns are descents, full stop - the retired move is exactly this climb. a promise above
+                    // every roof we can reach means the work needs stance scaffold, which v0 does not have: refuse
+                    // rather than emit an unexecutable plan.
+                    throw new IllegalStateException("return to " + returnTo + " from roof " + roof
+                            + " would be an ascent - unreachable without scaffold");
+                }
                 plan.add(new PlanStep(PlanStep.Type.WALK_TO, roof));
             }
             plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, returnTo));
