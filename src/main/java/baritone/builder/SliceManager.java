@@ -34,10 +34,11 @@ import java.util.TreeSet;
 /**
  * V0 slicing: a slice is a maximal 4-connected chunk of same-level schematic blocks, found by plain flood fill -
  * everything is assumed placeable against everything, so the against-face refinement (PLAN §7) collapses to plain
- * connectivity. A slice's gates are G-1's gate box: every slice one or two levels beneath its dilated (3x3) footprint
- * - the directly-touching slice below is the support gate, and the rest is the open-sky box protection, since a block
- * one or two above within lateral one of a pending block would intrude on its 3x2x3 clear box. A slice may unlock
- * only when every gate is complete; the bottommost slice starts unlocked.
+ * connectivity. A slice's gates are G-1's gate box: every slice one or two levels beneath its plus-dilated footprint
+ * (the four cardinals; corners excluded, because movement, stances, and the flood are all cardinal, so corner-down
+ * slices don't interact at all) - the directly-touching slice below is the support gate, and the rest is the open-sky
+ * protection, since a block there would intrude on a pending block's stance set. A slice may unlock only when every
+ * gate is complete; the bottommost slice starts unlocked.
  * <p>
  * On top of the gates sits the <b>peel order</b> (Rule G-4, PLAN §7.3): the G-7 flood runs per baseline over its body
  * band (the two levels above it), from the exterior inward, stamping each slice it touches with a peel and erasing it
@@ -152,13 +153,19 @@ public class SliceManager {
             slice.level = slice.blocks.get(0).y;
             Set<Slice> gates = new LinkedHashSet<>();
             for (BetterBlockPos block : slice.blocks) {
-                // G-1's gate box: every slice one or two levels beneath the block's dilated (3x3) footprint.
-                // dy=1, dx=dz=0 is the direct-touch support gate; the rest is the open-sky box protection - a block
-                // one or two above, within lateral one, of a pending block would intrude on its 3x2x3 clear box, so
-                // it must come strictly later (PLAN line 126, §229's box argument).
+                // G-1's gate box: every slice one or two levels beneath the block's plus-dilated footprint. dy=1,
+                // dx=dz=0 is the direct-touch support gate; the cardinal rest is the open-sky protection - a block
+                // there would intrude on the pending block's stance set (jump headroom up the centre, side-stance
+                // feet one up, side-stance heads two up), so it must come strictly later. corners are skipped:
+                // movement, stances, and the G-7 flood are all cardinal, so corner-diagonal slices don't interact
+                // in either order - the box IS the planner's definition of "immediate proximity", the only distance
+                // it can bridge without real scaffolding, and a corner touch is out of proximity, i.e. plain floating.
                 for (int dy = 1; dy <= 2; dy++) {
                     for (int dx = -1; dx <= 1; dx++) {
                         for (int dz = -1; dz <= 1; dz++) {
+                            if (dx != 0 && dz != 0) {
+                                continue;
+                            }
                             Slice beneath = sliceByBlock.get(new BetterBlockPos(block.x + dx, block.y - dy, block.z + dz).toLong());
                             if (beneath != null) {
                                 gates.add(beneath);
@@ -195,7 +202,8 @@ public class SliceManager {
         }
         if (!slices.isEmpty() && bottoms.size() != 1) {
             throw new IllegalArgumentException("expected exactly one bottommost slice; found " + bottoms.size()
-                    + " slices with no gate in the two levels beneath their dilated footprint (multiple ground features are deferred)");
+                    + " slices with no gate in the two levels beneath their plus-dilated footprint"
+                    + " (out-of-proximity components need bridging scaffold, which v0 does not have; multiple ground features are deferred)");
         }
         for (Slice bottom : bottoms) {
             bottom.unlocked = true;

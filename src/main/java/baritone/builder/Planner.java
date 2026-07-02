@@ -37,7 +37,8 @@ import java.util.Set;
  * and the G-4 peel order - interiors drain before the ring that would seal them)
  * plus a support-face frontier within the unlocked slices - a block registers as work once its slice is unlocked and
  * any of its six neighbours is solid, seeded when a slice unlocks (the completed slice below is the seed support) and
- * advanced by each placement. Floating parts (the scaffolder's job) are out of scope and fail loudly.
+ * advanced by each placement. A freed slice with no support face at all is pillar-scaffolded where the geometry is a
+ * gap or diagonal ({@link #scaffoldOnto}); bridging to disconnected footholds stays out of scope and fails loudly.
  */
 public class Planner {
 
@@ -49,6 +50,8 @@ public class Planner {
             WALK_TO,
             /** Place a block at {@link #pos}, standing at the last walked-to stance; the player ends atop the block. */
             PLACE_AT,
+            /** Jump-place a transient scaffold block at {@link #pos}, the player's own feet; the player ends atop it. */
+            PLACE_SCAFFOLD_AT,
             /** The §8.5 return maneuver: leave this component and descend onto the reunion cell {@link #pos}. */
             RETURN_MANEUVER_TO,
         }
@@ -191,9 +194,9 @@ public class Planner {
      * last gating slice just finished - sits one or two levels above the surface the player stands on, and its work
      * imprints right there; if none of it attaches to the player's component but every imprint landed in a component
      * already owed a return, the slice simply waits - the scheduled descent services that component's whole area,
-     * this work included. If some of it attaches to neither (a cap whose only seed is an abandoned workless stub, or
-     * an air-gapped/diagonal slice with no seed at all), reaching it needs transient scaffolding, which is not
-     * implemented: fail at the unlock, by name. A slice freed by a PEEL ADVANCE - the deep drain above its baseline
+     * this work included. Otherwise the air-gapped and diagonal shapes are pillar-scaffolded ({@link #scaffoldOnto});
+     * what remains (a cap whose only seed is an abandoned workless stub - a bridging problem) fails at the unlock, by
+     * name. A slice freed by a PEEL ADVANCE - the deep drain above its baseline
      * finished - lies back down at that baseline, necessarily BELOW the player who just topped the interior out; it
      * is owed the §9.5 peel-unlock obligation, a reunion promise at its work (unless the player is still connected to
      * it, the one-course-sculpture case, where it is simply worked inline). A peel unlock at or above the player
@@ -220,10 +223,9 @@ public class Planner {
                 allPromised &= navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell;
             }
             if (!allPromised) {
-                throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
-                        + " does not attach to the player's navmesh (too high up, or diagonal) - needs transient scaffolding");
+                scaffoldOnto(freed); // the gap and diagonal shapes are pillar-scaffolded; anything else throws
             }
-            return; // every imprint is in a promised component: delivered on its scheduled return
+            return; // promised imprints are delivered on their scheduled return; a pillared seed spreads in-slice
         }
         if (imprinted.isEmpty()) {
             throw new IllegalStateException("TODO: peel-unlocked slice " + freed.blocks
@@ -240,6 +242,69 @@ public class Planner {
             navmesh.promiseReunion(work.playerStance);
             promisedReunionCells.add(work.playerStance);
         }
+    }
+
+    /**
+     * V0 transient scaffolding for the proximity ordering's gap and diagonal shapes: find a block of the freed slice
+     * with a solid support in its G-1 under-box and pillar up from it - straight below with one air between (one
+     * scaffold in the gap, then the work is jump-placed atop it), or a face-lateral diagonal one or two below (pillar
+     * to the work's own level, then the work is sneak-placed from atop the pillar - the side stance
+     * {@link Work#potentialStances} already carries). One pillared seed is enough: the slice is 4-connected, so the
+     * rest of it follows by in-slice adjacency. The pillar cells sit one or two above the just-completed gating
+     * slice, inside its own open-sky box, and at or below the just-unlocked slice, whose box is also still clear -
+     * both guarantees at once, so the pillar is never blocked by solid blocks. Scaffolds are ordinary placements
+     * (cuts, probes, reunion repair) that stay in the world. Corner-diagonal seeds and disconnected footholds (the
+     * bridging problem) remain TODO and fail loudly.
+     */
+    private void scaffoldOnto(SliceManager.Unlock freed) {
+        for (BetterBlockPos block : freed.blocks) {
+            if (registered.contains(block)) {
+                continue; // has a real support face already: its problem is reachability, not placement - not pillarable
+            }
+            // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it
+            if (tryPillar(block, block.down().down(), new BetterBlockPos[]{block.down()})) {
+                return;
+            }
+            for (Face face : Face.HORIZONTALS) {
+                BetterBlockPos beside = block.offset(face.toMC());
+                // face-lateral diagonal one below: a single scaffold beside the work, sneak-placed from atop it
+                if (tryPillar(block, beside.down(), new BetterBlockPos[]{beside})) {
+                    return;
+                }
+                // face-lateral diagonal two below: pillar two, the same sneak-place from atop
+                if (tryPillar(block, beside.down().down(), new BetterBlockPos[]{beside.down(), beside})) {
+                    return;
+                }
+            }
+        }
+        throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
+                + " does not attach to the player's navmesh and offers no gap/diagonal pillar - needs transient scaffolding");
+    }
+
+    /** Walk to atop {@code support} and jump-place the pillar cells bottom-up, then register the now-placeable work. */
+    private boolean tryPillar(BetterBlockPos block, BetterBlockPos support, BetterBlockPos[] pillar) {
+        if (!navmesh.hasBlock(support)) {
+            return false;
+        }
+        for (BetterBlockPos cell : pillar) {
+            if (navmesh.hasBlock(cell) || schematic.contains(cell)) {
+                return false; // the pillar must rise through plain air, never through a pending schematic cell
+            }
+        }
+        BetterBlockPos feet = support.up();
+        if (!navmesh.canStand(feet) || !navmesh.connected(feet, playerSuperposition)) {
+            return false;
+        }
+        plan.add(new PlanStep(PlanStep.Type.WALK_TO, feet));
+        for (BetterBlockPos cell : pillar) {
+            plan.add(new PlanStep(PlanStep.Type.PLACE_SCAFFOLD_AT, cell));
+            LongSet severedSeeds = navmesh.placeScaffold(cell);
+            playerSuperposition = cell.up();
+            navmesh.unlockWork(playerSuperposition);
+            promisedReunionCells.addAll(navmesh.repairReunionPromises(cell, severedSeeds));
+        }
+        register(block); // now supportable: its work imprints beside the player and the greedy takes it from here
+        return true;
     }
 
     /**

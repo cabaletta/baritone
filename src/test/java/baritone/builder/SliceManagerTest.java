@@ -244,11 +244,12 @@ public class SliceManagerTest {
     @Test
     public void fracturedFloorHoldsTheDrainAcrossTheOtherFragment() {
         // the fractured courtyard: the fountain D is the deep peel over the pad, gated on BOTH floor fragments (A
-        // left, B right, split by an air seam; B's arm reaches diagonally under D's dilated footprint). both
-        // fragments are peel-held gates of the charged fountain, so both are exempted at once. after the FIRST
-        // fragment completes, nothing unlocks: the fountain's remaining gate is a sibling slice held by nothing of
-        // this barrier, so the drain simply waits for it - the barrier may not advance past an unbuilt fountain. only
-        // the fountain's own completion releases the ring, as a peel unlock.
+        // left, B right, split by an air seam; D hovers over the seam, one fragment under each arm of its plus - a
+        // fountain face-supported ON a fragment could never plus-gate on the disjoint sibling, since the plus cells
+        // are exactly the support cell's own neighbours). both fragments are peel-held gates of the charged fountain,
+        // so both are exempted at once. after the FIRST fragment completes, nothing unlocks: the fountain's remaining
+        // gate is a sibling slice held by nothing of this barrier, so the drain simply waits for it - the barrier may
+        // not advance past an unbuilt fountain. only the fountain's own completion releases the ring, as a peel unlock.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "XXXXXXX",
@@ -269,8 +270,8 @@ public class SliceManagerTest {
                 new String[]{
                         "CCCCCCC",
                         "C.....C",
-                        "C..D..C",
                         "C.....C",
+                        "C..D..C",
                         "C.....C",
                         "C.....C",
                         "CCCCCCC"});

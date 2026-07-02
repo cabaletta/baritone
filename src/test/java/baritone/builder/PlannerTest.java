@@ -20,7 +20,6 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -56,6 +55,14 @@ public class PlannerTest {
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     assertTrue("player stranded unstandable atop " + step.pos, replay.canStand(player));
+                    break;
+                case PLACE_SCAFFOLD_AT:
+                    assertFalse("scaffold into solid " + step.pos, replay.hasBlock(step.pos));
+                    assertFalse("scaffold occupies a schematic cell " + step.pos, world.schematic.contains(step.pos));
+                    assertEquals("a scaffold is jump-placed at the player's own feet", player, step.pos);
+                    replay.testOnlyManualPlace(step.pos);
+                    player = step.pos.up();
+                    assertTrue("player stranded unstandable atop scaffold " + step.pos, replay.canStand(player));
                     break;
                 case RETURN_MANEUVER_TO:
                     assertTrue("reunion cell " + step.pos + " not standable", replay.canStand(step.pos));
@@ -114,52 +121,24 @@ public class PlannerTest {
         return plan.stream().filter(step -> step.type == type).count();
     }
 
-    private static List<BetterBlockPos> placeOrder(List<Planner.PlanStep> plan) {
-        return plan.stream()
-                .filter(step -> step.type == Planner.PlanStep.Type.PLACE_AT)
-                .map(step -> step.pos)
-                .collect(Collectors.toList());
-    }
-
-    /** Every placement at height {@code lowerY} must precede every placement at {@code upperY} (the slice gate). */
-    private static void assertLevelBefore(List<BetterBlockPos> order, int lowerY, int upperY) {
-        assertTrue("a y=" + upperY + " block was placed before y=" + lowerY + " completed: " + order,
-                lastIndexAtY(order, lowerY) < firstIndexAtY(order, upperY));
-    }
-
-    private static int firstIndexAtY(List<BetterBlockPos> order, int y) {
-        for (int i = 0; i < order.size(); i++) {
-            if (order.get(i).y == y) {
-                return i;
-            }
-        }
-        return Integer.MAX_VALUE;
-    }
-
-    private static int lastIndexAtY(List<BetterBlockPos> order, int y) {
-        int last = -1;
-        for (int i = 0; i < order.size(); i++) {
-            if (order.get(i).y == y) {
-                last = i;
-            }
-        }
-        return last;
-    }
-
     /**
-     * The whole schedule as a string: the drawn letters of the schematic blocks, in the order placed. Blocks whose
-     * relative order is a don't-care share a letter (all prong bottoms 'A'), so every acceptable schedule collapses to
-     * a small set of exact strings.
+     * The whole schedule as a string: the drawn letters of the schematic blocks in the order placed, with a '.' for
+     * each scaffold placement - the string pins not just how many scaffolds but exactly when in the schedule they
+     * happen. Blocks whose relative order is a don't-care share a letter - all prong bottoms 'A', symmetric prongs
+     * lettered identically - so every acceptable schedule collapses to ONE exact string. If a world admits two
+     * spellings, the letters are wrong, not the assertion: encode the symmetry in the letter choice.
      */
-    private static void assertPlacementOrder(AsciiWorld world, List<Planner.PlanStep> plan, String... acceptable) {
+    private static void assertPlacementOrder(AsciiWorld world, List<Planner.PlanStep> plan, String expected) {
         StringBuilder order = new StringBuilder();
         for (Planner.PlanStep step : plan) {
             if (step.type == Planner.PlanStep.Type.PLACE_AT) {
                 order.append(world.letterAt(step.pos));
             }
+            if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT) {
+                order.append(".");
+            }
         }
-        assertTrue("placement order was " + order + ", expected one of " + Arrays.asList(acceptable),
-                Arrays.asList(acceptable).contains(order.toString()));
+        assertEquals(expected, order.toString());
     }
 
     @Test
@@ -188,12 +167,13 @@ public class PlannerTest {
     public void wallCoursesGoUpStrictlyInSliceOrder() {
         // the upper course is one slice gated on the lower course being COMPLETE - without the gate, the support
         // frontier alone would happily stack the second course onto a half-finished first
-        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
-                ".XXX.",
-                "@XXX.",
-                "#####"));
+        AsciiWorld world = AsciiWorld.parse(
+                ".BBB.",
+                "@AAA.",
+                "#####");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
         assertEquals(6, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertLevelBefore(placeOrder(plan), 1, 2);
+        assertPlacementOrder(world, plan, "AAABBB");
     }
 
     @Test
@@ -204,16 +184,16 @@ public class PlannerTest {
         // course strands the player on it, and its slice unlocks keep feeding work at the player's feet until the tip.
         // the middle prong's second course D is the 3-splitter (its cut strands BOTH sides): it parks at penalty 2
         // with a deadness subscription until the first side prong dies; that wake, plus the return landing on the
-        // severed seed beside it, puts the middle prong strictly between the two side prongs. so the schedule is
-        // exactly one of two strings, by which side prong goes first.
+        // severed seed beside it, puts the middle prong strictly between the two side prongs. which side goes first
+        // is a don't-care, so the two side prongs share their letters and the schedule is exactly one string.
         AsciiWorld world = AsciiWorld.parse(
-                "C E G",
-                "B D F",
+                "C E C",
+                "B D B",
                 "A A A",
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDEFG", "XXXXXAAAFGDEBC");
+        assertPlacementOrder(world, plan, "XXXXXAAABCDEBC");
     }
 
     @Test
@@ -222,14 +202,14 @@ public class PlannerTest {
         // only then the cap: its two over-air blocks imprint on side stances atop their placed neighbours
         // (sneak-places with lower blades) as the row bridges across the top.
         AsciiWorld world = AsciiWorld.parse(
-                "ZZZZZ",
-                "C E G",
-                "B D F",
+                "WYZYW",
+                "C E C",
+                "B D B",
                 "A A A",
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAABCDEFGZZZZZ", "XXXXXAAAFGDEBCZZZZZ");
+        assertPlacementOrder(world, plan, "XXXXXAAABCDEBCWYZYW");
     }
 
     private static String letters(char c, int n) {
@@ -349,12 +329,14 @@ public class PlannerTest {
 
     @Test
     public void fracturedCourtyardBuildsFragmentsThenFountainThenRing() {
-        // the fractured courtyard, end to end: the pad's completion charges the deep fountain D, which rests on BOTH
-        // floor fragments (all drawn 'A': they unlock together, exempted from the peel hold because the charged
-        // fountain is gated on them, and their interleaving is a don't-care) - proximity beats peel, but only one
+        // the fractured courtyard, end to end: the pad's completion charges the deep fountain D, which is gated on
+        // BOTH floor fragments (all drawn 'A': they unlock together, exempted from the peel hold because the charged
+        // fountain rests on them, and their interleaving is a don't-care) - proximity beats peel, but only one
         // proximity-radius wide: the ring C stays held through the fragments AND the fountain, and releases only when
         // the drain truly finishes. without the charge-at-release fix the barrier would advance vacuously at the pad
-        // and start the ring before the fountain - the snowglobe seed.
+        // and start the ring before the fountain - the snowglobe seed. D hovers over the seam (a fountain sitting ON
+        // one fragment could never plus-gate on the disjoint sibling), so placing it takes the gap pillar: one
+        // scaffold up from the pad through the seam column.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#########",
@@ -390,70 +372,254 @@ public class PlannerTest {
                         ".........",
                         ".CCCCCCC.",
                         ".C.....C.",
-                        ".C..D..C.",
                         ".C.....C.",
+                        ".C..D..C.",
                         ".C.....C.",
                         ".C.....C.",
                         ".CCCCCCC.",
                         "........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + "D" + letters('C', 24));
+        assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
+        assertEquals(world.pos('D').down(), scaffoldPositions(plan).get(0)); // through the seam, up from the pad
     }
 
     @Test
-    public void floatingCapThatAttachesNowhereNeedsScaffolding() {
+    public void floatingCapIsPillaredFromTheLastSideProng() {
         // the cap touches only the middle prong, and the dilated gate box (3x2x3 below each block, G-1) rightly makes
-        // it wait for ALL prongs - without that gate it would go up early, inside the pending side prongs' open-sky
-        // boxes. this is a PROXIMITY unlock (no peel is involved: nothing encloses here), so no reunion machinery
-        // applies; its one seed imprints on the abandoned middle-prong stub, none of its work attaches to the
-        // player's navmesh, and reaching it needs transient scaffolding - not implemented, fail by name.
+        // it wait for ALL prongs. its one real seed imprints on the abandoned middle-prong stub, which no return is
+        // owed - but the cap end diagonally neighbours the just-finished side prong under the player's feet, so one
+        // scaffold pillared there lets the cap sneak-place on and bridge across, toward whichever side went first
+        // (a don't-care: the side prongs share the letter B, so the schedule is exactly one string)
         AsciiWorld world = AsciiWorld.parse(
-                " ZZZ",
-                "B C D",
+                " YZY ",
+                "B C B",
                 "A A A",
                 "XXXXX@",
                 "######");
-        try {
-            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
-            fail("expected the does-not-attach check to fire");
-        } catch (IllegalStateException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
-        }
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXAAABCB.YZY");
     }
 
     @Test
-    public void oneAirGapIsGatedButNeedsScaffolding() {
-        // the y-2 gate makes the floating block's ordering legal, but nothing gives it a support face or a stance -
-        // the same does-not-attach category as the caps, caught eagerly at its (proximity) unlock
+    public void oneAirGapIsPillaredWithOneScaffold() {
+        // the y-2 gate makes the floating block's ordering legal, and the gap shape is now resolved rather than
+        // refused: one scaffold jump-placed into the gap (guaranteed air - it is inside A's open-sky box and below
+        // B's), and B is jump-placed from atop it
         AsciiWorld world = AsciiWorld.parse(
-                "X.",
+                "B.",
                 "..",
-                "X@",
+                "A@",
                 "##");
-        try {
-            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
-            fail("expected the does-not-attach check to fire");
-        } catch (IllegalStateException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
-        }
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "A.B");
+        assertEquals(world.pos('A').up(), scaffoldPositions(plan).get(0)); // in the gap, directly beneath B
     }
 
     @Test
-    public void capSeededOnlyAtopASpireNeedsScaffolding() {
-        // same failure, taller: the full-width cap gates on all prongs (a proximity unlock - no peel anywhere), its
-        // only support seed is the abandoned spire top, and nothing attaches to the player's navmesh.
+    public void diagonalOneUpIsSneakPlacedFromAOneBlockPillar() {
+        // C rests only diagonally on the wall top B: no face support anywhere, so one scaffold is pillared atop B
+        // and C is sneak-placed from atop it - the same side stance the trident cap uses
         AsciiWorld world = AsciiWorld.parse(
-                "XXXXX",
-                "  X",
-                "X X X",
-                "X X X",
+                ".C",
+                "B.",
+                "A@",
+                "##");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "AB.C");
+        assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0)); // atop the wall, beside C
+    }
+
+    @Test
+    public void diagonalTwoUpIsSneakPlacedFromATwoBlockPillar() {
+        // the far corner of the G-1 box: C is two up and one over from its only gate B, so the pillar is two
+        // scaffolds tall - its top beside C - and C is sneak-placed from atop it
+        AsciiWorld world = AsciiWorld.parse(
+                ".C",
+                "..",
+                "B.",
+                "A@",
+                "##");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "AB..C");
+        assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0));
+        assertEquals(world.pos('B').up().up(), scaffoldPositions(plan).get(1));
+    }
+
+    @Test
+    public void courtyardWithADiagonalFountainPillarsUpAndHoldsTheParapet() {
+        // the proximity/peel cycle end to end: fountain B rests only diagonally on ring A, which the peel holds, so
+        // A is exempted and built first; B has no support face, so the planner walks into the courtyard, pillars one
+        // scaffold up from the floor, and jump-places B atop it; only B's completion - the true end of the drain -
+        // releases the parapet C
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".AAAAA.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".AAAAA.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        "...CCC.",
+                        "..B..C.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 25) + letters('A', 16) + ".B" + letters('C', 13));
+        assertEquals(world.pos('B').down(), scaffoldPositions(plan).get(0)); // pillared up from the courtyard floor
+    }
+
+    @Test
+    public void courtyardPyramid() {
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".AAAAA.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".AAAAA.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".......",
+                        "..BBB..",
+                        "..B.B..",
+                        "..BBB..",
+                        ".......",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".......",
+                        ".......",
+                        "...C...",
+                        ".......",
+                        ".......",
+                        "......."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
+    }
+
+    private static List<BetterBlockPos> scaffoldPositions(List<Planner.PlanStep> plan) {
+        return plan.stream()
+                .filter(step -> step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT)
+                .map(step -> step.pos)
+                .collect(Collectors.toList());
+    }
+
+    @Test
+    public void capSeededAtopASpireIsPillaredAtTheLastColumn() {
+        // the full-width cap gates on the spire and both outer columns; its only real seed imprints on the abandoned
+        // spire top, but the cap's outer end sits exactly one air above the just-finished outer column - the vertical
+        // gap - so one scaffold fills it, the cap jump-places atop it and bridges across
+        AsciiWorld world = AsciiWorld.parse(
+                "WYZYW",
+                "  D  ",
+                "B C B",
+                "A A A",
                 "XXXXX@",
                 "######");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXAAABCDB.WYZYW");
+
+        world = AsciiWorld.parse(
+                " YZY ",
+                "  D  ",
+                "B C B",
+                "A A A",
+                "XXXXX@",
+                "######");
+        plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXAAABCDB..YZY");
+    }
+
+    @Test
+    public void cornerDiagonalIsOutOfProximityAndRejectedUpFront() {
+        // a corner touch (offset in x AND z) is no interaction at all - movement, stances, and the flood are all
+        // cardinal - so W and the pillar are just two disconnected components. the planner bridges floating pieces
+        // only within immediate proximity (the gap and diagonal pillars), and the plus-shaped gate box is that
+        // definition narrowed to exactly what it can service: W is out of proximity, needs bridging scaffold, and
+        // fails the one-bottom check before planning starts.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "###",
+                        "###",
+                        "###"},
+                new String[]{
+                        "X..",
+                        "...",
+                        "..@"},
+                new String[]{
+                        "X..",
+                        "...",
+                        "..."},
+                new String[]{
+                        "...",
+                        ".W.",
+                        "..."});
         try {
             new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
-            fail("expected the does-not-attach check to fire");
-        } catch (IllegalStateException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains("needs transient scaffolding"));
+            fail("expected the multiple-bottoms reject");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("bottommost"));
         }
+    }
+
+    @Test
+    public void tridentWithOverhang() {
+        AsciiWorld world = AsciiWorld.parse(
+                "BC FEDEF CB",
+                "A    A    A",
+                "XXXXXXXXXXX@",
+                "############");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXXXXXXXAAABCDEFEFBC");
+    }
+
+    @Test
+    public void combManyProngs() {
+        AsciiWorld world = AsciiWorld.parse(
+                "B C D E F E D C B",
+                "A A A A A A A A A",
+                "XXXXXXXXXXXXXXXXX@",
+                "##################");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAABCDEFEDCB");
     }
 }

@@ -484,6 +484,26 @@ public class Navmesh {
     }
 
     /**
+     * Place a transient scaffold block - not schematic work, just a pillar cell under the planner's feet. Same
+     * discipline as {@link #commit}: the cut fires the deadness probes (same &le;5-ping bound) and the severed seeds
+     * are returned for the caller to feed into {@link #repairReunionPromises}. Scaffolds are always jump-placed, so
+     * the stance probe fires from the scaffold cell itself - commit's jump-place branch, where the stance IS the
+     * blade just removed and the probe harmlessly finds nothing; the cut probes carry any real wakes.
+     */
+    public LongSet placeScaffold(BetterBlockPos at) {
+        requireAir(at);
+        LongSet seeds = new LongOpenHashSet();
+        setBlock(at, true, severedNeighbors -> {
+            for (long neighbor : severedNeighbors) {
+                fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
+            }
+            fireDeadnessProbe(at);
+            seeds.addAll(severedNeighbors);
+        });
+        return seeds;
+    }
+
+    /**
      * Restore the <b>reunion invariant</b> - every component that is not the player's and holds work carries at least
      * one promised reunion cell - after a placement at {@code placed}. Runs on the final (post-reconnect) component
      * structure, since the stub can re-merge pieces the cut just made, and after the placement's slice-unlocks have
