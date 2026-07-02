@@ -47,7 +47,7 @@ public class Navmesh {
 
     private final ConnGraph connGraph;
 
-    private final Map<Long, List<Work>> worksByStance = new HashMap<>(); // works whose chosen stance is this key; drives the summary
+    private final Map<Long, List<Work>> worksByStance = new HashMap<>(); // works whose chosen stance is this key; drives the summary. one stance can host up to 5 works (in practice 4, by slice unlock order)
 
     private final Map<Long, List<Work>> pendingByStance = new HashMap<>(); // unlocked, not-yet-on-mesh works, listed under each of their potential stances
 
@@ -443,9 +443,18 @@ public class Navmesh {
      * Commit a placement. Both downgrade mechanisms fire while the surface is still fragmented - after the cut, before
      * block.up() reconnects:
      * <ul>
-     * <li>the &le;4 CUT probes, from the severed neighbours: wake a 3-splitter that lost a prong to the cut;
-     * <li>one STANCE probe, from the pre-placement stance: wake a parked 3-splitter whose last live work was this one.
+     * <li>the &le;4 CUT probes, from the severed neighbours: wake a 3-splitter that lost a prong to the cut. A
+     * placement affects exactly one standing cell (the blade, {@link #bladeCell}), so it cuts at most that blade's
+     * &le;4 movement edges - a hard physics cap. The severed endpoints can land in ANY resulting piece, the side the
+     * player keeps or a disjoint lower mesh the player was never on, so this one sweep covers subscribers everywhere
+     * and no separate lower sweep exists (Lean: cutProbe_wakes);
+     * <li>one STANCE probe, from the pre-placement stance: wake a parked 3-splitter whose prong just lost its LAST
+     * live work, namely this block - a downgrade the cut probes cannot see, because that prong dies from work running
+     * out, not from a severed edge (Lean: stanceProbe_wakes).
      * </ul>
+     * So a placement fires at most 5 pings (Lean: probeOrigins_ncard_le_five). False wakes - pinging a subscriber
+     * whose prong did not actually die - are fine, the loser just re-checks and re-parks on its next surface, and they
+     * are bounded by one per cut edge: linear over the build, never PLAN §11.46's O(p&sup2;).
      * The stance probe fires from {@code work.playerStance}, never from the freshly-wired {@code block.up()} (which could
      * reach blindly into a separate navmesh we just bridged onto). For a side-place, playerStance is a surviving perch,
      * so this is a real probe. For a jump-place, playerStance IS the block cell - the blade we just removed - so the

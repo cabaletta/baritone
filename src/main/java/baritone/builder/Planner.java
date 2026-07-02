@@ -75,6 +75,9 @@ public class Planner {
     // only the schedule; the navmesh owns the promise marks, and stale entries are filtered lazily at poll below.
     private final PriorityQueue<BetterBlockPos> promisedReunionCells = new PriorityQueue<>(Comparator.comparingInt((BetterBlockPos p) -> p.y).reversed());
     private final List<PlanStep> plan = new ArrayList<>();
+    // the player's superposition (Rule C-1) tracked by a representative: the most recent exact cell the player stood
+    // on - easier than holding a handle into a slippery navmesh forest that itself changes constantly. any cell of the
+    // component serves; the nearest-X queries just need a from-vertex.
     private BetterBlockPos playerSuperposition;
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
@@ -168,8 +171,12 @@ public class Planner {
     }
 
     /**
-     * Poll the reunion schedule down to the next live promise and emit the return: walk to the roof of the dead area
-     * (so the maneuver is a pure descent) and reunite at the promised cell. Returns false when nothing is owed.
+     * Poll the reunion schedule down to the next live promise and emit the return: walk to the roof of the dead area,
+     * so the ensuing maneuver is always a descent (a fall) onto the reunion cell, never an ascent (PLAN §8.5). The
+     * roof walk is the sole consumer of {@link Navmesh.SubtreeSummary#maxY}, and its filter is existence-distributive
+     * (a subtree hits the component max iff it contains a cell at that height), so nearestMatchingVertex can find it.
+     * It uses {@link Navmesh#nearestStance} rather than nearestWork because the area is dead - there is no Work to
+     * resolve down to, just a cell. Returns false when nothing is owed.
      */
     private boolean returnToNextPromise(Navmesh.SubtreeSummary area) {
         while (!promisedReunionCells.isEmpty()) {
