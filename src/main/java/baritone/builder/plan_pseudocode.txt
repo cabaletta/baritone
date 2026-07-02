@@ -1,3 +1,5 @@
+STATUS: the loop below is implemented as Planner.java (v0), validated by replay in PlannerTest. v0 substitutes a support-face frontier for the slice manager (a schematic block registers as work once any of its six neighbours is solid) - the slice section near the bottom remains the design for the real gating (G-1 layers, G-4 peel), which is the next layer to build.
+
 classes:
 
 Work is a pending task. It refers to a blockpos that is currently unlocked and eligible to be placed. Note that a single Work has up to 5 possible places it can be placed from (which is called its "stance"). Same block, up-north, up-south, up-east, up-west are the possibilities. The moment one of those 5 places is now in the navmesh, we collapse down to that one possibility. Work has probably a lot of fields but some examples would be blockPos xyz, penalty int, subscribedBlade xyz (null unless parked with a deadness subscription - the cell carrying its mark), playerStance xyz.
@@ -45,6 +47,7 @@ while (true) {
 		// pseudocode below still just returns to each surviving promise in turn.)
 		BlockPos returnTo = promisedReunionCells.poll(); // highest Y, per the reversed comparator above
 		if (!navmesh.isPromisedReunion(returnTo)) { continue; } // stale entry: its mark was deleted by a later commit's repair
+		if (navmesh.connected(returnTo, playerSuperposition)) { navmesh.unpromiseReunion(returnTo); continue; } // moot: a bridge already reunited us with that component, no maneuver owed
 		navmesh.unpromiseReunion(returnTo); // consuming the promise; if this component splits again, commit re-mints
 		// first walk to the roof of this now-dead area: the closest stance whose maxY equals this component's maxY. departing
 		// from the highest cell we can reach makes the ensuing return maneuver always a descent (a fall) onto returnTo, never an

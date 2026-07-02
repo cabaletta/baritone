@@ -204,7 +204,7 @@ public class Navmesh {
         }
     }
 
-    private boolean canStand(BetterBlockPos where) {
+    public boolean canStand(BetterBlockPos where) {
         return hasBlock(where.down()) && !hasBlock(where) && !hasBlock(where.up());
     }
 
