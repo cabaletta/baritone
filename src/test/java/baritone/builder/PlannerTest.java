@@ -798,5 +798,99 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('A', 31) + "BCCD-D-BCCD-D");
     }
+
+    @Test
+    public void twoGaps() {
+        // two blocks floating over gaps, each reachable only by a two-tall diagonal pillar. The pillar cells are plain
+        // scaffold works, so both bottom cells go down first (penalty 0, they don't strand), then each upper cell is a
+        // 2-splitter that strands the player onto the block it seats - exactly a prong tip - so it defers and commits
+        // with its block: bottoms, then B, return, then the last upper + B.
+        AsciiWorld world = AsciiWorld.parse(
+                "B   B ",
+                "      ",
+                " XXX @",
+                "######");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "XXX...B-.B");
+    }
+
+    @Test
+    public void manyGaps() {
+        // the comb of gaps: every prong is a floating block over a gap, reached by a scaffold pillar rather than a
+        // schematic bottom course. Because scaffold cells are ordinary works, the schedule is combManyProngs' twin -
+        // all the non-stranding scaffold cells go down first, then the stranding uppers and the prong tips spill out
+        // one at a time with a return between each.
+        AsciiWorld world = AsciiWorld.parse(
+                "B  C D E F E D C  B",
+                "                   ",
+                " XXXXXXXXXXXXXXXXX @",
+                "####################");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 17) + "..........B-C-D-E-F-E-D-C-.B");
+    }
+
+    @Test
+    public void verticalGaps() {
+        AsciiWorld world = AsciiWorld.parse(
+                " C ",
+                "B B",
+                "   ",
+                " X @",
+                "####");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "X..BBC"); // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable
+
+        world = AsciiWorld.parse(
+                " C ",
+                "   ",
+                "B B",
+                "   ",
+                " X @",
+                "####");
+        plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "X..BB.C"); // same here, guaranteeing BB.C
+
+        world = AsciiWorld.parse(
+                "  D",
+                "C  ",
+                " B ",
+                "@ X ",
+                "####");
+        plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "X.B.C.D");
+    }
+
+    @Test
+    public void scaffoldSliceGatingReachesAHighDiagonalBlock() {
+        // a rare fuzzer find (~1 in 100k). the lone top block is reachable only by a scaffold stacked directly above
+        // the block one diagonal step below it; that scaffold cell lies in the lower block's open-sky gate box, so as
+        // a slice it waits for that block rather than sealing its stance out. before scaffolds became gated slices
+        // this deadlocked - a redundant lower pillar (kept as a slice) gated the very cell the top block needed, and
+        // the greedy stranded it. we assert only that a valid, replayable plan exists: the order is not forced (the
+        // nearest-work tie-break rides the Euler-tour forest), so a pinned placement string would be brittle.
+        solveAndValidate(AsciiWorld.parse(
+                "...X..",
+                "X.X...",
+                ".....X",
+                ".XX...",
+                "@XXXX.",
+                "######"));
+    }
+
+    @Test
+    public void scaffoldSliceGatingReachesATwoBlockRoof() {
+        // a rare fuzzer find (~1 in 100k). the two-block roof at the top is reached by a scaffold pillar climbing a
+        // diagonal staircase; each pillar cell is a slice gated by the schematic beneath it, so the climb never seals
+        // a pending block's airspace, and the leftover arm is serviced by a return. the same class of bug as above,
+        // and the same validity-only assertion, for the same reason.
+        solveAndValidate(AsciiWorld.parse(
+                ".XX..",
+                "....X",
+                "..X..",
+                "X..X.",
+                "..X.X",
+                "XXXX@",
+                "#####"));
+    }
 }
 

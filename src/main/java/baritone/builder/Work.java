@@ -30,6 +30,12 @@ public class Work {
 
     public final BetterBlockPos blockPos;
 
+    // A transient movement-scaffold pillar cell rather than a schematic block: placed with PLACE_SCAFFOLD_AT, never
+    // counted in the schematic, and only ever jump-placed. Otherwise scheduled exactly like a real work - it rides the
+    // nearest-work greedy and the reunion machinery, so the pillar is reached when the player can reach it (or serviced
+    // on a return), never assumed placeable "right now" (Planner.scaffoldOnto).
+    public final boolean scaffold;
+
     public int penalty;
 
     public BetterBlockPos subscribedBlade; // null unless parked as a splitter with a deadness subscription; the cell carrying the mark, maintained by Navmesh.subscribeDeadness/unsubscribeDeadness
@@ -37,19 +43,27 @@ public class Work {
     public BetterBlockPos playerStance; // null until a potential stance becomes standable and this work imprints on it
 
     public Work(BetterBlockPos blockPos) {
+        this(blockPos, false);
+    }
+
+    public Work(BetterBlockPos blockPos, boolean scaffold) {
         this.blockPos = blockPos;
+        this.scaffold = scaffold;
     }
 
     /**
-     * The up-to-five player feet positions this block can be placed from. Either a jump-place, where the player stands
-     * on the cell itself, jumps, places at their feet, and lands on top (stance == blockPos - the only option for the
-     * first block of a slice, before any same-level neighbor exists); or one of four side-places from a cardinal perch
-     * one level up (stance == blockPos.up().offset(dir)), whose floor is a same-level neighbor. Either way the player
-     * ends standing on blockPos.up().
+     * The player feet positions this block can be placed from. A scaffold has exactly one: the jump-place at its own
+     * cell (stand on the cell below, jump, place at your feet, land on top). A schematic block has up to five: that
+     * jump-place (stance == blockPos - the only option for the first block of a slice, before any same-level neighbor
+     * exists), or one of four side-places from a cardinal perch one level up (stance == blockPos.up().offset(dir)),
+     * whose floor is a same-level neighbor. Either way the player ends standing on blockPos.up().
      */
     public List<BetterBlockPos> potentialStances() {
-        List<BetterBlockPos> stances = new ArrayList<>(5);
+        List<BetterBlockPos> stances = new ArrayList<>(scaffold ? 1 : 5);
         stances.add(blockPos); // jump-place
+        if (scaffold) {
+            return stances;
+        }
         BetterBlockPos above = blockPos.up();
         for (Face face : Face.HORIZONTALS) {
             stances.add(above.offset(face.toMC())); // side-place

@@ -484,26 +484,6 @@ public class Navmesh {
     }
 
     /**
-     * Place a transient scaffold block - not schematic work, just a pillar cell under the planner's feet. Same
-     * discipline as {@link #commit}: the cut fires the deadness probes (same &le;5-ping bound) and the severed seeds
-     * are returned for the caller to feed into {@link #repairReunionPromises}. Scaffolds are always jump-placed, so
-     * the stance probe fires from the scaffold cell itself - commit's jump-place branch, where the stance IS the
-     * blade just removed and the probe harmlessly finds nothing; the cut probes carry any real wakes.
-     */
-    public LongSet placeScaffold(BetterBlockPos at) {
-        requireAir(at);
-        LongSet seeds = new LongOpenHashSet();
-        setBlock(at, true, severedNeighbors -> {
-            for (long neighbor : severedNeighbors) {
-                fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
-            }
-            fireDeadnessProbe(at);
-            seeds.addAll(severedNeighbors);
-        });
-        return seeds;
-    }
-
-    /**
      * Restore the <b>reunion invariant</b> - every component that is not the player's and holds work carries at least
      * one promised reunion cell - after a placement at {@code placed}. Runs on the final (post-reconnect) component
      * structure, since the stub can re-merge pieces the cut just made, and after the placement's slice-unlocks have
@@ -581,13 +561,48 @@ public class Navmesh {
         }
     }
 
-    /** Register newly unlocked work: imprint immediately if any potential stance is already standable, else park it. */
+    /** Register newly unlocked work with no player context: force-imprint the first standable stance, else park. */
     public void registerNewlyUnlockedWork(Work work) {
+        registerNewlyUnlockedWork(work, null, true);
+    }
+
+    /**
+     * Register newly unlocked work, choosing where it is enlivened (Rule C-7). Preference: a stance connected to the
+     * player's component (build it inline), else a stance in a component already owed a reunion (ride that scheduled
+     * return - §7.3.e's point-4 escape), else - only when {@code forceImprint} - the first standable stance, else park
+     * for a later stance to open.
+     * <p>
+     * The park-vs-dead-imprint split is the fix for a real orphaning bug. A block can become placeable with its only
+     * standable stance atop a <b>foreign scaffold pillar</b> built for a different slice - a dead component owed no
+     * reunion. Welding it there (and re-imprinting is not yet implemented) strands it forever, because its own slice's
+     * live stance only opens once an in-slice neighbour is placed. So a proximity unlock <b>parks</b> such a work and
+     * lets adjacency deliver a live stance. A <b>peel</b> unlock is the opposite: the work is genuinely below the player
+     * and there is no live stance coming - it must dead-imprint now so a reunion can be minted at that stance, so the
+     * caller passes {@code forceImprint} there.
+     */
+    public void registerNewlyUnlockedWork(Work work, BetterBlockPos playerPos, boolean forceImprint) {
+        BetterBlockPos connectedStance = null, promisedStance = null, anyStance = null;
         for (BetterBlockPos stance : work.potentialStances()) {
-            if (canStand(stance)) {
-                imprint(work, stance);
-                return;
+            if (!canStand(stance)) {
+                continue;
             }
+            if (anyStance == null) {
+                anyStance = stance;
+            }
+            if (playerPos != null && connected(stance, playerPos)) {
+                if (connectedStance == null) {
+                    connectedStance = stance;
+                }
+            } else if (promisedStance == null && lookupRootNodeSummary(stance).hasReunionCell) {
+                promisedStance = stance;
+            }
+        }
+        BetterBlockPos chosen = connectedStance != null ? connectedStance
+                : promisedStance != null ? promisedStance
+                : forceImprint ? anyStance : null;
+        if (chosen != null) {
+            imprint(work, chosen);
+            return;
         }
         for (BetterBlockPos stance : work.potentialStances()) {
             pendingByStance.computeIfAbsent(stance.toLong(), k -> new ArrayList<>()).add(work);

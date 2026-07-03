@@ -77,6 +77,7 @@ public class SliceManager {
         int gatesRemaining;
         int blocksRemaining;
         boolean unlocked;
+        boolean scaffold; // a transient pillar cell inserted at plan time (addScaffold), not a schematic block
         Barrier barrier; // opened when this slice completes with dependents spanning >1 peel
         List<Barrier> charges = Collections.emptyList(); // open barriers this slice counts toward, recorded at unlock
     }
@@ -108,15 +109,19 @@ public class SliceManager {
      * One newly unlocked slice, tagged with which of §7.3.e's two unlock cases freed it: its last gating slice just
      * finished (proximity - the slice sits one or two levels above the surface the player is standing on; a slice
      * released early to break a proximity/peel cycle counts here too), or the peel advanced (the deep drain genuinely
-     * finished - the freed slice is back down at its baseline, below the player).
+     * finished - the freed slice is back down at its baseline, below the player). {@link #scaffold} marks the slice as
+     * a transient pillar cell ({@link #addScaffold}) rather than a schematic block, so the planner mints a scaffold
+     * {@link Work} for it instead of registering it against the support frontier.
      */
     public static final class Unlock {
         public final List<BetterBlockPos> blocks;
         public final boolean peelAdvanced;
+        public final boolean scaffold;
 
-        Unlock(List<BetterBlockPos> blocks, boolean peelAdvanced) {
+        Unlock(List<BetterBlockPos> blocks, boolean peelAdvanced, boolean scaffold) {
             this.blocks = blocks;
             this.peelAdvanced = peelAdvanced;
+            this.scaffold = scaffold;
         }
     }
 
@@ -160,17 +165,10 @@ public class SliceManager {
                 // movement, stances, and the G-7 flood are all cardinal, so corner-diagonal slices don't interact
                 // in either order - the box IS the planner's definition of "immediate proximity", the only distance
                 // it can bridge without real scaffolding, and a corner touch is out of proximity, i.e. plain floating.
-                for (int dy = 1; dy <= 2; dy++) {
-                    for (int dx = -1; dx <= 1; dx++) {
-                        for (int dz = -1; dz <= 1; dz++) {
-                            if (dx != 0 && dz != 0) {
-                                continue;
-                            }
-                            Slice beneath = sliceByBlock.get(new BetterBlockPos(block.x + dx, block.y - dy, block.z + dz).toLong());
-                            if (beneath != null) {
-                                gates.add(beneath);
-                            }
-                        }
+                for (BetterBlockPos beneathPos : gateBoxBelow(block)) {
+                    Slice beneath = sliceByBlock.get(beneathPos.toLong());
+                    if (beneath != null) {
+                        gates.add(beneath);
                     }
                 }
             }
@@ -329,6 +327,93 @@ public class SliceManager {
         return newlyUnlocked;
     }
 
+    /** The G-1 gate box positions beneath {@code block}: its plus-dilated footprint one and two levels down (corners excluded). */
+    private static List<BetterBlockPos> gateBoxBelow(BetterBlockPos block) {
+        List<BetterBlockPos> box = new ArrayList<>(10);
+        for (int dy = 1; dy <= 2; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx != 0 && dz != 0) {
+                        continue;
+                    }
+                    box.add(new BetterBlockPos(block.x + dx, block.y - dy, block.z + dz));
+                }
+            }
+        }
+        return box;
+    }
+
+    /**
+     * Insert a transient scaffold cell as its own one-block slice, gated - exactly like a schematic slice - by every
+     * incomplete slice (schematic or scaffold) in its G-1 gate box. This is what makes a pillar obey the open-sky
+     * protection: a scaffold cell in the plus box above a block still to be placed becomes that block's dependent and
+     * cannot be placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance
+     * airspace. Gating on the scaffold beneath is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up.
+     * <p>
+     * A scaffold is never orphaned, so this cannot deadlock: the planner only pillars up to a slice it then re-locks
+     * behind the pillar's top cell ({@link #dependSliceOnScaffold}), so every scaffold sits on some slice's critical
+     * path and is always eventually placed - it never lingers incomplete gating a cell a later slice needs.
+     * <p>
+     * The cell joins {@link #sliceByBlock}, so it drives {@link #blockPlaced} when placed. Returns the scaffold's own
+     * {@link Unlock} when nothing gates it (mint the work now), else nothing - it unlocks later, on the placement that
+     * finishes its last gate. Idempotent: a cell already inserted (a pillar cell two slices share) returns nothing.
+     */
+    public List<Unlock> addScaffold(BetterBlockPos cell) {
+        if (sliceByBlock.containsKey(cell.toLong())) {
+            return Collections.emptyList();
+        }
+        Slice slice = new Slice();
+        slice.scaffold = true;
+        slice.blocks.add(cell);
+        slice.level = cell.y;
+        slice.blocksRemaining = 1;
+        sliceByBlock.put(cell.toLong(), slice);
+        Set<Slice> gates = new LinkedHashSet<>();
+        for (BetterBlockPos beneathPos : gateBoxBelow(cell)) {
+            Slice beneath = sliceByBlock.get(beneathPos.toLong());
+            if (beneath != null && beneath.blocksRemaining > 0) {
+                gates.add(beneath);
+            }
+        }
+        for (Slice gate : gates) {
+            gate.dependents.add(slice);
+            // a scaffold is a local pillar, always in the exterior peel; a peel entry per gate level keeps
+            // blockPlaced's peel read (dependent.peelFromBaseline.get(gate.level)) total for this dependent.
+            slice.peelFromBaseline.put(gate.level, 0);
+        }
+        slice.gates.addAll(gates);
+        slice.gatesRemaining = gates.size();
+        List<Unlock> newlyUnlocked = new ArrayList<>();
+        tryUnlock(slice, newlyUnlocked, false);
+        return newlyUnlocked;
+    }
+
+    /**
+     * Re-lock a soft-unlocked slice behind the scaffold pillar chosen to reach it. When a slice's build dependencies
+     * are all done but it has no immediately reachable stance, the planner pillars up to it
+     * ({@link Planner#scaffoldOnto}) and calls this: the slice gains the top pillar cell as a new gate, so it is not
+     * truly placeable - not "hard unlocked" - until that scaffold is in. This is what stops the slice being reached by
+     * some other route and orphaning the pillar we committed to: the slice sits directly atop the scaffold, so the
+     * scaffold is a genuine dependency of it. The slice re-emits its {@link Unlock} through {@link #blockPlaced} when
+     * the scaffold completes.
+     */
+    public void dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
+        Slice slice = sliceByBlock.get(sliceBlock.toLong());
+        Slice scaffold = sliceByBlock.get(scaffoldCell.toLong());
+        if (slice == null || scaffold == null) {
+            throw new IllegalStateException("dependSliceOnScaffold on unknown slice " + sliceBlock + " or scaffold " + scaffoldCell);
+        }
+        slice.gates.add(scaffold);
+        slice.gatesRemaining++;
+        slice.unlocked = false;
+        scaffold.dependents.add(slice);
+        // the scaffold is within the slice's own G-1 gate box (one or two below, or beside at the same level for a
+        // diagonal pillar). the same-level case is the only one with no baseline entry in the slice's peel map, so
+        // seed it: scaffolds are exterior/local, peel 0 - 2D-safe (the peel/barrier interaction with scaffolds is a
+        // 3D concern, deferred), and it keeps blockPlaced's peel read total when the scaffold completes.
+        slice.peelFromBaseline.putIfAbsent(scaffold.level, 0);
+    }
+
     /** Advance every zero-count barrier one peel out, innermost (highest seq) first, until none is drained. */
     private void advanceDrainedBarriers(List<Unlock> newlyUnlocked) {
         while (true) {
@@ -436,6 +521,6 @@ public class SliceManager {
                 charge(slice, gate.barrier);
             }
         }
-        newlyUnlocked.add(new Unlock(Collections.unmodifiableList(slice.blocks), peelAdvanced));
+        newlyUnlocked.add(new Unlock(Collections.unmodifiableList(slice.blocks), peelAdvanced, slice.scaffold));
     }
 }
