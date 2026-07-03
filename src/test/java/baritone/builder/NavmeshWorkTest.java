@@ -191,63 +191,121 @@ public class NavmeshWorkTest {
     }
 
     /**
-     * The scissors-interlock courtyard (counterexample.txt): two lower-blade works A=(2,3,2) and B=(5,3,5), blades on the
-     * courtyard floor at (2,1,2)/(5,1,5), side stances up on the walls; each work's two ascend prongs carry the OTHER
-     * work's stances. Returns the number of blocks placed (= the connected surface's size).
+     * A hand-built "scissors courtyard" for {@link #multiStanceWorksCanBothBeThreeSplitters}: one fully connected surface
+     * holding two pending works, {@code A} and {@code B}. Its geometry is given as a top-down map (see
+     * {@link #buildScissors}) - {@code 'X'} a scaffolding block, {@code 'A'}/{@code 'B'} the two (air) work cells,
+     * {@code '.'} air. Each work is placeable from two side stances - the {@code -z} and {@code -x} neighbours of the
+     * cell above it - and BOTH get imprinted, so placing either work shears the surface into three live pieces.
      */
-    private static int buildScissorsCourtyard(Navmesh nav) {
-        int placedBlocks = 0;
-        placedBlocks += layer(nav, 3,
-                "..XXXXXX",
-                "..X....X",
-                "XX...X.X",
-                "X....X.X",
-                "X....X.X",
-                "X.XXX...",
-                "X.......",
-                "XXXXX...");
-        placedBlocks += layer(nav, 2,
-                "........",
-                "........",
-                "....X...",
-                "........",
-                "..X.....",
-                ".......X",
-                "........",
-                ".....X..");
-        placedBlocks += layer(nav, 1,
-                "........",
-                "........",
-                "...X....",
-                "..X.....",
-                "........",
-                "......X.",
-                ".....X..",
-                "........");
-        placedBlocks += layer(nav, 0,
-                "..XXXX..",
-                "..X..X..",
-                "XXX..X..",
-                "X....X..",
-                "X....X..",
-                "XXXXXX..",
-                "........",
-                "........");
-        return placedBlocks;
+    private static final class Scissors {
+        final BetterBlockPos aWork;
+        final BetterBlockPos bWork;
+        final int placedBlocks;
+
+        Scissors(BetterBlockPos aWork, BetterBlockPos bWork, int placedBlocks) {
+            this.aWork = aWork;
+            this.bWork = bWork;
+            this.placedBlocks = placedBlocks;
+        }
     }
 
+    /**
+     * Build a scissors layout into {@code nav} from a top-down map. Each string is one Z-row (Z increases downward); the
+     * whitespace-separated columns within it are the Y levels shown side by side, leftmost at {@code topY}, each next one
+     * a level lower. Inside a column, char index is X. {@code 'X'} = block, {@code 'A'}/{@code 'B'} = the two (air) works,
+     * anything else = air. So the same (x,z) footprint appears once per Y column, reading a whole vertical stack across.
+     */
+    private static Scissors buildScissors(Navmesh nav, int topY, String[] map) {
+        BetterBlockPos aWork = null;
+        BetterBlockPos bWork = null;
+        int placedBlocks = 0;
+        for (int z = 0; z < map.length; z++) {
+            String[] levels = map[z].trim().split("\\s+");
+            for (int j = 0; j < levels.length; j++) {
+                int y = topY - j;
+                String row = levels[j];
+                for (int x = 0; x < row.length(); x++) {
+                    switch (row.charAt(x)) {
+                        case 'X':
+                            nav.testOnlyManualPlace(x, y, z);
+                            placedBlocks++;
+                            break;
+                        case 'A':
+                            aWork = bp(x, y, z);
+                            break;
+                        case 'B':
+                            bWork = bp(x, y, z);
+                            break;
+                        default:
+                    }
+                }
+            }
+        }
+        return new Scissors(aWork, bWork, placedBlocks);
+    }
+
+    // The BIG variant (56 blocks): the original scissors-interlock courtyard. Two lower-blade works A=(2,3,2) and
+    // B=(5,3,5), blades on the courtyard floor at (2,1,2)/(5,1,5), side stances up on the walls, each work's two ascend
+    // prongs carrying the OTHER work's stances. Clear lines, no golf: apart from the deliberate Rule C-7 violation this
+    // test exists to exhibit (one work credited to TWO live stances at once), it is a legitimately reachable build state
+    // - it also obeys every other place-order rule, notably the open-sky lemma / layer invariant (open air above every
+    // placement, a legal stance for every block), so a real planner could stand here with A and B the last pending works.
+    private static final int BIG_TOP_Y = 3;
+    // top-down: each line is a Z-row (Z down, X right); the columns are Y levels y=3, y=2, y=1, y=0 (left to right).
+    private static final String[] BIG_COURTYARD = {
+            //  y=3        y=2        y=1        y=0
+            "..XXXXXX  ........  ........  ..XXXX..",
+            "..X....X  ........  ........  ..X..X..",
+            "XXA..X.X  ....X...  ...X....  XXX..X..",
+            "X....X.X  ........  ..X.....  X....X..",
+            "X....X.X  ..X.....  ........  X....X..",
+            "X.XXXB..  .......X  ......X.  XXXXXX..",
+            "X.......  ........  .....X..  ........",
+            "XXXXX...  .....X..  ........  ........",
+    };
+
+    // The SMALL variant (21 blocks): the same interlock golfed down hard, A=(1,5,1) and B=(2,3,2) at different heights.
+    // Purely a minimal block count that still exercises the 3-splitter geometry. Unlike the big one it does NOT respect
+    // the place-order rules (e.g. the open-sky lemma) - it is not a state the planner could ever reach by legal
+    // bottom-up placement, only a connectivity fixture chosen to be as small as possible.
+    private static final int SMALL_TOP_Y = 5;
+    // top-down: each line is a Z-row (Z down, X right); the columns are Y levels y=5..y=0 (left to right).
+    private static final String[] SMALL_COURTYARD = {
+            //  y=5    y=4    y=3    y=2    y=1    y=0
+            ".XXX.  ....X  .....  .....  .X...  ..X..",
+            "XA...  .....  ..X.X  .X...  .....  ..X..",
+            "X....  .....  .XB..  ....X  ...X.  ..X..",
+            "X....  .....  .....  .....  ..X..  .....",
+            ".....  X....  .X...  ..X..  .....  .....",
+    };
+
+    private static int buildScissorsCourtyard(Navmesh nav) {
+        return buildScissors(nav, BIG_TOP_Y, BIG_COURTYARD).placedBlocks;
+    }
+
+    /**
+     * Two multi-stance works are simultaneously 3-splitters - the executable counterexample the §9 avoidability proof
+     * cites for why Rule C-7 (one live stance per work) is load-bearing (see {@code 3splitters-proof/README.md}). Each
+     * work is imprinted at BOTH its side stances; placing either then leaves three pairwise-disconnected live pieces (the
+     * player's landing plus the other work's two stances), i.e. {@code imagineSurfaceCountIfPlacedAt == 3} for each work.
+     * Parametrized over a big legible courtyard and a small golfed one; both take the works' {@code -z}/{@code -x} stances.
+     */
     @Test
     public void multiStanceWorksCanBothBeThreeSplitters() {
-        Navmesh nav = new Navmesh(8, 8, 8);
-        int placedBlocks = buildScissorsCourtyard(nav);
+        assertBothWorksAreThreeSplitters(BIG_TOP_Y, BIG_COURTYARD);
+        assertBothWorksAreThreeSplitters(SMALL_TOP_Y, SMALL_COURTYARD);
+    }
 
-        BetterBlockPos aWork = bp(2, 3, 2);
-        BetterBlockPos bWork = bp(5, 3, 5);
-        BetterBlockPos aStance1 = bp(2, 4, 1);
-        BetterBlockPos aStance2 = bp(1, 4, 2);
-        BetterBlockPos bStance1 = bp(5, 4, 4);
-        BetterBlockPos bStance2 = bp(4, 4, 5);
-        assertEquals(placedBlocks, nav.requireSurfaceSize(aStance1.x, aStance1.y, aStance1.z));
+    private static void assertBothWorksAreThreeSplitters(int topY, String[] map) {
+        Navmesh nav = new Navmesh(8, 8, 8);
+        Scissors c = buildScissors(nav, topY, map);
+        BetterBlockPos aWork = c.aWork;
+        BetterBlockPos bWork = c.bWork;
+        BetterBlockPos aStance1 = bp(aWork.x, aWork.y + 1, aWork.z - 1); // -z side-place
+        BetterBlockPos aStance2 = bp(aWork.x - 1, aWork.y + 1, aWork.z); // -x side-place
+        BetterBlockPos bStance1 = bp(bWork.x, bWork.y + 1, bWork.z - 1);
+        BetterBlockPos bStance2 = bp(bWork.x - 1, bWork.y + 1, bWork.z);
+        assertEquals(c.placedBlocks, nav.requireSurfaceSize(aStance1.x, aStance1.y, aStance1.z));
 
         Work aAtStance1 = new Work(aWork);
         Work aAtStance2 = new Work(aWork);
