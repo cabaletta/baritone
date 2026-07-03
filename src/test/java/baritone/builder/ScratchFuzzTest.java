@@ -282,48 +282,56 @@ public class ScratchFuzzTest {
     public void fuzz3D() throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "fuzz3d-out.txt"));
         int SEEDS = 60000;
-        TreeMap<String, Integer> categories = new TreeMap<>();
-        int printed = 0;
-        for (int seed = 0; seed < SEEDS; seed++) {
+        // each seed is fully independent (its own world/navmesh/planner, no shared mutable state), so fan out across
+        // all cores. counts go in a concurrent map; the handful of printed examples are guarded by a lock on out.
+        java.util.Map<String, Integer> categories = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
             Random rng = new Random(seed * 2654435761L + 12345);
             AsciiWorld world;
             try {
                 world = generate3DCourtyard(rng);
             } catch (RuntimeException e) {
-                continue;
+                return;
             }
-            if (world.schematic.isEmpty() || world.start == null) continue;
+            if (world.schematic.isEmpty() || world.start == null) return;
             List<Planner.PlanStep> plan;
             try {
                 plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
             } catch (Throwable t) {
                 String cat = categorize(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
                 categories.merge(cat, 1, Integer::sum);
-                if (isBugSignal(cat) && printed < 12) {
-                    printed++;
-                    out.println("=== SOLVE THREW (seed " + seed + ", " + cat + ") ===");
-                    out.println(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
-                    dump3D(out, world);
+                if (isBugSignal(cat)) {
+                    synchronized (out) {
+                        if (printed.get() < 12) {
+                            printed.incrementAndGet();
+                            out.println("=== SOLVE THREW (seed " + seed + ", " + cat + ") ===");
+                            out.println(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
+                            dump3D(out, world);
+                        }
+                    }
                 }
-                continue;
+                return;
             }
             try {
                 replay(world, plan);
                 categories.merge("OK", 1, Integer::sum);
             } catch (Throwable t) {
                 categories.merge("VALIDATOR-FAIL", 1, Integer::sum);
-                if (printed < 12) {
-                    printed++;
-                    out.println("=== VALIDATOR FAIL (seed " + seed + ") ===");
-                    out.println(t.getClass().getSimpleName() + ": " + t.getMessage());
-                    dump3D(out, world);
+                synchronized (out) {
+                    if (printed.get() < 12) {
+                        printed.incrementAndGet();
+                        out.println("=== VALIDATOR FAIL (seed " + seed + ") ===");
+                        out.println(t.getClass().getSimpleName() + ": " + t.getMessage());
+                        dump3D(out, world);
+                    }
                 }
             }
-        }
+        });
         out.println("\n==== FUZZ3D CATEGORY COUNTS ====");
-        for (java.util.Map.Entry<String, Integer> e : categories.entrySet())
+        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet())
             out.println(String.format("%7d  %s", e.getValue(), e.getKey()));
-        out.println("printed: " + printed);
+        out.println("printed: " + printed.get());
         out.close();
     }
 
@@ -417,9 +425,12 @@ public class ScratchFuzzTest {
     public void fuzz2D() throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "fuzz2d-out.txt"));
         int SEEDS = 200000;
-        TreeMap<String, Integer> categories = new TreeMap<>();
-        int printed = 0, ddPrinted = 0, tdPrinted = 0;
-        for (int seed = 0; seed < SEEDS; seed++) {
+        // each seed is fully independent, so fan out across all cores; counts are concurrent, printed examples locked.
+        java.util.Map<String, Integer> categories = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger ddPrinted = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger tdPrinted = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
             Random rng = new Random(seed);
             int w = 3 + rng.nextInt(6);
             int target = 2 + rng.nextInt(14);
@@ -427,36 +438,50 @@ public class ScratchFuzzTest {
             try {
                 world = growCrossSection(rng, w, target);
             } catch (RuntimeException e) {
-                continue;
+                return;
             }
-            if (world == null || world.schematic.isEmpty() || world.start == null) continue;
+            if (world == null || world.schematic.isEmpty() || world.start == null) return;
             List<Planner.PlanStep> plan;
             try {
                 plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
             } catch (Throwable t) {
                 String cat = categorize(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
                 categories.merge(cat, 1, Integer::sum);
-                if (cat.startsWith("BUG?: deadlock") && ddPrinted < 4) {
-                    ddPrinted++;
-                    out.println("=== DEADLOCK seed " + seed + ": " + firstLine(t.getMessage()));
-                    dump2D(out, world);
-                } else if (cat.startsWith("THROW: needs-scaffold") && tdPrinted < 4) {
-                    tdPrinted++;
-                    out.println("=== NEEDS-SCAFFOLD seed " + seed + ": " + firstLine(t.getMessage()));
-                    dump2D(out, world);
+                if (cat.startsWith("BUG?: deadlock")) {
+                    synchronized (out) {
+                        if (ddPrinted.get() < 4) {
+                            ddPrinted.incrementAndGet();
+                            out.println("=== DEADLOCK seed " + seed + ": " + firstLine(t.getMessage()));
+                            dump2D(out, world);
+                        }
+                    }
+                } else if (cat.startsWith("THROW: needs-scaffold")) {
+                    synchronized (out) {
+                        if (tdPrinted.get() < 4) {
+                            tdPrinted.incrementAndGet();
+                            out.println("=== NEEDS-SCAFFOLD seed " + seed + ": " + firstLine(t.getMessage()));
+                            dump2D(out, world);
+                        }
+                    }
                 }
-                continue;
+                return;
             }
             try {
                 replay(world, plan);
                 categories.merge("OK", 1, Integer::sum);
             } catch (Throwable t) {
                 categories.merge("VALIDATOR-FAIL", 1, Integer::sum);
-                if (printed < 6) { printed++; out.println("=== VALIDATOR FAIL seed " + seed + ": " + t.getMessage()); dump2D(out, world); }
+                synchronized (out) {
+                    if (printed.get() < 6) {
+                        printed.incrementAndGet();
+                        out.println("=== VALIDATOR FAIL seed " + seed + ": " + t.getMessage());
+                        dump2D(out, world);
+                    }
+                }
             }
-        }
+        });
         out.println("==== FUZZ2D CATEGORY COUNTS ====");
-        for (java.util.Map.Entry<String, Integer> e : categories.entrySet())
+        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet())
             out.println(String.format("%7d  %s", e.getValue(), e.getKey()));
         out.close();
     }

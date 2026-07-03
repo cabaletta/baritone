@@ -450,11 +450,14 @@ public class PlannerTest {
     }
 
     @Test
-    public void courtyardWithADiagonalFountainPillarsUpAndHoldsTheParapet() {
-        // the proximity/peel cycle end to end: fountain B rests only diagonally on ring A, which the peel holds, so
-        // A is exempted and built first; B has no support face, so the planner walks into the courtyard, pillars one
-        // scaffold up from the floor, and jump-places B atop it; only B's completion - the true end of the drain -
-        // releases the parapet C
+    public void courtyardWithADiagonalFountainPillarsUpAndRidesInAfterTheRing() {
+        // the proximity/peel cycle end to end: fountain B rests only diagonally on ring A, which the peel holds. rather
+        // than exempting the ring to build B mid-drain, we delete just the "B before A" peel edge - so the ring releases
+        // on the normal peel advance and B, still gated on it, rides in after it. B has no support face, so the planner
+        // walks into the courtyard, pillars one scaffold up from the floor, and jump-places B atop it. The parapet C no
+        // longer waits on the fountain: both rest on the ring and unlock together, so B and C interleave freely after
+        // the ring, with the scaffold '.' landing wherever the Euler-tour nearest reaches B's pillar - an unpinnable
+        // point, so we assert validity and the pillar cell, not a placement string.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#######",
@@ -489,7 +492,6 @@ public class PlannerTest {
                         ".CCCCC.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 25) + letters('A', 16) + ".B" + letters('C', 13));
         assertEquals(world.pos('B').down(), scaffoldPositions(plan).get(0)); // pillared up from the courtyard floor
     }
 
@@ -891,6 +893,52 @@ public class PlannerTest {
                 "..X.X",
                 "XXXX@",
                 "#####"));
+    }
+
+    @Test
+    public void enclosedPillarThenRingThenTheStragglerRestingOnIt() {
+        // suggestion.txt end to end - the proximity/peel cycle in its purest form, with a genuine drain to hold the
+        // ring. A is fully enclosed by ring C, so the peel drains it first; B rests diagonally on A, so it pillars up
+        // and rides the interior drain right after A. Only once that interior (A then B) is built does the ring C
+        // release. D rests diagonally on the ring: the peel would rank it deep (it is interior, enclosed by C), which
+        // would demand "D before C" - but D is gated on C by proximity, so we delete exactly that one peel edge. D is
+        // NOT ungated; it stays gated on C and rides in last, pillared off the finished ring. Every other order holds:
+        // A before B before the ring before D, the ring never built early to reach D.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "########",
+                        "########",
+                        "########",
+                        "########",
+                        "########",
+                        "########",
+                        "########"},
+                new String[]{
+                        "@.......",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        "........"},
+                new String[]{
+                        "........",
+                        ".CCCCCC.",
+                        ".C....C.",
+                        ".C..A.C.",
+                        ".C....C.",
+                        ".CCCCCC.",
+                        "........"},
+                new String[]{
+                        "........",
+                        "........",
+                        "........",
+                        "...B.D..",
+                        "........",
+                        "........",
+                        "........"});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
     }
 }
 

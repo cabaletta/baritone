@@ -184,12 +184,13 @@ public class SliceManagerTest {
     }
 
     @Test
-    public void diagonalRestOnTheHeldRingIsExemptedFromThePeelOrder() {
-        // the proximity/peel cycle: fountain B is the deep peel over the floor, but it RESTS (diagonally, at the
-        // corner) on ring A, which the peel order holds. proximity is physics and wins: A releases early - tagged as
-        // a plain proximity unlock, never a peel advance - then B builds on it, and only B's completion, the true end
-        // of the drain, releases the parapet C as a peel unlock. C waits through both: the early release is exactly
-        // one proximity-radius wide, never the whole held peel.
+    public void diagonalRestOnTheHeldRingRidesInAfterIt() {
+        // the proximity/peel cycle, resolved by deleting exactly one peel edge (never by exempting the gate): fountain
+        // B is the deep peel over the floor, but it RESTS (diagonally, at the corner) on ring A, which the peel order
+        // holds. proximity is physics and wins, so the "B before A" peel edge is deleted: B is uncharged from the drain
+        // so the ring releases on the normal peel advance, but B stays gated on the ring and rides in AFTER it, once the
+        // surface it rests on exists. Nothing else changes - when the ring completes, the fountain B and the parapet C
+        // unlock together (both rest on the ring), and the parapet no longer waits on the fountain (a free don't-care).
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "XXXXX",
@@ -215,30 +216,39 @@ public class SliceManagerTest {
             afterFloor.addAll(slices.blockPlaced(block));
         }
         assertEquals(1, afterFloor.size());
-        assertFalse(afterFloor.get(0).peelAdvanced); // the ring, released early to break the cycle: proximity, not peel
+        assertTrue(afterFloor.get(0).peelAdvanced); // the ring: the fountain's "B before A" edge deleted, so the drain advances to it
         assertEquals(16, afterFloor.get(0).blocks.size());
         for (BetterBlockPos ring : afterFloor.get(0).blocks) {
             assertEquals('A', world.letterAt(ring));
         }
-        assertFalse(slices.isUnlocked(world.pos('B')));
+        assertFalse(slices.isUnlocked(world.pos('B'))); // the fountain waits for the ring it rests on
+        for (BetterBlockPos held : world.schematic) {
+            if (world.letterAt(held) == 'C') {
+                assertFalse(slices.isUnlocked(held)); // the parapet rests on the ring too: it waits for it as well
+            }
+        }
 
         List<SliceManager.Unlock> afterRing = new ArrayList<>();
         for (BetterBlockPos block : afterFloor.get(0).blocks) {
             afterRing.addAll(slices.blockPlaced(block));
         }
-        assertEquals(1, afterRing.size());
-        assertFalse(afterRing.get(0).peelAdvanced); // the fountain: its last gating slice (the ring) just finished
-        assertEquals(world.pos('B'), afterRing.get(0).blocks.get(0));
-        for (BetterBlockPos held : world.schematic) {
-            if (world.letterAt(held) == 'C') {
-                assertFalse(slices.isUnlocked(held)); // nothing rests on the parapet: it waits for the full drain
+        // the ring done, the fountain and the parapet both unlock - both rest on it, both plain proximity unlocks
+        assertEquals(2, afterRing.size());
+        int bCount = 0, cCount = 0;
+        for (SliceManager.Unlock freed : afterRing) {
+            assertFalse(freed.peelAdvanced);
+            char letter = world.letterAt(freed.blocks.get(0));
+            if (letter == 'B') {
+                bCount++;
+                assertEquals(1, freed.blocks.size());
+            }
+            if (letter == 'C') {
+                cCount++;
+                assertEquals(13, freed.blocks.size());
             }
         }
-
-        List<SliceManager.Unlock> afterFountain = slices.blockPlaced(world.pos('B'));
-        assertEquals(1, afterFountain.size());
-        assertTrue(afterFountain.get(0).peelAdvanced); // the drain genuinely finished: the parapet is a peel unlock
-        assertEquals(13, afterFountain.get(0).blocks.size());
+        assertEquals(1, bCount);
+        assertEquals(1, cCount);
     }
 
     @Test
@@ -246,10 +256,12 @@ public class SliceManagerTest {
         // the fractured courtyard: the fountain D is the deep peel over the pad, gated on BOTH floor fragments (A
         // left, B right, split by an air seam; D hovers over the seam, one fragment under each arm of its plus - a
         // fountain face-supported ON a fragment could never plus-gate on the disjoint sibling, since the plus cells
-        // are exactly the support cell's own neighbours). both fragments are peel-held gates of the charged fountain,
-        // so both are exempted at once. after the FIRST fragment completes, nothing unlocks: the fountain's remaining
-        // gate is a sibling slice held by nothing of this barrier, so the drain simply waits for it - the barrier may
-        // not advance past an unbuilt fountain. only the fountain's own completion releases the ring, as a peel unlock.
+        // are exactly the support cell's own neighbours). D is a proximity/peel cycle against both peel-held fragments,
+        // so the "D before fragment" peel edge is deleted: D is uncharged from the drain (rather than the fragments
+        // being exempted). With the deep drain gone the pad's barrier advances at once and both fragments release on the
+        // normal peel advance. D stays gated on BOTH and rides in after them: after the FIRST fragment completes,
+        // nothing unlocks - D's other gate is still unbuilt - and only when the second lands does D unlock. Its own
+        // completion releases the ring.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "XXXXXXX",
@@ -280,9 +292,9 @@ public class SliceManagerTest {
         for (BetterBlockPos block : slices.initiallyUnlockedBlocks()) {
             afterPad.addAll(slices.blockPlaced(block));
         }
-        assertEquals(2, afterPad.size()); // both fragments, exempted for the charged fountain resting on them
+        assertEquals(2, afterPad.size()); // both fragments release: the fountain's peel edge to them deleted, drain advances
         for (SliceManager.Unlock fragment : afterPad) {
-            assertFalse(fragment.peelAdvanced);
+            assertTrue(fragment.peelAdvanced);
             char letter = world.letterAt(fragment.blocks.get(0));
             assertTrue(letter == 'A' || letter == 'B');
         }

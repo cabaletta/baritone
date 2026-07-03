@@ -51,8 +51,10 @@ import java.util.TreeSet;
  * counts against the courtyard baseline's barrier; every completion decrements, and a barrier at zero has genuinely
  * built everything inside, so it releases its next peel. A charged slice still gated elsewhere holds the advance
  * until the other route completes it - the drain waits, and the planner meanwhile services its return schedule. The
- * one exception is a proximity/peel cycle, where the blocking gate is itself held behind this same barrier: there
- * proximity wins and the gate is released early ({@link #exemptBlockingGates}). A dependent gated elsewhere in the
+ * one exception is a proximity/peel cycle, where a charged slice's blocking gate is itself held behind this same
+ * barrier: proximity wins over peel, and we delete exactly that one peel edge - the slice is uncharged from this
+ * barrier ({@link #dropPeelEdgeAcrossCycle}) so the gate releases on the normal drain, but the slice stays gated on
+ * it and rides in one peel later, and every other peel order it is under is untouched. A dependent gated elsewhere in the
  * outermost peel (§7.3.d's arm, waiting on the wall) never holds anything: the final release dissolves the barrier
  * and the arm simply unlocks when the wall completes. When one completion zeroes several nested barriers at once, the
  * innermost (most recently opened) advances first - its released slices re-charge the outer barriers, which correctly
@@ -87,9 +89,6 @@ public class SliceManager {
         final Slice owner;
         final int seq; // creation order: barriers opened later are never outside earlier ones, so advance highest-first
         final Deque<Integer> unreleasedPeels; // distinct dependent peels, deepest first; head of ladder = next release
-        // slices released EARLY, out of peel order, to break a proximity/peel cycle: a charged slice of the drain
-        // rests on them, and proximity wins (see exemptBlockingGates)
-        final Set<Slice> exempted = new LinkedHashSet<>();
         int releasedFloor; // peels >= this are released
         int outstanding; // charged-but-incomplete slices this barrier waits on
 
@@ -101,7 +100,7 @@ public class SliceManager {
         }
 
         boolean admits(Slice dependent) {
-            return exempted.contains(dependent) || dependent.peelFromBaseline.get(owner.level) >= releasedFloor;
+            return dependent.peelFromBaseline.get(owner.level) >= releasedFloor;
         }
     }
 
@@ -441,7 +440,8 @@ public class SliceManager {
     /**
      * Release the peel at the barrier's current floor: charge every one of its slices immediately - unlockable right
      * now or not, so the barrier cannot advance past work that has not actually been built - then unlock whatever the
-     * gates and the other barriers allow, and finally break any proximity/peel cycles among the still-locked charges.
+     * gates and the other barriers allow, and finally drop the single peel edge behind any proximity/peel cycle among
+     * the still-locked charges.
      */
     private void releasePeel(Barrier barrier, boolean peelAdvanced, List<Unlock> newlyUnlocked) {
         for (Slice dependent : barrier.owner.dependents) {
@@ -454,7 +454,7 @@ public class SliceManager {
         }
         for (Slice dependent : barrier.owner.dependents) {
             if (dependent.peelFromBaseline.get(barrier.owner.level) == barrier.releasedFloor && !dependent.unlocked) {
-                exemptBlockingGates(barrier, dependent, newlyUnlocked);
+                dropPeelEdgeAcrossCycle(barrier, dependent);
             }
         }
     }
@@ -462,27 +462,29 @@ public class SliceManager {
     /**
      * A charged slice of the drain that cannot unlock is waiting on an incomplete gate. If that gate is held behind
      * THIS barrier's unreleased peels, the two orders conflict: the gate must precede the slice (proximity - physics,
-     * inviolable), the slice must precede the gate (peel). Proximity wins, and the gate is released early: the
-     * charged slice touching it within the G-1 box bounds the recovery - after the gate exists, the slice stays
-     * buildable from the gate's immediate vicinity, with local scaffolding between two adjacent cells at worst. The
-     * exempted gate joins the drain (charged, tagged as a plain proximity unlock - it sits above the player, never
-     * owed a reunion), while the rest of its peel keeps waiting for the full drain. A gate that is incomplete but NOT
-     * held here is simply waited for: another route builds it, the return schedule keeps the planner busy meanwhile.
+     * inviolable), while the peel would place the slice first (it drains deeper). We delete exactly that one peel edge
+     * and nothing more: the slice is uncharged from this barrier, so the barrier no longer waits on it and advances to
+     * release the gate on the normal drain. The slice is NOT ungated - it stays gated on that gate by physics, so it is
+     * still built strictly after it, one peel late, from the gate's immediate vicinity. Every OTHER peel order the
+     * slice is under is untouched: it keeps its other charges, and when it finally unlocks (on the gate's completion)
+     * {@link #tryUnlock} re-charges it to whatever barriers the gate is under, so an outer wall enclosing both this
+     * slice and its gate is still built strictly after both. This is why the gate itself is never released early:
+     * releasing the gate ahead of its own peel would be a blanket exemption of a wall or ring fused across a whole
+     * peel, sealing off the interior siblings the peel order exists to protect. A gate that is incomplete but NOT held
+     * here is simply waited for - another route builds it, the return schedule keeps the planner busy meanwhile - and
+     * the slice stays charged: inner barriers drain first, so there is no cross-barrier deadlock to break.
      */
-    private void exemptBlockingGates(Barrier barrier, Slice stuck, List<Unlock> newlyUnlocked) {
+    private void dropPeelEdgeAcrossCycle(Barrier barrier, Slice stuck) {
         for (Slice gate : stuck.gates) {
             if (gate.blocksRemaining == 0 || gate.unlocked) {
                 continue; // complete or already in progress: not what stalls the drain
             }
             Integer peel = gate.peelFromBaseline.get(barrier.owner.level);
             if (peel == null || peel >= barrier.releasedFloor || !barrier.owner.dependents.contains(gate)) {
-                continue; // already in the drain, or held elsewhere entirely: wait for it
+                continue; // already in the drain, or held elsewhere entirely: wait for it, staying charged
             }
-            if (barrier.exempted.add(gate)) {
-                charge(gate, barrier);
-                tryUnlock(gate, newlyUnlocked, false);
-                exemptBlockingGates(barrier, gate, newlyUnlocked); // the gate may itself rest on a held slice
-            }
+            uncharge(stuck, barrier); // proximity/peel cycle: delete the "stuck before gate" edge, keeping all others
+            return;
         }
     }
 
@@ -496,6 +498,13 @@ public class SliceManager {
         }
         slice.charges.add(barrier);
         barrier.outstanding++;
+    }
+
+    /** Undo a {@link #charge}: the slice drops out of the barrier's drain count (its one peel edge across a cycle deleted). */
+    private static void uncharge(Slice slice, Barrier barrier) {
+        if (slice.charges.remove(barrier)) {
+            barrier.outstanding--;
+        }
     }
 
     private void tryUnlock(Slice slice, List<Unlock> newlyUnlocked, boolean peelAdvanced) {
