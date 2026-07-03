@@ -33,6 +33,11 @@ import java.util.TreeMap;
  * THROWAWAY fuzzer: generate in-scope worlds (2D cross-sections and 3D courtyards), solve+replay, and surface only the
  * interesting failures - an illegal replay (soundness bug), a deadlock, or a guarantee-violation throw. Benign
  * out-of-scope refusals (needs-scaffold TODO) are counted, not printed.
+ * <p>
+ * Each seed is fully independent, so the drivers fan out over all cores with a parallel stream. JaCoCo is off by
+ * default (opt-in via {@code -Pcoverage}, see build.gradle): its coverage probes are per-class arrays shared across
+ * threads, and under this many cores the contention on them makes the parallel run several times SLOWER than
+ * sequential - so do NOT pass {@code -Pcoverage} when running these.
  */
 public class ScratchFuzzTest {
 

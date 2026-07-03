@@ -112,6 +112,12 @@ jacocoTestReport {
     }
 }
 
+test {
+    jacoco {
+        enabled = project.hasProperty('coverage')
+    }
+}
+
 mixin {
     defaultObfuscationEnv searge
     add sourceSets.launch, 'mixins.baritone.refmap.json'
