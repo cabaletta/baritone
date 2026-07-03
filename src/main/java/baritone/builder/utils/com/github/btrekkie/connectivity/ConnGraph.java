@@ -989,18 +989,20 @@ public class ConnGraph {
      * Sets the augmentation associated with the specified vertex. This method takes O(log N) time with high
      * probability.
      * <p>
-     * Note that passing a null value for the second argument is not the same as removing the augmentation. For that,
-     * you need to call removeVertexAugmentation.
+     * The augmentation value must be non-null. To remove a vertex's augmentation, call removeVertexAugmentation.
      *
      * @return The augmentation that was previously associated with the vertex. Returns null if it did not have any
      * associated augmentation.
      */
     public Object setVertexAugmentation(long connVertex, Object vertexAugmentation) {
         assertIsAugmented();
+        if (vertexAugmentation == null) {
+            throw new IllegalArgumentException(
+                    "Augmentation values must be non-null; call removeVertexAugmentation to remove one");
+        }
         EulerTourVertex vertex = ensureInfo(connVertex).vertex;
         Object oldAugmentation = vertex.augmentation;
-        if (!vertex.hasAugmentation ||
-                (vertexAugmentation != null ? !vertexAugmentation.equals(oldAugmentation) : oldAugmentation != null)) {
+        if (!vertex.hasAugmentation || !vertexAugmentation.equals(oldAugmentation)) {
             vertex.augmentation = vertexAugmentation;
             vertex.hasAugmentation = true;
             reaugmentAllVisits(vertex);

@@ -50,7 +50,7 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
      * combining, over all nodes "node" in this subtree with node.vertex.hasAugmentation, that node's contribution:
      * node.vertex.augmentation at the canonical visit (node.vertex.arbitraryVisit == node), or
      * augmentationFunc.ancillaryVisitAugmentation(node.vertex.augmentation) at any other visit (a null ancillary
-     * contribution is skipped). This is null if hasAugmentation is false. Note that with the default ancillary
+     * contribution is skipped). This is null iff hasAugmentation is false. Note that with the default ancillary
      * contribution (null), only canonical visits contribute, so this reduces to the original "one value per vertex".
      */
     public Object augmentation;
@@ -64,6 +64,14 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
     public EulerTourNode(EulerTourVertex vertex, Augmentation augmentationFunc) {
         this.vertex = vertex;
         this.augmentationFunc = augmentationFunc;
+    }
+
+    private Object combine(Object value1, Object value2) {
+        Object result = augmentationFunc.combine(value1, value2);
+        if (result == null) {
+            throw new IllegalStateException("Augmentation.combine must not return null");
+        }
+        return result;
     }
 
     /**
@@ -111,7 +119,7 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
                 }
                 if (ownContributes) {
                     if (newHasAugmentation) {
-                        newAugmentation = augmentationFunc.combine(newAugmentation, own);
+                        newAugmentation = combine(newAugmentation, own);
                     } else {
                         newAugmentation = own;
                         newHasAugmentation = true;
@@ -120,7 +128,7 @@ class EulerTourNode extends RedBlackNode<EulerTourNode> {
             }
             if (right.hasAugmentation) {
                 if (newHasAugmentation) {
-                    newAugmentation = augmentationFunc.combine(newAugmentation, right.augmentation);
+                    newAugmentation = combine(newAugmentation, right.augmentation);
                 } else {
                     newAugmentation = right.augmentation;
                     newHasAugmentation = true;

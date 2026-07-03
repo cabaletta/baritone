@@ -22,23 +22,20 @@ package baritone.builder.utils.com.github.btrekkie.connectivity;
  * be augmented with the number 1, and the combining function would add the two numbers of vertices passed in as
  * arguments.
  * <p>
- * ConnGraph treats two augmentation values X and Y as interchangeable if they are equal, as in
- * X != null ? X.equals(Y) : Y == null. The same holds for two combined augmentation values, and for one combined
- * augmentation value and one augmentation value.
+ * Augmentation values must be non-null; use ConnGraph.removeVertexAugmentation to represent the absence of
+ * augmentation information. ConnGraph treats two augmentation values X and Y as interchangeable if X.equals(Y). The
+ * same holds for two combined augmentation values, and for one combined augmentation value and one augmentation value.
  * <p>
  * See the comments for ConnGraph.
  */
 public interface Augmentation {
     /**
-     * Returns the result of combining the specified values into one. Each argument is either the augmentation
+     * Returns the non-null result of combining the specified values into one. Each argument is either the augmentation
      * information associated with a vertex, or the result of a previous call to "combine".
      * <p>
-     * Note that a value of null is never passed in to indicate the absence of augmentation information. The fact that
-     * ConnGraph.getVertexAugmentation, for example, may return null when there is no associated augmentation might lead
-     * you to believe that a null argument indicates the absence of augmentation information, but again, it does not. A
-     * null argument can only mean that a vertex is explicitly associated with null augmentation information, due to a
-     * prior call to ConnGraph.setVertexAugmentation(vertex, null), or that the "combine" method previously returned
-     * null.
+     * A value of null is never passed in. ConnGraph.getVertexAugmentation and ConnGraph.getComponentAugmentation may
+     * return null when there is no associated augmentation, but that sentinel is not a valid augmentation value and is
+     * not passed to combine.
      */
     public Object combine(Object value1, Object value2);
 
@@ -61,8 +58,8 @@ public interface Augmentation {
      * preserved.
      * <p>
      * A return value of null means "no contribution from ancillary visits." A non-null result is folded in via
-     * {@link #combine} exactly as a vertex value would be. This method is only consulted for vertices that have an
-     * augmentation set (see ConnGraph.setVertexAugmentation).
+     * {@link #combine} exactly as a vertex value would be. This method is only consulted for vertices that have a
+     * non-null augmentation set (see ConnGraph.setVertexAugmentation).
      */
     public default Object ancillaryVisitAugmentation(Object fullAugmentation) {
         return null;
