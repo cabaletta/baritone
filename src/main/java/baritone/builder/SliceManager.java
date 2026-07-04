@@ -87,13 +87,21 @@ import java.util.TreeSet;
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
- * than at construction; and G-7's walkability-modelled flood (ours is pure occupancy). One theoretical gap has no
- * known instance: each detour ({@link #dependSliceOnScaffold}) sheds only the re-locked slice's OWN charges, so two
- * detours whose kept charges each held the other's pillar prerequisite would strand as unplaced blocks. Every attempt
- * to realise it collapses into the same altitude contradiction that forbids a two-slice enclosure cycle (a holder must
- * be within one level of what it holds, a pillar's prerequisite strictly below the dangler, and chaining these round
- * a cycle forces a level strictly below itself); 5M random schematics produce zero scaffold-gated strands at all. So
- * it is left unhandled - it would surface loudly as unplaced blocks - pending any evidence it can actually arise.
+ * than at construction; and G-7's walkability-modelled flood (ours is pure occupancy).
+ * <p>
+ * One risk we chased and ruled out: since each detour ({@link #dependSliceOnScaffold}) sheds only the re-locked
+ * slice's OWN prerequisite-holding charges, could two detours whose kept charges each held the OTHER's pillar
+ * prerequisite strand each other? The minimal (two-detour) form is provably impossible. The wait-for cycle is S1 ->
+ * (pillar needs) Q1 -> (floor-held by) S2 -> (pillar needs) Q2 -> (floor-held by) S1; the level algebra (a prereq
+ * sits strictly below its dangler, a floor-holder at most one level above what it holds) forces both danglers to one
+ * level M, both prereqs to M-1, and both holds into the single band M-1 - the only band where a level-M slice props
+ * a floor over a level-(M-1) slice (one further down it is rank-only and props nothing). In that one band each slice
+ * has exactly one charge, so "S1 holds Q2 but not Q1" means peel(S1) > peel(Q2) and peel(S1) <= peel(Q1), and the
+ * symmetric pair for S2 chains to peel(S1) > peel(Q2) >= peel(S2) > peel(Q1) >= peel(S1): a contradiction. The
+ * single-charge-per-band fact that makes the selective shed correct is exactly what forbids keeping a cross-hold
+ * while dropping the self-hold. Longer multi-slice cycles are not closed by this exact argument but resist it the
+ * same way, and 5M random schematics produce zero scaffold-gated strands; treated as impossible, and it would surface
+ * loudly as unplaced blocks if a case were ever found.
  */
 public class SliceManager {
 
