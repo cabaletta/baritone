@@ -364,6 +364,7 @@ public class Scratch2FuzzTest {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "fuzz2dlat-out.txt"));
         int SEEDS = 200000;
         java.util.Map<String, Integer> categories = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.Map<String, Integer> connectedCategories = new java.util.concurrent.ConcurrentHashMap<>();
         java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
         java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
             Random rng = new Random(seed * 7919L + 17);
@@ -376,11 +377,9 @@ public class Scratch2FuzzTest {
                 return;
             }
             if (world == null || world.schematic.isEmpty() || world.start == null) return;
-            runOne(world, categories, printed, out, "seed " + seed, false);
+            runOne(world, categories, connectedCategories, printed, out, "seed " + seed, false);
         });
-        out.println("==== FUZZ2DLAT CATEGORY COUNTS ====");
-        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet())
-            out.println(String.format("%7d  %s", e.getValue(), e.getKey()));
+        printCounts(out, "FUZZ2DLAT", categories, connectedCategories);
         out.close();
     }
 
@@ -424,6 +423,7 @@ public class Scratch2FuzzTest {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "fuzz3dblob-out.txt"));
         int SEEDS = 100000;
         java.util.Map<String, Integer> categories = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.Map<String, Integer> connectedCategories = new java.util.concurrent.ConcurrentHashMap<>();
         java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
         java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
             Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
@@ -434,11 +434,9 @@ public class Scratch2FuzzTest {
                 return;
             }
             if (world.schematic.isEmpty() || world.start == null) return;
-            runOne(world, categories, printed, out, "seed " + seed, true);
+            runOne(world, categories, connectedCategories, printed, out, "seed " + seed, true);
         });
-        out.println("==== FUZZ3DBLOB CATEGORY COUNTS ====");
-        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet())
-            out.println(String.format("%7d  %s", e.getValue(), e.getKey()));
+        printCounts(out, "FUZZ3DBLOB", categories, connectedCategories);
         out.close();
     }
 
@@ -489,6 +487,7 @@ public class Scratch2FuzzTest {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "fuzz3dwrap-out.txt"));
         int SEEDS = 60000;
         java.util.Map<String, Integer> categories = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.Map<String, Integer> connectedCategories = new java.util.concurrent.ConcurrentHashMap<>();
         java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
         java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
             Random rng = new Random(seed * 2862933555777941757L + 3037000493L);
@@ -499,11 +498,9 @@ public class Scratch2FuzzTest {
                 return;
             }
             if (world.schematic.isEmpty() || world.start == null) return;
-            runOne(world, categories, printed, out, "seed " + seed, true);
+            runOne(world, categories, connectedCategories, printed, out, "seed " + seed, true);
         });
-        out.println("==== FUZZ3DWRAP CATEGORY COUNTS ====");
-        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet())
-            out.println(String.format("%7d  %s", e.getValue(), e.getKey()));
+        printCounts(out, "FUZZ3DWRAP", categories, connectedCategories);
         out.close();
     }
 
@@ -511,18 +508,50 @@ public class Scratch2FuzzTest {
 
     private static final java.util.Map<String, Integer> printedByCategory = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private static void runOne(AsciiWorld world, java.util.Map<String, Integer> categories,
+    /** One 6-connected component covering the whole schematic: no islands, no diagonal-only or air-gapped contact. */
+    private static boolean fullyConnected(AsciiWorld world) {
+        Set<Long> all = new HashSet<>();
+        BetterBlockPos seed = null;
+        for (BetterBlockPos block : world.schematic) {
+            all.add(block.toLong());
+            seed = block;
+        }
+        if (seed == null) {
+            return false;
+        }
+        ArrayDeque<BetterBlockPos> frontier = new ArrayDeque<>();
+        Set<Long> seen = new HashSet<>();
+        frontier.push(seed);
+        seen.add(seed.toLong());
+        while (!frontier.isEmpty()) {
+            BetterBlockPos cell = frontier.pop();
+            for (Face face : Face.VALUES) {
+                BetterBlockPos next = cell.offset(face.toMC());
+                if (all.contains(next.toLong()) && seen.add(next.toLong())) {
+                    frontier.push(next);
+                }
+            }
+        }
+        return seen.size() == all.size();
+    }
+
+    private static void runOne(AsciiWorld world, java.util.Map<String, Integer> categories, java.util.Map<String, Integer> connectedCategories,
                                java.util.concurrent.atomic.AtomicInteger printed, PrintStream out, String label, boolean threeD) {
+        boolean connected = fullyConnected(world);
         List<Planner.PlanStep> plan;
         try {
             plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
         } catch (Throwable t) {
             String cat = categorize(t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage()));
+            if (cat.startsWith("REJECT")) {
+                return; // construction-time input rejection: a fuzzer generation error, not a planner outcome
+            }
             categories.merge(cat, 1, Integer::sum);
+            if (connected) connectedCategories.merge(cat, 1, Integer::sum);
             if (isBugSignal(cat)) {
                 synchronized (out) {
                     if (printedByCategory.merge(out + cat, 1, Integer::sum) <= 4) {
-                        out.println("=== SOLVE THREW (" + label + ", " + cat + ") ===");
+                        out.println("=== SOLVE THREW (" + label + (connected ? ", CONNECTED" : "") + ", " + cat + ") ===");
                         out.println(t.getClass().getSimpleName() + ": " + t.getMessage());
                         if (threeD) dump3D(out, world);
                         else dump2D(out, world);
@@ -534,16 +563,25 @@ public class Scratch2FuzzTest {
         try {
             replay(world, plan);
             categories.merge("OK", 1, Integer::sum);
+            if (connected) connectedCategories.merge("OK", 1, Integer::sum);
         } catch (Throwable t) {
             categories.merge("VALIDATOR-FAIL", 1, Integer::sum);
+            if (connected) connectedCategories.merge("VALIDATOR-FAIL", 1, Integer::sum);
             synchronized (out) {
                 if (printedByCategory.merge(out + "validator: " + firstLine(String.valueOf(t.getMessage())).replaceAll("BetterBlockPos\\{[^}]*\\}", "P"), 1, Integer::sum) <= 4) {
-                    out.println("=== VALIDATOR FAIL (" + label + ") ===");
+                    out.println("=== VALIDATOR FAIL (" + label + (connected ? ", CONNECTED" : "") + ") ===");
                     out.println(t.getClass().getSimpleName() + ": " + t.getMessage());
                     if (threeD) dump3D(out, world);
                     else dump2D(out, world);
                 }
             }
+        }
+    }
+
+    private static void printCounts(PrintStream out, String title, java.util.Map<String, Integer> categories, java.util.Map<String, Integer> connectedCategories) {
+        out.println("==== " + title + " CATEGORY COUNTS (all / fully-connected subset) ====");
+        for (java.util.Map.Entry<String, Integer> e : new TreeMap<>(categories).entrySet()) {
+            out.println(String.format("%7d / %7d  %s", e.getValue(), connectedCategories.getOrDefault(e.getKey(), 0), e.getKey()));
         }
     }
 

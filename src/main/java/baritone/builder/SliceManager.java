@@ -521,7 +521,9 @@ public class SliceManager {
             if (next != null) {
                 next.unlocked = true;
                 newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), !gateJustCompleted.contains(next), next.scaffold));
-                inheritCharges(next);
+                if (!next.scaffold) {
+                    inheritCharges(next); // a scaffold never carries charges: it ranks in no band and holds no floor
+                }
                 progress = true;
             }
         }
@@ -647,8 +649,8 @@ public class SliceManager {
      * protection: a scaffold cell in the plus box above a block still to be placed becomes that block's dependent and
      * cannot be placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance
      * airspace. Gating on the scaffold beneath is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up.
-     * A scaffold is a local, exterior pillar cell: it ranks in no band, so it never holds a floor and is never held by
-     * one - its ordering is entirely its gates.
+     * A scaffold is a local, exterior pillar cell: it ranks in no band and never inherits charges, so it never holds a
+     * floor and is never held by one - its ordering is entirely its gates.
      * <p>
      * A scaffold is never orphaned, so this cannot deadlock: the planner only pillars up to a slice it then re-locks
      * behind the pillar's top cell ({@link #dependSliceOnScaffold}), so every scaffold sits on some slice's critical
@@ -695,8 +697,14 @@ public class SliceManager {
      * truly placeable - not "hard unlocked" - until that scaffold is in. This is what stops the slice being reached by
      * some other route and orphaning the pillar we committed to: the slice sits directly atop the scaffold, so the
      * scaffold is a genuine dependency of it. The slice re-emits its {@link Unlock} through {@link #blockPlaced} when
-     * the scaffold completes. Band membership is untouched: the slice already drained or holds its bands exactly as
-     * before, and the scaffold ranks in none.
+     * the scaffold completes.
+     * <p>
+     * The slice's INHERITED charges are dropped here (its own direct ranks - the physical protections of its own
+     * planes - are kept). Held ancestral charges would deadlock the detour: the pillar's base cells can be gated on
+     * the very slices those charges' floors lock, a proximity/peel cycle the one-step excusal cannot see. Dropping is
+     * the same "proximity is physics and wins" call: the drain advances while the pillar is built, and the slice
+     * re-inherits at re-unlock ({@link #inheritCharges} - completed gates retain their charge keys), so the chain
+     * resumes on it the moment it is actually placeable, riding in one peel later.
      */
     public void dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());
@@ -708,5 +716,16 @@ public class SliceManager {
         slice.gatesRemaining++;
         slice.unlocked = false;
         scaffold.dependents.add(slice);
+        for (java.util.Iterator<Long> it = slice.charges.iterator(); it.hasNext(); ) {
+            long key = it.next();
+            Integer own = slice.peelByBand.get(baselineOf(key));
+            if (own != null && own == peelOf(key)) {
+                continue; // its own direct rank, not inherited: kept
+            }
+            it.remove();
+            Band band = bands.get(baselineOf(key));
+            band.outstanding.merge(peelOf(key), -1, Integer::sum);
+            band.recomputeFloor();
+        }
     }
 }
