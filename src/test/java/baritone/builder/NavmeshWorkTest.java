@@ -383,18 +383,11 @@ public class NavmeshWorkTest {
         nav.testOnlyImprint(b, bp(5, 4, 4));
         assertTrue(nav.connected(bp(2, 1, 2), bp(2, 4, 1)));
 
-        List<BetterBlockPos> minted = nav.repairReunionPromises(b.blockPos, nav.commit(b));
+        nav.commit(b);
 
         assertFalse(nav.connected(bp(2, 1, 2), bp(2, 4, 1))); // A's stance really is severed from A's blade now
         assertEquals(1, a.penalty);
         assertNull(a.subscribedBlade);
-
-        // the reunion invariant after the same commit: of the two stranded wall runs, only the one holding A's stance
-        // is workful, and it gets exactly one fresh promise; the workless run gets none
-        assertEquals(1, minted.size());
-        assertTrue(nav.connected(minted.get(0), bp(2, 4, 1)));
-        assertTrue(nav.lookupRootNodeSummary(bp(2, 4, 1)).hasReunionCell);
-        assertFalse(nav.lookupRootNodeSummary(bp(1, 4, 2)).hasReunionCell);
     }
 
     @Test
@@ -415,92 +408,9 @@ public class NavmeshWorkTest {
         Work e = new Work(bp(4, 3, 3));
         nav.testOnlyImprint(e, bp(5, 4, 3));
 
-        assertTrue(nav.repairReunionPromises(e.blockPos, nav.commit(e)).isEmpty()); // severs nothing, so it abandons nothing and owes no promises
+        nav.commit(e); // severs nothing - no cut probes, only the stance probe from the pre-placement perch
 
         assertEquals(1, a.penalty);
         assertNull(a.subscribedBlade);
-    }
-
-    @Test
-    public void committedTwoSplitMintsAPromiseInTheAbandonedPiece() {
-        // floor line with a cap at (4,3,0), so placing (5,1,0) leaves the left side severed: the stub reconnects only
-        // rightward (the left ascend needs the capped clearance). the left piece still holds work, so commit must mint
-        // exactly one promise there, at the severed seed - the cell the player was last connected to it from.
-        Navmesh nav = new Navmesh(20, 20, 20);
-        floor(nav, 0, 9, 0);
-        nav.testOnlyManualPlace(4, 3, 0);
-
-        Work left = new Work(bp(2, 1, 0));
-        nav.registerNewlyUnlockedWork(left);
-        Work toPlace = new Work(bp(5, 1, 0));
-        nav.registerNewlyUnlockedWork(toPlace);
-
-        List<BetterBlockPos> minted = nav.repairReunionPromises(toPlace.blockPos, nav.commit(toPlace));
-
-        assertFalse(nav.connected(bp(4, 1, 0), bp(5, 2, 0))); // left side really is abandoned
-        assertEquals(1, minted.size());
-        assertEquals(bp(4, 1, 0), minted.get(0));
-        assertTrue(nav.isPromisedReunion(bp(4, 1, 0)));
-        assertTrue(nav.lookupRootNodeSummary(bp(2, 1, 0)).hasReunionCell);
-    }
-
-    @Test
-    public void suffocatedPromiseIsReplacedWithinItsPiece() {
-        // the overhang case: the lower mesh (0..2,1,0) carries work at (0,1,0) and a promise at (2,1,0). the committed
-        // block at (2,2,0) - placed from the perch (3,3,0) above - steals the promised cell's head (blade = S.down).
-        // the promise dies with the cell, and since the surviving piece still has work, a replacement is minted at the
-        // severed seed (1,1,0).
-        Navmesh nav = new Navmesh(20, 20, 20);
-        nav.testOnlyManualPlace(0, 0, 0);
-        nav.testOnlyManualPlace(1, 0, 0);
-        nav.testOnlyManualPlace(2, 0, 0);
-        nav.testOnlyManualPlace(3, 2, 0); // floor for the perch (3,3,0); also solid, so (2,1,0) has no ascend east
-
-        Work lowWork = new Work(bp(0, 1, 0));
-        nav.registerNewlyUnlockedWork(lowWork);
-        nav.promiseReunion(bp(2, 1, 0));
-
-        Work t = new Work(bp(2, 2, 0));
-        nav.testOnlyImprint(t, bp(3, 3, 0));
-        assertFalse(nav.connected(bp(2, 1, 0), bp(3, 3, 0))); // the perch mesh and the lower mesh are already disjoint
-
-        List<BetterBlockPos> minted = nav.repairReunionPromises(t.blockPos, nav.commit(t));
-
-        assertFalse(nav.isPromisedReunion(bp(2, 1, 0))); // suffocated with its cell
-        assertEquals(1, minted.size());
-        assertEquals(bp(1, 1, 0), minted.get(0));
-        assertTrue(nav.lookupRootNodeSummary(bp(0, 1, 0)).hasReunionCell);
-        assertTrue(nav.connected(bp(2, 3, 0), bp(3, 3, 0))); // and the stub healed onto the player's perch, not the lower mesh
-    }
-
-    @Test
-    public void orphanedPromiseIsDeletedAndTheWorkfulPieceGetsItsOwn() {
-        // a ground stretch with work steps up to a ledge holding the promise. the committed block at (2,3,0) has a
-        // lower blade at (2,1,0) (only its ascends die), splitting ground from ledge: the promise at (5,2,0) now sits
-        // in a workless piece - deleted - and the workful ground piece gets a fresh promise at its severed seed.
-        Navmesh nav = new Navmesh(20, 20, 20);
-        nav.testOnlyManualPlace(0, 0, 0);
-        nav.testOnlyManualPlace(1, 0, 0);
-        nav.testOnlyManualPlace(2, 0, 0);
-        nav.testOnlyManualPlace(3, 1, 0); // the ledge floor: cells (3..5,2,0)
-        nav.testOnlyManualPlace(4, 1, 0);
-        nav.testOnlyManualPlace(5, 1, 0);
-        nav.testOnlyManualPlace(2, 3, 1); // floor for the committed work's perch (2,4,1)
-
-        Work groundWork = new Work(bp(0, 1, 0));
-        nav.registerNewlyUnlockedWork(groundWork);
-        nav.promiseReunion(bp(5, 2, 0));
-        assertTrue(nav.connected(bp(0, 1, 0), bp(5, 2, 0))); // one mesh, up the step
-
-        Work e = new Work(bp(2, 3, 0));
-        nav.testOnlyImprint(e, bp(2, 4, 1));
-
-        List<BetterBlockPos> minted = nav.repairReunionPromises(e.blockPos, nav.commit(e));
-
-        assertFalse(nav.connected(bp(2, 1, 0), bp(3, 2, 0))); // the step ascend is severed
-        assertFalse(nav.isPromisedReunion(bp(5, 2, 0))); // orphaned: its piece has nothing to return for
-        assertEquals(1, minted.size());
-        assertEquals(bp(2, 1, 0), minted.get(0));
-        assertTrue(nav.lookupRootNodeSummary(bp(0, 1, 0)).hasReunionCell);
     }
 }

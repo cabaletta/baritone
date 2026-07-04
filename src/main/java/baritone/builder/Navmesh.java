@@ -53,7 +53,16 @@ public class Navmesh {
 
     private final Map<Long, Work> listenerByBlade = new HashMap<>(); // parked splitters' deadness subscriptions, keyed by the BLADE cell that carries the mark (one work per blade: the frozen zone keeps blades distinct)
 
-    private final LongSet promisedReunionCells = new LongOpenHashSet(); // cells promised for a return, one per abandoned workful component (the reunion invariant, repaired on every commit)
+    // every imprinted work, ordered by stance height (ties broken by the work's own cell, which is unique): the return
+    // schedule services the HIGHEST remaining work first, so every maneuver is a descent (§8.5/§9.5). The stance is
+    // immutable once imprinted (re-imprint does not exist), so the sort key never shifts under the set, and consume
+    // deletes exactly. This set IS the reunion bookkeeping: the peel order already keeps every pending work's plane
+    // flat-open until it is placed, so there is no promise mark to mint, repair, or invalidate - just work to walk back to.
+    private final java.util.TreeSet<Work> imprintedByHeight = new java.util.TreeSet<>(
+            java.util.Comparator.comparingInt((Work work) -> work.playerStance.y)
+                    .thenComparingInt(work -> work.blockPos.x)
+                    .thenComparingInt(work -> work.blockPos.y)
+                    .thenComparingInt(work -> work.blockPos.z));
 
     public Navmesh(int x, int y, int z) {
         this.bounds = new CuboidBounds(x, y, z);
@@ -65,24 +74,24 @@ public class Navmesh {
 
     /**
      * What each stance contributes to its Euler-tour subtree. {@link #surfaceSize} is additive (a headcount of stances);
-     * {@link #maxY} and {@link #minPenalty} are idempotent aggregates over the work at the subtree's stances, and
-     * {@link #anyDeadnessListener} and {@link #hasReunionCell} OR the marks carried by the subtree's cells
-     * ({@link #subscribeDeadness}, {@link #promiseReunion}) - properties of the cell, not of the work imprinted there.
+     * {@link #maxY}, {@link #minY}, and {@link #minPenalty} are idempotent aggregates over the subtree's stances and
+     * their work, and {@link #anyDeadnessListener} ORs the blade marks carried by the subtree's cells
+     * ({@link #subscribeDeadness}) - a property of the cell, not of the work imprinted there.
      */
     public static final class SubtreeSummary {
 
         public final int surfaceSize;
         public final int maxY;
+        public final int minY;
         public final Integer minPenalty; // null when there is no work
         public final boolean anyDeadnessListener;
-        public final boolean hasReunionCell;
 
-        public SubtreeSummary(int surfaceSize, int maxY, Integer minPenalty, boolean anyDeadnessListener, boolean hasReunionCell) {
+        public SubtreeSummary(int surfaceSize, int maxY, int minY, Integer minPenalty, boolean anyDeadnessListener) {
             this.surfaceSize = surfaceSize;
             this.maxY = maxY;
+            this.minY = minY;
             this.minPenalty = minPenalty;
             this.anyDeadnessListener = anyDeadnessListener;
-            this.hasReunionCell = hasReunionCell;
         }
 
         public boolean hasWork() {
@@ -100,8 +109,8 @@ public class Navmesh {
             SubtreeSummary that = (SubtreeSummary) o;
             return surfaceSize == that.surfaceSize
                     && maxY == that.maxY
+                    && minY == that.minY
                     && anyDeadnessListener == that.anyDeadnessListener
-                    && hasReunionCell == that.hasReunionCell
                     && (minPenalty == null ? that.minPenalty == null : minPenalty.equals(that.minPenalty));
         }
 
@@ -109,9 +118,9 @@ public class Navmesh {
         public int hashCode() {
             int result = surfaceSize;
             result = 31 * result + maxY;
+            result = 31 * result + minY;
             result = 31 * result + (minPenalty == null ? 0 : minPenalty);
             result = 31 * result + (anyDeadnessListener ? 1 : 0);
-            result = 31 * result + (hasReunionCell ? 1 : 0);
             return result;
         }
     }
@@ -124,9 +133,9 @@ public class Navmesh {
             return new SubtreeSummary(
                     a.surfaceSize + b.surfaceSize,
                     Math.max(a.maxY, b.maxY),
+                    Math.min(a.minY, b.minY),
                     nullableMin(a.minPenalty, b.minPenalty),
-                    a.anyDeadnessListener || b.anyDeadnessListener,
-                    a.hasReunionCell || b.hasReunionCell);
+                    a.anyDeadnessListener || b.anyDeadnessListener);
         }
 
         @Override
@@ -134,18 +143,17 @@ public class Navmesh {
             // visible at EVERY tour visit so nearestMatchingVertex can find the idempotent flags; the additive
             // surfaceSize drops to its identity (0) so it is still only counted once, at the canonical visit.
             SubtreeSummary s = (SubtreeSummary) fullAugmentation;
-            return new SubtreeSummary(0, s.maxY, s.minPenalty, s.anyDeadnessListener, s.hasReunionCell);
+            return new SubtreeSummary(0, s.maxY, s.minY, s.minPenalty, s.anyDeadnessListener);
         }
     };
 
     private SubtreeSummary vertexAugmentation(BetterBlockPos stance) {
-        return summarize(stance, worksByStance.get(stance.toLong()),
-                listenerByBlade.containsKey(stance.toLong()), promisedReunionCells.contains(stance.toLong()));
+        return summarize(stance, worksByStance.get(stance.toLong()), listenerByBlade.containsKey(stance.toLong()));
     }
 
     /** Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place. */
-    private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works, boolean bladeMark, boolean reunionMark) {
-        SubtreeSummary summary = new SubtreeSummary(1, stance.y, null, bladeMark, reunionMark); // the bare cell: one surface cell, plus whatever marks sit here
+    private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works, boolean bladeMark) {
+        SubtreeSummary summary = new SubtreeSummary(1, stance.y, stance.y, null, bladeMark); // the bare cell: one surface cell, plus whatever marks sit here
         if (works != null) {
             for (Work work : works) {
                 summary = (SubtreeSummary) AUGMENTATION.combine(summary, workContribution(work, stance.y));
@@ -156,11 +164,10 @@ public class Navmesh {
 
     /**
      * One work's contribution to its stance's summary: no surface cell of its own (the stance counted that), just its
-     * work-fields. The deadness and reunion marks are not among them - they ride cells, not works
-     * ({@link #subscribeDeadness}, {@link #promiseReunion}).
+     * work-fields. The deadness mark is not among them - it rides a cell, not a work ({@link #subscribeDeadness}).
      */
     private static SubtreeSummary workContribution(Work work, int y) {
-        return new SubtreeSummary(0, y, work.penalty, false, false);
+        return new SubtreeSummary(0, y, y, work.penalty, false);
     }
 
     private static Integer nullableMin(Integer a, Integer b) {
@@ -350,7 +357,7 @@ public class Navmesh {
         List<Work> works = worksByStance.get(stancePos.toLong());
         if (works != null) {
             for (Work work : works) {
-                if (filter.test(summarize(stancePos, java.util.Collections.singletonList(work), false, false))) {
+                if (filter.test(summarize(stancePos, java.util.Collections.singletonList(work), false))) {
                     return work;
                 }
             }
@@ -412,31 +419,9 @@ public class Navmesh {
         return subscriber;
     }
 
-    /**
-     * Mark a cell as a promised reunion cell: the callback "we owe a return to this cell's component to finish its
-     * work". The planner keeps the schedule (its highest-Y-first queue); the navmesh keeps the marks, because their
-     * validity is a connectivity fact: {@link #commit} repairs the <b>reunion invariant</b> - every component that is
-     * not the player's and holds work carries at least one promised cell - by deleting marks its placement suffocated
-     * or orphaned and minting replacements ({@link #repairReunionPromises}). A planner entry whose cell is no longer
-     * marked here is stale and must be skipped (and any poll, serviced or skipped, unmarks its cell).
-     */
-    public void promiseReunion(BetterBlockPos cell) {
-        if (!canStand(cell)) {
-            throw new IllegalStateException("promising a reunion at " + cell + " which is not standable");
-        }
-        promisedReunionCells.add(cell.toLong());
-        refreshVertexAugmentation(cell);
-    }
-
-    /** Consume or invalidate a reunion promise: clear its mark. No-op if the cell is not marked. */
-    public void unpromiseReunion(BetterBlockPos cell) {
-        if (promisedReunionCells.remove(cell.toLong())) {
-            refreshVertexAugmentation(cell);
-        }
-    }
-
-    public boolean isPromisedReunion(BetterBlockPos cell) {
-        return promisedReunionCells.contains(cell.toLong());
+    /** The imprinted work with the highest stance anywhere on the mesh, or null - the head of §9.5's return schedule. */
+    public Work highestImprintedWork() {
+        return imprintedByHeight.isEmpty() ? null : imprintedByHeight.last();
     }
 
     /**
@@ -462,67 +447,20 @@ public class Navmesh {
      * relies on exactly this: downgrade_woken's blade==stance branch (placement_trichotomy) is covered by a cut probe.
      * The receivers these probes walk to are the subscribed splitters' BLADE marks ({@link #subscribeDeadness}).
      * <p>
-     * Returns the severed seeds - the surviving endpoints of the cut edges. The caller must pass them back into
-     * {@link #repairReunionPromises} AFTER registering whatever work this placement unlocked: the repair judges each
-     * severed piece by whether it holds work, so work this placement spawns must already be imprinted when it decides
-     * which pieces are owed a return. (Peel-order unlocks mint their own promises at their work as they register;
-     * the repair covers pieces made workful any other way, plus suffocation and orphan cleanup.)
+     * No reunion bookkeeping happens here or anywhere: a severed piece that still holds work needs no mark, because
+     * {@link #highestImprintedWork} finds its work wherever it lands - the peel order keeps every pending work's plane
+     * flat-open until it is placed, so the return schedule can always walk back to it (§9.5).
      */
-    public LongSet commit(Work work) {
+    public void commit(Work work) {
         requireAir(work.blockPos);
         unsubscribeDeadness(work); // a terminally-surfaced subscriber: its own mark must not catch this commit's probes
-        LongSet seeds = new LongOpenHashSet();
         setBlock(work.blockPos, true, severedNeighbors -> {
             for (long neighbor : severedNeighbors) {
                 fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
             }
             fireDeadnessProbe(work.playerStance);
-            seeds.addAll(severedNeighbors);
         });
-        consume(work); // before the repair, so the completed work no longer counts as a piece being live
-        return seeds;
-    }
-
-    /**
-     * Restore the <b>reunion invariant</b> - every component that is not the player's and holds work carries at least
-     * one promised reunion cell - after a placement at {@code placed}. Runs on the final (post-reconnect) component
-     * structure, since the stub can re-merge pieces the cut just made, and after the placement's slice-unlocks have
-     * registered their work, since that work makes a just-severed piece live. Three repairs:
-     * <ul>
-     * <li>a promise on the cell the placement suffocated dies with the cell (only the blade can lose standability);
-     * <li>a workful piece with no promise gets one, minted at its severed seed - a surviving endpoint of a cut edge,
-     * which every piece of the cut has, and which is exactly "the cell the player was last connected to it from";
-     * <li>a workless piece's promises are orphans (nothing to return for) and are deleted.
-     * </ul>
-     * Pieces still connected to the player need no promise and keep any stale marks for their paired queue entries to
-     * revalidate if a later cut abandons them. The repair is self-healing: it fixes any workful piece it touches, not
-     * just breakage this placement caused.
-     */
-    public List<BetterBlockPos> repairReunionPromises(BetterBlockPos placed, LongSet severedNeighbors) {
-        for (BetterBlockPos suffocated : new BetterBlockPos[]{placed, placed.down()}) {
-            if (isPromisedReunion(suffocated) && !canStand(suffocated)) {
-                unpromiseReunion(suffocated);
-            }
-        }
-        List<BetterBlockPos> minted = new ArrayList<>();
-        BetterBlockPos playerStub = placed.up();
-        for (BetterBlockPos seed : distinctComponentReps(severedNeighbors)) {
-            if (connGraph.connected(seed.toLong(), playerStub.toLong())) {
-                continue; // the player's own piece: its work is serviced in-area, no promise owed
-            }
-            SubtreeSummary piece = lookupRootNodeSummary(seed);
-            if (piece.hasWork()) {
-                if (!piece.hasReunionCell) {
-                    promiseReunion(seed);
-                    minted.add(seed);
-                }
-            } else {
-                while (lookupRootNodeSummary(seed).hasReunionCell) {
-                    unpromiseReunion(nearestStance(seed, summary -> summary.hasReunionCell));
-                }
-            }
-        }
-        return minted;
+        consume(work);
     }
 
     private void fireDeadnessProbe(BetterBlockPos from) {
@@ -538,6 +476,7 @@ public class Navmesh {
         if (work.playerStance == null) {
             return;
         }
+        imprintedByHeight.remove(work);
         List<Work> works = worksByStance.get(work.playerStance.toLong());
         if (works != null) {
             works.remove(work);
@@ -568,17 +507,17 @@ public class Navmesh {
 
     /**
      * Register newly unlocked work, choosing where it is enlivened (Rule C-7). Preference: a stance connected to the
-     * player's component (build it inline), else a stance in a component already owed a reunion (ride that scheduled
-     * return - §7.3.e's point-4 escape), else - only when {@code forceImprint} - the first standable stance, else park
-     * for a later stance to open.
+     * player's component (build it inline), else a stance in a component that already holds imprinted work (the return
+     * schedule will visit it - §7.3.e's point-4 escape), else - only when {@code forceImprint} - the first standable
+     * stance, else park for a later stance to open.
      * <p>
      * The park-vs-dead-imprint split is the fix for a real orphaning bug. A block can become placeable with its only
-     * standable stance atop a <b>foreign scaffold pillar</b> built for a different slice - a dead component owed no
-     * reunion. Welding it there (and re-imprinting is not yet implemented) strands it forever, because its own slice's
+     * standable stance atop a <b>foreign scaffold pillar</b> built for a different slice - a dead component holding no
+     * work. Welding it there (and re-imprinting is not yet implemented) strands it forever, because its own slice's
      * live stance only opens once an in-slice neighbour is placed. So a proximity unlock <b>parks</b> such a work and
      * lets adjacency deliver a live stance. A <b>peel</b> unlock is the opposite: the work is genuinely below the player
-     * and there is no live stance coming - it must dead-imprint now so a reunion can be minted at that stance, so the
-     * caller passes {@code forceImprint} there.
+     * and there is no live stance coming - it must dead-imprint now so the return schedule can find it, so the caller
+     * passes {@code forceImprint} there.
      */
     public void registerNewlyUnlockedWork(Work work, BetterBlockPos playerPos, boolean forceImprint) {
         BetterBlockPos connectedStance = null, promisedStance = null, anyStance = null;
@@ -593,7 +532,7 @@ public class Navmesh {
                 if (connectedStance == null) {
                     connectedStance = stance;
                 }
-            } else if (promisedStance == null && lookupRootNodeSummary(stance).hasReunionCell) {
+            } else if (promisedStance == null && lookupRootNodeSummary(stance).hasWork()) {
                 promisedStance = stance;
             }
         }
@@ -612,6 +551,7 @@ public class Navmesh {
     private void imprint(Work work, BetterBlockPos stance) {
         work.playerStance = stance;
         worksByStance.computeIfAbsent(stance.toLong(), k -> new ArrayList<>()).add(work);
+        imprintedByHeight.add(work);
         for (BetterBlockPos other : work.potentialStances()) { // drop it from every pending key it was parked under
             List<Work> parked = pendingByStance.get(other.toLong());
             if (parked != null) {

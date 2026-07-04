@@ -76,8 +76,10 @@ import java.util.TreeSet;
  * physics and wins, so we delete exactly that one peel edge - the deep slice is excused from that band's floor count
  * ({@link #excuse}) so the floor advances and the gate releases on the normal drain, but the slice stays gated on it
  * and rides in one peel later, from the gate's immediate vicinity. Every other band it holds is untouched, so an outer
- * wall enclosing both is still built strictly after both. A new unlock is tagged {@code peelAdvanced} iff a floor drop
- * (not a gate completion) freed it: it was peel-eligible before the placement iff only a gate held it.
+ * wall enclosing both is still built strictly after both. A new unlock is tagged {@code peelAdvanced} iff its gates
+ * were already complete before the placement, so a floor drop alone freed it; when one placement finishes the last
+ * gate and drains a floor in the same stroke, the slice reads proximity - the gate is the surface at the player's
+ * hand, not a return owed.
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
@@ -387,6 +389,51 @@ public class SliceManager {
         return slice != null && slice.unlocked;
     }
 
+    /** Why this block's slice is still locked, for the planner's end-of-plan deadlock diagnosis. */
+    String describeLock(BetterBlockPos block) {
+        Slice slice = sliceByBlock.get(block.toLong());
+        if (slice == null) {
+            return "in no slice";
+        }
+        if (slice.unlocked) {
+            return "unlocked";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Slice gate : slice.gates) {
+            if (!gate.complete) {
+                sb.append(" gate ").append(gate.blocks.get(0)).append(gate.unlocked ? "(unlocked)" : "(locked)");
+            }
+        }
+        for (int baseline : slice.bands) {
+            int peel = slice.peelByBand.get(baseline);
+            Band band = bands.get(baseline);
+            if (peel < band.releasedFloor) {
+                sb.append(" held by band ").append(baseline).append(" (peel ").append(peel)
+                        .append(" < floor ").append(band.releasedFloor).append(")");
+            }
+        }
+        return sb.length() == 0 ? "eligible yet never unlocked" : sb.toString().trim();
+    }
+
+    /** Every band whose floor still holds someone, with the incomplete slices charged at that floor - deadlock diagnosis. */
+    String describeBands() {
+        StringBuilder sb = new StringBuilder();
+        for (Band band : bands.values()) {
+            if (band.releasedFloor <= 0) {
+                continue; // floor 0 (or empty) holds nobody
+            }
+            sb.append("\n  band ").append(band.baseline).append(" floor ").append(band.releasedFloor).append(" held by:");
+            for (Slice slice : allSlices) {
+                if (!slice.complete && slice.charges.contains(chargeKey(band.baseline, band.releasedFloor))) {
+                    sb.append(" ").append(slice.blocks.get(0))
+                            .append(slice.scaffold ? "(scaffold," : "(")
+                            .append(slice.unlocked ? "unlocked)" : "locked)");
+                }
+            }
+        }
+        return sb.toString();
+    }
+
     /**
      * Record a placement. If it completes its slice, that slice drains out of every band it held, dropping those
      * bands' floors; then we settle - excusing any deep slice stuck behind a shallower-peel gate of its own band
@@ -411,8 +458,11 @@ public class SliceManager {
         }
         slice.complete = true;
         drainCharges(slice);
+        Set<Slice> gateJustCompleted = new HashSet<>();
         for (Slice dependent : slice.dependents) {
-            dependent.gatesRemaining--;
+            if (--dependent.gatesRemaining == 0) {
+                gateJustCompleted.add(dependent);
+            }
         }
         List<Unlock> newlyUnlocked = new ArrayList<>();
         boolean progress = true;
@@ -441,29 +491,29 @@ public class SliceManager {
             }
             // unlock ONE eligible slice, then inherit its gate charges and loop: inheritance raises floors (the outer
             // ring must wait for the whole tower this cell continues), so the next candidate is judged against them.
-            // A proximity unlock (its gate just finished; it was already peel-eligible) is a deep continuation riding up;
-            // a peel unlock (a floor just dropped) is a shallower ring coming free. Peel order is deep-before-shallow, so
-            // proximity wins: the tower cell inherits and re-holds the ring's band before the ring can release - without
-            // this the ring races the tip and drains one level early.
+            // A candidate that was already peel-eligible under the OLD floors is a deep continuation riding up; one only
+            // now eligible is a shallower ring a floor drop just freed. Peel order is deep-before-shallow, so the
+            // continuation wins the race: the tower cell inherits and re-holds the ring's band before the ring can
+            // release - without this the ring races the tip and drains one level early. The §7.3.e tag is separate:
+            // peelAdvanced iff the slice's gates were all complete BEFORE this placement, so a slice whose last gate
+            // just finished reads proximity even when a band floor drained in the same stroke (the both-at-once case -
+            // the gate is the surface at the player's hand, not a return owed).
             Slice next = null;
-            boolean nextIsPeel = false;
             for (Slice candidate : allSlices) {
                 if (candidate.unlocked || candidate.gatesRemaining > 0 || !peelEligible(candidate)) {
                     continue;
                 }
                 if (peelEligibleUnder(candidate, floorsBefore)) {
-                    next = candidate; // proximity: take it immediately
-                    nextIsPeel = false;
+                    next = candidate; // a deep continuation: take it immediately
                     break;
                 }
                 if (next == null) {
-                    next = candidate; // remember the first peel candidate, but keep looking for a proximity one
-                    nextIsPeel = true;
+                    next = candidate; // remember the first floor-freed candidate, but keep looking for a continuation
                 }
             }
             if (next != null) {
                 next.unlocked = true;
-                newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), nextIsPeel, next.scaffold));
+                newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), !gateJustCompleted.contains(next), next.scaffold));
                 inheritCharges(next);
                 progress = true;
             }
