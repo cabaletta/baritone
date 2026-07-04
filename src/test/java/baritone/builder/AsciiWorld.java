@@ -40,6 +40,7 @@ final class AsciiWorld {
 
     final List<BetterBlockPos> terrain = new ArrayList<>();
     final Set<BetterBlockPos> schematic = new LinkedHashSet<>();
+    int schematicMinX = Integer.MAX_VALUE, schematicMaxX = Integer.MIN_VALUE, schematicMinZ = Integer.MAX_VALUE, schematicMaxZ = Integer.MIN_VALUE;
     BetterBlockPos start;
     private final Map<Character, List<BetterBlockPos>> letters = new HashMap<>();
     private final Map<Long, Character> letterByPos = new HashMap<>();
@@ -82,6 +83,10 @@ final class AsciiWorld {
             start = pos;
         } else if (c >= 'A' && c <= 'Z') {
             schematic.add(pos);
+            schematicMinX = Math.min(schematicMinX, pos.x);
+            schematicMaxX = Math.max(schematicMaxX, pos.x);
+            schematicMinZ = Math.min(schematicMinZ, pos.z);
+            schematicMaxZ = Math.max(schematicMaxZ, pos.z);
             letters.computeIfAbsent(c, k -> new ArrayList<>()).add(pos);
             letterByPos.put(pos.toLong(), c);
         } else if (c != '.' && c != ' ') {

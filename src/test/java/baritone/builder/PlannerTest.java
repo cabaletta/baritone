@@ -55,6 +55,7 @@ public class PlannerTest {
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     assertTrue("player stranded unstandable atop " + step.pos, replay.canStand(player));
+                    assertOpenToTheOutside(replay, world, "ambiently never stuck", player);
                     break;
                 case PLACE_SCAFFOLD_AT:
                     assertFalse("scaffold into solid " + step.pos, replay.hasBlock(step.pos));
@@ -68,10 +69,8 @@ public class PlannerTest {
                     assertTrue("reunion cell " + step.pos + " not standable", replay.canStand(step.pos));
                     assertFalse("return to " + step.pos + " is not a real return: still connected to " + player, replay.connected(player, step.pos));
                     assertTrue("return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)", step.pos.y <= player.y);
-                    // the openness invariant, §8.5's physical premise: the launch must bridge out flat to the margin,
-                    // and the fall's landing must be walkable in flat - both ends open to the outside at their own Y
-                    assertOpenToTheOutside(replay, world, "return launch", player);
-                    assertOpenToTheOutside(replay, world, "reunion cell", step.pos);
+                    assertOpenToTheOutside(replay, world, "escaping to exterior margin", player);
+                    assertOpenToTheOutside(replay, world, "returning to reunion cell", step.pos);
                     player = step.pos;
                     break;
             }
@@ -88,13 +87,7 @@ public class PlannerTest {
      * bounds. This is the openness invariant: no end of a return maneuver may be sealed inside the build.
      */
     private static void assertOpenToTheOutside(Navmesh replay, AsciiWorld world, String role, BetterBlockPos feet) {
-        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        for (BetterBlockPos block : world.schematic) {
-            minX = Math.min(minX, block.x);
-            maxX = Math.max(maxX, block.x);
-            minZ = Math.min(minZ, block.z);
-            maxZ = Math.max(maxZ, block.z);
-        }
+        int minX = world.schematicMinX, maxX = world.schematicMaxX, minZ = world.schematicMinZ, maxZ = world.schematicMaxZ;
         java.util.ArrayDeque<BetterBlockPos> frontier = new java.util.ArrayDeque<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();
         frontier.push(feet);
@@ -115,10 +108,6 @@ public class PlannerTest {
             }
         }
         throw new AssertionError(role + " " + feet + " cannot walk flat out of the schematic bounds - sealed in");
-    }
-
-    private static long count(List<Planner.PlanStep> plan, Planner.PlanStep.Type type) {
-        return plan.stream().filter(step -> step.type == type).count();
     }
 
     /**
@@ -146,50 +135,43 @@ public class PlannerTest {
     }
 
     @Test
-    public void flatRowPlacesEverythingWithoutReturns() {
-        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
-                "@.XXX.....",
-                "##########"));
-        assertEquals(3, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
-    }
+    public void simpleSmokeTest() {
+        // convention: only assert order if it is actually guaranteed by the Planner
+        // in this case, it is guaranteed due to the 1 dimensional nature of AsciiWorld
+        // picking the nearest work is always the straightforward nearest, there is no other option
+        // (we can't actually get tricked by arbitrary Euler tour order, like would happen in 2d)
+        // hence:
 
-    @Test
-    public void pillarRisesOnItsOwnStubsAndAbandonsTheWorklessGround() {
-        // three one-block slices, each unlocking as the one below completes; the player rides its own stubs up, and
-        // the ground left behind holds no work so no reunion is ever owed
-        List<Planner.PlanStep> plan = solveAndValidate(AsciiWorld.parse(
-                ".....X....",
-                ".....X....",
-                "@....X....",
-                "##########"));
-        assertEquals(3, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertEquals(0, count(plan, Planner.PlanStep.Type.RETURN_MANEUVER_TO));
-    }
-
-    @Test
-    public void wallCoursesGoUpStrictlyInSliceOrder() {
-        // the upper course is one slice gated on the lower course being COMPLETE - without the gate, the support
-        // frontier alone would happily stack the second course onto a half-finished first
         AsciiWorld world = AsciiWorld.parse(
-                ".BBB.",
-                "@AAA.",
-                "#####");
+                "..FED.",
+                "@.ABC.",
+                "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertEquals(6, count(plan, Planner.PlanStep.Type.PLACE_AT));
-        assertPlacementOrder(world, plan, "AAABBB");
+        assertPlacementOrder(world, plan, "ABCDEF");
+
+        world = AsciiWorld.parse(
+                "..F..",
+                "..E..",
+                "..D..",
+                "@.ABC",
+                "#####");
+        plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "ABCDEF");
     }
 
     @Test
-    public void tridentBuildsBottomsThenProngByProngWithTheMiddleParked() {
-        // the PLAN §9.7 trident, prongs three tall. the baseline goes down first; then every prong's bottom course
-        // (all drawn 'A': their own stubs heal the walkway, so they commit freely and their relative order is a
-        // don't-care). above that the build is TRANSPOSED - prong by prong, never level by level: a prong's second
-        // course strands the player on it, and its slice unlocks keep feeding work at the player's feet until the tip.
-        // the middle prong's second course D is the 3-splitter (its cut strands BOTH sides): it parks at penalty 2
-        // with a deadness subscription until the first side prong dies; that wake, plus the return landing on the
-        // severed seed beside it, puts the middle prong strictly between the two side prongs. which side goes first
-        // is a don't-care, so the two side prongs share their letters and the schedule is exactly one string.
+    public void trident() {
+
+        // the trident is a very common test case
+        // the idea here is that we are exercising the "avoid 3-splitters" rule
+        // in short, if we place the center prong first, we have just made an error: the player, the left area, and the right area are all alive (still have work to do)
+        // critical to understand: this is not a catastrophic error, the player would not be "stuck" even without this rule
+        // (because we could always recover by spamming the return maneuver)
+        // but we still avoid it nevertheless because it *massively* reduces the frequency of embarrassing pointless scaffolding
+
+        // convention in the trident cases is to remain symmetric. even though we could technically reason through the exact placement order, and where the player is standing, and what is the closest work, it is not really the point and it would be brittle for no benefit.
+        // meaning, the left prong and the right prong are both ABC. so, the test is agnostic to which one the planner decides to build first
+
         AsciiWorld world = AsciiWorld.parse(
                 "C E C",
                 "B D B",
@@ -197,23 +179,63 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
+        // middle prong is always middle, left or right prong is always first and last:
         assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BC");
-    }
 
-    @Test
-    public void cappedTridentDrainsEachProngThenBridgesTheCap() {
-        // the trident again, now carrying a cap slice Z gated on all three prong tips. same schedule as above, and
-        // only then the cap: its two over-air blocks imprint on side stances atop their placed neighbours
-        // (sneak-places with lower blades) as the row bridges across the top.
-        AsciiWorld world = AsciiWorld.parse(
+        world = AsciiWorld.parse(
                 "WYZYW",
                 "C E C",
                 "B D B",
                 "A A A",
                 "XXXXX@",
                 "######");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
+        plan = solveAndValidate(world);
+        // the roof cannot begin until the last prong is done:
         assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BCWYZYW");
+
+        world = AsciiWorld.parse(
+                " YZY ",
+                "B C B",
+                "A A A",
+                "XXXXX@",
+                "######");
+        plan = solveAndValidate(world);
+        // diagonal still creates the same proximity dependency, roof *still* cannot begin until last prong is done
+        assertPlacementOrder(world, plan, "XXXXXAAAB-C-B.YZY");
+
+        world = AsciiWorld.parse(
+                "WYZYW",
+                "  D  ",
+                "B C B",
+                "A A A",
+                "XXXXX@",
+                "######");
+        plan = solveAndValidate(world);
+        // even still, 1 gap vertical also creates proximity dependency:
+        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B.WYZYW");
+
+        world = AsciiWorld.parse(
+                " YZY ",
+                "  D  ",
+                "B C B",
+                "A A A",
+                "XXXXX@",
+                "######");
+        plan = solveAndValidate(world);
+        // even still, 1 gap vertical AND diagonal STILL creates proximity dependency:
+        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B..YZY");
+
+        world = AsciiWorld.parse(
+                "WYZYW",
+                "  E  ",
+                "  D  ",
+                "B C B",
+                "A A A",
+                "XXXXX@",
+                "######");
+        plan = solveAndValidate(world);
+        // even still, 1 gap vertical also creates proximity dependency:
+        assertPlacementOrder(world, plan, "XXXXXAAAB-CDEZYWYW-B");
     }
 
     private static String letters(char c, int n) {
@@ -385,23 +407,6 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
         assertEquals(world.pos('D').down(), scaffoldPositions(plan).get(0)); // through the seam, up from the pad
-    }
-
-    @Test
-    public void floatingCapIsPillaredFromTheLastSideProng() {
-        // the cap touches only the middle prong, and the dilated gate box (3x2x3 below each block, G-1) rightly makes
-        // it wait for ALL prongs. its one real seed imprints on the abandoned middle-prong stub, which no return is
-        // owed - but the cap end diagonally neighbours the just-finished side prong under the player's feet, so one
-        // scaffold pillared there lets the cap sneak-place on and bridge across, toward whichever side went first
-        // (a don't-care: the side prongs share the letter B, so the schedule is exactly one string)
-        AsciiWorld world = AsciiWorld.parse(
-                " YZY ",
-                "B C B",
-                "A A A",
-                "XXXXX@",
-                "######");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAAB-C-B.YZY");
     }
 
     @Test
@@ -688,34 +693,6 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
                 letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
-    }
-
-    @Test
-    public void capSeededAtopASpireIsPillaredAtTheLastColumn() {
-        // the full-width cap gates on the spire and both outer columns; its only real seed imprints on the abandoned
-        // spire top, but the cap's outer end sits exactly one air above the just-finished outer column - the vertical
-        // gap - so one scaffold fills it, the cap jump-places atop it and bridges across
-        AsciiWorld world = AsciiWorld.parse(
-                "WYZYW",
-                "  D  ",
-                "B C B",
-                "A A A",
-                "XXXXX@",
-                "######");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B.WYZYW");
-
-        // the narrow cap doesn't reach over the outer columns, so no gap exists anywhere beneath it: the pillar is
-        // the two-tall dy2-lateral shape instead, rising beside the cap's end from the last column's top
-        world = AsciiWorld.parse(
-                " YZY ",
-                "  D  ",
-                "B C B",
-                "A A A",
-                "XXXXX@",
-                "######");
-        plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B..YZY");
     }
 
     @Test
