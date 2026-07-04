@@ -1115,5 +1115,203 @@ public class PlannerTest {
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
     }
+
+    // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
+    // ---- reachable only by pillaring a scaffold beside/beneath it. Minimized from fuzz3DBlob's four fully-connected
+    // ---- needs-scaffold survivors: the peel order can delay such a block's unlock past its gate's completion (its
+    // ---- column reads enclosed in some band), so the unlock arrives as a peel advance - and a stanceless peel unlock
+    // ---- must reach for the same scaffold search the proximity path has always had.
+
+    @Test
+    public void peelFreedDanglerIsScaffoldedFromTheGround() {
+        // fuzz3DBlob seed 17791. The y3 cross D rests on three supports: B (its centre column), A (ground), and the
+        // dangler C - a block with air below and no same-level neighbour, whose only contact is D above it. In band 2
+        // (levels 2+3 seen together) the cross + B project to a mass whose centre column B is enclosed by C and the
+        // cross arms, so B ranks deeper and C is held behind it: C's unlock waits past A (its actual gate) and arrives
+        // only when B completes - as a peel advance, with the player stranded atop B. C has no stance at all, so it is
+        // reached by scaffolding from afar: descend, pillar into the gap below it, jump-place it, then build the cross.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "######",
+                        "######",
+                        "######",
+                        "######",
+                        "######"},
+                new String[]{ // y=1
+                        "@.....",
+                        "......",
+                        "..AA..",
+                        "......",
+                        "......"},
+                new String[]{ // y=2  B the centre column, C the dangler (air below, nothing beside)
+                        "......",
+                        "......",
+                        "..B.C.",
+                        "......",
+                        "......"},
+                new String[]{ // y=3  the cross resting on B, A's column, and C
+                        "......",
+                        "..D...",
+                        ".DDDD.",
+                        "..D...",
+                        "......"});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void danglerUnderTheTopPlateIsSneakPlacedOffATwoTallPillar() {
+        // fuzz3DBlob seed 22073. A ground column climbs A-B-C-D-E and fans into the y6 plate G; F dangles one level
+        // under the plate with air below and only G above it. F's gate is C (two below its plus footprint), but its
+        // column reads enclosed under the plate, so the peel holds it until the column completes - stanceless, it
+        // pillars two scaffolds off C's western block and is sneak-placed from atop them before the plate closes over.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####"},
+                new String[]{ // y=1
+                        "@....",
+                        ".....",
+                        ".A...",
+                        ".....",
+                        "....."},
+                new String[]{ // y=2
+                        ".....",
+                        ".....",
+                        ".B...",
+                        ".....",
+                        "....."},
+                new String[]{ // y=3
+                        ".....",
+                        ".....",
+                        ".CC..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=4
+                        ".....",
+                        ".....",
+                        "..D..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=5  E continues the column; F dangles under the plate's south-west corner
+                        ".....",
+                        ".....",
+                        "..E..",
+                        ".F...",
+                        "....."},
+                new String[]{ // y=6  the plate G
+                        ".....",
+                        "..G..",
+                        ".GGG.",
+                        ".GG..",
+                        "....."});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void danglerBesideTheColumnIsSneakPlacedOffAOneTallPillar() {
+        // fuzz3DBlob seed 56889. The column A-B-C-D carries the y5 plate F; E dangles at y4, diagonal to D, with air
+        // below and only the plate above it. Gated on C, held by the peel until the column completes, stanceless: one
+        // scaffold placed on C's northern block gives the perch to sneak-place E before the plate seals its column.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####"},
+                new String[]{ // y=1
+                        "@....",
+                        ".....",
+                        "..A..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=2
+                        ".....",
+                        ".....",
+                        "..B..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=3
+                        ".....",
+                        "..C..",
+                        "..C..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=4  D continues the column; E dangles diagonal to it
+                        ".....",
+                        "...E.",
+                        "..D..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=5  the plate F
+                        ".....",
+                        "..FF.",
+                        ".FFF.",
+                        "..F..",
+                        "....."});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void snakeWithTwoDanglersScaffoldsEachInTurn() {
+        // fuzz3DBlob seed 14601, with THREE danglers. A column snakes up and over: ground A, cross D on it, tower
+        // E-F-H up to the y7 roof J, whose far end is carried by the hanging column I-over-G. C is a dangler at y2
+        // under the cross's north arm; G (gated on D, two below its plus footprint) and I (gated on G) each have air
+        // below and nothing beside. Each is scaffolded when its turn comes: C jump-placed off a scaffold in the
+        // terrain gap below it, G sneak-placed off a two-tall pillar on D's southern arm, I jump-placed atop G.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####"},
+                new String[]{ // y=1
+                        "@....",
+                        ".....",
+                        "..AA.",
+                        ".....",
+                        "....."},
+                new String[]{ // y=2  B under the cross's west arm, C dangling under its north arm
+                        ".....",
+                        "...C.",
+                        "..B..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=3  the cross D
+                        ".....",
+                        "..DD.",
+                        ".DDD.",
+                        "..D..",
+                        "....."},
+                new String[]{ // y=4
+                        ".....",
+                        ".....",
+                        "...E.",
+                        ".....",
+                        "....."},
+                new String[]{ // y=5  F turns the corner; G dangles two levels under the roof's far end
+                        ".....",
+                        ".....",
+                        "...F.",
+                        ".G.F.",
+                        "....."},
+                new String[]{ // y=6  H continues up; I dangles under the roof
+                        ".....",
+                        ".....",
+                        ".....",
+                        ".I.H.",
+                        "....."},
+                new String[]{ // y=7  the roof J
+                        ".....",
+                        ".....",
+                        ".....",
+                        ".JJJ.",
+                        "....."});
+        solveAndValidate(world);
+    }
 }
 

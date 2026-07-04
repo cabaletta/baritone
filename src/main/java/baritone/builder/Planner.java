@@ -250,7 +250,9 @@ public class Planner {
      * <p>
      * A slice freed by a PEEL ADVANCE (the deep drain above its baseline finished) lies back down at that baseline;
      * its work dead-imprints now, and the height-ordered work set brings the player back to it on a scheduled descent
-     * (§9.5) - or the greedy takes it directly, in the player-connected one-course-sculpture case.
+     * (§9.5) - or the greedy takes it directly, in the player-connected one-course-sculpture case. When it has no
+     * imprintable stance at all it takes the same pillar route as a stanceless proximity slice: the two cases share
+     * the scaffold search.
      */
     private void handleUnlockedSlice(SliceManager.Unlock freed) {
         if (freed.peelAdvanced) {
@@ -283,8 +285,10 @@ public class Planner {
     /**
      * The peel-unlock obligation (PLAN §9.5): the slice lies back at its baseline, so its work dead-imprints now
      * (forceImprint) - the stance may be in a dead component, and the height-ordered work set is what brings the
-     * player back to it on a scheduled descent. A slice with no imprintable work at all would need transient
-     * scaffolding a peel unlock cannot mint: refuse loudly rather than let it dangle parked forever.
+     * player back to it on a scheduled descent. A slice with no imprintable work at all - a dangler whose only solid
+     * neighbour is above it, its unlock delayed past its gate's completion by a band that read its column as enclosed -
+     * cannot be returned to; it is reached the same way a stanceless proximity slice is: pillar up to it and re-lock it
+     * behind the pillar's top cell ({@link #scaffoldOnto} / {@link SliceManager#dependSliceOnScaffold}).
      */
     private void handlePeelUnlock(SliceManager.Unlock freed) {
         boolean anyImprinted = false;
@@ -297,25 +301,26 @@ public class Planner {
             }
         }
         if (!anyImprinted) {
-            throw new IllegalStateException("TODO: peel-unlocked slice " + freed.blocks
-                    + " has no imprintable work at all - needs transient scaffolding");
+            BetterBlockPos topScaffold = scaffoldOnto(freed);
+            sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold);
         }
     }
 
     /**
-     * Decide the transient pillar that reaches a slice we cannot otherwise unlock, and insert it. We pillar only from a
-     * base the player can actually get to: a gap straight below (one scaffold, the work jump-placed from atop it), or a
-     * face-lateral diagonal one or two below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is
-     * ranked by {@link #pillarScore}, and the most reachable base wins; a base neither in the player's component nor in
-     * one owed a reunion scores 0 and is no use - {@code bestScore} starts at 0, so a pillar is chosen only with a
-     * strictly reachable base, and when none exists we fail loudly (a corner-diagonal seed or disconnected foothold is
-     * the bridging problem, out of v0's scope). The cells are inserted bottom-up as their own scaffold slices, so an
-     * upper cell gates on the one below and the pillar builds from the reachable base up. Returns the pillar's TOP
-     * cell: the caller re-locks the slice to depend on it, so the slice is placed only once the pillar is in.
+     * Decide the transient pillar that reaches a slice we cannot otherwise unlock, and insert it. We pillar from a
+     * gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or two
+     * below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
+     * and the most reachable base wins: the player's component (2), else one the return schedule already visits (1),
+     * else any standable base (0) - a dead base is a last resort, not a refusal, because the pillar's base scaffold
+     * imprints as work the moment it is minted, which is precisely what puts that component on the return schedule.
+     * Only a base that is geometrically impossible everywhere (-1: a corner-diagonal seed over a void, the bridging
+     * problem) fails loudly. The cells are inserted bottom-up as their own scaffold slices, so an upper cell gates on
+     * the one below and the pillar builds from the base up. Returns the pillar's TOP cell: the caller re-locks the
+     * slice to depend on it, so the slice is placed only once the pillar is in.
      */
     private BetterBlockPos scaffoldOnto(SliceManager.Unlock freed) {
         BetterBlockPos[] bestPillar = null;
-        int bestScore = 0; // a dead base (score 0) is no use: demand a strictly reachable one (player = 2, reunion = 1)
+        int bestScore = -1; // -1 is geometrically impossible; a standable dead base (0) is the last resort
         for (BetterBlockPos block : freed.blocks) {
             // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it
             BetterBlockPos[] gap = {block.down()};
@@ -341,8 +346,8 @@ public class Planner {
             }
         }
         if (bestPillar == null) {
-            throw new IllegalStateException("TODO: proximity-unlocked slice " + freed.blocks
-                    + " offers no gap/diagonal pillar from a reachable base - needs transient (bridging) scaffolding");
+            throw new IllegalStateException("TODO: slice " + freed.blocks
+                    + " offers no gap/diagonal pillar from any standable base - needs transient (bridging) scaffolding");
         }
         // insert each pillar cell (bottom-up, so an upper cell sees the one below as a gate) as its own scaffold slice.
         // each becomes work the moment nothing in its open-sky gate box is left to place, after which the greedy places
@@ -355,11 +360,12 @@ public class Planner {
 
     /**
      * Rank a candidate pillar by how reachable its base cell is, the §7.3.e heuristic: prefer to pillar from where the
-     * player can walk right now (2), else from a component already holding work so a scheduled return services it
-     * (1), else a dead component we would only orphan the scaffold in (0). {@code -1} means geometrically impossible -
-     * no solid support, a pillar cell that is not clear air (never rise through a pending schematic cell), or a base
-     * the player could not even stand on to jump-place. Picking the reachable base is what stops the pillar being
-     * planted on an abandoned tower the player has already returned away from.
+     * player can walk right now (2), else from a component already holding work so a scheduled return services it (1),
+     * else a dead component (0) - usable as a last resort, since the base scaffold's own work imprints there and puts
+     * the component on the return schedule. {@code -1} means geometrically impossible - no solid support, a pillar
+     * cell that is not clear air (never rise through a pending schematic cell), or a base the player could not even
+     * stand on to jump-place. Preferring the reachable base is what stops the pillar being planted on an abandoned
+     * tower the player has already returned away from when a nearer footing exists.
      */
     private int pillarScore(BetterBlockPos support, BetterBlockPos[] pillar) {
         if (!navmesh.hasBlock(support)) {

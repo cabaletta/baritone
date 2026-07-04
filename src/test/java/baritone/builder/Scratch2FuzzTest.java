@@ -115,7 +115,7 @@ public class Scratch2FuzzTest {
         if (msg.contains("does not rest on the terrain")) return "REJECT: floating bottom (out of scope)";
         if (msg.contains("bottommost")) return "REJECT: multi-bottom (out of scope)";
         if (msg.contains("already solid in the terrain")) return "REJECT: schematic overlaps terrain";
-        if (msg.contains("needs transient scaffolding")) return "THROW: needs-scaffold TODO";
+        if (msg.contains("needs transient")) return "THROW: needs-scaffold TODO";
         if (msg.contains("blocks unplaced")) {
             return msg.contains("(scaffold,") || msg.contains("gated on scaffold")
                     ? "BUG?: deadlock (scaffold-diverted charge carrier)"
@@ -641,5 +641,162 @@ public class Scratch2FuzzTest {
             out.println("TRACE FAIL at player " + player + ": " + t.getMessage());
         }
         out.println();
+    }
+
+    // ---- minimize the fully-connected needs-scaffold blobs ----
+
+    private static Set<Long> schematicSet(AsciiWorld world) {
+        Set<Long> s = new HashSet<>();
+        for (BetterBlockPos b : world.schematic) s.add(b.toLong());
+        return s;
+    }
+
+    /** True iff this schematic is fully connected AND the planner still refuses it for lack of scaffolding. */
+    private static boolean connectedAndNeedsScaffold(Set<Long> s) {
+        if (s.isEmpty()) return false;
+        AsciiWorld world = toWorld(s, 12, 12, new BetterBlockPos(0, 1, 0));
+        if (world.schematic.isEmpty() || !fullyConnected(world)) return false;
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            return false; // solved, so no longer a needs-scaffold case
+        } catch (Throwable t) {
+            return String.valueOf(t.getMessage()).contains("needs transient");
+        }
+    }
+
+    /** Greedily drop blocks one at a time, keeping only removals that stay fully connected and stay needs-scaffold. */
+    private static Set<Long> minimize(Set<Long> orig) {
+        Set<Long> s = new HashSet<>(orig);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (Long block : new ArrayList<>(s)) {
+                if (s.size() <= 1) break;
+                Set<Long> trial = new HashSet<>(s);
+                trial.remove(block);
+                if (connectedAndNeedsScaffold(trial)) {
+                    s = trial;
+                    changed = true;
+                }
+            }
+        }
+        return s;
+    }
+
+    private static void dumpCropped(PrintStream out, Set<Long> s) {
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE, minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+        for (long k : s) {
+            BetterBlockPos b = BetterBlockPos.fromLong(k);
+            minX = Math.min(minX, b.x); maxX = Math.max(maxX, b.x);
+            minZ = Math.min(minZ, b.z); maxZ = Math.max(maxZ, b.z);
+            minY = Math.min(minY, b.y); maxY = Math.max(maxY, b.y);
+        }
+        for (int y = maxY; y >= minY; y--) {
+            out.println("  --- y=" + y + " ---");
+            for (int z = minZ; z <= maxZ; z++) {
+                StringBuilder sb = new StringBuilder("  ");
+                for (int x = minX; x <= maxX; x++) sb.append(s.contains(pos(x, y, z)) ? 'X' : '.');
+                out.println(sb);
+            }
+        }
+    }
+
+    @Test
+    public void explainMin17791() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "explain17791-out.txt"));
+        Random rng = new Random(17791L * 6364136223846793005L + 1442695040888963407L);
+        Set<Long> min = minimize(schematicSet(generateBlob(rng)));
+        java.util.List<Long> sorted = new ArrayList<>(min);
+        java.util.Collections.sort(sorted);
+        out.println("absolute coords (x,y,z):");
+        for (long k : sorted) out.println("  " + BetterBlockPos.fromLong(k));
+        out.println();
+        dumpCropped(out, min);
+        out.println();
+        AsciiWorld world = toWorld(min, 12, 12, new BetterBlockPos(0, 1, 0));
+        out.println(new SliceManager(world.schematic).debugDump());
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            out.println("SOLVED (unexpected)");
+        } catch (Throwable t) {
+            out.println("THROW: " + t.getMessage());
+            for (StackTraceElement e : t.getStackTrace())
+                if (e.getClassName().contains("baritone")) out.println("    at " + e);
+        }
+        out.close();
+    }
+
+    @Test
+    public void listValidatorFails() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "valfails-out.txt"));
+        int SEEDS = 100000;
+        List<Long> fails = java.util.Collections.synchronizedList(new ArrayList<Long>());
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            AsciiWorld world;
+            try {
+                world = generateBlob(rng);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (world.schematic.isEmpty() || world.start == null) return;
+            List<Planner.PlanStep> plan;
+            try {
+                plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            } catch (Throwable t) {
+                return;
+            }
+            try {
+                replay(world, plan);
+            } catch (Throwable t) {
+                fails.add((long) seed);
+            }
+        });
+        java.util.Collections.sort(fails);
+        out.println("validator fails: " + fails);
+        for (long seed : fails) {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            AsciiWorld world = generateBlob(rng);
+            out.println("=== seed " + seed + " (connected=" + fullyConnected(world) + ") ===");
+            try {
+                replay(world, new Planner(world.buildNavmesh(), world.schematic, world.start).solve());
+            } catch (Throwable t) {
+                out.println(t.getMessage());
+            }
+            dump3D(out, world);
+            out.println();
+        }
+        out.close();
+    }
+
+    @Test
+    public void minimizeConnectedNeedsScaffold() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "minscaffold-out.txt"));
+        int SEEDS = 100000;
+        List<Long> found = java.util.Collections.synchronizedList(new ArrayList<Long>());
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            AsciiWorld world;
+            try {
+                world = generateBlob(rng);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (world.schematic.isEmpty() || world.start == null || !fullyConnected(world)) return;
+            if (connectedAndNeedsScaffold(schematicSet(world))) found.add((long) seed);
+        });
+        java.util.Collections.sort(found);
+        out.println("found " + found.size() + " fully-connected needs-scaffold blobs: " + found);
+        out.println();
+        int idx = 0;
+        for (long seed : found) {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            Set<Long> orig = schematicSet(generateBlob(rng));
+            Set<Long> min = minimize(orig);
+            out.println("################ #" + (idx++) + "  seed " + seed + "  (orig " + orig.size() + " blocks -> minimized " + min.size() + ") ################");
+            dumpCropped(out, min);
+            out.println();
+        }
+        out.close();
     }
 }

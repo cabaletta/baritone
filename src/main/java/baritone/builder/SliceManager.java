@@ -441,6 +441,27 @@ public class SliceManager {
         return sb.toString();
     }
 
+    /** Full construction-time state - every slice's level, gates, peels, bands; every band's outstanding and floor. */
+    String debugDump() {
+        StringBuilder sb = new StringBuilder();
+        for (Slice slice : allSlices) {
+            sb.append(slice.scaffold ? "SCAFFOLD " : "slice ").append(slice.blocks.get(0))
+                    .append(" level=").append(slice.level)
+                    .append(" blocks=").append(slice.blocks)
+                    .append(" peelByBand=").append(new TreeSet<>(slice.peelByBand.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue()).collect(java.util.stream.Collectors.toList())))
+                    .append(" gates=");
+            for (Slice gate : slice.gates) {
+                sb.append(gate.blocks.get(0)).append(" ");
+            }
+            sb.append("\n");
+        }
+        for (Band band : bands.values()) {
+            sb.append("band ").append(band.baseline).append(" floor=").append(band.releasedFloor)
+                    .append(" outstanding=").append(new java.util.TreeMap<>(band.outstanding)).append("\n");
+        }
+        return sb.toString();
+    }
+
     /**
      * Record a placement. If it completes its slice, that slice drains out of every band it held, dropping those
      * bands' floors; then we settle - excusing any deep slice stuck behind a shallower-peel gate of its own band

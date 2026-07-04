@@ -119,7 +119,7 @@ public class ScratchFuzzTest {
         if (msg.contains("does not rest on the terrain")) return "REJECT: floating bottom (out of scope)";
         if (msg.contains("bottommost")) return "REJECT: multi-bottom (out of scope)";
         if (msg.contains("already solid in the terrain")) return "REJECT: schematic overlaps terrain";
-        if (msg.contains("needs transient scaffolding")) return "THROW: needs-scaffold TODO";
+        if (msg.contains("needs transient")) return "THROW: needs-scaffold TODO";
         if (msg.contains("blocks unplaced")) return "BUG?: deadlock (unplaced blocks)";
         if (msg.contains("minimum penalty")) return "BUG?: minPenalty>1 (wake missed)";
         if (msg.contains("would be an ascent")) return "BUG?: return ascent";
