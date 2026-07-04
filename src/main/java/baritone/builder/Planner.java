@@ -246,9 +246,11 @@ public class Planner {
      * bridging problem) fails loudly.
      * <p>
      * A slice freed by a PEEL ADVANCE (the deep drain above its baseline finished) lies back down at that baseline,
-     * necessarily BELOW the player who just topped the interior out; it is owed the §9.5 peel-unlock obligation, a
-     * reunion promise at its work (unless the player is still connected to it, the one-course-sculpture case, worked
-     * inline). A peel unlock at or above the player would violate the peel invariant outright.
+     * never above the player who just topped the interior out - level with the player's feet in the flattest case,
+     * where the interior tip and the boundary's support top out on the same course; it is owed the §9.5 peel-unlock
+     * obligation, a reunion promise at its work (unless the player is still connected to it, the one-course-sculpture
+     * case, worked inline). A peel unlock above the player would violate the peel invariant outright: a return never
+     * ascends.
      */
     private void handleUnlockedSlice(SliceManager.Unlock freed) {
         if (freed.peelAdvanced) {
@@ -311,9 +313,9 @@ public class Planner {
             if (navmesh.lookupRootNodeSummary(work.playerStance).hasReunionCell) {
                 continue;
             }
-            if (work.playerStance.y >= playerSuperposition.y) {
+            if (work.playerStance.y > playerSuperposition.y) {
                 throw new IllegalStateException("peel-order unlock freed work at " + work.playerStance
-                        + " which is not below the player at " + playerSuperposition + " - the peel invariant is violated");
+                        + " which is above the player at " + playerSuperposition + " - the peel invariant is violated");
             }
             navmesh.promiseReunion(work.playerStance);
             promisedReunionCells.add(work.playerStance);

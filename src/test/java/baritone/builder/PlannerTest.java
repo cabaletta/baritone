@@ -940,5 +940,199 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
     }
+
+    @Test
+    public void singleBlockUnderARingIsHeldWithTheWall() {
+        // the flood is inherently two levels deep (a standing player fills its feet and head), so y2 and y3 are judged
+        // together: the lone B at y2 sits directly under the y3 ring's wall, and that column is part of the enclosing
+        // boundary even though B alone encloses nothing - what matters is y2+y3 together, which does enclose. So B is
+        // held with the wall, not built as interior: the centre A (the genuine interior) goes first, then B, then the
+        // ring C that rests on it. ABC.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{ // y=1 floor
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{ // y=2  B under the ring's north wall, A at the centre
+                        ".......",
+                        "...B...",
+                        ".......",
+                        "...A...",
+                        ".......",
+                        ".......",
+                        "......."},
+                new String[]{ // y=3  the enclosing ring, one course high
+                        ".......",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 25) + "AB" + letters('C', 16));
+    }
+
+    /**
+     * suggestion2.txt: two towers two apart (no proximity, related only by peel) that wrap each other across height. At
+     * y2 the B ring encloses the A column; the A column rises and fans into a one-course ring (y6, drawn C) that
+     * encloses the B column's tip - the enclosure inverts. An outer ground ring Z wraps the whole thing, an air gap
+     * keeping it a distinct peel. The y5 A-cell is drawn C: it sits under the top ring's wall, and y5+y6 together
+     * enclose, so it is boundary, built with the ring. Fresh arrays each call, so {@link #suggestion2} may mutate them.
+     */
+    private static String[][] suggestion2Levels() {
+        return new String[][]{
+                new String[]{ // y=0 terrain
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########"},
+                new String[]{ // y=1 floor
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        "..........."},
+                new String[]{ // y=2  outer Z ring -- air gap -- B ring around the A column
+                        "...........",
+                        ".ZZZZZZZZZ.",
+                        ".Z.......Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.A.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.......Z.",
+                        ".ZZZZZZZZZ.",
+                        "..........."},
+                new String[]{ // y=3  A column, B column - two apart, no proximity
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=4  the columns continue
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=5  A column tops out into boundary (drawn C); B column continues
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....C.B...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=6  A fans into a one-course ring (C) enclosing B's tip
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....CCCCC.",
+                        ".....C...C.",
+                        ".....C.B.C.",
+                        ".....C...C.",
+                        ".....CCCCC.",
+                        "...........",
+                        "...........",
+                        "..........."}};
+    }
+
+    /** The suggestion2 world with the given cells cleared to air; each triple is (y, x, z). */
+    private static AsciiWorld suggestion2(int... clears) {
+        String[][] levels = suggestion2Levels();
+        for (int i = 0; i < clears.length; i += 3) {
+            int y = clears[i], x = clears[i + 1], z = clears[i + 2];
+            char[] row = levels[y][z].toCharArray();
+            row[x] = '.';
+            levels[y][z] = new String(row);
+        }
+        return AsciiWorld.parseLevels(levels);
+    }
+
+    @Test
+    public void wrappingWallsBuildEachInteriorBeforeItsEnclosingWall() {
+        // interior-to-exterior at BOTH inverted bands, though the enclosing ring and the tip it wraps share no gating
+        // ancestor (disjoint chains): the A column base first (interior of the B ring at y2), then the whole B tower
+        // (interior of the top ring), then the top ring C, then the outer ground ring Z last. This is the peel drain
+        // climbing only as far as it can build - it stops below the top ring, which is peel-locked behind the unbuilt B
+        // tip - while each enclosing ring waits for the ENTIRE interior it wraps (charge inherited up the whole tower),
+        // not merely the two levels its own band sees. C and Z have no hard order between them: both come free once the
+        // tower is built, and the highest-Y-first return schedule takes C (y5) before Z (y2).
+        AsciiWorld world = suggestion2();
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan,
+                letters('X', 81) + "AAA-" + letters('B', 20) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+    }
+
+    @Test
+    public void breakingOrLoweringTheTopEnclosureReordersTheTower() {
+        // puncture the top ring (clear the C at y6,x7,z3): with nothing enclosed it is no longer peel-locked behind B,
+        // so the A column and its now-open ring build straight up as one interior, then B, then Z - ACB.
+        AsciiWorld world = suggestion2(6, 7, 3);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA" + letters('C', 16) + "-" + letters('B', 20) + "-" + letters('Z', 32));
+
+        // ring intact but B's tip removed (clear the B at y6,x7,z5): the ring still encloses B's remaining column within
+        // its own two-level band (the y5 course), so the interior-first order holds - ABC, one B course shorter.
+        world = suggestion2(6, 7, 5);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA-" + letters('B', 19) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+
+        // retract B one more course (clear y6 and y5): B now tops out at y4, below the ring's own band - but a player
+        // who has just placed that tip stands atop it, body filling y5+y6, exactly the plane the ring encloses. The tip
+        // is ranked in its own escape plane (the band of its own level), so the ring still waits for it - still ABC.
+        world = suggestion2(6, 7, 5, 5, 7, 5);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+
+        // retract B down to y3 (clear y6/y5/y4): the ring now stands wholly clear - above even the head of a player
+        // standing atop B's tip - so it encloses nothing left to build and reorders to ACB.
+        world = suggestion2(6, 7, 5, 5, 7, 5, 4, 7, 5);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
+    }
 }
 

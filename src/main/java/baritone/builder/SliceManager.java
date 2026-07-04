@@ -43,74 +43,110 @@ import java.util.TreeSet;
  * On top of the gates sits the <b>peel order</b> (Rule G-4, PLAN §7.3): the G-7 flood runs per baseline over its body
  * band (the two levels above it), from the exterior inward, stamping each slice it touches with a peel and erasing it
  * whole - so a slice carries one peel per baseline that sees it, and a fountain's upper course reads deep from the
- * courtyard floor's band even though its own level is all exterior. When a completed slice's dependents span more
- * than one peel of its band, it opens a {@link Barrier}: only the deepest peel releases, and the next peel out is
- * held until the deep drain is exhausted. "Exhausted" is counted, not searched: a released peel's slices are charged
- * to the barrier immediately - unlockable right now or not - and slices unlocking above the band are charged to the
- * open barriers their gates are under (gates' barriers plus inherited charges), so a courtyard fountain's whole tower
- * counts against the courtyard baseline's barrier; every completion decrements, and a barrier at zero has genuinely
- * built everything inside, so it releases its next peel. A charged slice still gated elsewhere holds the advance
- * until the other route completes it - the drain waits, and the planner meanwhile services its return schedule. The
- * one exception is a proximity/peel cycle, where a charged slice's blocking gate is itself held behind this same
- * barrier: proximity wins over peel, and we delete exactly that one peel edge - the slice is uncharged from this
- * barrier ({@link #dropPeelEdgeAcrossCycle}) so the gate releases on the normal drain, but the slice stays gated on
- * it and rides in one peel later, and every other peel order it is under is untouched. A dependent gated elsewhere in the
- * outermost peel (§7.3.d's arm, waiting on the wall) never holds anything: the final release dissolves the barrier
- * and the arm simply unlocks when the wall completes. When one completion zeroes several nested barriers at once, the
- * innermost (most recently opened) advances first - its released slices re-charge the outer barriers, which correctly
- * stay held until the inner ladder fully drains.
+ * courtyard floor's band even though its own level is all exterior. This is the physical premise of §8.5: standing on
+ * a block at level Y the player's body fills Y+1 and Y+2, so a wall in that band must not close over the interior it
+ * encloses before the interior is built - a return would be sealed in. A block at Y is therefore ranked twice over:
+ * by the band of Y-1 for <i>reaching</i> it (placing it means standing beside it, body in {Y, Y+1}) and by the band
+ * of Y itself for <i>leaving</i> it (having placed it means standing atop it, body in {Y+1, Y+2}) - in its own band
+ * the slice does not obstruct the flood, it is ranked at the depth the flood walks its open columns, so a floating
+ * ring one or two levels above a tower's tip still waits for the tip it would seal over. That makes the peel a strict
+ * ordering: within a band, every deeper peel is built before every shallower one.
+ * <p>
+ * That ordering is enforced <b>globally per band</b> ({@link Band}), not per gate chain: a band tracks how many
+ * incomplete slices sit at each peel, and its {@link Band#releasedFloor} is the deepest peel still unbuilt. A slice is
+ * peel-eligible only where, in every band it belongs to, nothing deeper is outstanding - so an enclosing ring waits on
+ * the interior it wraps even when the two are reached by disjoint gate chains and share no completing ancestor (a
+ * tower whose top fans out into a ring over another tower's tip). The cost of "just peel numbers" is that two disjoint
+ * courtyards serialise - both interiors before either wall - which is accepted: simple peel tiers over generic edges.
+ * A full-slab floor neutralises its own band automatically (it blocks every column, so everything there reads peel 0),
+ * so no baseline needs an owner and the floor is never held behind what it supports.
+ * <p>
+ * A band only sees two levels, but an enclosing ring must wait for the <i>whole</i> interior it wraps, however tall.
+ * That is the <b>inheritance</b> ({@link #inheritCharges}): when a slice unlocks it takes on its gates' band-and-peel
+ * ledger entries, so a tower's base keeps its deep charge alive up the entire column and the outer ring's floor does not
+ * drop until the tip is built. A cell that <i>cannot</i> unlock - gated elsewhere, or peel-locked because it encloses
+ * unbuilt interior of its own - never runs the inheritance, so the drain climbs only as far as it is actually buildable
+ * and stops exactly where the planner stops (§7.3.d's arm; a ring over a not-yet-built tip). And because a tower
+ * continuing up (a proximity unlock, its gate just finished) races a shallower ring coming free (a peel unlock, a floor
+ * just dropped), the loop unlocks proximity before peel - deep before shallow - so the tower cell inherits and re-holds
+ * the ring's band before the ring can release.
+ * <p>
+ * The one exception is a proximity/peel cycle, where a deep slice at a band's floor is gated on a shallower slice of
+ * that same band (a fountain resting on the ring it drains before, §7.3.d): the two orders conflict, proximity is
+ * physics and wins, so we delete exactly that one peel edge - the deep slice is excused from that band's floor count
+ * ({@link #excuse}) so the floor advances and the gate releases on the normal drain, but the slice stays gated on it
+ * and rides in one peel later, from the gate's immediate vicinity. Every other band it holds is untouched, so an outer
+ * wall enclosing both is still built strictly after both. A new unlock is tagged {@code peelAdvanced} iff a floor drop
+ * (not a gate completion) freed it: it was peel-eligible before the placement iff only a gate held it.
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
- * than at construction; and G-7's walkability-modelled flood (ours is pure occupancy).
+ * than at construction; G-7's walkability-modelled flood (ours is pure occupancy); and a band-order cycle across
+ * adjacent levels (a deep slice at B+2 held before a shallow one at B+1 whose chain leads back) is not realisable by
+ * any onion and is left to surface as unplaced blocks at plan time rather than handled.
  */
 public class SliceManager {
+
+    private static final int NO_FLOOR = Integer.MIN_VALUE; // a band with nothing outstanding holds nobody
 
     private static final class Slice {
         final List<BetterBlockPos> blocks = new ArrayList<>();
         final List<Slice> gates = new ArrayList<>();
         final Set<Slice> dependents = new LinkedHashSet<>();
         // baseline level -> this slice's onion depth as that baseline's band flood sees it (0 touches the exterior,
-        // deeper is higher). one peel per baseline that sees the slice - the one just below it and the one two below -
-        // never a single global integer: a fountain's upper course reads exterior at its OWN level but deep from the
-        // courtyard floor's band, and the floor's band is the one its barrier ranks by.
-        final Map<Integer, Integer> peelFromBaseline = new HashMap<>();
+        // deeper is higher). one peel per baseline that sees the slice - the one just below it, the one two below,
+        // and (when enclosed there) its own level, whose band is the slice's escape plane - never a single global
+        // integer: a fountain's upper course reads exterior at its OWN level but deep from the courtyard floor's
+        // band, and that band is the one that ranks it.
+        final Map<Integer, Integer> peelByBand = new HashMap<>();
+        final Set<Integer> bands = new HashSet<>();        // baselines that rank this slice (empty for a scaffold)
+        // (baseline,peel) ledger entries this slice holds: its own band memberships (direct), plus, once it unlocks,
+        // the entries it inherits up the gate chain (a tower cell keeps its base's deep charge alive, so the ring waits
+        // for the whole tower). Encoded by chargeKey. Drained on complete; the single direct entry is dropped on excuse.
+        final Set<Long> charges = new HashSet<>();
         int level;
         int gatesRemaining;
         int blocksRemaining;
         boolean unlocked;
+        boolean complete;
         boolean scaffold; // a transient pillar cell inserted at plan time (addScaffold), not a schematic block
-        Barrier barrier; // opened when this slice completes with dependents spanning >1 peel
-        List<Barrier> charges = Collections.emptyList(); // open barriers this slice counts toward, recorded at unlock
     }
 
-    /** Holds a completed slice's shallower-peel dependents until the deeper drain's charge count hits zero. */
-    private static final class Barrier {
-        final Slice owner;
-        final int seq; // creation order: barriers opened later are never outside earlier ones, so advance highest-first
-        final Deque<Integer> unreleasedPeels; // distinct dependent peels, deepest first; head of ladder = next release
-        int releasedFloor; // peels >= this are released
-        int outstanding; // charged-but-incomplete slices this barrier waits on
+    /**
+     * One baseline's peel ledger over its body band (the two levels above it). {@link #outstanding} counts, per peel,
+     * how many of the band's slices are still unbuilt (and not excused across a cycle); {@link #releasedFloor} is the
+     * deepest such peel. A slice at peel p is peel-eligible here iff no deeper peel is outstanding, i.e. p is at or
+     * below the floor's reach - {@code p >= releasedFloor}. {@link #slicesByPeel} is the static membership, used to
+     * find the floor's slices when hunting a cycle to break.
+     */
+    private static final class Band {
+        final int baseline;
+        final Map<Integer, Integer> outstanding = new HashMap<>();
+        final Map<Integer, List<Slice>> slicesByPeel = new HashMap<>();
+        int releasedFloor = NO_FLOOR;
 
-        Barrier(Slice owner, int seq, TreeSet<Integer> peels) {
-            this.owner = owner;
-            this.seq = seq;
-            this.unreleasedPeels = new ArrayDeque<>(peels.descendingSet());
-            this.releasedFloor = this.unreleasedPeels.pop(); // the deepest peel releases immediately
+        Band(int baseline) {
+            this.baseline = baseline;
         }
 
-        boolean admits(Slice dependent) {
-            return dependent.peelFromBaseline.get(owner.level) >= releasedFloor;
+        void recomputeFloor() {
+            int floor = NO_FLOOR;
+            for (Map.Entry<Integer, Integer> entry : outstanding.entrySet()) {
+                if (entry.getValue() > 0 && entry.getKey() > floor) {
+                    floor = entry.getKey();
+                }
+            }
+            releasedFloor = floor;
         }
     }
 
     /**
      * One newly unlocked slice, tagged with which of §7.3.e's two unlock cases freed it: its last gating slice just
      * finished (proximity - the slice sits one or two levels above the surface the player is standing on; a slice
-     * released early to break a proximity/peel cycle counts here too), or the peel advanced (the deep drain genuinely
-     * finished - the freed slice is back down at its baseline, below the player). {@link #scaffold} marks the slice as
-     * a transient pillar cell ({@link #addScaffold}) rather than a schematic block, so the planner mints a scaffold
-     * {@link Work} for it instead of registering it against the support frontier.
+     * released early to break a proximity/peel cycle counts here too), or the peel advanced (a band floor dropped, the
+     * deep drain genuinely finished - the freed slice is back down at its baseline, below the player). {@link #scaffold}
+     * marks the slice as a transient pillar cell ({@link #addScaffold}) rather than a schematic block, so the planner
+     * mints a scaffold {@link Work} for it instead of registering it against the support frontier.
      */
     public static final class Unlock {
         public final List<BetterBlockPos> blocks;
@@ -125,12 +161,11 @@ public class SliceManager {
     }
 
     private final Map<Long, Slice> sliceByBlock = new HashMap<>();
+    private final List<Slice> allSlices = new ArrayList<>();
+    private final Map<Integer, Band> bands = new HashMap<>();
     private final List<BetterBlockPos> initiallyUnlocked = new ArrayList<>();
-    private final List<Barrier> openBarriers = new ArrayList<>();
-    private int barrierSeq;
 
     public SliceManager(Set<BetterBlockPos> schematic) {
-        List<Slice> slices = new ArrayList<>();
         Set<BetterBlockPos> seen = new HashSet<>();
         for (BetterBlockPos seed : schematic) {
             if (!seen.add(seed)) {
@@ -151,9 +186,9 @@ public class SliceManager {
                 }
             }
             slice.blocksRemaining = slice.blocks.size();
-            slices.add(slice);
+            allSlices.add(slice);
         }
-        for (Slice slice : slices) {
+        for (Slice slice : allSlices) {
             slice.level = slice.blocks.get(0).y;
             Set<Slice> gates = new LinkedHashSet<>();
             for (BetterBlockPos block : slice.blocks) {
@@ -178,26 +213,48 @@ public class SliceManager {
             }
         }
         Set<Integer> baselines = new TreeSet<>();
-        for (Slice slice : slices) {
+        for (Slice slice : allSlices) {
             baselines.add(slice.level - 1);
             baselines.add(slice.level - 2);
         }
         for (int baseline : baselines) {
             List<Slice> band = new ArrayList<>();
-            for (Slice slice : slices) {
+            List<Slice> atBaseline = new ArrayList<>();
+            for (Slice slice : allSlices) {
                 if (slice.level == baseline + 1 || slice.level == baseline + 2) {
                     band.add(slice);
+                } else if (slice.level == baseline) {
+                    atBaseline.add(slice);
                 }
             }
-            stampBandPeels(baseline, band);
+            stampBandPeels(baseline, band, atBaseline);
+        }
+        // build the per-band ledgers from the stamped peels: every real slice counts toward the floor of each band
+        // that ranks it, at that band's peel.
+        for (int baseline : baselines) {
+            bands.put(baseline, new Band(baseline));
+        }
+        for (Slice slice : allSlices) {
+            for (Map.Entry<Integer, Integer> entry : slice.peelByBand.entrySet()) {
+                int baseline = entry.getKey();
+                int peel = entry.getValue();
+                Band band = bands.get(baseline);
+                band.slicesByPeel.computeIfAbsent(peel, k -> new ArrayList<>()).add(slice);
+                band.outstanding.merge(peel, 1, Integer::sum);
+                slice.bands.add(baseline);
+                slice.charges.add(chargeKey(baseline, peel));
+            }
+        }
+        for (Band band : bands.values()) {
+            band.recomputeFloor();
         }
         List<Slice> bottoms = new ArrayList<>();
-        for (Slice slice : slices) {
+        for (Slice slice : allSlices) {
             if (slice.gatesRemaining == 0) {
                 bottoms.add(slice);
             }
         }
-        if (!slices.isEmpty() && bottoms.size() != 1) {
+        if (!allSlices.isEmpty() && bottoms.size() != 1) {
             throw new IllegalArgumentException("expected exactly one bottommost slice; found " + bottoms.size()
                     + " slices with no gate in the two levels beneath their plus-dilated footprint"
                     + " (out-of-proximity components need bridging scaffold, which v0 does not have; multiple ground features are deferred)");
@@ -213,8 +270,17 @@ public class SliceManager {
      * the exterior of the padded bounding box inward. A column is walkable iff no remaining band slice has a block in
      * it (a body cell at either level blocks the walk); each slice is stamped with the current peel at first contact
      * and erased whole; the flood repeats one peel deeper until the band is consumed.
+     * <p>
+     * The band also ranks the slices AT the baseline ({@code atBaseline}), because it is their escape plane: a player
+     * who has just placed a baseline block stands atop it, body filling exactly these two levels, so a band wall that
+     * encloses that column must come strictly after the whole slice - it would seal the launch of the return that
+     * placing the block owes. Such a slice never obstructs the walk (the player stands ON it, the plane above is
+     * clear); it is ranked at the deepest depth at which the flood first walks one of its uncovered columns, the
+     * flood running extra passes past band exhaustion until it has walked them all. A column that carries band blocks
+     * is skipped - its ordering against the wall above it is that wall's own peel plus the gates - and depth zero,
+     * never enclosed, is not recorded.
      */
-    private static void stampBandPeels(int baseline, List<Slice> band) {
+    private static void stampBandPeels(int baseline, List<Slice> band, List<Slice> atBaseline) {
         Map<Long, List<Slice>> columns = new HashMap<>();
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (Slice slice : band) {
@@ -226,8 +292,21 @@ public class SliceManager {
                 maxZ = Math.max(maxZ, block.z);
             }
         }
+        Set<Long> watched = new HashSet<>();
+        for (Slice slice : atBaseline) {
+            for (BetterBlockPos block : slice.blocks) {
+                if (!columns.containsKey(xz(block.x, block.z))) {
+                    watched.add(xz(block.x, block.z));
+                    minX = Math.min(minX, block.x);
+                    maxX = Math.max(maxX, block.x);
+                    minZ = Math.min(minZ, block.z);
+                    maxZ = Math.max(maxZ, block.z);
+                }
+            }
+        }
+        Map<Long, Integer> walkDepth = new HashMap<>();
         Set<Slice> remaining = new LinkedHashSet<>(band);
-        for (int depth = 0; !remaining.isEmpty(); depth++) {
+        for (int depth = 0; !remaining.isEmpty() || walkDepth.size() < watched.size(); depth++) {
             Set<Slice> touched = new LinkedHashSet<>();
             Set<Long> flooded = new HashSet<>();
             Deque<long[]> frontier = new ArrayDeque<>();
@@ -255,21 +334,42 @@ public class SliceManager {
                 if (blocked) {
                     continue;
                 }
+                if (watched.contains(xz((int) x, (int) z))) {
+                    walkDepth.putIfAbsent(xz((int) x, (int) z), depth);
+                }
                 frontier.push(new long[]{x + 1, z});
                 frontier.push(new long[]{x - 1, z});
                 frontier.push(new long[]{x, z + 1});
                 frontier.push(new long[]{x, z - 1});
             }
-            if (touched.isEmpty()) { // unreachable remainder (cannot arise from a real onion, but never spin)
-                for (Slice slice : remaining) {
-                    slice.peelFromBaseline.put(baseline, depth);
+            if (!remaining.isEmpty()) {
+                if (touched.isEmpty()) { // unreachable remainder (cannot arise from a real onion, but never spin)
+                    for (Slice slice : remaining) {
+                        slice.peelByBand.put(baseline, depth);
+                    }
+                    remaining.clear();
+                    for (long col : watched) {
+                        walkDepth.putIfAbsent(col, depth);
+                    }
+                } else {
+                    for (Slice slice : touched) {
+                        slice.peelByBand.put(baseline, depth);
+                    }
+                    remaining.removeAll(touched);
                 }
-                return;
             }
-            for (Slice slice : touched) {
-                slice.peelFromBaseline.put(baseline, depth);
+        }
+        for (Slice slice : atBaseline) {
+            int deepest = 0;
+            for (BetterBlockPos block : slice.blocks) {
+                Integer depth = walkDepth.get(xz(block.x, block.z));
+                if (depth != null && depth > deepest) {
+                    deepest = depth;
+                }
             }
-            remaining.removeAll(touched);
+            if (deepest > 0) {
+                slice.peelByBand.put(baseline, deepest);
+            }
         }
     }
 
@@ -288,9 +388,10 @@ public class SliceManager {
     }
 
     /**
-     * Record a placement. If it completes its slice, dependents unlock as their gates and peel barriers allow, the
-     * completed slice's own barrier charges are released, and any barrier drained to zero advances one peel out
-     * (innermost barriers first). Returns one {@link Unlock} per newly unlocked slice, tagged proximity vs peel -
+     * Record a placement. If it completes its slice, that slice drains out of every band it held, dropping those
+     * bands' floors; then we settle - excusing any deep slice stuck behind a shallower-peel gate of its own band
+     * (deleting one peel edge), and unlocking every slice whose gates are all done and whose bands are all drained
+     * below it. Returns one {@link Unlock} per newly unlocked slice, tagged proximity vs peel (a floor drop freed it) -
      * the two need opposite handling by the caller.
      */
     public List<Unlock> blockPlaced(BetterBlockPos block) {
@@ -304,26 +405,167 @@ public class SliceManager {
         if (--slice.blocksRemaining > 0) {
             return Collections.emptyList();
         }
-        List<Unlock> newlyUnlocked = new ArrayList<>();
-        TreeSet<Integer> dependentPeels = new TreeSet<>();
+        Map<Integer, Integer> floorsBefore = new HashMap<>();
+        for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
+            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
+        }
+        slice.complete = true;
+        drainCharges(slice);
         for (Slice dependent : slice.dependents) {
             dependent.gatesRemaining--;
-            dependentPeels.add(dependent.peelFromBaseline.get(slice.level)); // ranked by THIS baseline's band flood
         }
-        if (dependentPeels.size() > 1) {
-            slice.barrier = new Barrier(slice, barrierSeq++, dependentPeels);
-            openBarriers.add(slice.barrier);
-            releasePeel(slice.barrier, false, newlyUnlocked); // charge the deep drain BEFORE this slice's own charges release
-        } else {
-            for (Slice dependent : slice.dependents) {
-                tryUnlock(dependent, newlyUnlocked, false);
+        List<Unlock> newlyUnlocked = new ArrayList<>();
+        boolean progress = true;
+        while (progress) {
+            progress = false;
+            // break any proximity/peel cycle at a band floor, so the floor can advance to release the gate
+            for (Band band : bands.values()) {
+                if (band.releasedFloor == NO_FLOOR) {
+                    continue;
+                }
+                for (Slice stuck : band.slicesByPeel.getOrDefault(band.releasedFloor, Collections.emptyList())) {
+                    if (stuck.complete || !stuck.charges.contains(chargeKey(band.baseline, band.releasedFloor))) {
+                        continue; // already drained or excused from this band
+                    }
+                    if (stuck.gatesRemaining == 0 && peelEligible(stuck)) {
+                        continue; // it can simply build and drain the floor itself: not a cycle
+                    }
+                    if (cycleGate(stuck, band)) {
+                        excuse(stuck, band);
+                        progress = true;
+                    }
+                }
+            }
+            if (progress) {
+                continue; // a floor moved; re-evaluate before unlocking anything
+            }
+            // unlock ONE eligible slice, then inherit its gate charges and loop: inheritance raises floors (the outer
+            // ring must wait for the whole tower this cell continues), so the next candidate is judged against them.
+            // A proximity unlock (its gate just finished; it was already peel-eligible) is a deep continuation riding up;
+            // a peel unlock (a floor just dropped) is a shallower ring coming free. Peel order is deep-before-shallow, so
+            // proximity wins: the tower cell inherits and re-holds the ring's band before the ring can release - without
+            // this the ring races the tip and drains one level early.
+            Slice next = null;
+            boolean nextIsPeel = false;
+            for (Slice candidate : allSlices) {
+                if (candidate.unlocked || candidate.gatesRemaining > 0 || !peelEligible(candidate)) {
+                    continue;
+                }
+                if (peelEligibleUnder(candidate, floorsBefore)) {
+                    next = candidate; // proximity: take it immediately
+                    nextIsPeel = false;
+                    break;
+                }
+                if (next == null) {
+                    next = candidate; // remember the first peel candidate, but keep looking for a proximity one
+                    nextIsPeel = true;
+                }
+            }
+            if (next != null) {
+                next.unlocked = true;
+                newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), nextIsPeel, next.scaffold));
+                inheritCharges(next);
+                progress = true;
             }
         }
-        for (Barrier charged : slice.charges) {
-            charged.outstanding--;
-        }
-        advanceDrainedBarriers(newlyUnlocked);
         return newlyUnlocked;
+    }
+
+    /** A completed slice stops counting toward every ledger entry it holds, dropping those bands' floors. */
+    private void drainCharges(Slice slice) {
+        for (long key : slice.charges) {
+            Band band = bands.get(baselineOf(key));
+            band.outstanding.merge(peelOf(key), -1, Integer::sum);
+            band.recomputeFloor();
+        }
+    }
+
+    /**
+     * When a slice unlocks it inherits the ledger entries of its gates - the base of a tower keeps its deep charge
+     * alive up the whole column, so the enclosing ring waits for the entire interior, not just the two levels its own
+     * band sees. A cell that cannot unlock (gated elsewhere, or peel-locked because it encloses unbuilt interior) never
+     * runs this, so the drain climbs only as far as it is actually buildable and stops there. The guard skips a charge
+     * deeper than this slice's own peel in that band: such a slice is exterior to that peel (a wall transition), and
+     * that peel has already drained relative to it, so re-holding it would be backwards.
+     */
+    private void inheritCharges(Slice slice) {
+        for (Slice gate : slice.gates) {
+            for (long key : gate.charges) {
+                int baseline = baselineOf(key), peel = peelOf(key);
+                Integer own = slice.peelByBand.get(baseline);
+                if (own != null && own < peel) {
+                    continue; // this slice is shallower than the inherited peel in that band: not its interior to hold
+                }
+                if (slice.charges.add(key)) {
+                    Band band = bands.get(baseline);
+                    band.outstanding.merge(peel, 1, Integer::sum);
+                    band.recomputeFloor();
+                }
+            }
+        }
+    }
+
+    /**
+     * Delete one peel edge: an excused slice drops the single direct entry for this band (so the floor advances past it
+     * and the shallower gate it is stuck behind releases on the normal drain), but keeps every other entry and stays
+     * gated, so it rides in one peel later from that gate's vicinity.
+     */
+    private void excuse(Slice slice, Band band) {
+        if (slice.charges.remove(chargeKey(band.baseline, slice.peelByBand.get(band.baseline)))) {
+            band.outstanding.merge(slice.peelByBand.get(band.baseline), -1, Integer::sum);
+            band.recomputeFloor();
+        }
+    }
+
+    private static long chargeKey(int baseline, int peel) {
+        return ((long) baseline << 32) | (peel & 0xffffffffL);
+    }
+
+    private static int baselineOf(long chargeKey) {
+        return (int) (chargeKey >> 32);
+    }
+
+    private static int peelOf(long chargeKey) {
+        return (int) chargeKey;
+    }
+
+    /**
+     * True if {@code stuck} (a slice at {@code band}'s floor that cannot yet unlock) is blocked by a gate that this
+     * same band holds shallower than the floor - the proximity/peel cycle. The gate must be incomplete and not already
+     * in progress (an unlocked gate is being built by another route: wait for it, do not break the order), in this
+     * band, and shallower than the floor (so it is the band itself that holds the gate, closing the loop).
+     */
+    private boolean cycleGate(Slice stuck, Band band) {
+        for (Slice gate : stuck.gates) {
+            if (gate.complete || gate.unlocked) {
+                continue;
+            }
+            Integer peel = gate.peelByBand.get(band.baseline);
+            if (peel != null && peel < band.releasedFloor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A slice is peel-eligible when, in every band that ranks it, nothing deeper than it is still outstanding. */
+    private boolean peelEligible(Slice slice) {
+        for (int baseline : slice.bands) {
+            if (slice.peelByBand.get(baseline) < bands.get(baseline).releasedFloor) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Peel eligibility judged against the floors as they stood before this placement: distinguishes a gate release from a floor drop. */
+    private boolean peelEligibleUnder(Slice slice, Map<Integer, Integer> floorsBefore) {
+        for (int baseline : slice.bands) {
+            if (slice.peelByBand.get(baseline) < floorsBefore.get(baseline)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The G-1 gate box positions beneath {@code block}: its plus-dilated footprint one and two levels down (corners excluded). */
@@ -348,6 +590,8 @@ public class SliceManager {
      * protection: a scaffold cell in the plus box above a block still to be placed becomes that block's dependent and
      * cannot be placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance
      * airspace. Gating on the scaffold beneath is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up.
+     * A scaffold is a local, exterior pillar cell: it ranks in no band, so it never holds a floor and is never held by
+     * one - its ordering is entirely its gates.
      * <p>
      * A scaffold is never orphaned, so this cannot deadlock: the planner only pillars up to a slice it then re-locks
      * behind the pillar's top cell ({@link #dependSliceOnScaffold}), so every scaffold sits on some slice's critical
@@ -367,24 +611,24 @@ public class SliceManager {
         slice.level = cell.y;
         slice.blocksRemaining = 1;
         sliceByBlock.put(cell.toLong(), slice);
+        allSlices.add(slice);
         Set<Slice> gates = new LinkedHashSet<>();
         for (BetterBlockPos beneathPos : gateBoxBelow(cell)) {
             Slice beneath = sliceByBlock.get(beneathPos.toLong());
-            if (beneath != null && beneath.blocksRemaining > 0) {
+            if (beneath != null && !beneath.complete) {
                 gates.add(beneath);
             }
         }
         for (Slice gate : gates) {
             gate.dependents.add(slice);
-            // a scaffold is a local pillar, always in the exterior peel; a peel entry per gate level keeps
-            // blockPlaced's peel read (dependent.peelFromBaseline.get(gate.level)) total for this dependent.
-            slice.peelFromBaseline.put(gate.level, 0);
         }
         slice.gates.addAll(gates);
         slice.gatesRemaining = gates.size();
-        List<Unlock> newlyUnlocked = new ArrayList<>();
-        tryUnlock(slice, newlyUnlocked, false);
-        return newlyUnlocked;
+        if (slice.gatesRemaining == 0) {
+            slice.unlocked = true;
+            return Collections.singletonList(new Unlock(Collections.unmodifiableList(slice.blocks), false, true));
+        }
+        return Collections.emptyList();
     }
 
     /**
@@ -394,7 +638,8 @@ public class SliceManager {
      * truly placeable - not "hard unlocked" - until that scaffold is in. This is what stops the slice being reached by
      * some other route and orphaning the pillar we committed to: the slice sits directly atop the scaffold, so the
      * scaffold is a genuine dependency of it. The slice re-emits its {@link Unlock} through {@link #blockPlaced} when
-     * the scaffold completes.
+     * the scaffold completes. Band membership is untouched: the slice already drained or holds its bands exactly as
+     * before, and the scaffold ranks in none.
      */
     public void dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());
@@ -406,130 +651,5 @@ public class SliceManager {
         slice.gatesRemaining++;
         slice.unlocked = false;
         scaffold.dependents.add(slice);
-        // the scaffold is within the slice's own G-1 gate box (one or two below, or beside at the same level for a
-        // diagonal pillar). the same-level case is the only one with no baseline entry in the slice's peel map, so
-        // seed it: scaffolds are exterior/local, peel 0 - 2D-safe (the peel/barrier interaction with scaffolds is a
-        // 3D concern, deferred), and it keeps blockPlaced's peel read total when the scaffold completes.
-        slice.peelFromBaseline.putIfAbsent(scaffold.level, 0);
-    }
-
-    /** Advance every zero-count barrier one peel out, innermost (highest seq) first, until none is drained. */
-    private void advanceDrainedBarriers(List<Unlock> newlyUnlocked) {
-        while (true) {
-            Barrier drained = null;
-            for (Barrier barrier : openBarriers) {
-                if (barrier.outstanding == 0 && (drained == null || barrier.seq > drained.seq)) {
-                    drained = barrier;
-                }
-            }
-            if (drained == null) {
-                return;
-            }
-            drained.releasedFloor = drained.unreleasedPeels.pop();
-            if (drained.unreleasedPeels.isEmpty()) {
-                openBarriers.remove(drained); // fully released: it admits everything, holds nothing, waits on nothing
-                for (Slice dependent : drained.owner.dependents) {
-                    tryUnlock(dependent, newlyUnlocked, true);
-                }
-            } else {
-                releasePeel(drained, true, newlyUnlocked);
-            }
-        }
-    }
-
-    /**
-     * Release the peel at the barrier's current floor: charge every one of its slices immediately - unlockable right
-     * now or not, so the barrier cannot advance past work that has not actually been built - then unlock whatever the
-     * gates and the other barriers allow, and finally drop the single peel edge behind any proximity/peel cycle among
-     * the still-locked charges.
-     */
-    private void releasePeel(Barrier barrier, boolean peelAdvanced, List<Unlock> newlyUnlocked) {
-        for (Slice dependent : barrier.owner.dependents) {
-            if (dependent.peelFromBaseline.get(barrier.owner.level) == barrier.releasedFloor) {
-                charge(dependent, barrier);
-            }
-        }
-        for (Slice dependent : barrier.owner.dependents) {
-            tryUnlock(dependent, newlyUnlocked, peelAdvanced);
-        }
-        for (Slice dependent : barrier.owner.dependents) {
-            if (dependent.peelFromBaseline.get(barrier.owner.level) == barrier.releasedFloor && !dependent.unlocked) {
-                dropPeelEdgeAcrossCycle(barrier, dependent);
-            }
-        }
-    }
-
-    /**
-     * A charged slice of the drain that cannot unlock is waiting on an incomplete gate. If that gate is held behind
-     * THIS barrier's unreleased peels, the two orders conflict: the gate must precede the slice (proximity - physics,
-     * inviolable), while the peel would place the slice first (it drains deeper). We delete exactly that one peel edge
-     * and nothing more: the slice is uncharged from this barrier, so the barrier no longer waits on it and advances to
-     * release the gate on the normal drain. The slice is NOT ungated - it stays gated on that gate by physics, so it is
-     * still built strictly after it, one peel late, from the gate's immediate vicinity. Every OTHER peel order the
-     * slice is under is untouched: it keeps its other charges, and when it finally unlocks (on the gate's completion)
-     * {@link #tryUnlock} re-charges it to whatever barriers the gate is under, so an outer wall enclosing both this
-     * slice and its gate is still built strictly after both. This is why the gate itself is never released early:
-     * releasing the gate ahead of its own peel would be a blanket exemption of a wall or ring fused across a whole
-     * peel, sealing off the interior siblings the peel order exists to protect. A gate that is incomplete but NOT held
-     * here is simply waited for - another route builds it, the return schedule keeps the planner busy meanwhile - and
-     * the slice stays charged: inner barriers drain first, so there is no cross-barrier deadlock to break.
-     */
-    private void dropPeelEdgeAcrossCycle(Barrier barrier, Slice stuck) {
-        for (Slice gate : stuck.gates) {
-            if (gate.blocksRemaining == 0 || gate.unlocked) {
-                continue; // complete or already in progress: not what stalls the drain
-            }
-            Integer peel = gate.peelFromBaseline.get(barrier.owner.level);
-            if (peel == null || peel >= barrier.releasedFloor || !barrier.owner.dependents.contains(gate)) {
-                continue; // already in the drain, or held elsewhere entirely: wait for it, staying charged
-            }
-            uncharge(stuck, barrier); // proximity/peel cycle: delete the "stuck before gate" edge, keeping all others
-            return;
-        }
-    }
-
-    /** Charge {@code slice} to {@code barrier} exactly once: its completion decrement must match one increment. */
-    private static void charge(Slice slice, Barrier barrier) {
-        if (slice.charges.contains(barrier)) {
-            return;
-        }
-        if (slice.charges.isEmpty()) {
-            slice.charges = new ArrayList<>();
-        }
-        slice.charges.add(barrier);
-        barrier.outstanding++;
-    }
-
-    /** Undo a {@link #charge}: the slice drops out of the barrier's drain count (its one peel edge across a cycle deleted). */
-    private static void uncharge(Slice slice, Barrier barrier) {
-        if (slice.charges.remove(barrier)) {
-            barrier.outstanding--;
-        }
-    }
-
-    private void tryUnlock(Slice slice, List<Unlock> newlyUnlocked, boolean peelAdvanced) {
-        if (slice.unlocked || slice.gatesRemaining > 0) {
-            return;
-        }
-        for (Slice gate : slice.gates) {
-            if (gate.barrier != null && openBarriers.contains(gate.barrier) && !gate.barrier.admits(slice)) {
-                return;
-            }
-        }
-        slice.unlocked = true;
-        // charge every open barrier this slice is under: its gates' own barriers, plus the charges they inherited -
-        // this is what makes a courtyard's whole interior tower count against the courtyard baseline's barrier.
-        // charge() dedupes, so a slice already charged at its peel's release is not double-counted here.
-        for (Slice gate : slice.gates) {
-            for (Barrier inherited : gate.charges) {
-                if (openBarriers.contains(inherited)) {
-                    charge(slice, inherited);
-                }
-            }
-            if (gate.barrier != null && openBarriers.contains(gate.barrier)) {
-                charge(slice, gate.barrier);
-            }
-        }
-        newlyUnlocked.add(new Unlock(Collections.unmodifiableList(slice.blocks), peelAdvanced, slice.scaffold));
     }
 }
