@@ -550,6 +550,7 @@ public class SliceManager {
             // just finished reads proximity even when a band floor drained in the same stroke (the both-at-once case -
             // the gate is the surface at the player's hand, not a return owed).
             Slice next = null;
+            int nextDepth = -1;
             for (Slice candidate : allSlices) {
                 if (candidate.unlocked || candidate.gatesRemaining > 0 || !peelEligible(candidate)) {
                     continue;
@@ -558,8 +559,16 @@ public class SliceManager {
                     next = candidate; // a deep continuation: take it immediately
                     break;
                 }
-                if (next == null) {
-                    next = candidate; // remember the first floor-freed candidate, but keep looking for a continuation
+                // among floor-freed candidates the same deep-before-shallow applies: the deepest-ranked one's unlock
+                // inherits its gates' charges and can re-hold a shallower candidate's band (an inner ring standing on
+                // a drained interior re-holds the outer wall around it), never the other way round.
+                int depth = 0;
+                for (int peel : candidate.peelByBand.values()) {
+                    depth = Math.max(depth, peel);
+                }
+                if (depth > nextDepth) {
+                    next = candidate;
+                    nextDepth = depth;
                 }
             }
             if (next != null) {

@@ -627,11 +627,13 @@ public class PlannerTest {
         // A carrying its own courtyard (ring C, two-course tower B). the slab's barrier opens first and holds D; the
         // platform's completion opens a SECOND barrier inside it, holding C for the tower drain. the tower's upper
         // course unlocks above both bands and is charged to BOTH open barriers by inheritance - the re-charge that
-        // keeps the outer ladder held until the inner one fully drains. when the tower tops out, both floors drain
-        // in one stroke: C never charges the outer band (there it is only the walls' upper half, rank-only), so C
-        // and D unlock together. the plan's one return descends from the stranded tower top to the inner courtyard;
-        // the player builds the ring save one door cell, walks out flat through the door, rings the slab with D on
-        // the way down, and closes the door last from the outside.
+        // keeps the outer ladder held until the inner one fully drains, advanced innermost-first when it tops out:
+        // C and D come eligible in the same stroke, and the deep-before-shallow pick unlocks C first, whose
+        // inheritance of the platform's charge re-holds D until the inner ring is complete. the plan carries exactly
+        // two returns, both descents: the two-course tower strands the player, so the inner ring C arrives as a peel
+        // unlock with a reunion promise; and leaving the finished inner courtyard for the slab is itself a return -
+        // platform plus ring-top stand two above the slab, more than a walkable step. the one-high D never hinders
+        // either return (it sits below both walk planes).
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "###########",
@@ -695,7 +697,7 @@ public class PlannerTest {
                         "..........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
-                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 15) + letters('D', 32) + "C");
+                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
     }
 
     @Test
