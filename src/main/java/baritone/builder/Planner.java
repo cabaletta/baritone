@@ -270,7 +270,7 @@ public class Planner {
         // when that scaffold is placed. deciding here (never enlivening first) is what keeps the pillar from being
         // orphaned by the slice getting reached another way.
         BetterBlockPos topScaffold = scaffoldOnto(freed);
-        sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold);
+        admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold));
     }
 
     /** Register every supportable block of a proximity slice we have decided we can actually unlock now (forceImprint off). */
@@ -302,7 +302,7 @@ public class Planner {
         }
         if (!anyImprinted) {
             BetterBlockPos topScaffold = scaffoldOnto(freed);
-            sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold);
+            admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold));
         }
     }
 

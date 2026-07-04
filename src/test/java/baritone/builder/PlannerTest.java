@@ -627,12 +627,11 @@ public class PlannerTest {
         // A carrying its own courtyard (ring C, two-course tower B). the slab's barrier opens first and holds D; the
         // platform's completion opens a SECOND barrier inside it, holding C for the tower drain. the tower's upper
         // course unlocks above both bands and is charged to BOTH open barriers by inheritance - the re-charge that
-        // keeps the outer ladder held until the inner one fully drains, advanced innermost-first when it tops out.
-        // the plan carries exactly two returns, both descents: the two-course tower strands the player, so the inner
-        // ring C arrives as a peel unlock with a reunion promise; and leaving the finished inner courtyard for the
-        // slab is itself a return - platform plus ring-top stand two above the slab, more than a walkable step. the
-        // one-high D never hinders either return (it sits below both walk planes), which is precisely why the peel
-        // holds it at slab level until everything above is done.
+        // keeps the outer ladder held until the inner one fully drains. when the tower tops out, both floors drain
+        // in one stroke: C never charges the outer band (there it is only the walls' upper half, rank-only), so C
+        // and D unlock together. the plan's one return descends from the stranded tower top to the inner courtyard;
+        // the player builds the ring save one door cell, walks out flat through the door, rings the slab with D on
+        // the way down, and closes the door last from the outside.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "###########",
@@ -696,7 +695,7 @@ public class PlannerTest {
                         "..........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
-                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
+                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 15) + letters('D', 32) + "C");
     }
 
     @Test
@@ -1310,6 +1309,145 @@ public class PlannerTest {
                         ".....",
                         ".....",
                         ".JJJ.",
+                        "....."});
+        solveAndValidate(world);
+    }
+
+    // ---- the last three fuzz failure varieties, minimized: the cross-band mutual hold, the scaffold-diverted charge
+    // ---- carrier, and the reunion seal-in. All three minimize to worlds with floating blocks, but nothing confines
+    // ---- these states to disconnected schematics: a slice with two dependencies (one touch, one diagonal) can see
+    // ---- either dependency finish first, so a connected build can walk into the same intermediate states - the
+    // ---- floating pieces just make them common enough for the fuzzer to catch.
+
+    @Test
+    public void plusTowerAndFloatingDiamondDoNotDeadlockAcrossBands() {
+        // fuzz3DBlob seed 78345, the modal shape of all 21 cross-band deadlocks. B sits on the plus A's centre; the
+        // floater C hangs diagonally off the plus's south arm; the diamond ring D encircles the column above C. In
+        // band 0 (levels 1+2) the plus arms enclose B's column, so band 0's floor holds C until B completes; in band
+        // 1 (levels 2+3) the ring encircles C's column, so band 1's floor holds B (and D) until C completes. B and C
+        // hold each other, each through the other's band - neither hold is a within-band cycle, so the cycle bypass
+        // never fires and the planner stalls with B, C and the ring unplaced.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "######",
+                        "######",
+                        "######",
+                        "######",
+                        "######",
+                        "######"},
+                new String[]{ // y=1  the plus A
+                        "@.....",
+                        "...A..",
+                        "..AAA.",
+                        "...A..",
+                        "......",
+                        "......"},
+                new String[]{ // y=2  B on the plus's centre, C floating diagonally off its south arm
+                        "......",
+                        "......",
+                        "...B..",
+                        "..C...",
+                        "......",
+                        "......"},
+                new String[]{ // y=3  the diamond ring D around the column above C
+                        "......",
+                        "......",
+                        "..D...",
+                        ".D.D..",
+                        "..D...",
+                        "......"});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void scaffoldDivertedUnlockStillWakesItsDependentSlice() {
+        // fuzz3DBlob seed 49408, the lone scaffold-diverted deadlock in 100k seeds. A ground pair A carries the
+        // cantilevered pair B one level up and one cell over; the y3 storey is an L (C) with two floaters (D, E);
+        // three more floaters F hang diagonally over the L. The middle F's gate gets rerouted onto a minted scaffold
+        // pillar that never becomes placeable, and since that same F holds band 2's floor, the floaters D and E it
+        // was holding (and with them the rest of F) can never go: the completion signal the scaffold was supposed to
+        // carry back is lost and the planner stalls with blocks unplaced.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "######",
+                        "######",
+                        "######",
+                        "######",
+                        "######",
+                        "######"},
+                new String[]{ // y=1  the ground pair A
+                        "@.....",
+                        "......",
+                        "......",
+                        "...A..",
+                        "...A..",
+                        "......"},
+                new String[]{ // y=2  B cantilevers diagonally off A
+                        "......",
+                        "...B..",
+                        "...B..",
+                        "......",
+                        "......",
+                        "......"},
+                new String[]{ // y=3  the L-shaped slice C, floaters D and E
+                        "......",
+                        ".CC...",
+                        ".C..E.",
+                        ".C....",
+                        "..D...",
+                        "......"},
+                new String[]{ // y=4  three floaters F diagonally over the L
+                        "......",
+                        "...F..",
+                        "..F...",
+                        "...F..",
+                        "......",
+                        "......"});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void reunionCellIsNotSealedInUnderTheHoledPlate() {
+        // fuzz3DBlob seed 6559, smallest of the 5 validator seal-ins. A floating strip B, a lone ground block A off
+        // its end, and the dangler C carrying one corner of the y4 plate D, which has a one-cell hole. The plan
+        // returns the player to a reunion cell inside the plate's own footprint after the plate has closed around
+        // it: every flat neighbour is a placed plate block except the hole, which has no floor to walk onto, so the
+        // validator rejects the reunion cell as sealed in.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####",
+                        "#####"},
+                new String[]{ // y=1  the lone ground block A
+                        "@....",
+                        ".....",
+                        ".....",
+                        ".....",
+                        "..A..",
+                        "....."},
+                new String[]{ // y=2  the strip B, its south end diagonally over A
+                        ".....",
+                        "..B..",
+                        "..B..",
+                        "..B..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=3  the dangler C, touching only the plate above
+                        ".....",
+                        ".....",
+                        ".....",
+                        ".C...",
+                        ".....",
+                        "....."},
+                new String[]{ // y=4  the plate D with a one-cell hole
+                        ".....",
+                        "..D..",
+                        ".D.D.",
+                        ".DDD.",
+                        ".DDD.",
                         "....."});
         solveAndValidate(world);
     }

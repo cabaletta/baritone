@@ -56,7 +56,11 @@ import java.util.TreeSet;
  * incomplete slices sit at each peel, and its {@link Band#releasedFloor} is the deepest peel still unbuilt. A slice is
  * peel-eligible only where, in every band it belongs to, nothing deeper is outstanding - so an enclosing ring waits on
  * the interior it wraps even when the two are reached by disjoint gate chains and share no completing ancestor (a
- * tower whose top fans out into a ring over another tower's tip). The cost of "just peel numbers" is that two disjoint
+ * tower whose top fans out into a ring over another tower's tip). Charging is asymmetric: a slice counts toward a
+ * floor only in its reach and leave bands, where its body-work lives; in the band one further down it is merely the
+ * walls' upper half - held, never counted - since no work on it puts the body in that plane. Without the asymmetry,
+ * two adjacent bands can impose opposite orders on the same two slices and deadlock (each deep in the view where the
+ * other is shallow, both depths vacuous). The cost of "just peel numbers" is that two disjoint
  * courtyards serialise - both interiors before either wall - which is accepted: simple peel tiers over generic edges.
  * A full-slab floor neutralises its own band automatically (it blocks every column, so everything there reads peel 0),
  * so no baseline needs an owner and the floor is never held behind what it supports.
@@ -83,9 +87,9 @@ import java.util.TreeSet;
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
- * than at construction; G-7's walkability-modelled flood (ours is pure occupancy); and a band-order cycle across
- * adjacent levels (a deep slice at B+2 held before a shallow one at B+1 whose chain leads back) is not realisable by
- * any onion and is left to surface as unplaced blocks at plan time rather than handled.
+ * than at construction; G-7's walkability-modelled flood (ours is pure occupancy); and a band-order cycle wired
+ * through genuine reach/leave charges (two slices each enclosed in the plane the other's charge protects) is left to
+ * surface as unplaced blocks at plan time rather than handled.
  */
 public class SliceManager {
 
@@ -116,7 +120,8 @@ public class SliceManager {
 
     /**
      * One baseline's peel ledger over its body band (the two levels above it). {@link #outstanding} counts, per peel,
-     * how many of the band's slices are still unbuilt (and not excused across a cycle); {@link #releasedFloor} is the
+     * how many charges against it are still unbuilt - direct reach/leave entries plus inherited ones, never rank-only
+     * upper-level members, minus any excused across a cycle; {@link #releasedFloor} is the
      * deepest such peel. A slice at peel p is peel-eligible here iff no deeper peel is outstanding, i.e. p is at or
      * below the floor's reach - {@code p >= releasedFloor}. {@link #slicesByPeel} is the static membership, used to
      * find the floor's slices when hunting a cycle to break.
@@ -231,8 +236,12 @@ public class SliceManager {
             }
             stampBandPeels(baseline, band, atBaseline);
         }
-        // build the per-band ledgers from the stamped peels: every real slice counts toward the floor of each band
-        // that ranks it, at that band's peel.
+        // build the per-band ledgers from the stamped peels. A slice CHARGES a band (counts toward its floor) only
+        // where its own body-work lives: its reach band (baseline level-1) and its leave band (baseline level). Its
+        // membership one band further down (baseline level-2, where it is the walls' upper half) is rank-only: the
+        // slice can be HELD there as a prospective wall piece, but it asserts no depth of its own - no work on a
+        // level-Y block ever puts the body in {Y-1, Y}, so that fear is level Y-1's and dies with level Y-1's work,
+        // while whatever depth the slice genuinely has re-asserts itself in the bands where it charges.
         for (int baseline : baselines) {
             bands.put(baseline, new Band(baseline));
         }
@@ -240,10 +249,13 @@ public class SliceManager {
             for (Map.Entry<Integer, Integer> entry : slice.peelByBand.entrySet()) {
                 int baseline = entry.getKey();
                 int peel = entry.getValue();
+                slice.bands.add(baseline);
+                if (baseline == slice.level - 2) {
+                    continue; // rank-only: held by this band's floor, never counted toward it
+                }
                 Band band = bands.get(baseline);
                 band.slicesByPeel.computeIfAbsent(peel, k -> new ArrayList<>()).add(slice);
                 band.outstanding.merge(peel, 1, Integer::sum);
-                slice.bands.add(baseline);
                 slice.charges.add(chargeKey(baseline, peel));
             }
         }
@@ -492,6 +504,17 @@ public class SliceManager {
                 gateJustCompleted.add(dependent);
             }
         }
+        return settle(floorsBefore, gateJustCompleted);
+    }
+
+    /**
+     * The unlock sweep: break cycles, then unlock everything newly eligible, judging the deep-continuation race
+     * against the floors as they stood before the mutation that triggered this settle. Runs after every event that
+     * can move a floor: a slice completion ({@link #blockPlaced}) and a detour's charge shed
+     * ({@link #dependSliceOnScaffold}) - a floor drop no settle observes strands what it freed, eligible yet never
+     * unlocked.
+     */
+    private List<Unlock> settle(Map<Integer, Integer> floorsBefore, Set<Slice> gateJustCompleted) {
         List<Unlock> newlyUnlocked = new ArrayList<>();
         boolean progress = true;
         while (progress) {
@@ -720,33 +743,62 @@ public class SliceManager {
      * scaffold is a genuine dependency of it. The slice re-emits its {@link Unlock} through {@link #blockPlaced} when
      * the scaffold completes.
      * <p>
-     * The slice's INHERITED charges are dropped here (its own direct ranks - the physical protections of its own
-     * planes - are kept). Held ancestral charges would deadlock the detour: the pillar's base cells can be gated on
-     * the very slices those charges' floors lock, a proximity/peel cycle the one-step excusal cannot see. Dropping is
-     * the same "proximity is physics and wins" call: the drain advances while the pillar is built, and the slice
-     * re-inherits at re-unlock ({@link #inheritCharges} - completed gates retain their charge keys), so the chain
-     * resumes on it the moment it is actually placeable, riding in one peel later.
+     * The slice's charges are then weighed against the detour. A charge of its - inherited or its own direct rank -
+     * that holds a floor over one of the pillar's transitive prerequisites (the incomplete slices the pillar chain is
+     * gated on) is the proximity/peel contradiction again: the pillar cannot land until the prerequisite builds, and
+     * the prerequisite cannot build while this slice's charge holds it. Proximity is physics and wins, so exactly
+     * those charges are dropped; every other charge is KEPT through the detour, so the drains it holds stay honest -
+     * an enclosing ring waits for this slice itself, never for a re-inheritance race against whatever a blanket shed
+     * happened to free.
+     * <p>
+     * The shed moves floors with no completion behind it, so the same {@link #settle} that follows a placement runs
+     * here, and what it frees - by construction, only the detour's own prerequisites - is returned for the caller to
+     * admit. This is the one floor move taken outside {@link #blockPlaced}; settling at the event is what keeps a
+     * slice from ever stranding eligible yet never unlocked.
      */
-    public void dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
+    public List<Unlock> dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());
         Slice scaffold = sliceByBlock.get(scaffoldCell.toLong());
         if (slice == null || scaffold == null) {
             throw new IllegalStateException("dependSliceOnScaffold on unknown slice " + sliceBlock + " or scaffold " + scaffoldCell);
         }
+        Map<Integer, Integer> floorsBefore = new HashMap<>();
+        for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
+            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
+        }
         slice.gates.add(scaffold);
         slice.gatesRemaining++;
         slice.unlocked = false;
         scaffold.dependents.add(slice);
+        Set<Slice> prerequisites = new LinkedHashSet<>();
+        Deque<Slice> frontier = new ArrayDeque<>();
+        frontier.push(scaffold);
+        while (!frontier.isEmpty()) {
+            for (Slice gate : frontier.pop().gates) {
+                if (!gate.complete && prerequisites.add(gate)) {
+                    frontier.push(gate);
+                }
+            }
+        }
         for (java.util.Iterator<Long> it = slice.charges.iterator(); it.hasNext(); ) {
             long key = it.next();
-            Integer own = slice.peelByBand.get(baselineOf(key));
-            if (own != null && own == peelOf(key)) {
-                continue; // its own direct rank, not inherited: kept
+            int baseline = baselineOf(key), peel = peelOf(key);
+            boolean holdsPrerequisite = false;
+            for (Slice prerequisite : prerequisites) {
+                Integer held = prerequisite.peelByBand.get(baseline);
+                if (held != null && held < peel) {
+                    holdsPrerequisite = true;
+                    break;
+                }
+            }
+            if (!holdsPrerequisite) {
+                continue;
             }
             it.remove();
-            Band band = bands.get(baselineOf(key));
-            band.outstanding.merge(peelOf(key), -1, Integer::sum);
+            Band band = bands.get(baseline);
+            band.outstanding.merge(peel, -1, Integer::sum);
             band.recomputeFloor();
         }
+        return settle(floorsBefore, Collections.emptySet());
     }
 }

@@ -769,6 +769,129 @@ public class Scratch2FuzzTest {
         out.close();
     }
 
+    // ---- minimize the remaining failure categories (cross-band hold, scaffold-diverted, validator seal-in) ----
+
+    /**
+     * How this schematic fails, normalized so a minimization step can check the failure is preserved:
+     * the categorize() bucket if the solve throws, a position-stripped first line if the replay validator
+     * rejects the plan, or null if it solves and replays clean (or is rejected at construction).
+     */
+    private static String failureSignature(Set<Long> s) {
+        if (s.isEmpty()) return null;
+        AsciiWorld world = toWorld(s, 12, 12, new BetterBlockPos(0, 1, 0));
+        if (world.schematic.isEmpty()) return null;
+        List<Planner.PlanStep> plan;
+        try {
+            plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+        } catch (Throwable t) {
+            String cat = categorize(t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage()));
+            return cat.startsWith("REJECT") ? null : cat;
+        }
+        try {
+            replay(world, plan);
+            return null;
+        } catch (Throwable t) {
+            return "VALIDATOR: " + firstLine(String.valueOf(t.getMessage())).replaceAll("BetterBlockPos\\{[^}]*\\}", "P");
+        }
+    }
+
+    /** Delete the bottommost layer and shift everything down one, so the new bottom rests on the terrain again. */
+    private static Set<Long> raiseFloor(Set<Long> s) {
+        int minY = Integer.MAX_VALUE;
+        for (long k : s) minY = Math.min(minY, BetterBlockPos.fromLong(k).y);
+        Set<Long> raised = new HashSet<>();
+        for (long k : s) {
+            BetterBlockPos b = BetterBlockPos.fromLong(k);
+            if (b.y != minY) raised.add(pos(b.x, b.y - 1, b.z));
+        }
+        return raised;
+    }
+
+    /** Greedy: keep any single-block removal (or floor raise) that preserves the exact failure signature. */
+    private static Set<Long> minimizePreserving(Set<Long> orig, String signature) {
+        Set<Long> s = new HashSet<>(orig);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            Set<Long> raised = raiseFloor(s);
+            if (!raised.isEmpty() && signature.equals(failureSignature(raised))) {
+                s = raised;
+                changed = true;
+                continue;
+            }
+            for (Long block : new ArrayList<>(s)) {
+                if (s.size() <= 1) break;
+                Set<Long> trial = new HashSet<>(s);
+                trial.remove(block);
+                if (signature.equals(failureSignature(trial))) {
+                    s = trial;
+                    changed = true;
+                }
+            }
+        }
+        return s;
+    }
+
+    @Test
+    public void minimizeRemainingFailures() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "minremaining-out.txt"));
+        int SEEDS = 100000;
+        java.util.Map<Long, String> found = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            AsciiWorld world;
+            try {
+                world = generateBlob(rng);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (world.schematic.isEmpty() || world.start == null) return;
+            String sig = failureSignature(schematicSet(world));
+            if (sig != null) found.put((long) seed, sig);
+        });
+        List<Long> seeds = new ArrayList<>(found.keySet());
+        java.util.Collections.sort(seeds);
+        out.println("failing seeds (" + seeds.size() + "):");
+        for (long seed : seeds) out.println("  " + seed + "  " + found.get(seed));
+        out.println();
+        java.util.Map<Long, Set<Long>> minimized = new java.util.concurrent.ConcurrentHashMap<>();
+        seeds.parallelStream().forEach(seed -> {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            minimized.put(seed, minimizePreserving(schematicSet(generateBlob(rng)), found.get(seed)));
+        });
+        for (long seed : seeds) {
+            Set<Long> min = minimized.get(seed);
+            out.println("################ seed " + seed + "  " + found.get(seed) + "  (minimized to " + min.size() + " blocks) ################");
+            dumpCropped(out, min);
+            out.println();
+        }
+        out.close();
+    }
+
+    @Test
+    public void dumpChosenRepresentatives() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "minreps-out.txt"));
+        long[] seeds = {78345, 49408, 6559};
+        for (long seed : seeds) {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            Set<Long> orig = schematicSet(generateBlob(rng));
+            String sig = failureSignature(orig);
+            if (sig == null) {
+                out.println("#### seed " + seed + " no longer fails ####");
+                out.println();
+                continue;
+            }
+            Set<Long> min = minimizePreserving(orig, sig);
+            out.println("#### seed " + seed + "  " + sig + "  (" + min.size() + " blocks) ####");
+            List<Long> sorted = new ArrayList<>(min);
+            java.util.Collections.sort(sorted);
+            for (long k : sorted) out.println("  " + BetterBlockPos.fromLong(k));
+            dumpCropped(out, min);
+            out.println();
+        }
+        out.close();
+    }
+
     @Test
     public void minimizeConnectedNeedsScaffold() throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "minscaffold-out.txt"));
