@@ -1315,12 +1315,12 @@ public class PlannerTest {
         solveAndValidate(world);
     }
 
-    // ---- the last three fuzz failure varieties, minimized: the cross-band mutual hold and the scaffold-diverted
-    // ---- charge carrier (both now FIXED - these are regression tests), and the reunion seal-in (still open, the one
-    // ---- red test below). All three minimize to worlds with floating blocks, but nothing confines these states to
-    // ---- disconnected schematics: a slice with two dependencies (one touch, one diagonal) can see either dependency
-    // ---- finish first, so a connected build can walk into the same intermediate states - the floating pieces just
-    // ---- make them common enough for the fuzzer to catch.
+    // ---- the last three fuzz failure varieties, minimized and all now FIXED (these are regression tests): the
+    // ---- cross-band mutual hold (charge asymmetry), the scaffold-diverted charge carrier (selective shed), and the
+    // ---- reunion seal-in (bottom-to-side re-imprint). All three minimize to worlds with floating blocks, but nothing
+    // ---- confines these states to disconnected schematics: a slice with two dependencies (one touch, one diagonal)
+    // ---- can see either dependency finish first, so a connected build can walk into the same intermediate states -
+    // ---- the floating pieces just make them common enough for the fuzzer to catch.
 
     @Test
     public void plusTowerAndFloatingDiamondDoNotDeadlockAcrossBands() {
@@ -1416,11 +1416,13 @@ public class PlannerTest {
 
     @Test
     public void reunionCellIsNotSealedInUnderTheHoledPlate() {
-        // fuzz3DBlob seed 6559, smallest of the 5 validator seal-ins. A floating strip B, a lone ground block A off
-        // its end, and the dangler C carrying one corner of the y4 plate D, which has a one-cell hole. The plan
-        // returns the player to a reunion cell inside the plate's own footprint after the plate has closed around
-        // it: every flat neighbour is a placed plate block except the hole, which has no floor to walk onto, so the
-        // validator rejects the reunion cell as sealed in.
+        // fuzz3DBlob seed 6559, smallest of the 5 validator seal-ins (now fixed). A floating strip B, a lone ground
+        // block A off its end, and the dangler C carrying one corner of the y4 plate D, which has a one-cell hole.
+        // This USED to seal in: the last plate cell peel-imprinted early on its jump-place (its own cell, on the
+        // scaffold pillar), and the return schedule sent the player back there after the plate had closed around it -
+        // boxed on every flat side. The bottom-to-side upgrade fixes it: the moment a plate neighbour is placed, that
+        // cell's jump-place is re-imprinted to the neighbour's side-place, which stands atop a placed block and so is
+        // always flat-open. The last cell is now side-placed from atop the roof with no return owed at all.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "#####",
@@ -1457,6 +1459,69 @@ public class PlannerTest {
                         ".DDD.",
                         ".DDD.",
                         "....."});
+        solveAndValidate(world);
+    }
+
+    @Test
+    public void independentPillarsDoNotGateEachOtherIntoAStrand() {
+        // fuzz3DBlob seed 57845, minimized to 8 blocks. Blocks step up corner-to-corner - ground pair A, then B, C,
+        // D - and D at y4 carries a floating fragment E, whose top cell (6,6,4) is reachable only by pillaring up off
+        // D. Two independent pillars are needed: one off D up to E, and one up to C at (5,3,4). This USED to strand:
+        // the pillar-to-E cell sat in the plus-box of the pillar-to-C cell, so the scaffold search gated one transient
+        // column on the other; that forced C (and a descent to it) before the E pillar could go, and once the player
+        // had dropped down, the E pillar at y5 was above the roof - unreachable, since returns only fall. The fix is
+        // that a scaffold gates only on pending SCHEMATIC blocks (open-sky) and the scaffold directly beneath it, never
+        // on a sibling pillar - so the E pillar goes while the player still stands on D, and the whole thing builds.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "########",
+                        "########",
+                        "########",
+                        "########",
+                        "########",
+                        "########"},
+                new String[]{ // y=1  ground pair A
+                        "@.......",
+                        "........",
+                        "........",
+                        ".....AA.",
+                        "........",
+                        "........"},
+                new String[]{ // y=2  B, corner-diagonal off A
+                        "........",
+                        "........",
+                        "......B.",
+                        "........",
+                        "........",
+                        "........"},
+                new String[]{ // y=3  C, reached by its own pillar
+                        "........",
+                        "........",
+                        "........",
+                        "........",
+                        ".....C..",
+                        "........"},
+                new String[]{ // y=4  D, carries the fragment above
+                        "........",
+                        "........",
+                        "........",
+                        "......D.",
+                        "........",
+                        "........"},
+                new String[]{ // y=5  (empty gap - the E pillar rises through here off D)
+                        "........",
+                        "........",
+                        "........",
+                        "........",
+                        "........",
+                        "........"},
+                new String[]{ // y=6  floating fragment E, pillared up to off D
+                        "........",
+                        "........",
+                        ".....E..",
+                        ".....E..",
+                        "......E.",
+                        "........"});
         solveAndValidate(world);
     }
 }

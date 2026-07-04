@@ -976,6 +976,137 @@ public class Scratch2FuzzTest {
         return s;
     }
 
+    /** Aggressive: single-block + floor-raise to a fixpoint, then pair removals to escape local minima, repeat. */
+    private static Set<Long> minimizeAggressive(Set<Long> orig, String signature) {
+        Set<Long> s = minimizePreserving(orig, signature);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            List<Long> blocks = new ArrayList<>(s);
+            outer:
+            for (int i = 0; i < blocks.size(); i++) {
+                for (int j = i + 1; j < blocks.size(); j++) {
+                    Set<Long> trial = new HashSet<>(s);
+                    trial.remove(blocks.get(i));
+                    trial.remove(blocks.get(j));
+                    if (signature.equals(failureSignature(trial))) {
+                        s = minimizePreserving(trial, signature);
+                        changed = true;
+                        break outer;
+                    }
+                }
+            }
+        }
+        return s;
+    }
+
+    /** Predicate-based aggressive minimize: floor-raise + single + pair removals to a fixpoint, keeping fails.test true. */
+    private static Set<Long> minPred(Set<Long> orig, java.util.function.Predicate<Set<Long>> fails) {
+        Set<Long> s = new HashSet<>(orig);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            Set<Long> raised = raiseFloor(s);
+            if (!raised.isEmpty() && fails.test(raised)) { s = raised; changed = true; continue; }
+            for (Long b : new ArrayList<>(s)) {
+                if (s.size() <= 1) break;
+                Set<Long> t = new HashSet<>(s);
+                t.remove(b);
+                if (fails.test(t)) { s = t; changed = true; }
+            }
+            if (changed) continue;
+            List<Long> bl = new ArrayList<>(s);
+            outer:
+            for (int i = 0; i < bl.size(); i++) {
+                for (int j = i + 1; j < bl.size(); j++) {
+                    Set<Long> t = new HashSet<>(s);
+                    t.remove(bl.get(i));
+                    t.remove(bl.get(j));
+                    if (fails.test(t)) { s = t; changed = true; break outer; }
+                }
+            }
+        }
+        return s;
+    }
+
+    @Test
+    public void minimizeAboveRoof() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "aboveroof-out.txt"));
+        java.util.function.Predicate<Set<Long>> fails = s -> {
+            if (s.isEmpty()) return false;
+            AsciiWorld w = toWorld(s, 12, 12, new BetterBlockPos(0, 1, 0));
+            if (w.schematic.isEmpty()) return false;
+            try {
+                new Planner(w.buildNavmesh(), w.schematic, w.start).solve();
+                return false;
+            } catch (Throwable t) {
+                return String.valueOf(t.getMessage()).contains("wholly above the reachable roof");
+            }
+        };
+        Random rng = new Random(57845L * 6364136223846793005L + 1442695040888963407L);
+        Set<Long> orig = schematicSet(generateBlob(rng));
+        Set<Long> min = minPred(orig, fails);
+        out.println("seed 57845  (" + orig.size() + " -> " + min.size() + " blocks)  connected=" + fullyConnected(toWorld(min, 12, 12, new BetterBlockPos(0, 1, 0))));
+        AsciiWorld world = toWorld(min, 12, 12, new BetterBlockPos(0, 1, 0));
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+        } catch (Throwable t) {
+            out.println("  " + t.getMessage().split("\n")[0]);
+        }
+        List<Long> sorted = new ArrayList<>(min);
+        java.util.Collections.sort(sorted);
+        for (long k : sorted) out.println("  " + BetterBlockPos.fromLong(k));
+        dumpCropped(out, min);
+        out.close();
+    }
+
+    @Test
+    public void traceSealIn6559() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "trace6559-out.txt"));
+        long[][] coords = {
+                {3,3,7},{3,4,6},{3,4,7},{3,4,8},{4,1,8},{4,2,5},{4,2,6},{4,2,7},
+                {4,4,5},{4,4,7},{4,4,8},{5,4,6},{5,4,7},{5,4,8}};
+        Set<Long> s = new HashSet<>();
+        for (long[] c : coords) s.add(pos((int) c[0], (int) c[1], (int) c[2]));
+        AsciiWorld world = toWorld(s, 12, 12, new BetterBlockPos(0, 1, 0));
+        dumpCropped(out, s);
+        out.println();
+        List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+        int i = 0;
+        for (Planner.PlanStep step : plan) out.println((i++) + "  " + step.type + " " + step.pos);
+        out.close();
+    }
+
+    @Test
+    public void minimizeSealIns() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "sealin-out.txt"));
+        long[] seeds = {1093, 6559, 14449, 57073, 85696};
+        for (long seed : seeds) {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            Set<Long> orig = schematicSet(generateBlob(rng));
+            String sig = failureSignature(orig);
+            if (sig == null) { // the seal-in is fixed: this seed now solves and replays clean
+                out.println("################ seed " + seed + "  NO LONGER FAILS (solves clean) ################");
+                out.println();
+                continue;
+            }
+            Set<Long> min = minimizeAggressive(orig, sig);
+            out.println("################ seed " + seed + "  (" + orig.size() + " -> " + min.size() + " blocks) ################");
+            AsciiWorld world = toWorld(min, 12, 12, new BetterBlockPos(0, 1, 0));
+            try {
+                replay(world, new Planner(world.buildNavmesh(), world.schematic, world.start).solve());
+            } catch (Throwable t) {
+                out.println("  " + t.getMessage().split("\n")[0]);
+            }
+            List<Long> sorted = new ArrayList<>(min);
+            java.util.Collections.sort(sorted);
+            for (long k : sorted) out.println("  " + BetterBlockPos.fromLong(k));
+            dumpCropped(out, min);
+            out.println();
+        }
+        out.close();
+    }
+
     @Test
     public void minimizeRemainingFailures() throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "minremaining-out.txt"));

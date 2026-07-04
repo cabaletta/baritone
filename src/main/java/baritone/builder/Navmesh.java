@@ -54,10 +54,11 @@ public class Navmesh {
     private final Map<Long, Work> listenerByBlade = new HashMap<>(); // parked splitters' deadness subscriptions, keyed by the BLADE cell that carries the mark (one work per blade: the frozen zone keeps blades distinct)
 
     // every imprinted work, ordered by stance height (ties broken by the work's own cell, which is unique): the return
-    // schedule services the HIGHEST remaining work first, so every maneuver is a descent (§8.5/§9.5). The stance is
-    // immutable once imprinted (re-imprint does not exist), so the sort key never shifts under the set, and consume
-    // deletes exactly. This set IS the reunion bookkeeping: the peel order already keeps every pending work's plane
-    // flat-open until it is placed, so there is no promise mark to mint, repair, or invalidate - just work to walk back to.
+    // schedule services the HIGHEST remaining work first, so every maneuver is a descent (§8.5/§9.5). The stance moves
+    // only via {@link #reimprint} (a bottom-place upgraded to a side-place when a neighbour opens one), which removes
+    // the work from this set BEFORE changing its stance and re-adds after, so the sort key never shifts under the set;
+    // consume deletes exactly. This set IS the reunion bookkeeping: the peel order already keeps every pending work's
+    // plane flat-open until it is placed, so there is no promise mark to mint, repair, or invalidate - just work to walk back to.
     private final java.util.TreeSet<Work> imprintedByHeight = new java.util.TreeSet<>(
             java.util.Comparator.comparingInt((Work work) -> work.playerStance.y)
                     .thenComparingInt(work -> work.blockPos.x)
@@ -487,17 +488,58 @@ public class Navmesh {
         refreshVertexAugmentation(work.playerStance);
     }
 
-    /** A stance just became standable: imprint any pending work that can be placed from it. */
+    /**
+     * A block was just placed and the cell atop it ({@code stance}) became standable. Two things happen there: any
+     * pending (unimprinted) work whose stance this is gets imprinted, and - the bottom-to-side upgrade - any same-level
+     * neighbour still imprinted on its own jump-place stance is moved to this side-place atop the block we just laid.
+     * <p>
+     * A jump-place stands in the block's own cell; a later slice can wall that cell into a pocket, so the return
+     * scheduled to it lands sealed (the §9.5 seal-in). A side-place stands ATOP a placed neighbour, and every
+     * placement leaves free flat escape from atop it (the openness invariant the validator checks), so a side-place
+     * can never seal in. The neighbour touch is what makes this always available and always safe: the block sits one
+     * cardinal step from the one just placed, so the side-place exists (a non-touching block would be a peel-order
+     * case, handled by the band floors, not this). So: bottom -> side the moment a neighbour opens a side-place.
+     */
     public void unlockWork(BetterBlockPos stance) {
         List<Work> pending = pendingByStance.get(stance.toLong());
-        if (pending == null) {
-            return;
-        }
-        for (Work work : new ArrayList<>(pending)) {
-            if (work.playerStance == null) {
-                imprint(work, stance);
+        if (pending != null) {
+            for (Work work : new ArrayList<>(pending)) {
+                if (work.playerStance == null) {
+                    imprint(work, stance);
+                }
             }
         }
+        if (!canStand(stance)) {
+            return;
+        }
+        BetterBlockPos placed = stance.down();
+        for (Face face : Face.HORIZONTALS) {
+            List<Work> atNeighbourJump = worksByStance.get(placed.offset(face.toMC()).toLong());
+            if (atNeighbourJump == null) {
+                continue;
+            }
+            for (Work work : new ArrayList<>(atNeighbourJump)) {
+                if (!work.scaffold && work.playerStance.equals(work.blockPos)) { // imprinted on its jump-place
+                    reimprint(work, stance);
+                }
+            }
+        }
+    }
+
+    /** Move an imprinted work off its jump-place onto a side-place - see {@link #unlockWork}. Order matters: the work
+     * leaves {@link #imprintedByHeight} while its key is still the old stance, then re-enters under the new one. */
+    private void reimprint(Work work, BetterBlockPos newStance) {
+        BetterBlockPos oldStance = work.playerStance;
+        imprintedByHeight.remove(work);
+        List<Work> old = worksByStance.get(oldStance.toLong());
+        if (old != null) {
+            old.remove(work);
+            if (old.isEmpty()) {
+                worksByStance.remove(oldStance.toLong());
+            }
+        }
+        imprint(work, newStance);
+        refreshVertexAugmentation(oldStance);
     }
 
     /** Register newly unlocked work with no player context: force-imprint the first standable stance, else park. */
@@ -513,11 +555,13 @@ public class Navmesh {
      * <p>
      * The park-vs-dead-imprint split is the fix for a real orphaning bug. A block can become placeable with its only
      * standable stance atop a <b>foreign scaffold pillar</b> built for a different slice - a dead component holding no
-     * work. Welding it there (and re-imprinting is not yet implemented) strands it forever, because its own slice's
-     * live stance only opens once an in-slice neighbour is placed. So a proximity unlock <b>parks</b> such a work and
-     * lets adjacency deliver a live stance. A <b>peel</b> unlock is the opposite: the work is genuinely below the player
-     * and there is no live stance coming - it must dead-imprint now so the return schedule can find it, so the caller
-     * passes {@code forceImprint} there.
+     * work. Welding it there strands it if that stance is its jump-place, because its own slice's live stance only
+     * opens once an in-slice neighbour is placed. So a proximity unlock <b>parks</b> such a work and lets adjacency
+     * deliver a live stance. A <b>peel</b> unlock is the opposite: the work is genuinely below the player and there is
+     * no live stance coming - it must dead-imprint now so the return schedule can find it, so the caller passes
+     * {@code forceImprint} there. Either way, once a same-level neighbour is placed the dead jump-place is upgraded to
+     * the neighbour's side-place ({@link #unlockWork}'s bottom-to-side move), so the work is never left standing in a
+     * cell a later slice can seal around it.
      */
     public void registerNewlyUnlockedWork(Work work, BetterBlockPos playerPos, boolean forceImprint) {
         BetterBlockPos connectedStance = null, promisedStance = null, anyStance = null;

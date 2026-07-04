@@ -709,11 +709,13 @@ public class SliceManager {
     }
 
     /**
-     * Insert a transient scaffold cell as its own one-block slice, gated - exactly like a schematic slice - by every
-     * incomplete slice (schematic or scaffold) in its G-1 gate box. This is what makes a pillar obey the open-sky
-     * protection: a scaffold cell in the plus box above a block still to be placed becomes that block's dependent and
-     * cannot be placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance
-     * airspace. Gating on the scaffold beneath is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up.
+     * Insert a transient scaffold cell as its own one-block slice, gated by every incomplete SCHEMATIC slice in its
+     * G-1 gate box, plus the one scaffold directly beneath it. The schematic gates are the open-sky protection: a
+     * scaffold cell in the plus box above a block still to be placed becomes that block's dependent and cannot be
+     * placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance airspace.
+     * The scaffold-beneath gate is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up. It does NOT
+     * gate on sibling scaffolds elsewhere in its plus box - two unrelated transient columns must not order each other,
+     * or one can be forced (with a descent to it) ahead of the other and strand the second above the roof.
      * A scaffold is a local, exterior pillar cell: it ranks in no band and never inherits charges, so it never holds a
      * floor and is never held by one - its ordering is entirely its gates.
      * <p>
@@ -739,9 +741,22 @@ public class SliceManager {
         Set<Slice> gates = new LinkedHashSet<>();
         for (BetterBlockPos beneathPos : gateBoxBelow(cell)) {
             Slice beneath = sliceByBlock.get(beneathPos.toLong());
-            if (beneath != null && !beneath.complete) {
-                gates.add(beneath);
+            if (beneath == null || beneath.complete) {
+                continue;
             }
+            // open-sky protection is about not sealing a pending SCHEMATIC block's stance airspace; a scaffold only
+            // gates on another scaffold when it is the one DIRECTLY beneath (the S2-on-S1 stacking edge). Gating on a
+            // sibling pillar elsewhere in the plus box is a spurious dependency between two unrelated transient
+            // columns - it can force one whole pillar (and a descent to it) before the other, stranding the second
+            // above the roof once the player has dropped down. This is safe ONLY because a scaffold is jump-placed
+            // (Work.potentialStances gives it one vertical stance): its placement needs the support directly below and
+            // clear headroom, so a diagonally-adjacent sibling never blocks it. A schematic block can be side-placed
+            // off a plus-box neighbour, so a scaffold must still wait for pending schematic blocks anywhere in the box.
+            // If scaffolds ever gain side-placement, revisit this.
+            if (beneath.scaffold && !beneathPos.equals(cell.down())) {
+                continue;
+            }
+            gates.add(beneath);
         }
         for (Slice gate : gates) {
             gate.dependents.add(slice);
