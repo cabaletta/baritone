@@ -726,6 +726,150 @@ public class Scratch2FuzzTest {
         out.close();
     }
 
+    /**
+     * A small dense blob: a random-density fill of a little box, reduced to its largest 6-connected component, sunk so
+     * its lowest block rests on y=1. Dense + small packs danglers, rings and their supports into pillar range - the
+     * cluster shape the sparse generateBlob never makes, where a mutual detour interlock could live.
+     */
+    private static AsciiWorld generateDense(Random rng) {
+        int bw = 3 + rng.nextInt(3), bd = 3 + rng.nextInt(3), bh = 3 + rng.nextInt(3);
+        double p = 0.45 + rng.nextDouble() * 0.35;
+        Set<Long> raw = new HashSet<>();
+        for (int x = 0; x < bw; x++)
+            for (int z = 0; z < bd; z++)
+                for (int y = 0; y < bh; y++)
+                    if (rng.nextDouble() < p) raw.add(pos(x + 2, y + 1, z + 2));
+        // largest 6-connected component
+        Set<Long> best = new HashSet<>();
+        Set<Long> seen = new HashSet<>();
+        for (long seed : raw) {
+            if (!seen.add(seed)) continue;
+            Set<Long> comp = new HashSet<>();
+            ArrayDeque<Long> f = new ArrayDeque<>();
+            f.push(seed);
+            comp.add(seed);
+            while (!f.isEmpty()) {
+                BetterBlockPos b = BetterBlockPos.fromLong(f.pop());
+                for (Face face : Face.VALUES) {
+                    long n = b.offset(face.toMC()).toLong();
+                    if (raw.contains(n) && seen.add(n)) { comp.add(n); f.push(n); }
+                }
+            }
+            if (comp.size() > best.size()) best = comp;
+        }
+        if (best.isEmpty()) return toWorld(best, 12, 12, new BetterBlockPos(0, 1, 0));
+        int minY = Integer.MAX_VALUE;
+        for (long k : best) minY = Math.min(minY, BetterBlockPos.fromLong(k).y);
+        Set<Long> sunk = new HashSet<>();
+        for (long k : best) {
+            BetterBlockPos b = BetterBlockPos.fromLong(k);
+            sunk.add(pos(b.x, b.y - (minY - 1), b.z));
+        }
+        return toWorld(sunk, 12, 12, new BetterBlockPos(0, 1, 0));
+    }
+
+    /** Hunt a MUTUAL detour interlock (two slices each stuck gated on scaffold) in dense small blobs. */
+    @Test
+    public void huntMutualDetour() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "mutual-out.txt"));
+        int SEEDS = 3000000;
+        java.util.Map<Long, Integer> hits = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            Random rng = new Random(seed * 2862933555777941757L + 3037000493L);
+            AsciiWorld world;
+            try {
+                world = generateDense(rng);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (world.schematic.isEmpty() || world.start == null) return;
+            try {
+                new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            } catch (Throwable t) {
+                String msg = String.valueOf(t.getMessage());
+                int n = 0;
+                for (int i = msg.indexOf("gated on scaffold"); i >= 0; i = msg.indexOf("gated on scaffold", i + 1)) n++;
+                if (n >= 1) hits.put((long) seed, n);
+            }
+        });
+        int maxN = 0;
+        for (int n : hits.values()) maxN = Math.max(maxN, n);
+        out.println("scaffold-gated strands in " + SEEDS + " dense seeds: " + hits.size() + "  (max scaffold-gates in one strand: " + maxN + ")");
+        List<Long> seeds = new ArrayList<>(hits.keySet());
+        seeds.sort((a, b) -> hits.get(b) - hits.get(a));
+        int shown = 0;
+        for (long seed : seeds) {
+            out.println("  seed " + seed + "  x" + hits.get(seed) + (hits.get(seed) >= 2 ? "  <<< MUTUAL" : ""));
+            if (hits.get(seed) >= 2 && shown++ < 6) {
+                AsciiWorld world = generateDense(new Random(seed * 2862933555777941757L + 3037000493L));
+                try {
+                    new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+                } catch (Throwable t) {
+                    out.println("    " + t.getMessage().split("\n")[0]);
+                }
+                dumpCropped(out, schematicSet(world));
+            }
+        }
+        out.close();
+    }
+
+    /** Solve one hand-authored world, dump outcome + full slice/band state for constructing the mutual-detour case. */
+    @Test
+    public void probeHand() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "probe-out.txt"));
+        AsciiWorld world = AsciiWorld.parseLevels(HAND_CANDIDATE);
+        out.println("connected=" + fullyConnected(world) + "  blocks=" + world.schematic.size());
+        dumpCropped(out, schematicSet(world));
+        out.println();
+        out.println(new SliceManager(world.schematic).debugDump());
+        try {
+            new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            out.println("SOLVED");
+        } catch (Throwable t) {
+            out.println("THREW: " + t.getMessage());
+        }
+        out.close();
+    }
+
+    // top-down levels, y=0 first (terrain). edit and rerun probeHand to construct the mutual-detour residue.
+    private static final String[][] HAND_CANDIDATE = {
+            {"#####", "#####", "#####", "#####", "#####"},
+            {"@....", "..A..", ".AAA.", "..A..", "....."},
+    };
+
+    /** Hunt any scaffold-gated strand (the mutual-detour residue's precursor), across a large blob seed range. */
+    @Test
+    public void huntScaffoldGatedStrand() throws Exception {
+        PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "scaffoldstrand-out.txt"));
+        int SEEDS = 2000000;
+        java.util.Map<Long, Integer> hits = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.stream.IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+            AsciiWorld world;
+            try {
+                world = generateBlob(rng);
+            } catch (RuntimeException e) {
+                return;
+            }
+            if (world.schematic.isEmpty() || world.start == null) return;
+            try {
+                new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+            } catch (Throwable t) {
+                String msg = String.valueOf(t.getMessage());
+                int n = 0;
+                for (int i = msg.indexOf("gated on scaffold"); i >= 0; i = msg.indexOf("gated on scaffold", i + 1)) n++;
+                if (n > 0) hits.put((long) seed, n);
+            }
+        });
+        int maxN = 0;
+        for (int n : hits.values()) maxN = Math.max(maxN, n);
+        out.println("scaffold-gated strands in " + SEEDS + " seeds: " + hits.size() + "  (max scaffold-gates in one strand: " + maxN + ")");
+        List<Long> seeds = new ArrayList<>(hits.keySet());
+        java.util.Collections.sort(seeds);
+        for (long seed : seeds) out.println("  " + seed + "  x" + hits.get(seed) + (hits.get(seed) >= 2 ? "  <<< MUTUAL" : ""));
+        out.close();
+    }
+
     @Test
     public void listValidatorFails() throws Exception {
         PrintStream out = new PrintStream(new java.io.FileOutputStream(DIR + "valfails-out.txt"));

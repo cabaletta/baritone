@@ -1315,20 +1315,24 @@ public class PlannerTest {
         solveAndValidate(world);
     }
 
-    // ---- the last three fuzz failure varieties, minimized: the cross-band mutual hold, the scaffold-diverted charge
-    // ---- carrier, and the reunion seal-in. All three minimize to worlds with floating blocks, but nothing confines
-    // ---- these states to disconnected schematics: a slice with two dependencies (one touch, one diagonal) can see
-    // ---- either dependency finish first, so a connected build can walk into the same intermediate states - the
-    // ---- floating pieces just make them common enough for the fuzzer to catch.
+    // ---- the last three fuzz failure varieties, minimized: the cross-band mutual hold and the scaffold-diverted
+    // ---- charge carrier (both now FIXED - these are regression tests), and the reunion seal-in (still open, the one
+    // ---- red test below). All three minimize to worlds with floating blocks, but nothing confines these states to
+    // ---- disconnected schematics: a slice with two dependencies (one touch, one diagonal) can see either dependency
+    // ---- finish first, so a connected build can walk into the same intermediate states - the floating pieces just
+    // ---- make them common enough for the fuzzer to catch.
 
     @Test
     public void plusTowerAndFloatingDiamondDoNotDeadlockAcrossBands() {
-        // fuzz3DBlob seed 78345, the modal shape of all 21 cross-band deadlocks. B sits on the plus A's centre; the
-        // floater C hangs diagonally off the plus's south arm; the diamond ring D encircles the column above C. In
-        // band 0 (levels 1+2) the plus arms enclose B's column, so band 0's floor holds C until B completes; in band
-        // 1 (levels 2+3) the ring encircles C's column, so band 1's floor holds B (and D) until C completes. B and C
-        // hold each other, each through the other's band - neither hold is a within-band cycle, so the cycle bypass
-        // never fires and the planner stalls with B, C and the ring unplaced.
+        // fuzz3DBlob seed 78345, the modal shape of all 21 cross-band deadlocks (now fixed). B sits on the plus A's
+        // centre; the floater C hangs diagonally off the plus's south arm; the diamond ring D encircles the column
+        // above C. This USED to deadlock: in band 0 (levels 1+2) the plus arms enclose B's column, so band 0's floor
+        // held C until B completed; in band 1 (levels 2+3) the ring encircles C's column, so band 1's floor held B
+        // until C completed - B and C holding each other, each through the other's band, neither a within-band cycle
+        // the bypass could see. The charge asymmetry dissolves it: a slice charges a floor only in its reach and leave
+        // bands, never the band one further down where it is merely the walls' upper half. Both holds were exactly
+        // that vacuous depth (B in band 1 is C's wall-top, C in band 0 is B's), so with neither charging, A -> C ->
+        // B -> ring just builds.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "######",
@@ -1363,12 +1367,14 @@ public class PlannerTest {
 
     @Test
     public void scaffoldDivertedUnlockStillWakesItsDependentSlice() {
-        // fuzz3DBlob seed 49408, the lone scaffold-diverted deadlock in 100k seeds. A ground pair A carries the
-        // cantilevered pair B one level up and one cell over; the y3 storey is an L (C) with two floaters (D, E);
-        // three more floaters F hang diagonally over the L. The middle F's gate gets rerouted onto a minted scaffold
-        // pillar that never becomes placeable, and since that same F holds band 2's floor, the floaters D and E it
-        // was holding (and with them the rest of F) can never go: the completion signal the scaffold was supposed to
-        // carry back is lost and the planner stalls with blocks unplaced.
+        // fuzz3DBlob seed 49408, the lone scaffold-diverted deadlock in 100k seeds (now fixed). A ground pair A
+        // carries the cantilevered pair B one level up and one cell over; the y3 storey is an L (C) with two floaters
+        // (D, E); three more floaters F hang diagonally over the L. The middle F is stanceless, so it detours: minted
+        // a pillar and re-locked behind its top cell. This USED to deadlock because the detour shed ALL of F's
+        // inherited charges, one of which held band 2's floor over D and E - and, masquerading as a direct rank in a
+        // rank-only band, was wrongly kept, so D and E (and the rest of F) never released. The selective shed drops
+        // exactly the charges holding the pillar's own transitive prerequisites and settles at the shed, so the floor
+        // over D and E drops the moment F detours and the whole storey builds.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "######",

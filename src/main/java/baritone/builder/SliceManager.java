@@ -87,9 +87,13 @@ import java.util.TreeSet;
  * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
- * than at construction; G-7's walkability-modelled flood (ours is pure occupancy); and a band-order cycle wired
- * through genuine reach/leave charges (two slices each enclosed in the plane the other's charge protects) is left to
- * surface as unplaced blocks at plan time rather than handled.
+ * than at construction; and G-7's walkability-modelled flood (ours is pure occupancy). One theoretical gap has no
+ * known instance: each detour ({@link #dependSliceOnScaffold}) sheds only the re-locked slice's OWN charges, so two
+ * detours whose kept charges each held the other's pillar prerequisite would strand as unplaced blocks. Every attempt
+ * to realise it collapses into the same altitude contradiction that forbids a two-slice enclosure cycle (a holder must
+ * be within one level of what it holds, a pillar's prerequisite strictly below the dangler, and chaining these round
+ * a cycle forces a level strictly below itself); 5M random schematics produce zero scaffold-gated strands at all. So
+ * it is left unhandled - it would surface loudly as unplaced blocks - pending any evidence it can actually arise.
  */
 public class SliceManager {
 
