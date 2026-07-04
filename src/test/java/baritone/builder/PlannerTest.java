@@ -41,6 +41,7 @@ public class PlannerTest {
 
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
+        java.util.Set<BetterBlockPos> scaffolds = new java.util.HashSet<>();
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
                 case WALK_TO:
@@ -55,13 +56,14 @@ public class PlannerTest {
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     assertTrue("player stranded unstandable atop " + step.pos, replay.canStand(player));
-                    assertOpenToTheOutside(replay, world, "ambiently never stuck", player);
+                    assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     break;
                 case PLACE_SCAFFOLD_AT:
                     assertFalse("scaffold into solid " + step.pos, replay.hasBlock(step.pos));
                     assertFalse("scaffold occupies a schematic cell " + step.pos, world.schematic.contains(step.pos));
                     assertEquals("a scaffold is jump-placed at the player's own feet", player, step.pos);
                     replay.testOnlyManualPlace(step.pos);
+                    scaffolds.add(step.pos);
                     player = step.pos.up();
                     assertTrue("player stranded unstandable atop scaffold " + step.pos, replay.canStand(player));
                     break;
@@ -69,8 +71,8 @@ public class PlannerTest {
                     assertTrue("reunion cell " + step.pos + " not standable", replay.canStand(step.pos));
                     assertFalse("return to " + step.pos + " is not a real return: still connected to " + player, replay.connected(player, step.pos));
                     assertTrue("return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)", step.pos.y <= player.y);
-                    assertOpenToTheOutside(replay, world, "escaping to exterior margin", player);
-                    assertOpenToTheOutside(replay, world, "returning to reunion cell", step.pos);
+                    assertOpenToTheOutside(replay, world, scaffolds, "escaping to exterior margin", player);
+                    assertOpenToTheOutside(replay, world, scaffolds, "returning to reunion cell", step.pos);
                     player = step.pos;
                     break;
             }
@@ -84,9 +86,11 @@ public class PlannerTest {
     /**
      * A strictly flat flood from these feet - a cell is passable iff its two body cells are air (floors don't matter:
      * a gap is one-block-bridgeable, PLAN's return-maneuver fact (i)) - must be able to leave the schematic's x/z
-     * bounds. This is the openness invariant: no end of a return maneuver may be sealed inside the build.
+     * bounds. This is the openness invariant: no end of a return maneuver may be sealed inside the build. Scaffold
+     * cells read as air: scaffolding is temporary and ours to break, so the maneuver phases through it, breaking as
+     * it goes - only schematic blocks (and terrain) can seal.
      */
-    private static void assertOpenToTheOutside(Navmesh replay, AsciiWorld world, String role, BetterBlockPos feet) {
+    private static void assertOpenToTheOutside(Navmesh replay, AsciiWorld world, java.util.Set<BetterBlockPos> scaffolds, String role, BetterBlockPos feet) {
         int minX = world.schematicMinX, maxX = world.schematicMaxX, minZ = world.schematicMinZ, maxZ = world.schematicMaxZ;
         java.util.ArrayDeque<BetterBlockPos> frontier = new java.util.ArrayDeque<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();
@@ -94,7 +98,7 @@ public class PlannerTest {
         seen.add(feet.toLong());
         while (!frontier.isEmpty()) {
             BetterBlockPos cell = frontier.pop();
-            if (replay.hasBlock(cell) || replay.hasBlock(cell.up())) {
+            if ((replay.hasBlock(cell) && !scaffolds.contains(cell)) || (replay.hasBlock(cell.up()) && !scaffolds.contains(cell.up()))) {
                 continue; // body blocked: not walkable through
             }
             if (cell.x < minX || cell.x > maxX || cell.z < minZ || cell.z > maxZ) {

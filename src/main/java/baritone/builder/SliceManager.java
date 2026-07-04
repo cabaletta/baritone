@@ -427,7 +427,14 @@ public class SliceManager {
                 if (!slice.complete && slice.charges.contains(chargeKey(band.baseline, band.releasedFloor))) {
                     sb.append(" ").append(slice.blocks.get(0))
                             .append(slice.scaffold ? "(scaffold," : "(")
-                            .append(slice.unlocked ? "unlocked)" : "locked)");
+                            .append(slice.unlocked ? "unlocked" : "locked");
+                    for (Slice gate : slice.gates) {
+                        if (!gate.complete && gate.scaffold) {
+                            sb.append(",gated on scaffold");
+                            break;
+                        }
+                    }
+                    sb.append(")");
                 }
             }
         }

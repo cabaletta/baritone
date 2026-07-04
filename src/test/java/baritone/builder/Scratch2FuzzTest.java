@@ -44,6 +44,7 @@ public class Scratch2FuzzTest {
     private static void replay(AsciiWorld world, List<Planner.PlanStep> plan) {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
+        Set<BetterBlockPos> scaffolds = new HashSet<>();
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
                 case WALK_TO:
@@ -64,6 +65,7 @@ public class Scratch2FuzzTest {
                     if (world.schematic.contains(step.pos)) throw new AssertionError("scaffold occupies a schematic cell " + step.pos);
                     if (!player.equals(step.pos)) throw new AssertionError("scaffold not at player feet: player " + player + " vs " + step.pos);
                     replay.testOnlyManualPlace(step.pos);
+                    scaffolds.add(step.pos);
                     player = step.pos.up();
                     if (!replay.canStand(player)) throw new AssertionError("player stranded unstandable atop scaffold " + step.pos);
                     break;
@@ -71,8 +73,8 @@ public class Scratch2FuzzTest {
                     if (!replay.canStand(step.pos)) throw new AssertionError("reunion cell " + step.pos + " not standable");
                     if (replay.connected(player, step.pos)) throw new AssertionError("return to " + step.pos + " is not a real return: still connected to " + player);
                     if (step.pos.y > player.y) throw new AssertionError("return to " + step.pos + " would be an ascent from " + player);
-                    assertOpen(replay, world, "return launch", player);
-                    assertOpen(replay, world, "reunion cell", step.pos);
+                    assertOpen(replay, world, scaffolds, "return launch", player);
+                    assertOpen(replay, world, scaffolds, "reunion cell", step.pos);
                     player = step.pos;
                     break;
             }
@@ -82,7 +84,8 @@ public class Scratch2FuzzTest {
         }
     }
 
-    private static void assertOpen(Navmesh replay, AsciiWorld world, String role, BetterBlockPos feet) {
+    /** Scaffold cells read as air: the maneuver phases through scaffolding, breaking it as it goes. */
+    private static void assertOpen(Navmesh replay, AsciiWorld world, Set<BetterBlockPos> scaffolds, String role, BetterBlockPos feet) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (BetterBlockPos block : world.schematic) {
             minX = Math.min(minX, block.x);
@@ -96,7 +99,7 @@ public class Scratch2FuzzTest {
         seen.add(feet.toLong());
         while (!frontier.isEmpty()) {
             BetterBlockPos cell = frontier.pop();
-            if (replay.hasBlock(cell) || replay.hasBlock(cell.up())) continue;
+            if ((replay.hasBlock(cell) && !scaffolds.contains(cell)) || (replay.hasBlock(cell.up()) && !scaffolds.contains(cell.up()))) continue;
             if (cell.x < minX || cell.x > maxX || cell.z < minZ || cell.z > maxZ) return;
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos next = cell.offset(face.toMC());
@@ -113,12 +116,16 @@ public class Scratch2FuzzTest {
         if (msg.contains("bottommost")) return "REJECT: multi-bottom (out of scope)";
         if (msg.contains("already solid in the terrain")) return "REJECT: schematic overlaps terrain";
         if (msg.contains("needs transient scaffolding")) return "THROW: needs-scaffold TODO";
-        if (msg.contains("blocks unplaced")) return "BUG?: deadlock (unplaced blocks)";
+        if (msg.contains("blocks unplaced")) {
+            return msg.contains("(scaffold,") || msg.contains("gated on scaffold")
+                    ? "BUG?: deadlock (scaffold-diverted charge carrier)"
+                    : "BUG?: deadlock (cross-band mutual hold)";
+        }
         if (msg.contains("minimum penalty")) return "BUG?: minPenalty>1 (wake missed)";
         if (msg.contains("would be an ascent")) return "BUG?: return ascent";
         if (msg.contains("peel invariant is violated")) return "BUG?: peel invariant";
         if (msg.contains("no imprintable work")) return "BUG?: peel-unlock no imprint";
-        return "OTHER: " + msg;
+        return "OTHER: " + firstLine(msg);
     }
 
     private static boolean isBugSignal(String cat) {
@@ -510,13 +517,13 @@ public class Scratch2FuzzTest {
         try {
             plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
         } catch (Throwable t) {
-            String cat = categorize(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
+            String cat = categorize(t.getClass().getSimpleName() + ": " + String.valueOf(t.getMessage()));
             categories.merge(cat, 1, Integer::sum);
             if (isBugSignal(cat)) {
                 synchronized (out) {
                     if (printedByCategory.merge(out + cat, 1, Integer::sum) <= 4) {
                         out.println("=== SOLVE THREW (" + label + ", " + cat + ") ===");
-                        out.println(t.getClass().getSimpleName() + ": " + firstLine(t.getMessage()));
+                        out.println(t.getClass().getSimpleName() + ": " + t.getMessage());
                         if (threeD) dump3D(out, world);
                         else dump2D(out, world);
                     }
@@ -571,6 +578,7 @@ public class Scratch2FuzzTest {
         }
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
+        Set<BetterBlockPos> scaffolds = new HashSet<>();
         try {
             for (Planner.PlanStep step : plan) {
                 switch (step.type) {
@@ -580,11 +588,12 @@ public class Scratch2FuzzTest {
                     case PLACE_AT:
                     case PLACE_SCAFFOLD_AT:
                         replay.testOnlyManualPlace(step.pos);
+                        if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT) scaffolds.add(step.pos);
                         player = step.pos.up();
                         break;
                     case RETURN_MANEUVER_TO:
-                        assertOpen(replay, world, "return launch", player);
-                        assertOpen(replay, world, "reunion cell", step.pos);
+                        assertOpen(replay, world, scaffolds, "return launch", player);
+                        assertOpen(replay, world, scaffolds, "reunion cell", step.pos);
                         player = step.pos;
                         break;
                 }

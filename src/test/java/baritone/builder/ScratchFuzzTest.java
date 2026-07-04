@@ -48,6 +48,7 @@ public class ScratchFuzzTest {
     private static void replay(AsciiWorld world, List<Planner.PlanStep> plan) {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
+        Set<BetterBlockPos> scaffolds = new HashSet<>();
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
                 case WALK_TO:
@@ -68,6 +69,7 @@ public class ScratchFuzzTest {
                     if (world.schematic.contains(step.pos)) throw new AssertionError("scaffold occupies a schematic cell " + step.pos);
                     if (!player.equals(step.pos)) throw new AssertionError("scaffold not at player feet: player " + player + " vs " + step.pos);
                     replay.testOnlyManualPlace(step.pos);
+                    scaffolds.add(step.pos);
                     player = step.pos.up();
                     if (!replay.canStand(player)) throw new AssertionError("player stranded unstandable atop scaffold " + step.pos);
                     break;
@@ -75,8 +77,8 @@ public class ScratchFuzzTest {
                     if (!replay.canStand(step.pos)) throw new AssertionError("reunion cell " + step.pos + " not standable");
                     if (replay.connected(player, step.pos)) throw new AssertionError("return to " + step.pos + " is not a real return: still connected to " + player);
                     if (step.pos.y > player.y) throw new AssertionError("return to " + step.pos + " would be an ascent from " + player);
-                    assertOpen(replay, world, "return launch", player);
-                    assertOpen(replay, world, "reunion cell", step.pos);
+                    assertOpen(replay, world, scaffolds, "return launch", player);
+                    assertOpen(replay, world, scaffolds, "reunion cell", step.pos);
                     player = step.pos;
                     break;
             }
@@ -86,7 +88,8 @@ public class ScratchFuzzTest {
         }
     }
 
-    private static void assertOpen(Navmesh replay, AsciiWorld world, String role, BetterBlockPos feet) {
+    /** Scaffold cells read as air: the maneuver phases through scaffolding, breaking it as it goes. */
+    private static void assertOpen(Navmesh replay, AsciiWorld world, Set<BetterBlockPos> scaffolds, String role, BetterBlockPos feet) {
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (BetterBlockPos block : world.schematic) {
             minX = Math.min(minX, block.x);
@@ -100,7 +103,7 @@ public class ScratchFuzzTest {
         seen.add(feet.toLong());
         while (!frontier.isEmpty()) {
             BetterBlockPos cell = frontier.pop();
-            if (replay.hasBlock(cell) || replay.hasBlock(cell.up())) continue;
+            if ((replay.hasBlock(cell) && !scaffolds.contains(cell)) || (replay.hasBlock(cell.up()) && !scaffolds.contains(cell.up()))) continue;
             if (cell.x < minX || cell.x > maxX || cell.z < minZ || cell.z > maxZ) return;
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos next = cell.offset(face.toMC());
