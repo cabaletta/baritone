@@ -1451,5 +1451,117 @@ public class PlannerTest {
                         "........"});
         solveAndValidate(world);
     }
-}
 
+    @Test
+    public void returnCellUnderNestedRoofStaysOpen() {
+        // A broader-blob search found this case outside PlannerFuzzTest's generators: before return landings were
+        // filtered for flat openness, the plan returned to the y6 cell at x3,z5 after later roof pieces had closed the
+        // escape plane around that exact cell.
+        String[] ground = {
+                "#########",
+                "#########",
+                "#########",
+                "#########",
+                "#########",
+                "#########",
+                "#########",
+                "#########"};
+        solveAndValidate(AsciiWorld.parseLevels(
+                ground,
+                new String[]{
+                        "@........",
+                        ".........",
+                        ".........",
+                        "...XX....",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".........",
+                        ".........",
+                        ".....XX..",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        "...X.....",
+                        "...X.X...",
+                        ".....X.X.",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        "....XX...",
+                        "..X......",
+                        "..XXX....",
+                        "..X......",
+                        ".........",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".........",
+                        ".........",
+                        "...X...X.",
+                        "....XX...",
+                        "..XX.....",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".........",
+                        ".........",
+                        ".........",
+                        "..XX.....",
+                        ".........",
+                        "..XX.....",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".........",
+                        ".........",
+                        "....X....",
+                        ".........",
+                        ".X..X....",
+                        ".........",
+                        "........."}));
+    }
+
+    @Test
+    public void returnDescendsOntoAJumpPlaceWorkWhoseOwnPlaneIsSealed() {
+        // PlannerFuzzTest2 broad blob seed 82881, minimized to 25 blocks. The last work to return to is a JUMP-place
+        // dangler at (3,3,7): its own (y,y+1) stance plane is sealed by other slices' roofs, but the peel order keeps
+        // its (y+1,y+2) plane open. The flat return would land at the sealed stance; instead the descend-onto return
+        // travels the open (y+1,y+2) plane and drops its last block onto the work. Fixed - this is a regression test.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########"},
+                new String[]{"@.......", "........", "........", "........", "........", "........", "....XX..", "....XX..", ".....X..", ".....X..", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "...X..X.", "...X....", "........", "...XX...", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "..XXX...", "..X.....", "...X.X..", ".....X..", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", ".....X..", "...X..X.", "........", "...X....", "....X...", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "........", "........", "........", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "........", "......X.", "........", "...X....", "........", "........"}));
+    }
+
+    @Test
+    public void returnToAWorkAboveTheRoofDoesNotLandOnASealedTransitCell() {
+        // PlannerFuzzTest2 broad blob seed 94569, minimized to 25 blocks. STILL FAILING (TDD): the highest owed work
+        // (10,5,5) sits above the launch roof, its own stance open. The return can't descend to it, so it falls back
+        // to the nearest lower stance in the component - an arbitrary WORKLESS transit cell (9,4,5) chosen with no
+        // openness check - and that cell is sealed. There is an open work-stance to enter at instead (a lower work in
+        // the same component), so the fix is to retarget the fallback to an in-component work rather than any stance.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"#############", "#############", "#############", "#############", "#############", "#############", "#############", "#############", "#############"},
+                new String[]{"@............", ".............", ".............", ".............", "...........X.", "...........X.", "..........XX.", ".........XX..", "............."},
+                new String[]{".............", ".............", ".............", ".............", ".........XXX.", ".............", ".............", "........X....", "............."},
+                new String[]{".............", ".............", ".............", "...........X.", "...........X.", "........XX...", "........XX...", "..........X..", "............."},
+                new String[]{".............", ".............", ".............", ".............", ".............", "........X.X..", ".........X...", "........X....", "............."},
+                new String[]{".............", ".............", "...........X.", ".............", ".........X...", "..........X..", "..........X..", ".............", "............."}));
+    }
+}

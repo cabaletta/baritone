@@ -58,15 +58,24 @@ public class Planner {
 
         public final Type type;
         public final BetterBlockPos pos;
+        // RETURN_MANEUVER_TO only: the reunion is a jump-place work whose own (y,y+1) plane is NOT guaranteed clear, so
+        // the maneuver travels the work's guaranteed-open (y+1,y+2) plane instead and drops its last block one level
+        // down onto pos - the player ends standing at pos, ready to place the work. False = the flat (y,y+1) return.
+        public final boolean descendOntoWork;
 
         PlanStep(Type type, BetterBlockPos pos) {
+            this(type, pos, false);
+        }
+
+        PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork) {
             this.type = type;
             this.pos = pos;
+            this.descendOntoWork = descendOntoWork;
         }
 
         @Override
         public String toString() {
-            return type + " " + pos;
+            return type + " " + pos + (descendOntoWork ? " (descend-onto)" : "");
         }
     }
 
@@ -127,8 +136,19 @@ public class Planner {
                 throw new IllegalStateException("area minimum penalty is " + minPenalty
                         + ": a parked splitter is the best remaining work, so a deadness wake was missed");
             }
-            Work work = navmesh.nearestWork(playerSuperposition,
-                    summary -> summary.hasWork() && summary.minPenalty == minPenalty);
+            Work work;
+            if (minPenalty == 1) {
+                // PROTOTYPE (returnCell fix, ~20% shot): we are forced to place a splitter - EVERY remaining work in
+                // this area is a splitter. A splitter abandons its area (that is what makes it a splitter), and every
+                // abandonment goes UPWARD. So place the HIGHEST-block-Y splitter: abandoning from the very top means
+                // that whenever we later return down into this area, we necessarily arrive ABOVE the remaining work,
+                // never below it - which is exactly the geometry the return maneuver (a descent) needs.
+                int highestWorkY = area.maxWorkY;
+                work = navmesh.nearestWork(playerSuperposition, summary -> summary.maxWorkY == highestWorkY);
+            } else {
+                work = navmesh.nearestWork(playerSuperposition,
+                        summary -> summary.hasWork() && summary.minPenalty == minPenalty);
+            }
             if (work.scaffold && navmesh.hasBlock(work.blockPos.up().up())) {
                 // a committed scaffold's landing cell has been capped, so placing it would strand the player. This
                 // should be impossible now that every scaffold is a slice on some slice's critical path: nothing an
@@ -428,6 +448,10 @@ public class Planner {
             return false;
         }
         BetterBlockPos arrival = target.playerStance;
+        // A jump-place target's stance IS its own cell, whose (y,y+1) plane the peel order does not keep clear (only
+        // (y+1,y+2) above the work is guaranteed open). So descend onto it: travel the guaranteed-open (y+1,y+2) plane
+        // and drop the last block down onto the work's cell. A side-place target already stands in the open plane.
+        boolean descendOntoWork = arrival.equals(target.blockPos);
         if (navmesh.connected(arrival, playerSuperposition)) {
             throw new IllegalStateException("the player's area reads workless but the work at " + target.blockPos
                     + " is imprinted at " + arrival + " in the same component");
@@ -435,8 +459,10 @@ public class Planner {
         if (area != null) {
             int roofY = area.maxY;
             BetterBlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == roofY);
-            if (arrival.y > roof.y) {
+            int approachY = descendOntoWork ? arrival.y + 1 : arrival.y; // a descend-onto approach travels one level up
+            if (approachY > roof.y) {
                 arrival = navmesh.nearestStance(target.playerStance, summary -> summary.minY <= roofY);
+                descendOntoWork = false; // the fallback lands at a transit stance, ordinary flat semantics
                 if (arrival == null) {
                     throw new IllegalStateException("work at " + target.blockPos + " sits in a component wholly above"
                             + " the reachable roof " + roof + " - unreachable without scaffold");
@@ -444,7 +470,7 @@ public class Planner {
             }
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, roof));
         }
-        plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival));
+        plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival, descendOntoWork));
         playerSuperposition = arrival;
         return true;
     }

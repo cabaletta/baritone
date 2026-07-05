@@ -67,9 +67,12 @@ final class PlanValidator {
                 case RETURN_MANEUVER_TO:
                     check(replay.canStand(step.pos), "reunion cell " + step.pos + " not standable");
                     check(!replay.connected(player, step.pos), "return to " + step.pos + " is not a real return: still connected to " + player);
-                    check(step.pos.y <= player.y, "return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)");
+                    // A descend-onto return travels the work's (y+1,y+2) plane and drops its last block onto pos; a flat
+                    // return travels pos's own (y,y+1) plane. The corridor is what must be a descent and stay open.
+                    BetterBlockPos corridor = step.descendOntoWork ? step.pos.up() : step.pos;
+                    check(corridor.y <= player.y, "return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)");
                     assertOpenToTheOutside(replay, world, scaffolds, "escaping to exterior margin", player);
-                    assertOpenToTheOutside(replay, world, scaffolds, "returning to reunion cell", step.pos);
+                    assertOpenToTheOutside(replay, world, scaffolds, "returning to reunion cell", corridor);
                     player = step.pos;
                     break;
             }

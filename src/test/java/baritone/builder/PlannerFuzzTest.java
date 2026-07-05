@@ -43,11 +43,13 @@ import static org.junit.Assert.fail;
  * a plan the validator rejects, or an unplaced block - is a bug and fails the run with the seed and a dump so it
  * reproduces directly (paste the seed into the matching generator).
  * <p>
- * Two shapes, because they stress different machinery. The <b>2D cross-section</b> is one block deep, so a pending
+ * Several shapes, because they stress different machinery. The <b>2D cross-section</b> is one block deep, so a pending
  * block's stance airspace has no lateral detour: the no-forced-3-split guarantee (PLAN Guarantee 1) is exercised on
- * essentially every non-trivial seed, where in 3D the player could sidestep. The <b>3D</b> shapes - closed-ring
- * courtyards and free-form blobs - are what produce enclosure, hence the peel order (an enclosing wall must wait for
- * the interior it wraps) and its escape hatches (scaffold pillars to danglers, return maneuvers, reunion openness).
+ * essentially every non-trivial seed, where in 3D the player could sidestep. The <b>3D</b> shapes produce enclosure,
+ * hence the peel order (an enclosing wall must wait for the interior it wraps) and its escape hatches (scaffold pillars
+ * to danglers, return maneuvers, reunion openness): closed-ring <b>courtyards</b>, free-form <b>blobs</b>, and taller,
+ * wider <b>broad blobs</b> that also grow DOWN off high cells - the last is the deepest nested-roof stressor and is what
+ * first surfaced the return-plane seal-ins ({@link PlannerTest#returnDescendsOntoAJumpPlaceWorkWhoseOwnPlaneIsSealed()}).
  * <p>
  * Seed count is {@code -DplannerFuzzSeeds=N} (default {@value #DEFAULT_SEEDS} per shape, a few seconds each); crank it
  * up to sweep harder. Seeds are independent, so each driver fans out over all cores.
@@ -75,6 +77,11 @@ public class PlannerFuzzTest {
     @Test
     public void fuzz3DBlobs() {
         run("3D blob", PlannerFuzzTest::generate3DBlob);
+    }
+
+    @Test
+    public void fuzzBroaderBlobs() {
+        run("broad 3D blob", PlannerFuzzTest::generateBroadBlob);
     }
 
     // ---- driver ----
@@ -389,6 +396,71 @@ public class PlannerFuzzTest {
             }
         }
         return toWorld(s, 12, 12);
+    }
+
+    /**
+     * Like {@link #generate3DBlob} but taller and wider, and with a third growth mode that grows DOWN off an existing
+     * high cell - so the same column carries work at several heights and roofs nest over lower roofs. That nesting is
+     * what strands returns above the launch roof and seals the (y,y+1) plane of jump-place works: this is the shape
+     * that surfaced the seal-in return cases the {@code returnDescendsOnto...}/{@code returnToAWorkAboveTheRoof...}
+     * regression tests pin. (Kept byte-for-byte from the finder so its seeds still reproduce those worlds.)
+     */
+    private static AsciiWorld generateBroadBlob(int seed) {
+        Random rng = new Random(seed * 7046029254386353131L + 0x9E3779B97F4A7C15L);
+        int gw = 16;
+        int gd = 16;
+        int maxH = 11;
+        Set<Long> s = new HashSet<>();
+        List<int[]> cells = new ArrayList<>();
+        int bx0 = 3 + rng.nextInt(6), bz0 = 3 + rng.nextInt(6);
+        int bw = 1 + rng.nextInt(5), bd = 1 + rng.nextInt(5);
+        for (int x = bx0; x < Math.min(bx0 + bw, gw - 3); x++) {
+            for (int z = bz0; z < Math.min(bz0 + bd, gd - 3); z++) {
+                add(s, cells, x, 1, z);
+            }
+        }
+        int target = 12 + rng.nextInt(85);
+        int[][] plus = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int[][] cardinals = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int guard = 0;
+        while (s.size() < target && guard++ < 8000) {
+            int[] base = cells.get(rng.nextInt(cells.size()));
+            int nx, ny, nz;
+            int mode = rng.nextInt(12);
+            if (mode < 6) { // supported: one or two levels up in the base cell's plus box
+                int[] off = plus[rng.nextInt(plus.length)];
+                nx = base[0] + off[0];
+                nz = base[2] + off[1];
+                ny = base[1] + 1 + rng.nextInt(2);
+            } else if (mode < 10) { // cantilever: sideways at the same level
+                if (base[1] < 2) {
+                    continue;
+                }
+                int[] off = cardinals[rng.nextInt(cardinals.length)];
+                nx = base[0] + off[0];
+                nz = base[2] + off[1];
+                ny = base[1];
+            } else { // descend: sideways one level DOWN off a high cell (the nested-roof maker)
+                if (base[1] < 3) {
+                    continue;
+                }
+                int[] off = cardinals[rng.nextInt(cardinals.length)];
+                nx = base[0] + off[0];
+                nz = base[2] + off[1];
+                ny = base[1] - 1;
+            }
+            if (nx < 1 || nx >= gw - 1 || nz < 1 || nz >= gd - 1 || ny < 1 || ny > maxH) {
+                continue;
+            }
+            add(s, cells, nx, ny, nz);
+        }
+        return toWorld(s, gw, gd);
+    }
+
+    private static void add(Set<Long> s, List<int[]> cells, int x, int y, int z) {
+        if (s.add(new BetterBlockPos(x, y, z).toLong())) {
+            cells.add(new int[]{x, y, z});
+        }
     }
 
     // ---- world assembly ----
