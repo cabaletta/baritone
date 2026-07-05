@@ -138,11 +138,12 @@ public class Planner {
             }
             Work work;
             if (minPenalty == 1) {
-                // PROTOTYPE (returnCell fix, ~20% shot): we are forced to place a splitter - EVERY remaining work in
-                // this area is a splitter. A splitter abandons its area (that is what makes it a splitter), and every
-                // abandonment goes UPWARD. So place the HIGHEST-block-Y splitter: abandoning from the very top means
-                // that whenever we later return down into this area, we necessarily arrive ABOVE the remaining work,
-                // never below it - which is exactly the geometry the return maneuver (a descent) needs.
+                // We are forced to place a splitter - EVERY remaining work in this area is a splitter. A splitter
+                // abandons its area (that is what makes it a splitter), and every abandonment goes UPWARD. So place the
+                // HIGHEST-block-Y splitter: abandoning from the very top means that whenever we later return down into
+                // this area, we necessarily arrive ABOVE the remaining work, never below it - which is exactly the
+                // geometry the return maneuver (a descent) needs. Fuzzing confirms this ordering is load-bearing:
+                // abandoning lowest-Y-first, or in arbitrary order, both reintroduce sealed-reunion failures at 100k.
                 int highestWorkY = area.maxWorkY;
                 work = navmesh.nearestWork(playerSuperposition, summary -> summary.maxWorkY == highestWorkY);
             } else {
@@ -435,12 +436,13 @@ public class Planner {
      * the navmesh's height-ordered work set - no promise marks to mint, repair, or invalidate, because the peel order
      * already keeps every pending work's plane flat-open until it is placed). Walk to the roof of the dead area first,
      * so the maneuver is always a descent (a fall), never an ascent (PLAN §8.5). When the target's own stance sits
-     * higher than the roof, land at a stance of its component at or below the roof instead and let ordinary walking
-     * climb the rest - only the maneuver itself is flat; a component with no stance at or below the roof genuinely
-     * needs scaffold, which v0 does not have: refuse rather than emit an unexecutable plan. The roof walk and the
-     * landing search are the consumers of {@link Navmesh.SubtreeSummary#maxY} and {@link Navmesh.SubtreeSummary#minY},
-     * and both filters are existence-distributive, so nearestMatchingVertex can find them. Returns false when no work
-     * is owed anywhere.
+     * higher than the roof (Type B), reunite at the LOWEST work of its component instead and let ordinary walking climb
+     * the rest - a work stance is guaranteed escapable, so it is a safe reunion where an arbitrary transit cell is not.
+     * Only when even the lowest work sits above the roof (no work is a reachable landing) do we fall back to the nearest
+     * transit stance at or below the roof; a component with none of those either genuinely needs scaffold, which v0 does
+     * not have: refuse rather than emit an unexecutable plan. The roof walk and the reunion searches consume
+     * {@link Navmesh.SubtreeSummary#maxY}, {@link Navmesh.SubtreeSummary#minWorkY}, and {@link Navmesh.SubtreeSummary#minY},
+     * all existence-distributive, so nearestMatchingVertex can find them. Returns false when no work is owed anywhere.
      */
     private boolean returnToNextWork(Navmesh.SubtreeSummary area) {
         Work target = navmesh.highestImprintedWork();
@@ -461,11 +463,25 @@ public class Planner {
             BetterBlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == roofY);
             int approachY = descendOntoWork ? arrival.y + 1 : arrival.y; // a descend-onto approach travels one level up
             if (approachY > roof.y) {
-                arrival = navmesh.nearestStance(target.playerStance, summary -> summary.minY <= roofY);
-                descendOntoWork = false; // the fallback lands at a transit stance, ordinary flat semantics
-                if (arrival == null) {
-                    throw new IllegalStateException("work at " + target.blockPos + " sits in a component wholly above"
-                            + " the reachable roof " + roof + " - unreachable without scaffold");
+                // Type B: the highest work's stance sits above the roof, so we cannot descend onto it. Reunite instead
+                // at the LOWEST work of its component and let ordinary walking climb from there to the top - a work
+                // stance is a guaranteed-escapable landing (the peel order keeps every pending work's plane open),
+                // unlike an arbitrary transit cell (the old nearestStance fallback could and did land in a sealed one).
+                Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(target.playerStance);
+                int lowestWorkY = component.minWorkY;
+                Work low = navmesh.nearestWork(target.playerStance, summary -> summary.minWorkY == lowestWorkY);
+                arrival = low.playerStance;
+                descendOntoWork = arrival.equals(low.blockPos);
+                approachY = descendOntoWork ? arrival.y + 1 : arrival.y;
+                if (approachY > roof.y) {
+                    // even the lowest work sits above the roof, so no work is a reachable landing. Fall back to the
+                    // nearest transit stance at or below the roof; a component with none genuinely needs scaffold.
+                    arrival = navmesh.nearestStance(target.playerStance, summary -> summary.minY <= roofY);
+                    descendOntoWork = false; // a transit landing has ordinary flat semantics
+                    if (arrival == null) {
+                        throw new IllegalStateException("work at " + target.blockPos + " sits in a component wholly"
+                                + " above the reachable roof " + roof + " - unreachable without scaffold");
+                    }
                 }
             }
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, roof));

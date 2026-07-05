@@ -85,15 +85,17 @@ public class Navmesh {
         public final int maxY;
         public final int minY;
         public final Integer minPenalty; // null when there is no work
-        public final int maxWorkY; // highest block Y among PLACEABLE works (penalty <= 1); Integer.MIN_VALUE when none - the "abandon from the top" selector
+        public final int maxWorkY; // highest block Y among PLACEABLE works (penalty <= 1); Integer.MIN_VALUE when none - the "abandon from the top" placement selector
+        public final int minWorkY; // lowest block Y among ALL owed works (any penalty); Integer.MAX_VALUE when none - the Type-B "reunite at the bottom of the component" landing (a reunion does not bind us to place there next, so a parked splitter is a fine landing)
         public final boolean anyDeadnessListener;
 
-        public SubtreeSummary(int surfaceSize, int maxY, int minY, Integer minPenalty, int maxWorkY, boolean anyDeadnessListener) {
+        public SubtreeSummary(int surfaceSize, int maxY, int minY, Integer minPenalty, int maxWorkY, int minWorkY, boolean anyDeadnessListener) {
             this.surfaceSize = surfaceSize;
             this.maxY = maxY;
             this.minY = minY;
             this.minPenalty = minPenalty;
             this.maxWorkY = maxWorkY;
+            this.minWorkY = minWorkY;
             this.anyDeadnessListener = anyDeadnessListener;
         }
 
@@ -114,6 +116,7 @@ public class Navmesh {
                     && maxY == that.maxY
                     && minY == that.minY
                     && maxWorkY == that.maxWorkY
+                    && minWorkY == that.minWorkY
                     && anyDeadnessListener == that.anyDeadnessListener
                     && (minPenalty == null ? that.minPenalty == null : minPenalty.equals(that.minPenalty));
         }
@@ -125,6 +128,7 @@ public class Navmesh {
             result = 31 * result + minY;
             result = 31 * result + (minPenalty == null ? 0 : minPenalty);
             result = 31 * result + maxWorkY;
+            result = 31 * result + minWorkY;
             result = 31 * result + (anyDeadnessListener ? 1 : 0);
             return result;
         }
@@ -141,6 +145,7 @@ public class Navmesh {
                     Math.min(a.minY, b.minY),
                     nullableMin(a.minPenalty, b.minPenalty),
                     Math.max(a.maxWorkY, b.maxWorkY),
+                    Math.min(a.minWorkY, b.minWorkY),
                     a.anyDeadnessListener || b.anyDeadnessListener);
         }
 
@@ -149,7 +154,7 @@ public class Navmesh {
             // visible at EVERY tour visit so nearestMatchingVertex can find the idempotent flags; the additive
             // surfaceSize drops to its identity (0) so it is still only counted once, at the canonical visit.
             SubtreeSummary s = (SubtreeSummary) fullAugmentation;
-            return new SubtreeSummary(0, s.maxY, s.minY, s.minPenalty, s.maxWorkY, s.anyDeadnessListener);
+            return new SubtreeSummary(0, s.maxY, s.minY, s.minPenalty, s.maxWorkY, s.minWorkY, s.anyDeadnessListener);
         }
     };
 
@@ -159,7 +164,7 @@ public class Navmesh {
 
     /** Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place. */
     private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works, boolean bladeMark) {
-        SubtreeSummary summary = new SubtreeSummary(1, stance.y, stance.y, null, Integer.MIN_VALUE, bladeMark); // the bare cell: one surface cell, no work, plus whatever marks sit here
+        SubtreeSummary summary = new SubtreeSummary(1, stance.y, stance.y, null, Integer.MIN_VALUE, Integer.MAX_VALUE, bladeMark); // the bare cell: one surface cell, no work, plus whatever marks sit here
         if (works != null) {
             for (Work work : works) {
                 summary = (SubtreeSummary) AUGMENTATION.combine(summary, workContribution(work, stance.y));
@@ -170,13 +175,15 @@ public class Navmesh {
 
     /**
      * One work's contribution to its stance's summary: no surface cell of its own (the stance counted that), just its
-     * work-fields. {@link SubtreeSummary#maxWorkY} carries the work's own block Y (not the stance Y), but only for a
-     * PLACEABLE work (penalty <= 1) so a parked 3-splitter can never be the "abandon from the top" target. The deadness
-     * mark is not among the fields - it rides a cell, not a work ({@link #subscribeDeadness}).
+     * work-fields. {@link SubtreeSummary#maxWorkY}/{@link SubtreeSummary#minWorkY} carry the work's own block Y (not the
+     * stance Y). maxWorkY counts only a PLACEABLE work (penalty <= 1) so a parked 3-splitter can never be the "abandon
+     * from the top" placement target; minWorkY counts EVERY owed work, because it only names a reunion landing (we
+     * descend onto it and the main loop re-decides) and does not bind us to place there, so a parked work is fine. The
+     * deadness mark is not among the fields - it rides a cell, not a work ({@link #subscribeDeadness}).
      */
     private static SubtreeSummary workContribution(Work work, int stanceY) {
         int placeableWorkY = work.penalty <= 1 ? work.blockPos.y : Integer.MIN_VALUE;
-        return new SubtreeSummary(0, stanceY, stanceY, work.penalty, placeableWorkY, false);
+        return new SubtreeSummary(0, stanceY, stanceY, work.penalty, placeableWorkY, work.blockPos.y, false);
     }
 
     private static Integer nullableMin(Integer a, Integer b) {
