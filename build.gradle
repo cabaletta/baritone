@@ -116,6 +116,9 @@ test {
     jacoco {
         enabled = project.hasProperty('coverage')
     }
+    if (System.getProperty('plannerFuzzSeeds') != null) {
+        systemProperty 'plannerFuzzSeeds', System.getProperty('plannerFuzzSeeds') // let PlannerFuzzTest sweep harder on demand
+    }
 }
 
 mixin {
