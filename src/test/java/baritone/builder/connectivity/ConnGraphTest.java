@@ -22,7 +22,6 @@
 
 package baritone.builder.connectivity;
 
-import baritone.builder.EulerTourForest;
 import baritone.builder.utils.com.github.btrekkie.connectivity.ConnGraph;
 import baritone.builder.utils.com.github.btrekkie.connectivity.ConnVertex;
 import org.junit.Test;
@@ -47,8 +46,6 @@ public class ConnGraphTest {
         if (true) {
             return; // slow
         }
-        EulerTourForest.sanityCheck2();
-        EulerTourForest.sanityCheck();
         for (int trial = 0; trial < 1; trial++) {
             try {
                 Thread.sleep(2000);

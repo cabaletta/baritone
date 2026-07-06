@@ -41,17 +41,6 @@ public class Column {
     public PlayerPhysics.VoxelResidency voxelResidency;
     public Integer feetBlips;
 
-    public void initFrom(long pos, WorldState worldState, SolverEngineInput engineInput) {
-        this.pos = pos;
-        //this.underUnderneath = engineInput.at((pos + DOWN_2) & BetterBlockPos.POST_ADDITION_MASK, worldState);
-        this.underneath = engineInput.at((pos + DOWN_1) & BetterBlockPos.POST_ADDITION_MASK, worldState);
-        this.feet = engineInput.at(pos, worldState);
-        this.head = engineInput.at((pos + UP_1) & BetterBlockPos.POST_ADDITION_MASK, worldState);
-        this.above = engineInput.at((pos + UP_2) & BetterBlockPos.POST_ADDITION_MASK, worldState);
-        this.aboveAbove = engineInput.at((pos + UP_3) & BetterBlockPos.POST_ADDITION_MASK, worldState);
-        init();
-    }
-
     public void init() {
         this.voxelResidency = PlayerPhysics.canPlayerStand(underneath, feet);
         this.feetBlips = boxNullable(PlayerPhysics.determinePlayerRealSupportLevel(underneath, feet, voxelResidency));

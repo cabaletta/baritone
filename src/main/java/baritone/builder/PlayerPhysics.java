@@ -347,36 +347,6 @@ public class PlayerPhysics {
         }
     }
 
-    public static int playerFalls(long newPos, WorldState worldState, SolverEngineInput engineInput) {
-        // this means that there is nothing preventing us from walking forward and falling
-        // iterate downwards to see what we would hit
-        for (int descent = 0; ; descent++) {
-            // NOTE: you cannot do (descent*Face.DOWN.offset)&BetterBlockPos.POST_ADDITION_MASK because Y is serialized into the center of the long. but I suppose you could do it with X. hm maybe Y should be moved to the most significant bits purely to allow this :^)
-            long support = BetterBlockPos.offsetBy(newPos, 0, -descent, 0);
-            long under = Face.DOWN.offset(support);
-            if (Main.DEBUG && !engineInput.bounds.inRangePos(under)) {
-                throw new IllegalStateException(); // should be caught by PREVENTED_BY_UNDERNEATH
-            }
-            VoxelResidency res = canPlayerStand(engineInput.at(under, worldState), engineInput.at(support, worldState));
-            if (Main.DEBUG && descent == 0 && res != VoxelResidency.FLOATING) {
-                throw new IllegalStateException(); // CD shouldn't collide, it should be D and the one beneath... (playerTravelCollides would have returned BLOCKED or VOXEL_LEVEL)
-            }
-            switch (res) {
-                case FLOATING:
-                    continue; // as expected
-                case PREVENTED_BY_UNDERNEATH:
-                case PREVENTED_BY_WITHIN:
-                    return -1; // no safe landing
-                case UNDERNEATH_PROTRUDES_AT_OR_ABOVE_FULL_BLOCK:
-                case STANDARD_WITHIN_SUPPORT:
-                    // found our landing spot
-                    return descent;
-                default:
-                    throw new IllegalStateException();
-            }
-        }
-    }
-
     /**
      * If the player feet is greater than the return from this function, the player can sneak out at that altitude without colliding with this column
      * <p>
