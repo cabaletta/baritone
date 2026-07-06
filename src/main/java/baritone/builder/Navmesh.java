@@ -440,6 +440,11 @@ public class Navmesh {
         return imprintedByHeight.isEmpty() ? null : imprintedByHeight.last();
     }
 
+    /** Debug: every imprinted work, for tracing the return schedule and reachability. */
+    public java.util.List<Work> testOnlyImprintedWorks() {
+        return new java.util.ArrayList<>(imprintedByHeight);
+    }
+
     /**
      * Commit a placement. Both downgrade mechanisms fire while the surface is still fragmented - after the cut, before
      * block.up() reconnects:
@@ -714,6 +719,24 @@ public class Navmesh {
             // leave no trace, even if a query above threw: the rollback is the whole contract of "imagine"
             setBlock(placeAt, false, null);
             restoreImprintedWorks(removedCompletedWorks);
+        }
+    }
+
+    /**
+     * Speculatively evaluate the player's reachable component maxY AFTER placing at {@code placeAt} (the player ends
+     * atop it), then roll back. This is the altitude the player could still launch a return from once that block is in;
+     * the preventive maxY guard uses it to notice a placement that would drop the launch height below an owed work.
+     */
+    public int imagineReachMaxYIfPlacedAt(BetterBlockPos placeAt) {
+        requireAir(placeAt);
+        List<RemovedWorks> removed = removeImprintedWorksAt(placeAt);
+        try {
+            setBlock(placeAt, true, null);
+            SubtreeSummary atop = lookupRootNodeSummary(placeAt.up());
+            return atop == null ? placeAt.up().y : atop.maxY;
+        } finally {
+            setBlock(placeAt, false, null);
+            restoreImprintedWorks(removed);
         }
     }
 

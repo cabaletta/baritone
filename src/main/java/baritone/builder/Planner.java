@@ -79,6 +79,8 @@ public class Planner {
         }
     }
 
+    static final boolean TRACE = Boolean.getBoolean("planTrace"); // debug: -DplanTrace=true dumps the placement/defer/return schedule
+
     private final Navmesh navmesh;
     private final Set<BetterBlockPos> schematic;
     private final SliceManager sliceManager;
@@ -89,15 +91,21 @@ public class Planner {
     // on - easier than holding a handle into a slippery navmesh forest that itself changes constantly. any cell of the
     // component serves; the nearest-X queries just need a from-vertex.
     private BetterBlockPos playerSuperposition;
+    private final BetterBlockPos start; // the open ground-margin cell the player begins on - always a legal descent landing
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
         this.navmesh = navmesh;
         this.schematic = new LinkedHashSet<>(schematic);
         this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
         this.playerSuperposition = playerStart;
+        this.start = playerStart;
         if (!navmesh.canStand(playerStart)) {
             throw new IllegalArgumentException("player start " + playerStart + " is not standable");
         }
+    }
+
+    public List<PlanStep> testOnlyPlan() {
+        return plan;
     }
 
     public List<PlanStep> solve() {
@@ -164,7 +172,11 @@ public class Planner {
             // than being rammed in immediately, which is what a bypass here would do - and a bypass could also ram in a
             // 3-splitter, violating the no-forced-3-split guarantee).
             int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
+            if (TRACE) System.err.println("SELECT " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos
+                    + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
+                    + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
             if (surfaceCount >= 3) {
+                if (TRACE) System.err.println("  PARK 3split " + work.blockPos);
                 // the dreaded 3-splitter: defer, never commit. park it with a deadness subscription on its blade;
                 // a region dying beside it wakes it back to penalty 1 (Navmesh.fireDeadnessProbe).
                 work.penalty += 2;
@@ -175,11 +187,29 @@ public class Planner {
                 continue;
             }
             if (surfaceCount == 2 && work.penalty == 0) {
+                if (TRACE) System.err.println("  DEFER 2split " + work.blockPos);
                 // first sight of a 2-splitter: defer until all non-splitting work is done, then it commits as the min
                 work.penalty++;
                 navmesh.propagateUpdatedAttachmentFrom(work);
                 continue;
             }
+            // PREVENTIVE maxY guard: an owed work that is severed from us but still returnable from where we stand
+            // (its approach height is at or below our current reachable maxY) must not be stranded by a placement that
+            // drops that maxY below it. Committing lower work is what descends past an owed high work (§8.5); if the
+            // hypothetical placement would drop our launch altitude under that work, return to it NOW - from the
+            // altitude we still have - instead. This is the abandonment invariant enforced at commit, not recovered
+            // after the fall, so it needs no ground-connected connector (contrast the return maneuver's fallback).
+            Work owed = navmesh.highestImprintedWork();
+            if (owed != null && owed != work && !navmesh.connected(owed.playerStance, playerSuperposition)) {
+                int owedApproachY = owed.playerStance.equals(owed.blockPos) ? owed.playerStance.y + 1 : owed.playerStance.y;
+                Navmesh.SubtreeSummary here = navmesh.lookupRootNodeSummary(playerSuperposition);
+                if (here != null && owedApproachY <= here.maxY && navmesh.imagineReachMaxYIfPlacedAt(work.blockPos) < owedApproachY) {
+                    if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
+                    returnToNextWork(here);
+                    continue;
+                }
+            }
+            if (TRACE) System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
             plan.add(new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT, work.blockPos));
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
@@ -198,6 +228,14 @@ public class Planner {
                 if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {
                     register(neighbor);
                 }
+            }
+            if (TRACE) {
+                String[] pc0 = System.getProperty("probeCell", "6,6,8").split(",");
+                BetterBlockPos probe = new BetterBlockPos(Integer.parseInt(pc0[0]), Integer.parseInt(pc0[1]), Integer.parseInt(pc0[2]));
+                boolean stand = navmesh.canStand(probe);
+                Navmesh.SubtreeSummary pc = navmesh.lookupRootNodeSummary(playerSuperposition);
+                System.err.println("    after " + work.blockPos + " (player " + playerSuperposition + " reachMaxY=" + (pc == null ? "?" : pc.maxY)
+                        + "): " + probe + " stand=" + stand + " connToPlayer=" + (stand && navmesh.connected(probe, playerSuperposition)));
             }
         }
         if (placed.size() != schematic.size()) {
@@ -370,6 +408,7 @@ public class Planner {
             throw new IllegalStateException("TODO: slice " + freed.blocks
                     + " offers no gap/diagonal pillar from any standable base - needs transient (bridging) scaffolding");
         }
+        if (TRACE) System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
         // insert each pillar cell (bottom-up, so an upper cell sees the one below as a gate) as its own scaffold slice.
         // each becomes work the moment nothing in its open-sky gate box is left to place, after which the greedy places
         // it (jump-placed once the cell below is solid). the slice itself is re-locked onto the top cell by the caller.
@@ -449,6 +488,18 @@ public class Planner {
         if (target == null) {
             return false;
         }
+        if (TRACE) {
+            System.err.println("RETURN player=" + playerSuperposition + " roof=" + (area == null ? "n/a" : area.maxY)
+                    + " target=" + target.blockPos + " stance=" + target.playerStance + " scaffold=" + target.scaffold);
+            for (Work w : navmesh.testOnlyImprintedWorks()) {
+                System.err.println("   owed " + (w.scaffold ? "scaffold " : "block    ") + w.blockPos + " stance=" + w.playerStance
+                        + " connToTarget=" + navmesh.connected(w.playerStance, target.playerStance)
+                        + " connToPlayer=" + navmesh.connected(w.playerStance, playerSuperposition));
+            }
+            Navmesh.SubtreeSummary gc = navmesh.lookupRootNodeSummary(start);
+            System.err.println("   groundComp(start=" + start + ") maxY=" + (gc == null ? "-" : gc.maxY)
+                    + " connToPlayer=" + navmesh.connected(start, playerSuperposition));
+        }
         BetterBlockPos arrival = target.playerStance;
         // A jump-place target's stance IS its own cell, whose (y,y+1) plane the peel order does not keep clear (only
         // (y+1,y+2) above the work is guaranteed open). So descend onto it: travel the guaranteed-open (y+1,y+2) plane
@@ -463,25 +514,36 @@ public class Planner {
             BetterBlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == roofY);
             int approachY = descendOntoWork ? arrival.y + 1 : arrival.y; // a descend-onto approach travels one level up
             if (approachY > roof.y) {
-                // Type B: the highest work's stance sits above the roof, so we cannot descend onto it. Reunite instead
-                // at the LOWEST work of its component and let ordinary walking climb from there to the top - a work
-                // stance is a guaranteed-escapable landing (the peel order keeps every pending work's plane open),
-                // unlike an arbitrary transit cell (the old nearestStance fallback could and did land in a sealed one).
+                // The target sits above the roof. The preventive maxY guard rules out one cause (descending PAST an
+                // owed work), but not the other: a PEEL-UNLOCK-born-above work - a ring whose slice unlocks above the
+                // player only after the interior it wraps drains (Rule G-4). The player is necessarily low then (it
+                // just drained the interior), so this is by design, reached by returning to the unsealed floor, not a
+                // stranding to prevent. Reunite at the LOWEST work of the target's component (a work stance is
+                // guaranteed escapable - the peel order keeps its plane open); let ordinary walking climb to the top.
                 Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(target.playerStance);
                 int lowestWorkY = component.minWorkY;
                 Work low = navmesh.nearestWork(target.playerStance, summary -> summary.minWorkY == lowestWorkY);
                 arrival = low.playerStance;
                 descendOntoWork = arrival.equals(low.blockPos);
                 approachY = descendOntoWork ? arrival.y + 1 : arrival.y;
-                if (approachY > roof.y) {
-                    // even the lowest work sits above the roof, so no work is a reachable landing. Fall back to the
-                    // nearest transit stance at or below the roof; a component with none genuinely needs scaffold.
-                    arrival = navmesh.nearestStance(target.playerStance, summary -> summary.minY <= roofY);
-                    descendOntoWork = false; // a transit landing has ordinary flat semantics
-                    if (arrival == null) {
-                        throw new IllegalStateException("work at " + target.blockPos + " sits in a component wholly"
-                                + " above the reachable roof " + roof + " - unreachable without scaffold");
-                    }
+            }
+            if (approachY > roof.y) {
+                // Even the lowest work is above the roof. The one benign reason for that: the highest work is a
+                // jump-place sitting EXACTLY at the roof level, and descend-onto's +1 is the ONLY thing that put its
+                // approach above the roof (a level leap from one pillar to the adjacent one). A plain FLAT return to
+                // its own stance lands at roof level - no altitude bump - and the peel order keeps that plane open.
+                if (target.playerStance.equals(target.blockPos) && roof.y == target.blockPos.y) {
+                    arrival = target.playerStance;
+                    descendOntoWork = false;
+                } else {
+                    // The target's component reaches roof level only through a workless TRANSIT cell, not a work stance.
+                    // A work stance is guaranteed escapable (Type-B, the peel order); an arbitrary transit cell is NOT -
+                    // no reason to believe it is open to the exterior - so v0 refuses to land there (the old "tier-2"
+                    // fallback, removed as unsound). KNOWN GAP: this needs a guaranteed-open low landing (§8.5's floor
+                    // that owes the ring, kept open by the openness invariant while the ring is unbuilt).
+                    throw new IllegalStateException("work at " + target.blockPos + " sits above the reachable roof "
+                            + roof + " and its component reaches roof level only via an unverified transit cell - v0"
+                            + " refuses to land there without an openness guarantee");
                 }
             }
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, roof));

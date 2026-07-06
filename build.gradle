@@ -119,6 +119,12 @@ test {
     if (System.getProperty('plannerFuzzSeeds') != null) {
         systemProperty 'plannerFuzzSeeds', System.getProperty('plannerFuzzSeeds') // let PlannerFuzzTest sweep harder on demand
     }
+    if (System.getProperty('planTrace') != null) {
+        systemProperty 'planTrace', System.getProperty('planTrace') // -DplanTrace=true dumps the Planner schedule (debug)
+    }
+    if (System.getProperty('probeCell') != null) {
+        systemProperty 'probeCell', System.getProperty('probeCell') // -DprobeCell=x,y,z: which cell the trace probes for connectivity
+    }
 }
 
 mixin {

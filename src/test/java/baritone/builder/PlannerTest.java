@@ -1564,4 +1564,89 @@ public class PlannerTest {
                 new String[]{".............", ".............", ".............", ".............", ".............", "........X.X..", ".........X...", "........X....", "............."},
                 new String[]{".............", ".............", "...........X.", ".............", ".........X...", "..........X..", "..........X..", ".............", "............."}));
     }
+
+    @Test
+    public void danglerScaffoldBaseStrandedWhollyAboveTheRoof() {
+        // PlannerFuzzTest broad blob seed 168146, minimized to 20 blocks (surfaces only around ~1M seeds). Regression:
+        // SOLVES via the preventive maxY guard. Labels record the ORIGINAL pre-guard stall: A..S the 19 blocks placed
+        // before it stalled; X the dangler at (6,6,7) it then could not reach; '.' scaffold at the stall instant; ' '
+        // air. X is a DOUBLE-scaffold reach - a stance atop a scaffold at (6,6,8), which caps one at (6,5,8), rising off
+        // the floating y=4 platform N/O/P. The old greedy descended to place the low block S=(4,3,3), dropping the
+        // player to y=4 while X sat at y=6, and the top component was then wholly above the launch roof. The guard now
+        // sees that placing S would drop the reachable maxY below X's approach and returns to X first, while still high
+        // enough to descend onto it. (Its cousin danglerStrandedByDescentWithNoGroundConnectorToRecover proves recovery
+        // could not have substituted for prevention.)
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
+                new String[]{"@         ", "          ", "          ", "    F     ", "    GDE   ", "    BC    ", "    A     ", "    .     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    .     ", "      I   ", "    ..    ", "          ", "    H     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    S     ", "          ", "   L.JK   ", "          ", "    .     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "    M     ", "    .N    ", "     OP   ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "          ", "    Q.    ", "      .   ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "     R    ", "     .X   ", "          ", "          ", "          ", "          "}));
+    }
+
+    @Test
+    public void danglerStrandedByDescentWithNoGroundConnectorToRecover() {
+        // PlannerFuzzTest broad blob seed 285347, minimized to 15 blocks. Regression: SOLVES via the preventive maxY
+        // guard, and it is the case that PROVES the guard (prevention) is the fix rather than any after-the-fall
+        // recovery: this structure is reached entirely by pillars (jump-up, not walkable-down), so it is walk-isolated
+        // from the ground (ground component maxY = 1) - there is nothing to re-climb, so a recovery maneuver could not
+        // rescue it. Labels record the pre-guard stall. X at (8,7,6) is a dangler jump-placed off a scaffold at (8,6,6),
+        // approach y=8. Placing block (7,7,7) severs X - but at that instant the player is at (7,8,7), reachMaxY=8, so X
+        // (approach 8) is still returnable (8<=8). The old greedy then placed the LOW (6,4,4)/(6,4,3), dropping reachMaxY
+        // to 5, and only then returned to X - too low. The guard returns to X at the severance, before the descent.
+        // Legend: A..N placed in order, X the dangler, '.' scaffold at the stall instant, ' ' air.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"############", "############", "############", "############", "############", "############", "############", "############", "############", "############", "############"},
+                new String[]{"@           ", "            ", "            ", "            ", "            ", "      B     ", "      A     ", "            ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "      D     ", "      C     ", "      .     ", "            ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "      .     ", "            ", "     E.H    ", "     F      ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "      N     ", "      .     ", "            ", "    G. .    ", "     .      ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "       .J   ", "    I. K    ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        .   ", "      L.    ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        X   ", "       M    ", "            ", "            ", "            "}));
+    }
+
+    @Test
+    public void aboveRoofWorkReachableOnlyViaUnverifiedTransitIsRefused() {
+        // PlannerFuzzTest broad blob seed 227383, minimized to 23 blocks. STILL FAILING (known gap, not a regression):
+        // the highest owed work - the side-place X at (9,6,7) - sits above the reachable roof (8,6,6). Type-B finds no
+        // low WORK in its component, and the component reaches roof level only through a workless TRANSIT cell. A work
+        // stance is guaranteed escapable (peel order); an arbitrary transit cell is NOT, so v0 REFUSES to land there
+        // rather than gamble on a possibly-sealed cell (the removed "tier-2" fallback). Reaching this needs a
+        // guaranteed-open low landing - the §8.5 interior floor that owes the ring, kept open by the openness invariant
+        // while the ring is unbuilt - which v0 does not yet identify. Legend: A..S placed in order, X the blocks left
+        // stuck, '.' scaffold at the refusal instant, ' ' air.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############"},
+                new String[]{"@              ", "               ", "               ", "               ", "        GFED   ", "        H  C   ", "        .  B   ", "          .A   ", "               ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "          I    ", "               ", "        K      ", "          J    ", "               ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "         O     ", "        PNL    ", "          M    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "          X    ", "         XX    ", "               ", "        . Q    ", "          .    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "        S      ", "        .      ", "         R.    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "               ", "         X     ", "         .     ", "               ", "               ", "               "}));
+    }
+
+    @Test
+    public void workStrictlyAboveTheRoofReachableOnlyViaUnverifiedTransitIsRefused() {
+        // PlannerFuzzTest broad blob seed 60669, minimized to 24 blocks. STILL FAILING (known gap), the same class as
+        // aboveRoofWorkReachableOnlyViaUnverifiedTransitIsRefused but with the target STRICTLY above the roof rather
+        // than a side-place at roof level: the highest owed work X at (5,9,4) sits above the reachable roof (4,8,6),
+        // Type-B finds no low WORK in its component, and it reaches roof level only through a workless TRANSIT cell with
+        // no openness guarantee - which v0 refuses to land on (the removed "tier-2" gamble). Needs a guaranteed-open low
+        // landing (§8.5's floor that owes the ring). Legend: A..T placed in order, X the blocks left stuck, '.'
+        // scaffold at the refusal instant, ' ' air.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
+                new String[]{"@         ", "          ", "          ", "          ", "   A      ", "          ", "          ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   .      ", "          ", "          ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    C     ", "   .B     ", "    D     ", "    E     ", "  HGF     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "   N      ", "   .      ", "   J.     ", "   K.     ", "  . I     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   .      ", "   M      ", "  X L     ", "    .     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   OP     ", "          ", "    .     ", "   T.     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "    .Q    ", "          ", "    S     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "     .R   ", "          ", "          ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "     X    ", "     X    ", "     X    ", "          ", "          ", "          ", "          "}));
+    }
 }
