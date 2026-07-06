@@ -806,7 +806,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
 
         // Identify the children and parent of pivot
         @SuppressWarnings("unchecked")
-        N firstChild = (N)this;
+        N firstChild = (N) this;
         N lastChild = last;
         N parent;
         if (firstBlackHeight <= lastBlackHeight) {
@@ -881,7 +881,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * all of these nodes.  This method destroys the trees rooted at "this" and "last".  We treat "pivot" as a solitary
      * node that does not belong to any tree, and we ignore its initial "parent", "left", "right", and isRed fields.
      * This method assumes that this node and "last" are the roots of their respective trees.
-     *
+     * <p>
      * This method takes O(log N) time.  It is more efficient than inserting "pivot" and then calling concatenate(last).
      * It is considerably more efficient than inserting "pivot" and all of the nodes in "last".
      */
@@ -889,7 +889,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
         if (parent != null || last.parent != null) {
             throw new IllegalArgumentException("The node is not the root of a tree");
         }
-        return concatenate(last, pivot, blackHeight(), ((RedBlackNode<N>)last).blackHeight());
+        return concatenate(last, pivot, blackHeight(), ((RedBlackNode<N>) last).blackHeight());
     }
 
     /**
@@ -923,6 +923,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * destructive, meaning it does not preserve the original tree. It assumes that this node is the root and is in the
      * same tree as splitNode. It takes O(log N) time. It is considerably more efficient than removing all of the
      * nodes at or after splitNode and then creating a new tree from those nodes.
+     *
      * @param splitNode The node at which to split the tree.
      * @return An array consisting of the resulting trees.
      */
@@ -953,7 +954,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
         if (!splitNode.left.isLeaf()) {
             pivot = splitNode;
             isConcatenateLeft = false;
-            concatenateBlackHeight = ((RedBlackNode<N>)splitNode.right).blackHeight();
+            concatenateBlackHeight = ((RedBlackNode<N>) splitNode.right).blackHeight();
 
             // Initialize the pre-split tree
             firstRoot = splitNode.left;
@@ -969,10 +970,10 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
         } else {
             // Note that this branch is not needed for correctness, but it improves performance
             N node;
-            for (node = splitNode; node.parent != null && node.parent.left == node; node = node.parent);
+            for (node = splitNode; node.parent != null && node.parent.left == node; node = node.parent) ;
             pivot = node.parent;
             isConcatenateLeft = true;
-            concatenateBlackHeight = ((RedBlackNode<N>)node).blackHeight();
+            concatenateBlackHeight = ((RedBlackNode<N>) node).blackHeight();
 
             // Initialize the post-split tree
             lastRoot = node;
@@ -1038,19 +1039,19 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
                     concatenateBlackHeight++;
                 }
                 boolean wereChildrenRed =
-                    !concatenateRoot.isLeaf() && concatenateRoot.left.isRed && concatenateRoot.right.isRed;
+                        !concatenateRoot.isLeaf() && concatenateRoot.left.isRed && concatenateRoot.right.isRed;
 
                 if (isConcatenateLeft) {
-                    firstRoot = ((RedBlackNode<N>)concatenateRoot).concatenate(
-                        firstRoot, pivot, concatenateBlackHeight, firstBlackHeight);
+                    firstRoot = ((RedBlackNode<N>) concatenateRoot).concatenate(
+                            firstRoot, pivot, concatenateBlackHeight, firstBlackHeight);
                     if (firstBlackHeight >= concatenateBlackHeight || (wereChildrenRed && !firstRoot.left.isRed)) {
                         firstBlackHeight = concatenateBlackHeight + 1;
                     } else {
                         firstBlackHeight = concatenateBlackHeight;
                     }
                 } else {
-                    lastRoot = ((RedBlackNode<N>)lastRoot).concatenate(
-                        concatenateRoot, pivot, lastBlackHeight, concatenateBlackHeight);
+                    lastRoot = ((RedBlackNode<N>) lastRoot).concatenate(
+                            concatenateRoot, pivot, lastBlackHeight, concatenateBlackHeight);
                     if (lastBlackHeight >= concatenateBlackHeight || (wereChildrenRed && !lastRoot.left.isRed)) {
                         lastBlackHeight = concatenateBlackHeight + 1;
                     } else {
@@ -1065,7 +1066,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
         }
 
         @SuppressWarnings("unchecked")
-        N[] result = (N[])Array.newInstance(getClass(), 2);
+        N[] result = (N[]) Array.newInstance(getClass(), 2);
         result[0] = firstRoot;
         result[1] = lastRoot;
         return result;
@@ -1127,7 +1128,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * Returns the lowest common ancestor of this node and "other" - the node that is an ancestor of both and is not the
      * parent of a node that is an ancestor of both. Assumes that this is in the same tree as "other". Assumes that
      * neither "this" nor "other" is a leaf node. This method may return "this" or "other".
-     *
+     * <p>
      * This method takes O(log N) time, or more precisely, O(P) time, where P is the length of the path from this node
      * to "other".
      */
@@ -1158,7 +1159,7 @@ public abstract class RedBlackNode<N extends RedBlackNode<N>> implements Compara
      * Returns an integer comparing the position of this node in the tree that contains it with that of "other". Returns
      * a negative number if this is earlier, a positive number if this is later, and 0 if this is at the same position.
      * Assumes that this is in the same tree as "other". Assumes that neither "this" nor "other" is a leaf node.
-     *
+     * <p>
      * The base class's implementation takes O(log N) time, or more precisely, O(P) time, where P is the length of the
      * path from this node to "other". If a RedBlackNode subclass stores a value used to order the nodes, then it could
      * override compareTo to compare the nodes' values, which would take O(1) time.

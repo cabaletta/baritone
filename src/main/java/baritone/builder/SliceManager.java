@@ -19,17 +19,7 @@ package baritone.builder;
 
 import baritone.api.utils.BetterBlockPos;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 
 /**
  * V0 slicing: a slice is a maximal 4-connected chunk of same-level schematic blocks, found by plain flood fill -
@@ -403,7 +393,9 @@ public class SliceManager {
         return ((long) x << 32) ^ (z & 0xffffffffL);
     }
 
-    /** The blocks of the bottommost slice, buildable from the start. */
+    /**
+     * The blocks of the bottommost slice, buildable from the start.
+     */
     public List<BetterBlockPos> initiallyUnlockedBlocks() {
         return Collections.unmodifiableList(initiallyUnlocked);
     }
@@ -413,7 +405,9 @@ public class SliceManager {
         return slice != null && slice.unlocked;
     }
 
-    /** Why this block's slice is still locked, for the planner's end-of-plan deadlock diagnosis. */
+    /**
+     * Why this block's slice is still locked, for the planner's end-of-plan deadlock diagnosis.
+     */
     String describeLock(BetterBlockPos block) {
         Slice slice = sliceByBlock.get(block.toLong());
         if (slice == null) {
@@ -439,7 +433,9 @@ public class SliceManager {
         return sb.length() == 0 ? "eligible yet never unlocked" : sb.toString().trim();
     }
 
-    /** Every band whose floor still holds someone, with the incomplete slices charged at that floor - deadlock diagnosis. */
+    /**
+     * Every band whose floor still holds someone, with the incomplete slices charged at that floor - deadlock diagnosis.
+     */
     String describeBands() {
         StringBuilder sb = new StringBuilder();
         for (Band band : bands.values()) {
@@ -465,7 +461,9 @@ public class SliceManager {
         return sb.toString();
     }
 
-    /** Full construction-time state - every slice's level, gates, peels, bands; every band's outstanding and floor. */
+    /**
+     * Full construction-time state - every slice's level, gates, peels, bands; every band's outstanding and floor.
+     */
     String debugDump() {
         StringBuilder sb = new StringBuilder();
         for (Slice slice : allSlices) {
@@ -595,7 +593,9 @@ public class SliceManager {
         return newlyUnlocked;
     }
 
-    /** A completed slice stops counting toward every ledger entry it holds, dropping those bands' floors. */
+    /**
+     * A completed slice stops counting toward every ledger entry it holds, dropping those bands' floors.
+     */
     private void drainCharges(Slice slice) {
         for (long key : slice.charges) {
             Band band = bands.get(baselineOf(key));
@@ -672,7 +672,9 @@ public class SliceManager {
         return false;
     }
 
-    /** A slice is peel-eligible when, in every band that ranks it, nothing deeper than it is still outstanding. */
+    /**
+     * A slice is peel-eligible when, in every band that ranks it, nothing deeper than it is still outstanding.
+     */
     private boolean peelEligible(Slice slice) {
         for (int baseline : slice.bands) {
             if (slice.peelByBand.get(baseline) < bands.get(baseline).releasedFloor) {
@@ -682,7 +684,9 @@ public class SliceManager {
         return true;
     }
 
-    /** Peel eligibility judged against the floors as they stood before this placement: distinguishes a gate release from a floor drop. */
+    /**
+     * Peel eligibility judged against the floors as they stood before this placement: distinguishes a gate release from a floor drop.
+     */
     private boolean peelEligibleUnder(Slice slice, Map<Integer, Integer> floorsBefore) {
         for (int baseline : slice.bands) {
             if (slice.peelByBand.get(baseline) < floorsBefore.get(baseline)) {
@@ -692,7 +696,9 @@ public class SliceManager {
         return true;
     }
 
-    /** The G-1 gate box positions beneath {@code block}: its plus-dilated footprint one and two levels down (corners excluded). */
+    /**
+     * The G-1 gate box positions beneath {@code block}: its plus-dilated footprint one and two levels down (corners excluded).
+     */
     private static List<BetterBlockPos> gateBoxBelow(BetterBlockPos block) {
         List<BetterBlockPos> box = new ArrayList<>(10);
         for (int dy = 1; dy <= 2; dy++) {

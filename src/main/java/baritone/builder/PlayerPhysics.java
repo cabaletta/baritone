@@ -17,8 +17,6 @@
 
 package baritone.builder;
 
-import baritone.api.utils.BetterBlockPos;
-
 public class PlayerPhysics {
 
     public static int determinePlayerRealSupportLevel(BlockStateCachedData underneath, BlockStateCachedData within, VoxelResidency residency) {

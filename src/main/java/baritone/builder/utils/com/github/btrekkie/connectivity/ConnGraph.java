@@ -135,7 +135,9 @@ public class ConnGraph {
      */
     private Long2ObjectOpenHashMap<VertexInfo> vertexInfo = new Long2ObjectOpenHashMap<>();
 
-    /** The maximum level index we currently allow (0 when the graph is empty). */
+    /**
+     * The maximum level index we currently allow (0 when the graph is empty).
+     */
     private int maxLevelSinceRebuild;
 
     /**
@@ -212,9 +214,9 @@ public class ConnGraph {
     /**
      * Collapses an adjacency list for a vertex's higher-level representation into the corresponding lower-level list.
      *
-     * @param lowerLevelHead   The list head at level i.
-     * @param higherLevelHead  The list head at level i + 1.
-     * @param lowerLevelVertex The level-i representation of the vertex.
+     * @param lowerLevelHead    The list head at level i.
+     * @param higherLevelHead   The list head at level i + 1.
+     * @param lowerLevelVertex  The level-i representation of the vertex.
      * @param higherLevelVertex The level-(i + 1) representation of the vertex.
      * @return The head of the merged level-i list.
      */
@@ -253,7 +255,9 @@ public class ConnGraph {
         return higherLevelHead;
     }
 
-    /** Equivalent implementation is contractually guaranteed. */
+    /**
+     * Equivalent implementation is contractually guaranteed.
+     */
     private void augmentAncestors(EulerTourNode node) {
         for (EulerTourNode parent = node; parent != null; parent = parent.parent) {
             if (!parent.augment()) {
@@ -274,7 +278,9 @@ public class ConnGraph {
         }
     }
 
-    /** Undoes {@link #recordVisit}. Call this whenever an EulerTourNode is removed from its tree. */
+    /**
+     * Undoes {@link #recordVisit}. Call this whenever an EulerTourNode is removed from its tree.
+     */
     private static void forgetVisit(EulerTourNode node) {
         if (node.augmentationFunc != null) {
             node.vertex.allVisits.remove(node);
@@ -1120,7 +1126,9 @@ public class ConnGraph {
         return match == null ? OptionalLong.empty() : OptionalLong.of(match.vertex.connVertexId);
     }
 
-    /** Whether node's subtree contains a visit (canonical or ancillary) whose contribution satisfies the filter. */
+    /**
+     * Whether node's subtree contains a visit (canonical or ancillary) whose contribution satisfies the filter.
+     */
     private static boolean subtreeMatches(EulerTourNode node, Predicate<Object> filter) {
         return !node.isLeaf() && node.hasAugmentation && filter.test(node.augmentation);
     }
@@ -1149,7 +1157,9 @@ public class ConnGraph {
                         "filtered property, so that filter(combine(a, b)) == filter(a) || filter(b).");
     }
 
-    /** The leftmost (in Euler tour order) carrier of a match in node's subtree. Assumes subtreeMatches(node). */
+    /**
+     * The leftmost (in Euler tour order) carrier of a match in node's subtree. Assumes subtreeMatches(node).
+     */
     private static EulerTourNode firstCarrier(EulerTourNode node, Predicate<Object> filter) {
         while (true) {
             if (subtreeMatches(node.left, filter)) {
@@ -1164,7 +1174,9 @@ public class ConnGraph {
         }
     }
 
-    /** The nearest carrier strictly after start in Euler tour order, or null if there is none (no wraparound). */
+    /**
+     * The nearest carrier strictly after start in Euler tour order, or null if there is none (no wraparound).
+     */
     private static EulerTourNode nextMatch(EulerTourNode start, Predicate<Object> filter) {
         if (subtreeMatches(start.right, filter)) {
             return firstCarrier(start.right, filter);

@@ -17,7 +17,6 @@
 
 package baritone.builder;
 
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongList;
 
 public interface IScaffolderStrategy {

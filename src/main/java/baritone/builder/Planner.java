@@ -19,12 +19,7 @@ package baritone.builder;
 
 import baritone.api.utils.BetterBlockPos;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * The greedy planner of plan_pseudocode.txt: repeatedly place the nearest minimum-penalty work, deferring splitters
@@ -42,17 +37,27 @@ import java.util.Set;
  */
 public class Planner {
 
-    /** One event of the finished plan. The player's position is implied by the preceding WALK_TO/RETURN_MANEUVER_TO. */
+    /**
+     * One event of the finished plan. The player's position is implied by the preceding WALK_TO/RETURN_MANEUVER_TO.
+     */
     public static final class PlanStep {
 
         public enum Type {
-            /** Walk within the current component to {@link #pos} (a stance). */
+            /**
+             * Walk within the current component to {@link #pos} (a stance).
+             */
             WALK_TO,
-            /** Place a block at {@link #pos}, standing at the last walked-to stance; the player ends atop the block. */
+            /**
+             * Place a block at {@link #pos}, standing at the last walked-to stance; the player ends atop the block.
+             */
             PLACE_AT,
-            /** Jump-place a transient scaffold block at {@link #pos}, the player's own feet; the player ends atop it. */
+            /**
+             * Jump-place a transient scaffold block at {@link #pos}, the player's own feet; the player ends atop it.
+             */
             PLACE_SCAFFOLD_AT,
-            /** The §8.5 return maneuver: leave this component and descend onto the reunion cell {@link #pos}. */
+            /**
+             * The §8.5 return maneuver: leave this component and descend onto the reunion cell {@link #pos}.
+             */
             RETURN_MANEUVER_TO,
         }
 
@@ -210,16 +215,19 @@ public class Planner {
                         // this, since building it keeps maxY at the shared approachY). Place owed first. It may be a
                         // parked splitter; committing that split now is safe - a split never seals the player, it only
                         // costs a few extra returns - and it is the correct move over stranding owed above the roof.
-                        if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below connected owed " + owed.blockPos + " approachY " + owedApproachY + ") -> place owed first");
+                        if (TRACE)
+                            System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below connected owed " + owed.blockPos + " approachY " + owedApproachY + ") -> place owed first");
                         work = owed;
                     } else {
-                        if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below severed owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
+                        if (TRACE)
+                            System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below severed owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
                         returnToNextWork(here);
                         continue;
                     }
                 }
             }
-            if (TRACE) System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
+            if (TRACE)
+                System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
             plan.add(new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT, work.blockPos));
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
@@ -342,7 +350,9 @@ public class Planner {
         admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold));
     }
 
-    /** Register every supportable block of a proximity slice we have decided we can actually unlock now (forceImprint off). */
+    /**
+     * Register every supportable block of a proximity slice we have decided we can actually unlock now (forceImprint off).
+     */
     private void registerSliceBlocks(SliceManager.Unlock freed) {
         for (BetterBlockPos block : freed.blocks) {
             if (supportable(navmesh, block)) {
@@ -418,7 +428,8 @@ public class Planner {
             throw new IllegalStateException("TODO: slice " + freed.blocks
                     + " offers no gap/diagonal pillar from any standable base - needs transient (bridging) scaffolding");
         }
-        if (TRACE) System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
+        if (TRACE)
+            System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
         // insert each pillar cell (bottom-up, so an upper cell sees the one below as a gate) as its own scaffold slice.
         // each becomes work the moment nothing in its open-sky gate box is left to place, after which the greedy places
         // it (jump-placed once the cell below is solid). the slice itself is re-locked onto the top cell by the caller.
@@ -563,7 +574,9 @@ public class Planner {
         return true;
     }
 
-    /** A block is placeable (v0) once any of its six neighbours is solid - something to place against. */
+    /**
+     * A block is placeable (v0) once any of its six neighbours is solid - something to place against.
+     */
     static boolean supportable(Navmesh navmesh, BetterBlockPos block) {
         for (Face face : Face.VALUES) {
             if (navmesh.hasBlock(block.offset(face.toMC()))) {

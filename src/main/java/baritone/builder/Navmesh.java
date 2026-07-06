@@ -23,13 +23,7 @@ import baritone.builder.utils.com.github.btrekkie.connectivity.ConnGraph;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
-import java.util.ArrayList;
-import java.util.BitSet;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.OptionalInt;
-import java.util.OptionalLong;
+import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -162,7 +156,9 @@ public class Navmesh {
         return summarize(stance, worksByStance.get(stance.toLong()), listenerByBlade.containsKey(stance.toLong()));
     }
 
-    /** Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place. */
+    /**
+     * Fold the works at a stance into its summary through {@link #AUGMENTATION}, so the reduction lives in exactly one place.
+     */
     private static SubtreeSummary summarize(BetterBlockPos stance, List<Work> works, boolean bladeMark) {
         SubtreeSummary summary = new SubtreeSummary(1, stance.y, stance.y, null, Integer.MIN_VALUE, Integer.MAX_VALUE, bladeMark); // the bare cell: one surface cell, no work, plus whatever marks sit here
         if (works != null) {
@@ -381,7 +377,9 @@ public class Navmesh {
         throw new IllegalStateException("nearestMatchingVertex matched stance " + stancePos + " but no single work there satisfied the filter");
     }
 
-    /** Re-publish a work's stance summary after its penalty changed (no block moved). */
+    /**
+     * Re-publish a work's stance summary after its penalty changed (no block moved).
+     */
     public void propagateUpdatedAttachmentFrom(Work work) {
         refreshVertexAugmentation(work.playerStance);
     }
@@ -412,7 +410,9 @@ public class Navmesh {
         refreshVertexAugmentation(blade);
     }
 
-    /** Consume a deadness subscription - a fired wake, or the work being committed: clear its blade mark. */
+    /**
+     * Consume a deadness subscription - a fired wake, or the work being committed: clear its blade mark.
+     */
     public void unsubscribeDeadness(Work work) {
         if (work.subscribedBlade == null) {
             return;
@@ -422,7 +422,9 @@ public class Navmesh {
         work.subscribedBlade = null;
     }
 
-    /** The subscribed splitter whose blade mark is tour-nearest to {@code from}, or null if its piece carries none. */
+    /**
+     * The subscribed splitter whose blade mark is tour-nearest to {@code from}, or null if its piece carries none.
+     */
     public Work nearestSubscriber(BetterBlockPos from) {
         BetterBlockPos blade = nearestStance(from, summary -> summary.anyDeadnessListener);
         if (blade == null) {
@@ -435,12 +437,16 @@ public class Navmesh {
         return subscriber;
     }
 
-    /** The imprinted work with the highest stance anywhere on the mesh, or null - the head of §9.5's return schedule. */
+    /**
+     * The imprinted work with the highest stance anywhere on the mesh, or null - the head of §9.5's return schedule.
+     */
     public Work highestImprintedWork() {
         return imprintedByHeight.isEmpty() ? null : imprintedByHeight.last();
     }
 
-    /** Debug: every imprinted work, for tracing the return schedule and reachability. */
+    /**
+     * Debug: every imprinted work, for tracing the return schedule and reachability.
+     */
     public java.util.List<Work> testOnlyImprintedWorks() {
         return new java.util.ArrayList<>(imprintedByHeight);
     }
@@ -546,8 +552,10 @@ public class Navmesh {
         }
     }
 
-    /** Move an imprinted work off its jump-place onto a side-place - see {@link #unlockWork}. Order matters: the work
-     * leaves {@link #imprintedByHeight} while its key is still the old stance, then re-enters under the new one. */
+    /**
+     * Move an imprinted work off its jump-place onto a side-place - see {@link #unlockWork}. Order matters: the work
+     * leaves {@link #imprintedByHeight} while its key is still the old stance, then re-enters under the new one.
+     */
     private void reimprint(Work work, BetterBlockPos newStance) {
         BetterBlockPos oldStance = work.playerStance;
         imprintedByHeight.remove(work);
@@ -562,7 +570,9 @@ public class Navmesh {
         refreshVertexAugmentation(oldStance);
     }
 
-    /** Register newly unlocked work with no player context: force-imprint the first standable stance, else park. */
+    /**
+     * Register newly unlocked work with no player context: force-imprint the first standable stance, else park.
+     */
     public void registerNewlyUnlockedWork(Work work) {
         registerNewlyUnlockedWork(work, null, true);
     }
@@ -740,7 +750,9 @@ public class Navmesh {
         }
     }
 
-    /** A placement target must be air: a pending work's cell is unplaced by definition, so solid means a stale Work. */
+    /**
+     * A placement target must be air: a pending work's cell is unplaced by definition, so solid means a stale Work.
+     */
     private void requireAir(BetterBlockPos placeAt) {
         if (hasBlock(placeAt)) {
             throw new IllegalStateException("placement at " + placeAt + " which is already solid");
@@ -767,7 +779,9 @@ public class Navmesh {
         return null;
     }
 
-    /** One representative stance per distinct connected component among the given (post-placement) stances. */
+    /**
+     * One representative stance per distinct connected component among the given (post-placement) stances.
+     */
     private List<BetterBlockPos> distinctComponentReps(LongSet stances) {
         List<BetterBlockPos> reps = new ArrayList<>();
         for (long stance : stances) {
