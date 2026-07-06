@@ -200,13 +200,23 @@ public class Planner {
             // altitude we still have - instead. This is the abandonment invariant enforced at commit, not recovered
             // after the fall, so it needs no ground-connected connector (contrast the return maneuver's fallback).
             Work owed = navmesh.highestImprintedWork();
-            if (owed != null && owed != work && !navmesh.connected(owed.playerStance, playerSuperposition)) {
+            if (owed != null && owed != work) {
                 int owedApproachY = owed.playerStance.equals(owed.blockPos) ? owed.playerStance.y + 1 : owed.playerStance.y;
                 Navmesh.SubtreeSummary here = navmesh.lookupRootNodeSummary(playerSuperposition);
                 if (here != null && owedApproachY <= here.maxY && navmesh.imagineReachMaxYIfPlacedAt(work.blockPos) < owedApproachY) {
-                    if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
-                    returnToNextWork(here);
-                    continue;
+                    if (navmesh.connected(owed.playerStance, playerSuperposition)) {
+                        // owed is reachable RIGHT NOW, but committing this lower work would descend past it and sever it
+                        // (the placement itself is what strands it - a same-level sibling like a comb prong never trips
+                        // this, since building it keeps maxY at the shared approachY). Place owed first. It may be a
+                        // parked splitter; committing that split now is safe - a split never seals the player, it only
+                        // costs a few extra returns - and it is the correct move over stranding owed above the roof.
+                        if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below connected owed " + owed.blockPos + " approachY " + owedApproachY + ") -> place owed first");
+                        work = owed;
+                    } else {
+                        if (TRACE) System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below severed owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
+                        returnToNextWork(here);
+                        continue;
+                    }
                 }
             }
             if (TRACE) System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
@@ -463,7 +473,7 @@ public class Planner {
      */
     private boolean hasReachableStance(BetterBlockPos block) {
         for (BetterBlockPos stance : new Work(block).potentialStances()) {
-            if (navmesh.canStand(stance) && stanceReach(stance) > 0) {
+            if (navmesh.canStand(stance) && stanceReach(stance) == 2) {
                 return true;
             }
         }

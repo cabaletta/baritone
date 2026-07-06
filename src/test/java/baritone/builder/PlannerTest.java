@@ -1609,15 +1609,16 @@ public class PlannerTest {
     }
 
     @Test
-    public void aboveRoofWorkReachableOnlyViaUnverifiedTransitIsRefused() {
-        // PlannerFuzzTest broad blob seed 227383, minimized to 23 blocks. STILL FAILING (known gap, not a regression):
-        // the highest owed work - the side-place X at (9,6,7) - sits above the reachable roof (8,6,6). Type-B finds no
-        // low WORK in its component, and the component reaches roof level only through a workless TRANSIT cell. A work
-        // stance is guaranteed escapable (peel order); an arbitrary transit cell is NOT, so v0 REFUSES to land there
-        // rather than gamble on a possibly-sealed cell (the removed "tier-2" fallback). Reaching this needs a
-        // guaranteed-open low landing - the §8.5 interior floor that owes the ring, kept open by the openness invariant
-        // while the ring is unbuilt - which v0 does not yet identify. Legend: A..S placed in order, X the blocks left
-        // stuck, '.' scaffold at the refusal instant, ' ' air.
+    public void parkedHighThreeSplitterIsCommittedBeforeTheDescentThatWouldStrandIt() {
+        // PlannerFuzzTest broad blob seed 227383, minimized to 23 blocks. The side-place at (9,6,7) is a 3-splitter, so
+        // it parks (never committed immediately - only to keep the schedule from splitting into a mess of returns). But
+        // it is the highest owed work and reachable RIGHT NOW from atop its pillar (approachY 7 = reachMaxY 7), while the
+        // next work in line is a deferred 2-splitter down at y5 whose placement would drop reachMaxY to 6 and sever
+        // (9,6,7) above the new roof. The preventive maxY guard fires on exactly that: an owed work reachable now that
+        // this placement would descend PAST is committed first - the guard (rarely) overrides the 3-splitter park, which
+        // is safe because a split never seals the player, only costs a few extra returns, and that beats stranding it.
+        // Then the descent proceeds. Legend: letters are distinct schematic blocks, '.' a cell that becomes scaffolding,
+        // ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{"###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############"},
                 new String[]{"@              ", "               ", "               ", "               ", "        GFED   ", "        H  C   ", "        .  B   ", "          .A   ", "               ", "               ", "               ", "               "},
@@ -1629,14 +1630,15 @@ public class PlannerTest {
     }
 
     @Test
-    public void workStrictlyAboveTheRoofReachableOnlyViaUnverifiedTransitIsRefused() {
-        // PlannerFuzzTest broad blob seed 60669, minimized to 24 blocks. STILL FAILING (known gap), the same class as
-        // aboveRoofWorkReachableOnlyViaUnverifiedTransitIsRefused but with the target STRICTLY above the roof rather
-        // than a side-place at roof level: the highest owed work X at (5,9,4) sits above the reachable roof (4,8,6),
-        // Type-B finds no low WORK in its component, and it reaches roof level only through a workless TRANSIT cell with
-        // no openness guarantee - which v0 refuses to land on (the removed "tier-2" gamble). Needs a guaranteed-open low
-        // landing (§8.5's floor that owes the ring). Legend: A..T placed in order, X the blocks left stuck, '.'
-        // scaffold at the refusal instant, ' ' air.
+    public void aboveRoofSliceIsPillaredFromItsGateNotWeldedToASeveredComponent() {
+        // PlannerFuzzTest broad blob seed 60669, minimized to 24 blocks. The top strip at (5,9,x) unlocks (its last gate
+        // placed) while the player has already descended to reachMaxY 8, one below the strip. Its only pre-existing
+        // stance sits atop a now-severed scaffold spiral that merely HOLDS other work (a parked scaffold), not the
+        // player. hasReachableStance used to accept any work-bearing component (reach >= 1) and enliven the strip there -
+        // a later placement then severed it, stranding it above the roof. It now demands the player's OWN component
+        // (reach == 2), so the strip is instead pillared up locally from where the player stands (scaffoldOnto from the
+        // last gate) rather than welded to the foreign spiral. Legend: letters are distinct schematic blocks, '.' a cell
+        // that becomes scaffolding, ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
                 new String[]{"@         ", "          ", "          ", "          ", "   A      ", "          ", "          ", "          ", "          ", "          ", "          "},
