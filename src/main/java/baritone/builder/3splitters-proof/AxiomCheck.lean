@@ -1,9 +1,30 @@
 import Proof3Splitters
+import PlusTeleport
 
 open Proof3Splitters
 
 -- Final tree-level / original-state theorems.
 #print axioms Proof3Splitters.not_all_realThreeSplitters
+
+-- Plus-proximity model with a teleporting return: order-free invariants, the maxY
+-- invariant with suspension (reach-or-wait), unconditional progress and completion for
+-- every conforming strategy, and the wait-graph acyclicity.
+#print axioms PlusTeleport.gateBox_of_skyBox
+#print axioms PlusTeleport.Inv.openSky
+#print axioms PlusTeleport.air_of_unbuilt_gate
+#print axioms PlusTeleport.shape_exists
+#print axioms PlusTeleport.shape_fresh
+#print axioms PlusTeleport.ShapeFits.execute
+#print axioms PlusTeleport.dirt_bound
+#print axioms PlusTeleport.Reach.mono
+#print axioms PlusTeleport.waiting_evolve
+#print axioms PlusTeleport.SchedInv.init
+#print axioms PlusTeleport.SchedInv.service
+#print axioms PlusTeleport.SchedInv.progress
+#print axioms PlusTeleport.SchedInv.complete
+#print axioms PlusTeleport.buildable_conforming
+#print axioms PlusTeleport.no_wait_cycle
+#print axioms PlusTeleport.buildable
 
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
