@@ -292,8 +292,8 @@ public class PlannerTest {
         // proximity-radius wide: the ring C stays held through the fragments AND the fountain, and releases only when
         // the drain truly finishes. without the charge-at-release fix the barrier would advance vacuously at the pad
         // and start the ring before the fountain - the snowglobe seed. D hovers over the seam (a fountain sitting ON
-        // one fragment could never plus-gate on the disjoint sibling), so placing it takes the gap pillar: one
-        // scaffold up from the pad through the seam column.
+        // one fragment could never plus-gate on the disjoint sibling), so placing it takes a diagonal pillar: one
+        // scaffold beside D, up from the fragment whose completion freed it.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#########",
@@ -337,7 +337,12 @@ public class PlannerTest {
                         "........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
-        assertEquals(world.pos('D').down(), scaffoldPositions(plan).get(0)); // through the seam, up from the pad
+        // the forced pillar rises from the just-completed slice: one scaffold beside D atop whichever floor fragment
+        // finished last (the fragments' interleaving is a don't-care, so assert the shape, not the cell)
+        BetterBlockPos pillar = scaffoldPositions(plan).get(0);
+        assertEquals(world.pos('D').y, pillar.y);
+        assertEquals(1, Math.abs(pillar.x - world.pos('D').x) + Math.abs(pillar.z - world.pos('D').z));
+        assertEquals('A', world.letterAt(pillar.down()));
     }
 
     @Test
@@ -389,11 +394,12 @@ public class PlannerTest {
     public void courtyardWithADiagonalFountainPillarsUpAndRidesInAfterTheRing() {
         // the proximity/peel cycle end to end: fountain B rests only diagonally on ring A, which the peel holds. rather
         // than exempting the ring to build B mid-drain, we delete just the "B before A" peel edge - so the ring releases
-        // on the normal peel advance and B, still gated on it, rides in after it. B has no support face, so the planner
-        // walks into the courtyard, pillars one scaffold up from the floor, and jump-places B atop it. The parapet C no
-        // longer waits on the fountain: both rest on the ring and unlock together, so B and C interleave freely after
-        // the ring, with the scaffold '.' landing wherever the Euler-tour nearest reaches B's pillar - an unpinnable
-        // point, so we assert validity and the pillar cell, not a placement string.
+        // on the normal peel advance and B, still gated on it, rides in after it. B has no support face, so its
+        // connection is forced from the just-completed ring: one scaffold beside B atop a ring block, B side-placed
+        // from atop it, the player never descending into the courtyard. The parapet C no longer waits on the fountain:
+        // both rest on the ring and unlock together, so B and C interleave freely after the ring, with the scaffold '.'
+        // landing wherever the Euler-tour nearest reaches B's pillar - an unpinnable point, so we assert validity and
+        // the pillar shape, not a placement string.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#######",
@@ -428,7 +434,10 @@ public class PlannerTest {
                         ".CCCCC.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertEquals(world.pos('B').down(), scaffoldPositions(plan).get(0)); // pillared up from the courtyard floor
+        BetterBlockPos pillar = scaffoldPositions(plan).get(0);
+        assertEquals(world.pos('B').y, pillar.y);
+        assertEquals(1, Math.abs(pillar.x - world.pos('B').x) + Math.abs(pillar.z - world.pos('B').z));
+        assertEquals('A', world.letterAt(pillar.down()));
     }
 
     @Test
@@ -749,7 +758,10 @@ public class PlannerTest {
                 " X @",
                 "####");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "X..BBC"); // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable
+        // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable. C's own
+        // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from the
+        // pillar left standing under C, so a third '.' lands between the Bs and C.
+        assertPlacementOrder(world, plan, "X..BB.C");
 
         world = AsciiWorld.parse(
                 " C ",
@@ -759,7 +771,7 @@ public class PlannerTest {
                 " X @",
                 "####");
         plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "X..BB.C"); // same here, guaranteeing BB.C
+        assertPlacementOrder(world, plan, "X..BB..C"); // same here - C's two-tall pillar risen off the last B
 
         world = AsciiWorld.parse(
                 "  D",
@@ -808,11 +820,13 @@ public class PlannerTest {
     public void enclosedPillarThenRingThenTheStragglerRestingOnIt() {
         // suggestion.txt end to end - the proximity/peel cycle in its purest form, with a genuine drain to hold the
         // ring. A is fully enclosed by ring C, so the peel drains it first; B rests diagonally on A, so it pillars up
-        // and rides the interior drain right after A. Only once that interior (A then B) is built does the ring C
-        // release. D rests diagonally on the ring: the peel would rank it deep (it is interior, enclosed by C), which
-        // would demand "D before C" - but D is gated on C by proximity, so we delete exactly that one peel edge. D is
-        // NOT ungated; it stays gated on C and rides in last, pillared off the finished ring. Every other order holds:
-        // A before B before the ring before D, the ring never built early to reach D.
+        // and rides the interior drain right after A - the pillar forced from the just-completed A, one scaffold atop
+        // it, which caps the walk back down into the courtyard, so when the interior (A then B) is built and the ring
+        // C releases, it is reached by a return maneuver. D rests diagonally on the ring: the peel would rank it deep
+        // (it is interior, enclosed by C), which would demand "D before C" - but D is gated on C by proximity, so we
+        // delete exactly that one peel edge. D is NOT ungated; it stays gated on C and rides in last, pillared off the
+        // finished ring. Every other order holds: A before B before the ring before D, the ring never built early to
+        // reach D.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "########",
@@ -847,7 +861,7 @@ public class PlannerTest {
                         "........",
                         "........"});
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
+        assertPlacementOrder(world, plan, letters('X', 30) + "A.B-" + letters('C', 18) + ".D");
     }
 
     @Test
@@ -1042,6 +1056,96 @@ public class PlannerTest {
         world = suggestion2(6, 7, 5, 5, 7, 5, 4, 7, 5);
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
+    }
+
+
+    @Test
+    public void horriblePeelAscendCounterexample() {
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########"},
+                new String[]{
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        ".ZZZZZZZZZ.",
+                        ".Z.......Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.A.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.......Z.",
+                        ".ZZZZZZZZZ.",
+                        "..........."},
+                new String[]{ // y=3  A column, B column - two apart, no proximity
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=4 top of the B column. Standing atop B (feet at y=5)
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=5 this A is strictly interior to C, so it must be built before C!
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=6 the C ring encompasses A and B pillars. it is one block diagonal+up from the top of the A pillar
+                        "...........",
+                        "...........",
+                        "...........",
+                        "....CCCCCC.",
+                        "....C....C.",
+                        "....CC...C.",
+                        "....C....C.",
+                        "....CCCCCC.",
+                        "...........",
+                        "...........",
+                        "..........."}));
     }
 
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
@@ -1606,6 +1710,25 @@ public class PlannerTest {
                 new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "       .J   ", "    I. K    ", "            ", "            ", "            "},
                 new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        .   ", "      L.    ", "            ", "            ", "            "},
                 new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        X   ", "       M    ", "            ", "            ", "            "}));
+    }
+
+    @Test
+    public void peelReleasedDanglerScaffoldsAboveTheLaunchRoof() {
+        // PlannerFuzzTest broad blob seed 854170, minimized to 18 blocks. This is the maxY-invariant counterexample:
+        // the lone dangler at (3,5,9) is freed by a PEEL advance (its gate is (3,4,8), not the block the player just
+        // placed), far from the player. Its only pillar roots laterally on (3,4,8) -> a scaffold at (3,5,8), y=5 - but
+        // the player is at (5,4,7) with component maxY=4, and (3,4,8) is in a return-scheduled (not player-connected)
+        // component. So the scaffold is instantiated one course above the player's reach, serviced later by the descent
+        // return. It solves and validates fine (the return schedule reaches it); the point is that peel unlocks - unlike
+        // proximity ones, which always have a player-rooted pillar - can legitimately schedule work above the current
+        // launch altitude, which is why "maxY(player) >= every unlocked work" does not hold as a step invariant.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########"},
+                new String[]{"@.......", "........", "........", "........", "........", "........", "........", "...XXX..", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "...X....", "...X....", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "...X....", "........", ".....X..", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "....X...", "..X.....", "..X...X.", "...X....", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "...X....", ".....X..", "........", "..X.XX..", "...X....", "........"}));
     }
 
     @Test

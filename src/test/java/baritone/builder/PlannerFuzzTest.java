@@ -20,13 +20,16 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 
@@ -62,7 +65,11 @@ public class PlannerFuzzTest {
 
     private static final int DEFAULT_SEEDS = 20_000;
     private static final int SEEDS = Integer.getInteger("plannerFuzzSeeds", DEFAULT_SEEDS);
-    private static final int MAX_REPORTED = 5; // minimizing is expensive; a handful of shrunk examples is plenty
+    // Fail fast: the first minimized failure in ANY shape stops every shard of every shape at once, so a long sweep
+    // reports the instant it finds a bug instead of grinding all four shapes to completion. -DfuzzFailureFile=<path>
+    // additionally dumps that reproducer to a file, so it survives the test runner's console truncation.
+    private static final AtomicBoolean STOP = new AtomicBoolean();
+    private static final AtomicReference<String> FIRST_FAILURE = new AtomicReference<>();
 
     @Test
     public void fuzz2DCrossSection() {
@@ -87,9 +94,14 @@ public class PlannerFuzzTest {
     // ---- driver ----
 
     private static void run(String shape, IntFunction<AsciiWorld> generator) {
+        if (STOP.get()) { // an earlier shape already failed: don't grind this one's millions, report and bail
+            fail("fuzz already failed in another shape:\n\n" + FIRST_FAILURE.get());
+        }
         AtomicInteger solved = new AtomicInteger();
-        List<String> failures = Collections.synchronizedList(new ArrayList<>());
         IntStream.range(0, SEEDS).parallel().forEach(seed -> {
+            if (STOP.get()) {
+                return; // some shard already found the first failure - short-circuit the rest
+            }
             AsciiWorld world;
             try {
                 world = generator.apply(seed);
@@ -103,15 +115,22 @@ public class PlannerFuzzTest {
                 solved.incrementAndGet();
                 return;
             }
-            if (failures.size() < MAX_REPORTED) {
+            if (STOP.compareAndSet(false, true)) { // first failure anywhere wins: minimize it, record it, halt everything
                 Set<Long> minimal = minimize(schematicSet(world));
-                failures.add("[" + shape + " seed " + seed + " -> minimized " + schematicSet(world).size()
-                        + " to " + minimal.size() + " block(s)] " + failureText(minimal) + "\n" + dump(worldOf(minimal)));
+                String report = "[" + shape + " seed " + seed + " -> minimized " + schematicSet(world).size()
+                        + " to " + minimal.size() + " block(s)] " + failureText(minimal) + "\n" + dump(worldOf(minimal));
+                FIRST_FAILURE.set(report);
+                String file = System.getProperty("fuzzFailureFile");
+                if (file != null) {
+                    try (FileWriter w = new FileWriter(file)) {
+                        w.write(report);
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         });
-        if (!failures.isEmpty()) {
-            int shown = Math.min(MAX_REPORTED, failures.size());
-            fail(shown + "+ " + shape + " failure(s) in " + SEEDS + " seeds:\n\n" + String.join("\n", failures.subList(0, shown)));
+        if (STOP.get()) {
+            fail("fuzz failure (fail-fast, " + shape + " running):\n\n" + FIRST_FAILURE.get());
         }
         // a generator that refused (or degenerated) everything would pass vacuously - guard against that.
         assertTrue(shape + " produced no clean worlds in " + SEEDS + " seeds - generator broken?", solved.get() > SEEDS / 100);

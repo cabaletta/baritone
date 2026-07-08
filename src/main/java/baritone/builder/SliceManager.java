@@ -406,6 +406,15 @@ public class SliceManager {
     }
 
     /**
+     * True when {@code a} and {@code b} are blocks of the same slice (schematic or scaffold): the planner's contact
+     * test against the slice a placement just completed ({@link Planner#handleProximityUnlock}).
+     */
+    public boolean sameSlice(BetterBlockPos a, BetterBlockPos b) {
+        Slice slice = sliceByBlock.get(a.toLong());
+        return slice != null && slice == sliceByBlock.get(b.toLong());
+    }
+
+    /**
      * Why this block's slice is still locked, for the planner's end-of-plan deadlock diagnosis.
      */
     String describeLock(BetterBlockPos block) {

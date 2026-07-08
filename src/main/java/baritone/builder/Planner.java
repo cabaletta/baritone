@@ -30,10 +30,12 @@ import java.util.*;
  * <p>
  * This is the v0 cut: placeability is gated by {@link SliceManager} (the G-1 dilated gate box, single bottom slice,
  * and the G-4 peel order - interiors drain before the ring that would seal them)
- * plus a support-face frontier within the unlocked slices - a block registers as work once its slice is unlocked and
- * any of its six neighbours is solid, seeded when a slice unlocks (the completed slice below is the seed support) and
- * advanced by each placement. A freed slice with no support face at all is pillar-scaffolded where the geometry is a
- * gap or diagonal ({@link #scaffoldOnto}); bridging to disconnected footholds stays out of scope and fails loudly.
+ * plus a support-face frontier within the unlocked slices, seeded at each proximity unlock by the freed blocks in
+ * direct contact with the just-completed slice ({@link #handleProximityUnlock} - the connection is forced from where
+ * the player already stands, no reachability scoring) and advanced by each placement. A proximity slice with no
+ * direct contact gets the pillar its diagonal gate-box contact dictates ({@link #diagonalPillar}); a peel slice with
+ * no imprintable stance runs the pillar search ({@link #scaffoldOnto}); bridging to disconnected footholds stays out
+ * of scope and fails loudly.
  */
 public class Planner {
 
@@ -208,7 +210,7 @@ public class Planner {
             if (owed != null && owed != work) {
                 int owedApproachY = owed.playerStance.equals(owed.blockPos) ? owed.playerStance.y + 1 : owed.playerStance.y;
                 Navmesh.SubtreeSummary here = navmesh.lookupRootNodeSummary(playerSuperposition);
-                if (here != null && owedApproachY <= here.maxY && navmesh.imagineReachMaxYIfPlacedAt(work.blockPos) < owedApproachY) {
+                if (owedApproachY <= here.maxY && navmesh.imagineReachMaxYIfPlacedAt(work.blockPos) < owedApproachY) {
                     if (navmesh.connected(owed.playerStance, playerSuperposition)) {
                         // owed is reachable RIGHT NOW, but committing this lower work would descend past it and sever it
                         // (the placement itself is what strands it - a same-level sibling like a comb prong never trips
@@ -240,7 +242,7 @@ public class Planner {
             // scaffold cells are slices too (addScaffold), so this one uniform call drives blockPlaced for a scaffold
             // placement exactly as for a schematic one, and completing a schematic block here releases the scaffold
             // pillars gated on it (the open-sky protection - a pillar cannot climb through a pending block's airspace).
-            admitUnlocks(sliceManager.blockPlaced(work.blockPos));
+            admitUnlocks(sliceManager.blockPlaced(work.blockPos), work.blockPos);
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
                 if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {
@@ -298,9 +300,13 @@ public class Planner {
      * Turn each newly unlocked slice into work. A scaffold slice ({@link SliceManager#addScaffold}) mints its transient
      * scaffold {@link Work} - a one-cell slice, enlivened now that nothing in its open-sky gate box is left to place. A
      * schematic slice registers its blocks against the support frontier and runs §7.3.e's proximity/peel handling.
-     * Shared by the post-placement unlock sweep and {@link #scaffoldOnto}'s freshly inserted scaffold cells.
+     * Shared by the post-placement unlock sweep and the pillar insertions' freshly inserted scaffold cells.
+     * {@code justCompleted} is a block of the slice whose completion produced these unlocks, null when they come from a
+     * settle with no completion behind it ({@link SliceManager#dependSliceOnScaffold}'s charge shed, all peel-tagged) -
+     * a proximity unlock only ever arrives from a completion, and {@link #handleProximityUnlock} forces its connection
+     * from that slice.
      */
-    private void admitUnlocks(List<SliceManager.Unlock> unlocks) {
+    private void admitUnlocks(List<SliceManager.Unlock> unlocks, BetterBlockPos justCompleted) {
         for (SliceManager.Unlock freed : unlocks) {
             if (freed.scaffold) {
                 for (BetterBlockPos cell : freed.blocks) {
@@ -308,57 +314,128 @@ public class Planner {
                 }
                 continue;
             }
-            handleUnlockedSlice(freed);
+            if (freed.peelAdvanced) {
+                handlePeelUnlock(freed);
+            } else {
+                handleProximityUnlock(freed, justCompleted);
+            }
         }
     }
 
     /**
-     * Decide how a newly unlocked schematic slice is actually placed - PLAN §7.3.e. Two cases arrive tagged.
-     * <p>
-     * A slice freed by PROXIMITY (its last gating slice just finished) sits one or two levels above the surface. We ask
-     * whether we can ACTUALLY unlock it now: does any of its blocks have a standable stance that is either connected to
-     * the player's component or in one already owed a reunion? If so, enliven it - the reachable block imprints and the
-     * 4-connected rest parks for in-slice adjacency (a promised imprint is delivered on its scheduled return). If NOT,
-     * we cannot place it yet, and we decide that up front rather than enlivening it only to reach it some other way and
-     * orphan our pillar: we pillar up to it ({@link #scaffoldOnto}) and re-lock it behind the pillar's top cell
-     * ({@link SliceManager#dependSliceOnScaffold}), so it is reached only via that pillar and re-unlocks when the
-     * pillar lands. What offers no pillar from a reachable base (a corner-diagonal seed, a disconnected foothold - the
-     * bridging problem) fails loudly.
-     * <p>
-     * A slice freed by a PEEL ADVANCE (the deep drain above its baseline finished) lies back down at that baseline;
-     * its work dead-imprints now, and the height-ordered work set brings the player back to it on a scheduled descent
-     * (§9.5) - or the greedy takes it directly, in the player-connected one-course-sculpture case. When it has no
-     * imprintable stance at all it takes the same pillar route as a stanceless proximity slice: the two cases share
-     * the scaffold search.
+     * A slice freed by PROXIMITY (its last gating slice just finished) sits one or two levels above the just-completed
+     * slice, and the player is standing atop that slice right now. So the connection is FORCED from there, with zero
+     * heuristics - no reachability scoring, no pillar ranking - and asserted: a proximity unlock must leave the player
+     * connected to an imprinted stance of the freed slice itself, or of the pillar base that builds up to it, never
+     * "reached eventually" by some other route. First, every freed block in direct face contact with the completed
+     * slice registers - resting on it, or cardinally beside its top cell when the completed slice is the pillar that
+     * re-unlocked this one - and imprints on a stance over the completed surface the player already walks, live by
+     * construction. Only when no block touches directly does the slice sit diagonal or gapped in the gate box; then
+     * the FIRST diagonal contact, in fixed scan order, gets the one- or two-tall pillar up from the completed slice
+     * ({@link #diagonalPillar}), and the slice re-locks behind the pillar's top cell
+     * ({@link SliceManager#dependSliceOnScaffold}), re-unlocking - in direct contact this time - when the pillar
+     * lands. Anything else - no contact at all, a touching block that fails to imprint connected, a pillar base that
+     * does not unlock connected - is a broken forcing and fails loudly.
      */
-    private void handleUnlockedSlice(SliceManager.Unlock freed) {
-        if (freed.peelAdvanced) {
-            handlePeelUnlock(freed);
+    private void handleProximityUnlock(SliceManager.Unlock freed, BetterBlockPos justCompleted) {
+        if (justCompleted == null) {
+            throw new IllegalStateException("proximity unlock of " + freed.blocks + " arrived outside a slice completion");
+        }
+        boolean touched = false, imprintedConnected = false;
+        for (BetterBlockPos block : freed.blocks) {
+            if (!touchesSlice(block, justCompleted)) {
+                continue;
+            }
+            touched = true;
+            Work work = register(block);
+            if (work != null && work.playerStance != null && navmesh.connected(work.playerStance, playerSuperposition)) {
+                imprintedConnected = true;
+            }
+        }
+        if (imprintedConnected) {
             return;
         }
-        for (BetterBlockPos block : freed.blocks) {
-            if (hasReachableStance(block)) {
-                registerSliceBlocks(freed); // enliven: the reachable block imprints, the 4-connected rest parks
-                return;
-            }
+        if (touched) {
+            throw new IllegalStateException("proximity-unlocked slice " + freed.blocks + " touches the just-completed"
+                    + " slice at " + justCompleted + " but no touching block imprinted on a stance connected to the"
+                    + " player at " + playerSuperposition);
         }
-        // no block touches the player's component or one owed a reunion: we cannot ACTUALLY unlock this slice. commit
-        // now to a pillar up to it, and keep it locked behind the pillar's top cell - it will re-unlock, imprintable,
-        // when that scaffold is placed. deciding here (never enlivening first) is what keeps the pillar from being
-        // orphaned by the slice getting reached another way.
-        BetterBlockPos topScaffold = scaffoldOnto(freed);
-        admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold));
+        for (BetterBlockPos block : freed.blocks) {
+            BetterBlockPos[] pillar = diagonalPillar(block, justCompleted);
+            if (pillar == null) {
+                continue;
+            }
+            if (TRACE)
+                System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via forced pillar " + java.util.Arrays.toString(pillar) + " onto " + justCompleted);
+            for (BetterBlockPos cell : pillar) {
+                admitUnlocks(sliceManager.addScaffold(cell), null);
+            }
+            // the base must be live NOW: unlocked (nothing in its open-sky gate box left to place, so its work minted
+            // and force-imprinted at its own cell) and that cell connected to the player - the pillar rises from the
+            // completed surface the player stands on, not from some cell serviced eventually.
+            BetterBlockPos base = pillar[0];
+            if (!sliceManager.isUnlocked(base) || !navmesh.connected(base, playerSuperposition)) {
+                throw new IllegalStateException("forced pillar base " + base + " onto the just-completed slice at "
+                        + justCompleted + " did not unlock connected to the player at " + playerSuperposition);
+            }
+            admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), pillar[pillar.length - 1]), null);
+            return;
+        }
+        throw new IllegalStateException("proximity-unlocked slice " + freed.blocks + " has no direct or diagonal"
+                + " contact with the just-completed slice at " + justCompleted + " to force a connection from");
     }
 
     /**
-     * Register every supportable block of a proximity slice we have decided we can actually unlock now (forceImprint off).
+     * Direct face contact with the just-completed slice: resting on it, or - when the completed slice is a pillar top
+     * that re-unlocked this one - cardinally beside it. A schematic completion only ever offers the resting contact
+     * (its gates sit strictly below), so the lateral test fires solely for the diagonal pillar shapes' top cells.
      */
-    private void registerSliceBlocks(SliceManager.Unlock freed) {
-        for (BetterBlockPos block : freed.blocks) {
-            if (supportable(navmesh, block)) {
-                register(block, false);
+    private boolean touchesSlice(BetterBlockPos block, BetterBlockPos justCompleted) {
+        if (sliceManager.sameSlice(justCompleted, block.down())) {
+            return true;
+        }
+        for (Face face : Face.HORIZONTALS) {
+            if (sliceManager.sameSlice(justCompleted, block.offset(face.toMC()))) {
+                return true;
             }
         }
+        return false;
+    }
+
+    /**
+     * The gate-box contact geometries that need a pillar, in fixed scan order: a gap straight below (one scaffold in
+     * the gap, the work jump-placed from atop it), then per cardinal face a diagonal one below (one scaffold beside
+     * the work, sneak-placed from atop) or two below (the same, atop a two-tall pillar). The support must be a block
+     * of the just-completed slice; the pillar cells must be clear (never rise through solid terrain or a schematic
+     * cell, placed or pending) and the base standable for the jump-place that starts it. Null when this block offers
+     * no viable contact.
+     */
+    private BetterBlockPos[] diagonalPillar(BetterBlockPos block, BetterBlockPos justCompleted) {
+        BetterBlockPos[] gap = {block.down()};
+        if (sliceManager.sameSlice(justCompleted, block.down().down()) && pillarViable(gap)) {
+            return gap;
+        }
+        for (Face face : Face.HORIZONTALS) {
+            BetterBlockPos beside = block.offset(face.toMC());
+            BetterBlockPos[] d1 = {beside};
+            if (sliceManager.sameSlice(justCompleted, beside.down()) && pillarViable(d1)) {
+                return d1;
+            }
+            BetterBlockPos[] d2 = {beside.down(), beside};
+            if (sliceManager.sameSlice(justCompleted, beside.down().down()) && pillarViable(d2)) {
+                return d2;
+            }
+        }
+        return null;
+    }
+
+    private boolean pillarViable(BetterBlockPos[] pillar) {
+        for (BetterBlockPos cell : pillar) {
+            if (navmesh.hasBlock(cell) || schematic.contains(cell)) {
+                return false;
+            }
+        }
+        return navmesh.canStand(pillar[0]);
     }
 
     /**
@@ -366,8 +443,8 @@ public class Planner {
      * (forceImprint) - the stance may be in a dead component, and the height-ordered work set is what brings the
      * player back to it on a scheduled descent. A slice with no imprintable work at all - a dangler whose only solid
      * neighbour is above it, its unlock delayed past its gate's completion by a band that read its column as enclosed -
-     * cannot be returned to; it is reached the same way a stanceless proximity slice is: pillar up to it and re-lock it
-     * behind the pillar's top cell ({@link #scaffoldOnto} / {@link SliceManager#dependSliceOnScaffold}).
+     * cannot be returned to; it is pillared up to and re-locked behind the pillar's top cell
+     * ({@link #scaffoldOnto} / {@link SliceManager#dependSliceOnScaffold}).
      */
     private void handlePeelUnlock(SliceManager.Unlock freed) {
         boolean anyImprinted = false;
@@ -381,13 +458,13 @@ public class Planner {
         }
         if (!anyImprinted) {
             BetterBlockPos topScaffold = scaffoldOnto(freed);
-            admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold));
+            admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), topScaffold), null);
         }
     }
 
     /**
-     * Decide the transient pillar that reaches a slice we cannot otherwise unlock, and insert it. We pillar from a
-     * gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or two
+     * Decide the transient pillar that reaches a peel slice with no imprintable stance, and insert it. We pillar from
+     * a gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or two
      * below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
      * and the most reachable base wins: the player's component (2), else one the return schedule already visits (1),
      * else any standable base (0) - a dead base is a last resort, not a refusal, because the pillar's base scaffold
@@ -434,7 +511,7 @@ public class Planner {
         // each becomes work the moment nothing in its open-sky gate box is left to place, after which the greedy places
         // it (jump-placed once the cell below is solid). the slice itself is re-locked onto the top cell by the caller.
         for (BetterBlockPos cell : bestPillar) {
-            admitUnlocks(sliceManager.addScaffold(cell));
+            admitUnlocks(sliceManager.addScaffold(cell), null);
         }
         return bestPillar[bestPillar.length - 1];
     }
@@ -474,21 +551,6 @@ public class Planner {
         }
         Navmesh.SubtreeSummary summary = navmesh.lookupRootNodeSummary(stance);
         return summary != null && summary.hasWork() ? 1 : 0;
-    }
-
-    /**
-     * True if this block can be placed right now from a stance the player can actually reach - standable and either
-     * connected to the player's component or in one a scheduled return will visit. This is the test for whether a
-     * proximity-unlocked slice can be ACTUALLY unlocked (any one of its blocks reachable seeds the rest by in-slice
-     * adjacency); if no block passes, the slice must be pillared up to instead ({@link #scaffoldOnto}).
-     */
-    private boolean hasReachableStance(BetterBlockPos block) {
-        for (BetterBlockPos stance : new Work(block).potentialStances()) {
-            if (navmesh.canStand(stance) && stanceReach(stance) == 2) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
