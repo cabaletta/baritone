@@ -1,7 +1,7 @@
 name = "3splitters_proof"
 version = "0.1.0"
 keywords = ["math"]
-defaultTargets = ["Proof3Splitters", "PlusTeleport"]
+defaultTargets = ["Proof3Splitters", "PlusTeleport", "PeelWalk"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -19,3 +19,6 @@ name = "Proof3Splitters"
 
 [[lean_lib]]
 name = "PlusTeleport"
+
+[[lean_lib]]
+name = "PeelWalk"

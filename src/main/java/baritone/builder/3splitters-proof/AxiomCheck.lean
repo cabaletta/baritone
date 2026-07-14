@@ -1,5 +1,6 @@
 import Proof3Splitters
 import PlusTeleport
+import PeelWalk
 
 open Proof3Splitters
 
@@ -25,6 +26,31 @@ open Proof3Splitters
 #print axioms PlusTeleport.buildable_conforming
 #print axioms PlusTeleport.no_wait_cycle
 #print axioms PlusTeleport.buildable
+
+-- Return-maneuver layer: level walks, the band flood, peel accessibility.
+#print axioms PlusTeleport.openCol_of_unbuilt
+#print axioms PlusTeleport.openCol_above_completed
+#print axioms PlusTeleport.FloodReach.escape
+#print axioms PlusTeleport.mem_erasedUpTo_iff
+#print axioms PlusTeleport.peel_enter
+#print axioms PlusTeleport.peel_access
+#print axioms PlusTeleport.peel_leave
+
+-- The return maneuver as a walk: leave along the persisting entry path, free exterior
+-- descent, enter along the target's path.
+#print axioms PlusTeleport.Escape.walk_out
+#print axioms PlusTeleport.Escape.walk_in
+#print axioms PlusTeleport.walk_atop
+#print axioms PlusTeleport.erased_unbuilt_after
+#print axioms PlusTeleport.return_maneuver
+
+-- The band ordering in slice form, and the peel ledger as a state invariant:
+-- preservation under eligible service, and sufficiency for every entry and leave.
+#print axioms PlusTeleport.leave_access
+#print axioms PlusTeleport.PeelSound.service
+#print axioms PlusTeleport.PeelSound.reach
+#print axioms PlusTeleport.PeelSound.leave
+#print axioms PlusTeleport.peel_return
 
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
