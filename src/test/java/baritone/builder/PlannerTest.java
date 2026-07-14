@@ -1003,13 +1003,13 @@ public class PlannerTest {
                         "..........."}};
     }
 
-    /** The suggestion2 world with the given cells cleared to air; each triple is (y, x, z). */
-    private static AsciiWorld suggestion2(int... clears) {
+    /** The suggestion2 world with the given cells cleared to air; each tuple is (y, x, z, ch). */
+    private static AsciiWorld suggestion2(Object... clears) {
         String[][] levels = suggestion2Levels();
-        for (int i = 0; i < clears.length; i += 3) {
-            int y = clears[i], x = clears[i + 1], z = clears[i + 2];
+        for (int i = 0; i < clears.length; i += 4) {
+            Integer y = (Integer) clears[i], x = (Integer) clears[i + 1], z = (Integer) clears[i + 2];
             char[] row = levels[y][z].toCharArray();
-            row[x] = '.';
+            row[x] = (Character) clears[i + 3];
             levels[y][z] = new String(row);
         }
         return AsciiWorld.parseLevels(levels);
@@ -1034,26 +1034,26 @@ public class PlannerTest {
     public void breakingOrLoweringTheTopEnclosureReordersTheTower() {
         // puncture the top ring (clear the C at y6,x7,z3): with nothing enclosed it is no longer peel-locked behind B,
         // so the A column and its now-open ring build straight up as one interior, then B, then Z - ACB.
-        AsciiWorld world = suggestion2(6, 7, 3);
+        AsciiWorld world = suggestion2(6, 7, 3, '.');
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA" + letters('C', 16) + "-" + letters('B', 20) + "-" + letters('Z', 32));
 
         // ring intact but B's tip removed (clear the B at y6,x7,z5): the ring still encloses B's remaining column within
         // its own two-level band (the y5 course), so the interior-first order holds - ABC, one B course shorter.
-        world = suggestion2(6, 7, 5);
+        world = suggestion2(6, 7, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA-" + letters('B', 19) + "-" + letters('C', 17) + "-" + letters('Z', 32));
 
         // retract B one more course (clear y6 and y5): B now tops out at y4, below the ring's own band - but a player
         // who has just placed that tip stands atop it, body filling y5+y6, exactly the plane the ring encloses. The tip
         // is ranked in its own escape plane (the band of its own level), so the ring still waits for it - still ABC.
-        world = suggestion2(6, 7, 5, 5, 7, 5);
+        world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 17) + "-" + letters('Z', 32));
 
         // retract B down to y3 (clear y6/y5/y4): the ring now stands wholly clear - above even the head of a player
         // standing atop B's tip - so it encloses nothing left to build and reorders to ACB.
-        world = suggestion2(6, 7, 5, 5, 7, 5, 4, 7, 5);
+        world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.', 4, 7, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
     }
@@ -1061,91 +1061,21 @@ public class PlannerTest {
 
     @Test
     public void horriblePeelAscendCounterexample() {
-        solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########"},
-                new String[]{
-                        "@..........",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        ".ZZZZZZZZZ.",
-                        ".Z.......Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.B.A.B.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.......Z.",
-                        ".ZZZZZZZZZ.",
-                        "..........."},
-                new String[]{ // y=3  A column, B column - two apart, no proximity
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....A.B...",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{ // y=4 top of the B column. Standing atop B (feet at y=5)
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....A.B...",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{ // y=5 this A is strictly interior to C, so it must be built before C!
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....A.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{ // y=6 the C ring encompasses A and B pillars. it is one block diagonal+up from the top of the A pillar
-                        "...........",
-                        "...........",
-                        "...........",
-                        "....CCCCCC.",
-                        "....C....C.",
-                        "....CC...C.",
-                        "....C....C.",
-                        "....CCCCCC.",
-                        "...........",
-                        "...........",
-                        "..........."}));
+        // Adding a "C" at x=4 y=6 z=5 produces the "horrible" counterexample.
+        // The issue is that this causes the block at x=5 y=5 z=5 to now become interior to the top C ring.
+        // Specifically, this causes the peel number of (5,5,5) to increase from 0 to 1.
+        // That makes that block become an "A" rather than a "C" (so to speak), in that we permit it to be placed *before* the B pillar.
+        // We now fail to realize that placing this block makes it impossible to go from the B pillar top, to the C ring.
+        // It's now an ascend by 1.
+
+        // So, when we finish the B pillar, standing at y=5 (atop Y=4), we unlock the top C ring at y=6
+        // and there is *nothing* remaining to be placed at y=5 that we could do a level return maneuver to
+        // thus, it crashes. the Work we just unlocked is strictly too high; it's at player eye level not foot level.
+
+        // To fix this, I think we would need to realize that (5,5,5) is a critical last support for the C ring, and we must defer it.
+        // In other words, (5,5,5) needs to become a "C" (locked until after B is done) rather than an "A" (mistakenly permitted to be placed before B).
+        AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.');
+        solveAndValidate(world);
     }
 
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
