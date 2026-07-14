@@ -52,6 +52,12 @@ open Proof3Splitters
 #print axioms PlusTeleport.PeelSound.leave
 #print axioms PlusTeleport.peel_return
 
+-- Walk-justified runs: every teleport in a run carries a walk, and every fitting shape
+-- executes behind one.
+#print axioms PlusTeleport.WalkRun.toRun
+#print axioms PlusTeleport.WalkRun.of_head_walk
+#print axioms PlusTeleport.ShapeFits.executeWalk
+
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
 #print axioms Proof3Splitters.OriginalState.stanceProbe_wakes

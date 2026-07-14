@@ -865,7 +865,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       Run schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧
       σ.scaf ⊆ σ'.scaf ∧
-      (∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ L)) := by
+      (∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ L)) ∧
+      ∃ es₀, es = .teleport ((sh.support b).up) :: es₀ ∧ ∀ t, Event.teleport t ∉ es₀ := by
   have hopen : OpenSky schematic σ := hI.openSky habove
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
     hopen b (hS hb) (fun h => hair b hb (Or.inr (Or.inl h)))
@@ -882,7 +883,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       .place hS hb hlevS hair (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgates
     exact ⟨[.teleport b, .place S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
-      rfl, rfl, Finset.Subset.refl _, fun p hp => Or.inl hp⟩
+      rfl, rfl, Finset.Subset.refl _, fun p hp => Or.inl hp,
+      [.place S b], by simp [Shape.support], by simp⟩
   | lateral d =>
     have hd : d ∈ dirs := hfit.hdir
     have hsupp : σ.solid (b.side d) := hfit.hsupp
@@ -899,7 +901,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
         (hsky _ (skyBox_side_upUp b hd)) hgates
     exact ⟨[.teleport (b.side d).up, .place S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
-      rfl, rfl, Finset.Subset.refl _, fun p hp => Or.inl hp⟩
+      rfl, rfl, Finset.Subset.refl _, fun p hp => Or.inl hp,
+      [.place S b], by simp [Shape.support], by simp⟩
   | gap =>
     have hsupp : σ.solid b.down.down := hfit.hsupp
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
@@ -934,7 +937,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       ⟨σ.built ∪ S, insert b.down σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.nil (((hI.step s₁).step s₂).step s₃)))),
-      rfl, rfl, Finset.subset_insert _ _, ?_⟩
+      rfl, rfl, Finset.subset_insert _ _, ?_,
+      [.scaffold, .place S b], by simp [Shape.support], by simp⟩
     intro p hp
     rcases Finset.mem_insert.mp hp with rfl | hp
     · refine Or.inr ⟨hcsch, ?_⟩
@@ -974,7 +978,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       ⟨σ.built ∪ S, insert (b.side d) σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.nil (((hI.step s₁).step s₂).step s₃)))),
-      rfl, rfl, Finset.subset_insert _ _, ?_⟩
+      rfl, rfl, Finset.subset_insert _ _, ?_,
+      [.scaffold, .place S b], by simp [Shape.support], by simp⟩
     intro p hp
     rcases Finset.mem_insert.mp hp with rfl | hp
     · refine Or.inr ⟨hcsch, ?_⟩
@@ -1061,7 +1066,8 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
-      rfl, rfl, fun p hp => Finset.mem_insert_of_mem (Finset.mem_insert_of_mem hp), ?_⟩
+      rfl, rfl, fun p hp => Finset.mem_insert_of_mem (Finset.mem_insert_of_mem hp), ?_,
+      [.scaffold, .scaffold, .place S b], by simp [Shape.support], by simp⟩
     intro p hp
     rcases Finset.mem_insert.mp hp with rfl | hp
     · refine Or.inr ⟨h2sch', ?_⟩
@@ -1213,7 +1219,7 @@ theorem SchedInv.service {schematic : Finset Pos} {pre post : List (Finset Pos)}
       omega
     · exact hs.unbuilt T hTmem p hp h
     · exact hs.inv.scafFree p h hps
-  obtain ⟨es, σ', run₁, hbuilt₁, hfeet₁, hscafsub₁, hscaf₁⟩ :=
+  obtain ⟨es, σ', run₁, hbuilt₁, hfeet₁, hscafsub₁, hscaf₁, -⟩ :=
     hfit.execute habove (fun _ hp => hgT'.sub _ hp) hbT rfl hlevel hair hgT hcgate
       hs.inv hdesc
   have hfeet₁y : σ'.feet.y = b.y + 1 := by rw [hfeet₁]; simp
@@ -1613,7 +1619,7 @@ theorem build_sorted (schematic : Finset Pos)
       have h2 := Shape.cells_y_le hc
       have h3 := hlevel b hbS
       exact hbelow q hq (by omega)
-    obtain ⟨es₁, σ₁, run₁, hbuilt₁, hfeet₁, hscafsub₁, hscaf₁⟩ :=
+    obtain ⟨es₁, σ₁, run₁, hbuilt₁, hfeet₁, hscafsub₁, hscaf₁, -⟩ :=
       hfit.execute habove (fun _ hp => hgS.sub _ hp) hbS (hlevel b hbS) hlevel hair
         hgates hcgate hI hdesc
     have hfeet₁y : σ₁.feet.y = b₀.y + 1 := by

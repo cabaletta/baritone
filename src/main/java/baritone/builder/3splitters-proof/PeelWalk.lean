@@ -754,4 +754,92 @@ theorem peel_return {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   exact ⟨qT, hqT, return_maneuver hGS hbuilt hext h0 hXsub hXlev hXun hconn hσ' hb
     hE hdX.1 hescT he⟩
 
+/-! ## Walk-justified runs -/
+
+/-- An event is justified when its movement is walkable: a teleport must be a legal walk
+from the current feet to its target. Scaffold jumps and placements move the feet by the
+step's own physics and need nothing more. -/
+def Justified (Ext : ℤ × ℤ → Prop) (σ : State) : Event → Prop
+  | .teleport t => Walk Ext σ σ.feet t
+  | _ => True
+
+/-- A run in which every teleport is walk-justified in its pre-state — the honest,
+maneuver-based reading of a `Run`. -/
+inductive WalkRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : State → Prop) :
+    State → List Event → State → Prop
+  | nil {σ : State} (h : I σ) : WalkRun Ext schematic I σ [] σ
+  | cons {σ σ' σ'' : State} {e : Event} {es : List Event} (h : I σ)
+      (hstep : Step schematic σ e σ') (hj : Justified Ext σ e)
+      (hrest : WalkRun Ext schematic I σ' es σ'') : WalkRun Ext schematic I σ (e :: es) σ''
+
+/-- Forget the justifications. -/
+theorem WalkRun.toRun {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ σ' : State} {es : List Event} (h : WalkRun Ext schematic I σ es σ') :
+    Run schematic I σ es σ' := by
+  induction h with
+  | nil h => exact .nil h
+  | cons h hstep _ _ ih => exact .cons h hstep ih
+
+theorem WalkRun.append {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ σ' σ'' : State} {l₁ l₂ : List Event} (h₁ : WalkRun Ext schematic I σ l₁ σ') :
+    WalkRun Ext schematic I σ' l₂ σ'' → WalkRun Ext schematic I σ (l₁ ++ l₂) σ'' := by
+  induction h₁ with
+  | nil _ => exact fun h₂ => h₂
+  | cons h hs hj _ ih => exact fun h₂ => .cons h hs hj (ih h₂)
+
+theorem WalkRun.last_inv {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ σ' : State} {l : List Event} (h : WalkRun Ext schematic I σ l σ') : I σ' := by
+  induction h with
+  | nil h => exact h
+  | cons _ _ _ _ ih => exact ih
+
+/-- A teleport-free run is trivially walk-justified. -/
+theorem WalkRun.of_run_no_teleport {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {I : State → Prop} {σ σ' : State} {es : List Event}
+    (hr : Run schematic I σ es σ') :
+    (∀ t, Event.teleport t ∉ es) → WalkRun Ext schematic I σ es σ' := by
+  induction hr with
+  | nil h => exact fun _ => .nil h
+  | @cons σ₀ σ₁ σ₂ e es' h hstep _ ih =>
+    intro hnone
+    refine .cons h hstep ?_ (ih fun t ht => hnone t (List.mem_cons_of_mem _ ht))
+    cases e with
+    | teleport t => exact absurd List.mem_cons_self (hnone t)
+    | scaffold => trivial
+    | place S b => trivial
+
+/-- Lift a run whose head is its only teleport, given a walk justifying it. -/
+theorem WalkRun.of_head_walk {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {I : State → Prop} {σ σ'' : State} {t : Pos} {es : List Event}
+    (hr : Run schematic I σ (.teleport t :: es) σ'')
+    (hw : Walk Ext σ σ.feet t)
+    (hnone : ∀ t', Event.teleport t' ∉ es) :
+    WalkRun Ext schematic I σ (.teleport t :: es) σ'' := by
+  cases hr with
+  | cons h hstep hrest => exact .cons h hstep hw (WalkRun.of_run_no_teleport hrest hnone)
+
+/-- **Every fitting shape is executable behind a walk**: `ShapeFits.execute` with its
+entry teleport justified by a walk to the support top. The scaffold jumps and the
+placement move the feet by their own physics; the only travel is the walk. -/
+theorem ShapeFits.executeWalk {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {S : Finset Pos} {b : Pos} {sh : Shape} {L : ℤ} (hfit : ShapeFits schematic σ b sh)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hS : S ⊆ schematic) (hb : b ∈ S) (hbL : b.y = L)
+    (hlevel : ∀ p ∈ S, p.y = L)
+    (hair : ∀ p ∈ S, ¬ σ.solid p)
+    (hgates : ∀ p ∈ S, ∀ q ∈ schematic, gateBox p q → q ∈ σ.built)
+    (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hI : Inv schematic σ)
+    (hdesc : (sh.support b).y < σ.feet.y)
+    (hwalk : Walk Ext σ σ.feet ((sh.support b).up)) :
+    ∃ (es : List Event) (σ' : State),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧
+      σ.scaf ⊆ σ'.scaf ∧
+      (∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ L)) := by
+  obtain ⟨es, σ', hrun, h1, h2, h3, h4, es₀, hes, hnone⟩ :=
+    hfit.execute habove hS hb hbL hlevel hair hgates hcgate hI hdesc
+  subst hes
+  exact ⟨_, σ', WalkRun.of_head_walk hrun hwalk hnone, h1, h2, h3, h4⟩
+
 end PlusTeleport
