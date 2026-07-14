@@ -58,6 +58,61 @@ open Proof3Splitters
 #print axioms PlusTeleport.WalkRun.of_head_walk
 #print axioms PlusTeleport.ShapeFits.executeWalk
 
+-- The mount and the full physically-executed scheduler step.
+#print axioms PlusTeleport.porch_exists
+#print axioms PlusTeleport.mount
+#print axioms PlusTeleport.peel_service
+
+-- The stance-free approach: both bands open for any pending slice; side stances mount
+-- from the band above.
+#print axioms PlusTeleport.PeelSound.reach_above
+#print axioms PlusTeleport.peel_enter_above
+#print axioms PlusTeleport.mount_lateral
+#print axioms PlusTeleport.peel_service_lateral
+
+-- Scaffolding is exempt from the peel order, as facts of the model: soundness and
+-- corridors are indifferent to scaffold placement.
+#print axioms PlusTeleport.PeelSound.scaf_indifferent
+#print axioms PlusTeleport.Escape.scaf_indifferent
+
+-- The side-scaffold Work: every gates-complete block is a jump place or side-
+-- scaffoldable beneath; the Work executes from an existing stance, keeps the proximity
+-- invariant in both roles, and no dependent of it is ever already built.
+#print axioms PlusTeleport.jump_place_or_scaffoldable
+#print axioms PlusTeleport.sidePlace_execute
+#print axioms PlusTeleport.sidePlace_sky_safe
+#print axioms PlusTeleport.sidePlace_no_built_dependent
+
+-- The uniform discipline: scaffolding Works are works — clear sky for every pending
+-- work of either kind, both roles, by the same transposition.
+#print axioms PlusTeleport.GateSoundW.place
+#print axioms PlusTeleport.openSky_works
+
+-- The excuse: the proximity/peel cycle pardoned, with no side condition — the excused
+-- invariant is maintained and still delivers every entry and leave; the two service
+-- theorems run on it.
+#print axioms PlusTeleport.PeelSound.toE
+#print axioms PlusTeleport.PeelSoundE.service
+#print axioms PlusTeleport.PeelSoundE.reach
+#print axioms PlusTeleport.PeelSoundE.leave
+#print axioms PlusTeleport.PeelSoundE.reach_above
+
+-- The body discipline: eligibility over the two body bands only — the cycle-creating
+-- leave-rank check was never needed. Maintained, sufficient in both directions, and
+-- progress holds unconditionally: min-level max-rank is always serviceable.
+#print axioms PlusTeleport.PeelSoundB.service
+#print axioms PlusTeleport.PeelSoundB.reach
+#print axioms PlusTeleport.PeelSoundB.leave
+#print axioms PlusTeleport.PeelSoundB.reach_above
+#print axioms PlusTeleport.HasPeel.unique
+#print axioms PlusTeleport.peel_progress
+
+-- The continuation service (proximity unlock, stance on the seed) and the reservation
+-- that dissolves the horrible ascend counterexample.
+#print axioms PlusTeleport.peel_continue
+#print axioms PlusTeleport.reserved_below
+#print axioms PlusTeleport.peel_reenter
+
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
 #print axioms Proof3Splitters.OriginalState.stanceProbe_wakes

@@ -196,15 +196,19 @@ theorem State.solid_mono {σ σ' : State} (hb : σ.built ⊆ σ'.built) (hs : σ
 inductive Event where
   | teleport (target : Pos)
   | scaffold
+  | scaffoldSide (c : Pos)
   | place (S : Finset Pos) (b : Pos)
 
 /-- The physics plus THE constraint. A teleport may only go to the same height or lower
 (the idealized descent-only return maneuver). A scaffold is jump-placed at the player's
 own feet: solid support below, two cells of headroom for the jump, never a schematic
 cell, and — the plus constraint, the Java `addScaffold` gate — every schematic cell in
-its own gate box already built. A slice is placed atomically from a jump stance (feet at
-a block of the slice) or a side stance (feet one above a cardinal neighbour of a block),
-with every schematic cell in every block's gate box already built — slice eligibility.
+its own gate box already built. A scaffold may also be side-placed into a free cell
+beside a solid the player stands atop, feet unmoved — the level-entry mechanism that
+turns any pending block into a jump place — under the same `addScaffold` gate. A slice
+is placed atomically from a jump stance (feet at a block of the slice) or a side stance
+(feet one above a cardinal neighbour of a block), with every schematic cell in every
+block's gate box already built — slice eligibility.
 Dependencies are the plus shape and nothing else; no ordering between unrelated slices is
 imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
@@ -218,6 +222,13 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hhead1 : ¬ σ.solid σ.feet.up) (hhead2 : ¬ σ.solid σ.feet.up.up)
       (hgate : ∀ q ∈ schematic, gateBox σ.feet q → q ∈ σ.built) :
       Step schematic σ .scaffold ⟨σ.built, insert σ.feet σ.scaf, σ.feet.up⟩
+  | scaffoldSide {σ : State} {c : Pos} {d : ℤ × ℤ}
+      (hd : d ∈ dirs)
+      (hstance : σ.feet = (c.side d).up)
+      (hstand : σ.solid (c.side d))
+      (hcell : ¬ σ.solid c) (hschem : c ∉ schematic)
+      (hgate : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) :
+      Step schematic σ (.scaffoldSide c) ⟨σ.built, insert c σ.scaf, σ.feet⟩
   | place {σ : State} {S : Finset Pos} {b : Pos}
       (hS : S ⊆ schematic) (hb : b ∈ S)
       (hlevel : ∀ p ∈ S, p.y = b.y)
@@ -282,6 +293,18 @@ theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
   | teleport hdesc hcell hhead hstand =>
     exact ⟨fun s hs q hq hgq => hI.gateSound s hs q hq hgq, fun p hp => hI.scafFree p hp⟩
   | scaffold hcell hschem hstand hhead1 hhead2 hgate =>
+    constructor
+    · intro s hs q hq hgq
+      rcases hs with h | h
+      · exact hI.gateSound s (Or.inl h) q hq hgq
+      · rcases Finset.mem_insert.mp h with rfl | h
+        · exact hgate q hq hgq
+        · exact hI.gateSound s (Or.inr h) q hq hgq
+    · intro p hp
+      rcases Finset.mem_insert.mp hp with rfl | hp
+      · exact hschem
+      · exact hI.scafFree p hp
+  | scaffoldSide hd hstance hstand hcell hschem hgate =>
     constructor
     · intro s hs q hq hgq
       rcases hs with h | h
