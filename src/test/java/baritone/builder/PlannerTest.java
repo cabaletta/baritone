@@ -1078,6 +1078,16 @@ public class PlannerTest {
         solveAndValidate(world);
     }
 
+    @Test
+    public void horriblePeelAscendCounterexample2() {
+        // see previous test
+        // This *still* fails (currently) even if y=6 is air there.
+        // so, this one raises `work at BetterBlockPos{x=5,y=6,z=5} sits above the reachable roof BetterBlockPos{x=7,y=5,z=5}`
+        // and that pos {x=5,y=6,z=5} is scaffolding actually (originally air)
+        AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
+        assertPlacementOrder(world,solveAndValidate(world),"");
+    }
+
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
     // ---- reachable only by pillaring a scaffold beside/beneath it. Minimized from fuzz3DBlob's four fully-connected
     // ---- needs-scaffold survivors: the peel order can delay such a block's unlock past its gate's completion (its
