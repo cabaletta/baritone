@@ -105,13 +105,16 @@ open Proof3Splitters
 #print axioms PlusTeleport.PeelSoundB.leave
 #print axioms PlusTeleport.PeelSoundB.reach_above
 #print axioms PlusTeleport.HasPeel.unique
+#print axioms PlusTeleport.HasLeaveRank.unique
 #print axioms PlusTeleport.peel_progress
 
--- The continuation service (proximity unlock, stance on the seed) and the reservation
--- that dissolves the horrible ascend counterexample.
+-- The continuation service (proximity unlock, stance on the seed), the reservation
+-- that dissolves the horrible ascend counterexample, and the gap-seeded wake that
+-- serves a broken ring through its own head-band touch corridor.
 #print axioms PlusTeleport.peel_continue
 #print axioms PlusTeleport.reserved_below
 #print axioms PlusTeleport.peel_reenter
+#print axioms PlusTeleport.peel_wake
 
 -- The conforming class: the strategy is a black box over the menu of Java-rule
 -- conforming choices; any choice preserves the entire ledger.
