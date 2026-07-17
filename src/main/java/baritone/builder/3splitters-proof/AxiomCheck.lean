@@ -113,6 +113,18 @@ open Proof3Splitters
 #print axioms PlusTeleport.reserved_below
 #print axioms PlusTeleport.peel_reenter
 
+-- The conforming class: the strategy is a black box over the menu of Java-rule
+-- conforming choices; any choice preserves the entire ledger.
+#print axioms PlusTeleport.DangerHold.mono
+#print axioms PlusTeleport.Atomic.service
+#print axioms PlusTeleport.Conforming.reserved
+#print axioms PlusTeleport.Conforming.psound
+#print axioms PlusTeleport.Conforming.serve_low
+#print axioms PlusTeleport.WalkReach.mono
+#print axioms PlusTeleport.waiting_evolve_walk
+#print axioms PlusTeleport.Conforming.serve
+#print axioms PlusTeleport.WalkSched.service
+
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
 #print axioms Proof3Splitters.OriginalState.stanceProbe_wakes
