@@ -1342,6 +1342,7 @@ theorem WalkRun.of_run_no_teleport {Ext : ℤ × ℤ → Prop} {schematic : Fins
     | teleport t => exact absurd List.mem_cons_self (hnone t)
     | scaffold => trivial
     | scaffoldSide c => trivial
+    | unscaffold c => trivial
     | place S b => trivial
 
 /-- Lift a run whose head is its only teleport, given a walk justifying it. -/
@@ -1371,12 +1372,11 @@ theorem ShapeFits.executeWalk {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧
-      σ.scaf ⊆ σ'.scaf ∧
-      (∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ L)) := by
-  obtain ⟨es, σ', hrun, h1, h2, h3, h4, es₀, hes, hnone⟩ :=
+      σ'.scaf = σ.scaf := by
+  obtain ⟨es, σ', hrun, h1, h2, h3, es₀, hes, hnone⟩ :=
     hfit.execute habove hS hb hbL hlevel hair hgates hcgate hI hdesc
   subst hes
-  exact ⟨_, σ', WalkRun.of_head_walk hrun hwalk hnone, h1, h2, h3, h4⟩
+  exact ⟨_, σ', WalkRun.of_head_walk hrun hwalk hnone, h1, h2, h3⟩
 
 /-! ## The mount: from the contact to the shape's entry stance -/
 
@@ -1532,8 +1532,7 @@ theorem peel_service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yT)) := by
+      σ''.scaf = σ'.scaf := by
   have hXun : ∀ q ∈ X, q ∉ σ.built := hatomic.1 X hXr
   have hPS' : PeelSoundB Ext schematic slices remaining' σ' :=
     hPS.service hdisj hXs helig hσ' hsub hXnot
@@ -1728,8 +1727,7 @@ theorem peel_service_lateral {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yT)) := by
+      σ''.scaf = σ'.scaf := by
   have hXun : ∀ q ∈ X, q ∉ σ.built := hatomic.1 X hXr
   have hPS' : PeelSoundB Ext schematic slices remaining' σ' :=
     hPS.service hdisj hXs helig hσ' hsub hXnot
@@ -1805,8 +1803,7 @@ theorem peel_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ �
     (∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ (∃ bP ∈ T, σ''.feet = bP.up) ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yT))) ∨
+      σ''.scaf = σ'.scaf) ∨
     Waiting schematic σ' T := by
   have h0 : 0 ≤ ℓ := by
     have h1 := habove b (hXsub b hb)
@@ -1855,10 +1852,10 @@ theorem peel_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ �
       rw [hsupp₃, hfeet']
       simp only [Pos.up_y, hXlev b hb]
       omega
-    obtain ⟨es, σ'', hrun, h1, h2, h3, h4⟩ :=
+    obtain ⟨es, σ'', hrun, h1, h2, h3⟩ :=
       hfit₃.executeWalk habove (fun q hq => hTsub q hq) hb₃ (hTlev b₃ hb₃) hTlev hair'
         hgatesT hcl hI' hdesc hwalkS
-    exact ⟨es, σ'', hrun, h1, ⟨b₃, hb₃, h2⟩, h3, h4⟩
+    exact ⟨es, σ'', hrun, h1, ⟨b₃, hb₃, h2⟩, h3⟩
   · right
     push Not at hcl
     obtain ⟨c, hc, q', hq', hgq', hq'nb⟩ := hcl
@@ -1944,8 +1941,7 @@ theorem peel_reenter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ R ∧ σ''.feet = bR.up ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yR)) := by
+      σ''.scaf = σ'.scaf := by
   have hbuilt' : σ'.built ⊆ schematic := by
     rw [hσ']
     intro r hr
@@ -2003,17 +1999,27 @@ approach band is its own level, one higher for a side stance); and the last-gate
 reservation (the `horriblePeelAscendCounterexample` alteration: a conforming placement
 leaves every ring that stays dangerously held with an unbuilt gate cell).
 
+Two suspension mechanisms complement the rules. A *held* slice — unlocked but
+body-ineligible, some pending charge deeper in a band it meets — claims no altitude:
+the guard exempts it (pinning the player on work the ledger forbids placing would
+deadlock against the holder's own chain), it keeps a clean fitting shape
+(`Serviceable`), and its revival is a theorem: with no scaffolds standing between
+placements a pending slice admits no side stance (`ShapeFits.ground_of_pending`), so
+its approach is its own band, and the last holder's landing always covers it — except
+when the holder is a leave charge in the head band, which is exactly `DangerHold`, and
+the *reservation* keeps that slice locked instead: its dangerous wake becomes a fresh
+unlock with the stance on the seed. Suspension for what is already unlocked, the
+reservation for what must not unlock — neither replaces the other.
+
 Proven below: an arbitrary conforming choice preserves the entire ledger —
 `PeelSoundB` (`Conforming.psound`), `Atomic` (`Atomic.service`), the reservation
-(`Conforming.reserved`) — and is walk-realizable (`Conforming.serve`: the exterior
-return on the approach band, or the continuation off the just-placed slice; only the
-two-below supports ever need the latter). The band-form delivery invariant survives
-every choice (`WalkSched.service`): previously reachable slices ride the guard and
-`WalkReach.mono`, suspended ones `waiting_evolve_walk`, and a fresh unlock's seed
-shape rests on the slice that unlocked it. Open: progress under the reservation — the
-menu is provably nonempty (the deferred-last-gate dodge; only same-level rank ties are
-ever dangerous, and the mutual tie resolves by `peel_reenter`) — and the completion
-induction over `WalkSched.service`. -/
+(`Conforming.reserved`) — and is walk-realizable (`Conforming.serve`); the four-arm
+delivery invariant survives every choice (`WalkSched.service`): reachable slices ride
+the guard and `WalkReach.mono`, suspended ones `waiting_evolve_walk`, held ones keep
+their shape and revive at the last holder's landing, and a fresh unlock's seed shape
+rests on the slice that unlocked it. Open: progress — the menu is provably nonempty
+(the reserve-dodge at same-level rank ties) — and the completion induction over
+`WalkSched.service`. -/
 
 /-- Every cell of a good slice sits at the slice's level. -/
 theorem GoodSlice.lvl_lev {schematic S : Finset Pos} (h : GoodSlice schematic S) :
@@ -2398,6 +2404,155 @@ theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : 
           obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
           exact ⟨b, hb, .diag2 d, hfit', c, hc, q, hq, hgq, hqnb⟩
 
+/-! ## Held work: the ledger suspends what it will not yet release -/
+
+/-- Slice `T` is *held*: some pending charge in a band `T`'s body meets is strictly
+deeper — the ledger forbids placing `T` now (`Held` is the negation of body
+eligibility, `not_held_iff_elig`). A held slice claims no altitude: the guard exempts
+it, and its revival on the last holder's completion is a theorem, not a rule. -/
+def Held (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
+  ∃ y r, HasPeel Ext schematic slices y T r ∧
+    ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧ r < d
+
+/-- A hold survives growing the menu it is stated against. -/
+theorem Held.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {T : Finset Pos}
+    (h : Held Ext schematic slices remaining' T)
+    (hsub : ∀ U ∈ remaining', U ∈ remaining) :
+    Held Ext schematic slices remaining T := by
+  obtain ⟨y, r, hr, U, hU, hUT, d, hch, hrd⟩ := h
+  exact ⟨y, r, hr, U, hsub U hU, hUT, d, hch, hrd⟩
+
+/-- Not held is exactly body-eligible. -/
+theorem not_held_iff_elig {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {T : Finset Pos} :
+    ¬ Held Ext schematic slices remaining T ↔
+      PeelEligibleB Ext schematic slices remaining T := by
+  constructor
+  · intro h y r hr U hU hUT d hch
+    by_contra hlt
+    exact h ⟨y, r, hr, U, hU, hUT, d, hch, by omega⟩
+  · rintro helig ⟨y, r, hr, U, hU, hUT, d, hch, hrd⟩
+    exact absurd (helig y r hr U hU hUT d hch) (by omega)
+
+/-- A clean fitting shape exists — the raw serviceability a held slice retains while it
+waits for its holders to drain. -/
+def Serviceable (schematic : Finset Pos) (σ : State) (T : Finset Pos) : Prop :=
+  ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧
+    ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
+
+/-- Serviceability is monotone: growing the world promotes the shape, and the promoted
+shape's pillar gates are a subset of the old ones. -/
+theorem Serviceable.mono {schematic : Finset Pos} {σ σ' : State} {T : Finset Pos}
+    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ.scaf ⊆ σ'.scaf)
+    (h : Serviceable schematic σ T) : Serviceable schematic σ' T := by
+  obtain ⟨b, hb, sh, hfit, hclean⟩ := h
+  cases sh with
+  | direct =>
+    exact ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc⟩, fun c hc => by simp [Shape.cells] at hc⟩
+  | lateral d =>
+    exact ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc⟩, fun c hc => by simp [Shape.cells] at hc⟩
+  | gap =>
+    have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
+    by_cases hsol : σ'.solid b.down
+    · exact ⟨b, hb, .direct, ⟨trivial, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
+        fun c hc => by simp [Shape.cells] at hc⟩
+    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
+      · intro c hc
+        simp only [Shape.cells, List.mem_singleton] at hc
+        subst hc
+        exact ⟨hsol, hcell.2⟩
+      · intro c hc q hq hgq
+        exact hbuilt (hclean c hc q hq hgq)
+  | diag1 d =>
+    have hcell : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
+    by_cases hsol : σ'.solid (b.side d)
+    · exact ⟨b, hb, .lateral d, ⟨hfit.hdir, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
+        fun c hc => by simp [Shape.cells] at hc⟩
+    · refine ⟨b, hb, .diag1 d,
+        ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
+      · intro c hc
+        simp only [Shape.cells, List.mem_singleton] at hc
+        subst hc
+        exact ⟨hsol, hcell.2⟩
+      · intro c hc q hq hgq
+        exact hbuilt (hclean c hc q hq hgq)
+  | diag2 d =>
+    have hcell1 : freeCell schematic σ ((b.side d).down) :=
+      hfit.hcells _ (by simp [Shape.cells])
+    have hcell2 : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
+    by_cases hs2 : σ'.solid (b.side d)
+    · exact ⟨b, hb, .lateral d, ⟨hfit.hdir, hs2, fun c hc => by simp [Shape.cells] at hc⟩,
+        fun c hc => by simp [Shape.cells] at hc⟩
+    · by_cases hs1 : σ'.solid ((b.side d).down)
+      · refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, hs1, ?_⟩, ?_⟩
+        · intro c hc
+          simp only [Shape.cells, List.mem_singleton] at hc
+          subst hc
+          exact ⟨hs2, hcell2.2⟩
+        · intro c hc q hq hgq
+          simp only [Shape.cells, List.mem_singleton] at hc
+          subst hc
+          exact hbuilt (hclean _ (by simp [Shape.cells]) q hq hgq)
+      · refine ⟨b, hb, .diag2 d,
+          ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
+        · intro c hc
+          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+          rcases hc with rfl | rfl
+          · exact ⟨hs1, hcell1.2⟩
+          · exact ⟨hs2, hcell2.2⟩
+        · intro c hc q hq hgq
+          exact hbuilt (hclean c hc q hq hgq)
+
+/-- **No side stances on pending work.** With no scaffolds standing between placements,
+a fitting lateral's support beside a pending block would be built schematic at the
+block's own level — a slice-mate by closure, pending, contradiction. Every fitting
+shape on a pending slice is a ground shape: support strictly below the block, approach
+level with the work. -/
+theorem ShapeFits.ground_of_pending {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    {b : Pos} {sh : Shape}
+    (hfit : ShapeFits schematic σ b sh)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbuiltSub : σ.built ⊆ schematic)
+    (hscafE : σ.scaf = ∅)
+    (hb : b ∈ T) (hTsub : ∀ q ∈ T, q ∈ schematic)
+    (hTun : ∀ q ∈ T, q ∉ σ.built)
+    (hclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ T) :
+    (sh.support b).y < b.y := by
+  cases sh with
+  | lateral d =>
+    exfalso
+    have hsupp : σ.solid (b.side d) := hfit.hsupp
+    rcases hsupp with h | h | h
+    · have h1 := habove b (hTsub b hb)
+      simp only [Pos.side_y] at h
+      omega
+    · have h1 : b.side d ∈ T :=
+        hclosed b hb _ (hbuiltSub h) (by simp only [Pos.side_y]) ⟨d, hfit.hdir, rfl⟩
+      exact hTun _ h1 h
+    · rw [hscafE] at h
+      exact Finset.notMem_empty _ h
+  | direct => simp only [Shape.support, Pos.down_y]; omega
+  | gap => simp only [Shape.support, Pos.down_y]; omega
+  | diag1 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
+  | diag2 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
+
+/-- A ground shape's approach is the block's own band. -/
+theorem approachY_eq_of_ground {sh : Shape} {b : Pos} (h : (sh.support b).y < b.y) :
+    approachY sh b = b.y := by
+  cases sh with
+  | lateral d =>
+    exfalso
+    simp only [Shape.support, Pos.side_y] at h
+    omega
+  | direct => rfl
+  | gap => rfl
+  | diag1 d => rfl
+  | diag2 d => rfl
+
 /-- A dangerous hold survives shrinking the menu it is stated against: the drain
 pending in the smaller list is pending in the larger. -/
 theorem DangerHold.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -2445,7 +2600,8 @@ structure Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   clean : ∀ c ∈ sh.cells bT, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
   below : (sh.support bT).y < σ.feet.y
   preempt : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
-    ¬ Waiting schematic σ T' → WalkReach schematic σ T' (bT.y + 1)
+    ¬ Waiting schematic σ T' → ¬ Held Ext schematic slices remaining T' →
+    WalkReach schematic σ T' (bT.y + 1)
   reserve : ∀ R ∈ remaining, R ≠ T → DangerHold Ext schematic slices remaining R →
     ∃ b' ∈ R, ∃ s ∈ schematic, gateBox b' s ∧ s ∉ σ.built ∧ s ∉ T
 
@@ -2519,8 +2675,7 @@ theorem Conforming.serve_low {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yT)) := by
+      σ''.scaf = σ'.scaf := by
   have hbTy : bT.y = yT := hTlev bT hc.block
   have hlat_or : (∃ d, sh = .lateral d) ∨
       ((sh.support bT).y < bT.y ∧ approachY sh bT = bT.y) := by
@@ -2580,8 +2735,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
-      σ'.scaf ⊆ σ''.scaf ∧
-      (∀ p ∈ σ''.scaf, p ∈ σ'.scaf ∨ (p ∉ schematic ∧ p.y ≤ yT)) := by
+      σ''.scaf = σ'.scaf := by
   have hfeety : σ'.feet.y = ℓ + 1 := by
     rw [hfeet']
     simp only [Pos.up_y, hXlev b hb]
@@ -2696,9 +2850,11 @@ structure WalkSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   rdisj : remaining.Pairwise (fun A B => Disjoint A B)
   atomic : Atomic slices remaining σ
   psound : PeelSoundB Ext schematic slices remaining σ
+  scafEmpty : σ.scaf = ∅
   reserved : Reserved Ext schematic slices remaining σ.built
   deliv : ∀ T ∈ remaining, Gates schematic σ.built T →
-    WalkReach schematic σ T σ.feet.y ∨ Cont schematic σ X T ∨ Waiting schematic σ T
+    WalkReach schematic σ T σ.feet.y ∨ Cont schematic σ X T ∨ Waiting schematic σ T ∨
+      (Held Ext schematic slices remaining T ∧ Serviceable schematic σ T)
   depart : ∃ (σ₀ : State) (ℓ : ℤ) (b : Pos) (dX : ℕ),
     Inv schematic σ₀ ∧ σ₀.built ⊆ schematic ∧
     X ∈ slices ∧ (∀ q ∈ X, q.y = ℓ) ∧ 0 ≤ ℓ ∧
@@ -2753,11 +2909,14 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rcases List.mem_cons.mp hS with rfl | h
     · exact hXs
     · exact hW.rsub S h
-  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscafsub, hscafnew⟩ :=
+  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscafeq⟩ :=
     hc.serve hI₀ hW.inv habove hbuilt₀ hext hdisj hrsX hPS₀ hatomic₀ hXs
       List.mem_cons_self heligX hXsub hXlev h0 hXconn hbX hσ hfeet hdX
       (fun U hU => List.mem_cons_of_mem _ hU) hXnot (fun S hS => List.mem_cons.mp hS)
       hTsub hTlev h0T hTconn hpT hdT hentry
+  have hscafsub : σ.scaf ⊆ σ'.scaf := fun p hp => hscafeq.symm ▸ hp
+  have hscafnew : ∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ lvl T) :=
+    fun p hp => Or.inl (hscafeq ▸ hp)
   have hbTy : bT.y = lvl T := hTlev bT hc.block
   have hfeety' : σ'.feet.y = lvl T + 1 := by
     rw [hfeet']
@@ -2804,11 +2963,13 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact (List.pairwise_cons.mp hpairs.2.1).1 T h
     obtain ⟨w, hw⟩ := hgoodT.nonempty
     exact (Finset.disjoint_left.mp hTT hw) hw
+  have hatomic' : Atomic slices (pre ++ post) σ' :=
+    Atomic.service hW.atomic hdisj hW.rsub hTs hbuilt' hmem_pp hTnotpp hcov_split
   refine ⟨pre, post, es, σ', hsplit, hrun, ?_⟩
   refine ⟨hrun.last_inv, hbuiltSub', ?_,
-    fun U hU => hW.rsub U (hmem_pp U hU), ?_,
-    Atomic.service hW.atomic hdisj hW.rsub hTs hbuilt' hmem_pp hTnotpp hcov_split,
+    fun U hU => hW.rsub U (hmem_pp U hU), ?_, hatomic',
     hc.psound hW.psound hdisj hTs hbuilt' hmem_pp hTnotpp,
+    by rw [hscafeq]; exact hW.scafEmpty,
     hc.reserved hbuilt' hmem_pp hTnotpp, ?_, ?_⟩
   · -- cover
     intro q hq hqb
@@ -2840,12 +3001,68 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           exact h
         · right; left
           exact h
-        · right; right
+        · right; right; left
           exact h
-      · -- protected by the guard, transported by band monotonicity
-        left
-        exact WalkReach.mono hbuiltmono hscafsub hbuiltSub' hnewscaf
-          (by omega) (by omega) (hc.preempt T' hT'mem hT'ne hgOld hWt)
+      · by_cases hHeld : Held Ext schematic slices remaining T'
+        · -- held: the clean shape rides along; when the last holder completes, the
+          -- landing covers the ground approach — the revival
+          have hserv : Serviceable schematic σ T' := by
+            rcases hW.deliv T' hT'mem hgOld with hR | hC | hWt' | hH
+            · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
+              exact ⟨b', hb', sh', hfit', hclean'⟩
+            · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hC
+              exact ⟨b', hb', sh', hfit', hclean'⟩
+            · exact absurd hWt' hWt
+            · exact hH.2
+          have hserv' : Serviceable schematic σ' T' := hserv.mono hbuiltmono hscafsub
+          by_cases hHeld' : Held Ext schematic slices (pre ++ post) T'
+          · right; right; right
+            exact ⟨hHeld', hserv'⟩
+          · -- revived: the last holder was `T` itself
+            left
+            obtain ⟨y, r, hr, U, hU, hUT, d, hch, hrd⟩ := hHeld
+            have hUeq : U = T := by
+              rcases hcov_split U hU with h | h
+              · exact h
+              · exact absurd ⟨y, r, hr, U, h, hUT, d, hch, hrd⟩ hHeld'
+            obtain ⟨cc, cc', -, -, ss, hssT', -, hssy⟩ := hr.1
+            have hgoodT' := hgood T' (hW.rsub T' hT'mem)
+            have hT'lev : ∀ q ∈ T', q.y = lvl T' := hgoodT'.lvl_lev
+            have hlvlT' : lvl T' = ss.y := (hT'lev ss hssT').symm
+            obtain ⟨b', hb', sh', hfit', hclean'⟩ := hserv'
+            have hT'un' : ∀ q ∈ T', q ∉ σ'.built := hatomic'.1 T' hT'
+            have hground' := hfit'.ground_of_pending habove hbuiltSub'
+              (by rw [hscafeq]; exact hW.scafEmpty) hb' hgoodT'.sub hT'un' hgoodT'.closed
+            refine ⟨b', hb', sh', hfit', hclean', ?_⟩
+            rw [approachY_eq_of_ground hground']
+            have hb'y : b'.y = lvl T' := hT'lev b' hb'
+            rcases hch with ⟨hUlev, -⟩ | ⟨hUlev, hlr⟩
+            · -- a reach-form holder sits at the band's level: the landing is one above
+              obtain ⟨w, hw⟩ := hgoodT.nonempty
+              have h1 := hUlev w (hUeq.symm ▸ hw)
+              have h2 := hTlev w hw
+              omega
+            · -- a leave-form holder: at the reach band the landing is level with the
+              -- approach; at the head band it is a dangerous hold — impossible while
+              -- `T'` is unlocked, by the reservation
+              obtain ⟨w, hw⟩ := hgoodT.nonempty
+              have h1 := hUlev w (hUeq.symm ▸ hw)
+              have h2 := hTlev w hw
+              rcases hssy with hss | hss
+              · omega
+              · exfalso
+                have hyT' : y = lvl T' - 1 := by omega
+                have hdanger : DangerHold Ext schematic slices remaining T' := by
+                  refine ⟨r, hyT' ▸ hr, T, hc.mem, d, ?_, hyT' ▸ (hUeq ▸ hlr), hrd⟩
+                  intro q hq
+                  have := hUlev q (hUeq.symm ▸ hq)
+                  omega
+                obtain ⟨bR, hbR, s, hs, hgb, hsnb⟩ := hW.reserved T' hT'mem hdanger
+                exact hsnb (hgOld bR hbR s hs hgb)
+        · -- unheld and not waiting: protected by the guard, moved by band monotonicity
+          left
+          exact WalkReach.mono hbuiltmono hscafsub hbuiltSub' hnewscaf
+            (by omega) (by omega) (hc.preempt T' hT'mem hT'ne hgOld hWt hHeld)
     · -- freshly unlocked: its last gate is `T` itself — the seed shape rests on it
       have hex : ∃ b₂ ∈ T', ∃ q ∈ schematic, gateBox b₂ q ∧ q ∉ σ.built := by
         simp only [Gates] at hgOld
@@ -2885,7 +3102,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       by_cases hcl : ∀ c ∈ sh₃.cells b₃, ∀ q' ∈ schematic, gateBox c q' → q' ∈ σ'.built
       · right; left
         exact ⟨b₃, hb₃, sh₃, hfit₃, hcl, Or.inl (by rw [hsupp₃]; exact hqT)⟩
-      · right; right
+      · right; right; left
         push Not at hcl
         obtain ⟨c, hc', q', hq', hgq', hq'nb⟩ := hcl
         exact ⟨b₃, hb₃, sh₃, hfit₃, c, hc', q', hq', hgq', hq'nb⟩

@@ -1131,6 +1131,53 @@ public class PlannerTest {
     }
 
     @Test
+    public void heldSkylightSlabIsSuspendedAboveItsInteriorChain() {
+        // The Lean conforming-class probe ("config A", the held pin). R is a floating slab at y3 with a plus-shaped
+        // skylight, gap-gated on its own y1 footprint X - nothing at y2 gates it, and the skylight keeps the interior
+        // column (the post at the X-centre, V at y2) out of every R gate box. In band 2 the slab still encloses V's
+        // column, so V ranks deeper than R and R is peel-held by V from the moment its gates complete. The question
+        // this world asks: is the held-but-unlocked R treated as claiming altitude? Everything left after R's gates
+        // finish sits BELOW R's approach band, so a scheduler that pins on held work can never descend to it and
+        // strands all twenty R cells; a scheduler that suspends held work finishes the column, and re-enters R at the
+        // drain's landing - which is exactly R's own band. The assertion pins that shape: every y1 cell before V, V
+        // before every R cell, one scaffold for R's re-entry stance, and no return maneuvers at all.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######",
+                        "#######"},
+                new String[]{ // y=1  R's gap-gate footprint X, and the interior post S under the skylight centre
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        "......."},
+                new String[]{ // y=2  the interior column V - outside every R gate box, deeper than R in band 2
+                        ".......",
+                        ".......",
+                        ".......",
+                        "...V...",
+                        ".......",
+                        ".......",
+                        "......."},
+                new String[]{ // y=3  the slab R with a plus skylight over the column
+                        ".......",
+                        ".RRRRR.",
+                        ".RR.RR.",
+                        ".R...R.",
+                        ".RR.RR.",
+                        ".RRRRR.",
+                        "......."});
+        assertPlacementOrder(world, solveAndValidate(world), letters('X', 25) + "V." + letters('R', 20));
+    }
+
+    @Test
     public void danglerUnderTheTopPlateIsSneakPlacedOffATwoTallPillar() {
         // fuzz3DBlob seed 22073. A ground column climbs A-B-C-D-E and fans into the y6 plate G; F dangles one level
         // under the plate with air below and only G above it. F's gate is C (two below its plus footprint), but its

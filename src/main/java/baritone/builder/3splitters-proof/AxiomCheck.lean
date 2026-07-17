@@ -123,6 +123,10 @@ open Proof3Splitters
 #print axioms PlusTeleport.WalkReach.mono
 #print axioms PlusTeleport.waiting_evolve_walk
 #print axioms PlusTeleport.Conforming.serve
+#print axioms PlusTeleport.Held.mono
+#print axioms PlusTeleport.not_held_iff_elig
+#print axioms PlusTeleport.Serviceable.mono
+#print axioms PlusTeleport.ShapeFits.ground_of_pending
 #print axioms PlusTeleport.WalkSched.service
 
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
