@@ -1064,28 +1064,137 @@ public class PlannerTest {
         // Adding a "C" at x=4 y=6 z=5 produces the "horrible" counterexample.
         // The issue is that this causes the block at x=5 y=5 z=5 to now become interior to the top C ring.
         // Specifically, this causes the peel number of (5,5,5) to increase from 0 to 1.
-        // That makes that block become an "A" rather than a "C" (so to speak), in that we permit it to be placed *before* the B pillar.
-        // We now fail to realize that placing this block makes it impossible to go from the B pillar top, to the C ring.
-        // It's now an ascend by 1.
+        // Without the last-gate reservation, that would make the block placeable *before* the B pillar - and placing
+        // it makes it impossible to go from the B pillar top to the C ring: when B finishes, the player stands at y=5
+        // (atop y=4), the top C ring unlocks at y=6, and *nothing* remains at y=5 for a level return maneuver - the
+        // freshly unlocked work is strictly too high, at eye level not foot level.
 
-        // So, when we finish the B pillar, standing at y=5 (atop Y=4), we unlock the top C ring at y=6
-        // and there is *nothing* remaining to be placed at y=5 that we could do a level return maneuver to
-        // thus, it crashes. the Work we just unlocked is strictly too high; it's at player eye level not foot level.
-
-        // To fix this, I think we would need to realize that (5,5,5) is a critical last support for the C ring, and we must defer it.
-        // In other words, (5,5,5) needs to become a "C" (locked until after B is done) rather than an "A" (mistakenly permitted to be placed before B).
+        // The reservation (SliceManager.reserveFrozen, the frozen suspension of PeelWalk.lean) is exactly the
+        // deferral: (5,5,5) is the critical last support of the dangerously held C ring - the B pillar still owes a
+        // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until B
+        // completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity off it.
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.');
         solveAndValidate(world);
     }
 
     @Test
     public void horriblePeelAscendCounterexample2() {
-        // see previous test
-        // This *still* fails (currently) even if y=6 is air there.
-        // so, this one raises `work at BetterBlockPos{x=5,y=6,z=5} sits above the reachable roof BetterBlockPos{x=7,y=5,z=5}`
-        // and that pos {x=5,y=6,z=5} is scaffolding actually (originally air)
+        // see previous test - the same counterexample with y=6 air at (5,6,5), so the deferred last support's own
+        // service needs a scaffold jump: interior A, the whole B tower (the drain), then the thawed support and the
+        // ring it unlocks, then the ground ring Z.
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
-        assertPlacementOrder(world,solveAndValidate(world),"");
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA-" + letters('B', 18) + "-C." + letters('C', 16) + "-" + letters('Z', 32));
+    }
+
+    @Test
+    public void mutuallyDrainingReservesBuildEitherSeededRingFirst() {
+        // fuzzBroaderBlobs seed 7943, minimized to 13 blocks: the mutual-tie cycle. B and C are each other's drains
+        // in band 2 - B's leftover column is enclosed by D/E/G plus the column J covers, C's by D/E/F/H/K - and each
+        // is also the LAST support of the other side's y4 rings (I and J gate only on B; H and K only on C). A hard
+        // last-gate reservation would freeze both and deadlock. Both sides' rings are diag2-SEEDED - a free column
+        // beside each ring block whose floor two below is schematic (I's pillar rises beside it off B, H's off C) -
+        // so the reservation exempts them and either reserve may go first: build B, then C, then pillar up to each
+        // ring from the supports they left (PeelWalk.lean's GapSeeded exemption, "build either one").
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############"},
+                new String[]{ // y=1
+                        "@..............",
+                        "...............",
+                        "...............",
+                        "...........A...",
+                        "...............",
+                        "..............."},
+                new String[]{ // y=2  B and C: mutual drains, and each side's rings' last supports
+                        "...............",
+                        "...............",
+                        "...............",
+                        "........BBB.C..",
+                        "...............",
+                        "..............."},
+                new String[]{ // y=3  the walls that enclose B's and C's leftover columns in band 2
+                        "...............",
+                        "...............",
+                        "..........D....",
+                        "...........E.F.",
+                        "..........G....",
+                        "..............."},
+                new String[]{ // y=4  the rings: I and J gate only on B, H and K only on C
+                        "...............",
+                        "...............",
+                        "............H..",
+                        ".......I.J.....",
+                        "............K..",
+                        "..............."});
+        assertPlacementOrder(world, solveAndValidate(world), "A.BBBC.FE.DG...I.HKJ");
+    }
+
+    @Test
+    public void reservationWithdrawsAQueuedWorkWhenItBecomesTheLastReserve() {
+        // fuzzBroaderBlobs seed 16567, minimized to 17 blocks: the late freeze. The second C slice (4,2,7) unlocks
+        // early - the D cluster's other supports are still unstarted, so it carries no reserve yet - but a placement
+        // elsewhere later makes it the LAST unstarted gate of the dangerously held E ring (B still owes a deep leave
+        // across E's underside plane). The reservation takes it back mid-plan: the queued work is withdrawn
+        // (Navmesh.withdraw via SliceManager.takeRefrozen), visible in the order as the C pieces parting around B's
+        // completion, and re-registers through the ordinary unlock path once the danger drains.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########",
+                        "##########"},
+                new String[]{ // y=1  the A staircase
+                        "@.........",
+                        "..........",
+                        "..........",
+                        ".......A..",
+                        "......AA..",
+                        ".....AA...",
+                        "....AA....",
+                        "..........",
+                        ".........."},
+                new String[]{ // y=2  B: the deep-leave drain; C: the two diagonal reserves
+                        "..........",
+                        "..........",
+                        "..........",
+                        "......BB..",
+                        ".......B..",
+                        "..........",
+                        "...C......",
+                        "....C.....",
+                        ".........."},
+                new String[]{ // y=3  D: the cluster whose supports the C's carry
+                        "..........",
+                        "..........",
+                        ".......D..",
+                        "......D.D.",
+                        "..........",
+                        "..........",
+                        "..........",
+                        "..........",
+                        ".........."},
+                new String[]{ // y=4  E: the dangerously held ring over B's plane; F: a ring over a C
+                        "..........",
+                        "..........",
+                        "..........",
+                        "..........",
+                        ".......E..",
+                        "..........",
+                        "....F.....",
+                        "..........",
+                        ".........."});
+        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.CCBD.DD.E-.F");
     }
 
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),

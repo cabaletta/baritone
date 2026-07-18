@@ -242,7 +242,17 @@ public class Planner {
             // scaffold cells are slices too (addScaffold), so this one uniform call drives blockPlaced for a scaffold
             // placement exactly as for a schematic one, and completing a schematic block here releases the scaffold
             // pillars gated on it (the open-sky protection - a pillar cannot climb through a pending block's airspace).
-            admitUnlocks(sliceManager.blockPlaced(work.blockPos), work.blockPos);
+            List<SliceManager.Unlock> unlocks = sliceManager.blockPlaced(work.blockPos);
+            for (BetterBlockPos refrozen : sliceManager.takeRefrozen()) {
+                // the reservation took an already-unlocked slice back (it just became the last gate of a dangerously
+                // held ring): withdraw its queued works; it re-registers through the unlock path when the danger drains.
+                Work queued = registered.remove(refrozen);
+                if (queued != null) {
+                    if (TRACE) System.err.println("  REFREEZE " + refrozen + " (withdrawn from the queue)");
+                    navmesh.withdraw(queued);
+                }
+            }
+            admitUnlocks(unlocks, work.blockPos);
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
                 if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {
