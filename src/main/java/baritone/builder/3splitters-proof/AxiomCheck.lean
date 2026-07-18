@@ -150,6 +150,18 @@ open Proof3Splitters
 #print axioms PlusTeleport.WalkSched.init
 #print axioms PlusTeleport.walk_buildable_conforming
 
+-- The slicer: the strategy's inputs computed and proven from the schematic — the
+-- flood-fill components with their structure, the drained-band rank existence, and
+-- the final theorem from the bare schematic and its physical premise alone.
+#print axioms PlusTeleport.theSlices_good
+#print axioms PlusTeleport.theSlices_conn
+#print axioms PlusTeleport.theSlices_disj
+#print axioms PlusTeleport.theSlices_cover
+#print axioms PlusTeleport.band_drains
+#print axioms PlusTeleport.theSlices_rkP
+#print axioms PlusTeleport.theSlices_rkL
+#print axioms PlusTeleport.buildable_on_foot
+
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
 #print axioms Proof3Splitters.OriginalState.stanceProbe_wakes

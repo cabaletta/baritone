@@ -2215,7 +2215,11 @@ available entry, and the bottom witness is never frozen (`bottom_thaw`, the stri
 leave floor's theorem). Completion closes the tower: the induction over the class step
 (`WalkSched.complete`), fed by the ground-served first placement from the exterior
 start (`WalkSched.init`), gives `walk_buildable_conforming` — however the black-box
-strategy chooses, the walk run finishes the schematic. -/
+strategy chooses, the walk run finishes the schematic. And the slicer section at the
+end of the file computes that theorem's inputs from the schematic itself — the
+flood-fill components, their structure, and every band rank — so the final statement,
+`buildable_on_foot`, assumes only the physical premise: blocks at or above ground,
+each with a potential support in its own gate box, and a start outside and above. -/
 
 /-- Every cell of a good slice sits at the slice's level. -/
 theorem GoodSlice.lvl_lev {schematic S : Finset Pos} (h : GoodSlice schematic S) :
@@ -4295,5 +4299,331 @@ theorem walk_buildable_conforming {Ext : ℤ × ℤ → Prop} (schematic : Finse
     obtain ⟨es₂, σ₂, hrun₂, hfin⟩ := WalkSched.complete habove hext hgood hconnS hdisj
       hcovS hrkP hrkL remaining'.length remaining' T σ₁ le_rfl hW₁
     exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
+
+/-! ## The slicer: the strategy's inputs, computed and proven from the schematic
+
+Everything `walk_buildable_conforming` asks about the slice list — good structure,
+connectivity, disjointness, coverage, and the existence of every band rank — is not
+an assumption about the world: it is derived. `component` is the specification of the
+Java `SliceManager`'s flood fill (the maximal same-level 4-connected chunk of the
+schematic through a cell — `Pos.side` never moves `y`, so `sliceAdj schematic` chains
+are same-level by construction), `theSlices` collects the components, and the flood
+ranks exist because the band flood provably drains every band: whichever unerased
+band cell sits easternmost is lapped from the free east, so every round erases
+another whole slice. The exterior is instantiated as the canonical one — every
+all-air column. What remains of the input conditions is exactly the physical
+premise: blocks at or above the ground, and every block carrying a potential support
+in its own gate box (`buildable_on_foot`'s `hseed` — ground or schematic, the
+proximity condition). -/
+
+/-- The canonical exterior: the all-air columns. -/
+def extOf (schematic : Finset Pos) : ℤ × ℤ → Prop :=
+  fun c => ∀ yy : ℤ, colPos c yy ∉ schematic
+
+open Classical in
+/-- The slice through `p`: the maximal same-level 4-connected chunk of the schematic
+containing it — the Java flood fill, as a specification. -/
+noncomputable def component (schematic : Finset Pos) (p : Pos) : Finset Pos :=
+  schematic.filter (Relation.ReflTransGen (sliceAdj schematic) p)
+
+open Classical in
+/-- All the slices: one component per schematic cell, deduplicated. -/
+noncomputable def theSlices (schematic : Finset Pos) : List (Finset Pos) :=
+  (schematic.image (component schematic)).toList
+
+theorem mem_component {schematic : Finset Pos} {p q : Pos} :
+    q ∈ component schematic p ↔
+      q ∈ schematic ∧ Relation.ReflTransGen (sliceAdj schematic) p q := by
+  classical
+  simp [component]
+
+theorem self_mem_component {schematic : Finset Pos} {p : Pos} (hp : p ∈ schematic) :
+    p ∈ component schematic p :=
+  mem_component.mpr ⟨hp, .refl⟩
+
+theorem mem_theSlices {schematic : Finset Pos} {S : Finset Pos} :
+    S ∈ theSlices schematic ↔ ∃ p ∈ schematic, component schematic p = S := by
+  classical
+  simp [theSlices]
+
+/-- A slice-adjacency step reverses over a member. -/
+theorem sliceAdj_symm {S : Finset Pos} {a b : Pos} (ha : a ∈ S)
+    (h : sliceAdj S a b) : sliceAdj S b a := by
+  obtain ⟨hb, d, hd, rfl⟩ := h
+  obtain ⟨d', hd', hinv⟩ := dirs_neg hd
+  exact ⟨ha, d', hd', (hinv a).symm⟩
+
+/-- Chains from a member reverse. -/
+theorem sliceAdj_rtg_symm {S : Finset Pos} {p a : Pos} (hp : p ∈ S)
+    (h : Relation.ReflTransGen (sliceAdj S) p a) :
+    Relation.ReflTransGen (sliceAdj S) a p := by
+  induction h with
+  | refl => exact .refl
+  | tail hchain hstep ih =>
+    exact Relation.ReflTransGen.head (sliceAdj_symm (sliceAdj_mem hchain hp) hstep) ih
+
+/-- Chains never change level: a cardinal side step preserves `y`. -/
+theorem sliceAdj_rtg_level {S : Finset Pos} {p q : Pos}
+    (h : Relation.ReflTransGen (sliceAdj S) p q) : q.y = p.y := by
+  induction h with
+  | refl => rfl
+  | tail _ hstep ih =>
+    obtain ⟨-, d, -, rfl⟩ := hstep
+    rw [Pos.side_y, ih]
+
+/-- Components are unambiguous: through any member, the same chunk. -/
+theorem component_eq_of_mem {schematic : Finset Pos} {p q : Pos}
+    (hq : q ∈ component schematic p) (hp : p ∈ schematic) :
+    component schematic q = component schematic p := by
+  obtain ⟨hqs, hpq⟩ := mem_component.mp hq
+  ext x
+  simp only [mem_component]
+  constructor
+  · rintro ⟨hxs, hqx⟩
+    exact ⟨hxs, hpq.trans hqx⟩
+  · rintro ⟨hxs, hpx⟩
+    exact ⟨hxs, (sliceAdj_rtg_symm hp hpq).trans hpx⟩
+
+/-- Every component is a good slice, given the proximity premise: every block carries
+a potential support — ground or schematic — in its own gate box. -/
+theorem theSlices_good {schematic : Finset Pos}
+    (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic)) :
+    ∀ S ∈ theSlices schematic, GoodSlice schematic S := by
+  intro S hS
+  obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+  refine ⟨⟨p, self_mem_component hp⟩, fun q hq => (mem_component.mp hq).1, ?_, ?_, ?_⟩
+  · intro a ha b hb
+    rw [sliceAdj_rtg_level (mem_component.mp ha).2,
+      sliceAdj_rtg_level (mem_component.mp hb).2]
+  · intro a ha q hq hqy hside
+    obtain ⟨d, hd, rfl⟩ := hside
+    exact mem_component.mpr ⟨hq, (mem_component.mp ha).2.tail ⟨hq, d, hd, rfl⟩⟩
+  · exact ⟨p, self_mem_component hp, hseed p hp⟩
+
+/-- Every component is 4-connected within itself: rebuild the schematic-level chain
+inside the component (every prefix endpoint is a member), then reverse and compose. -/
+theorem theSlices_conn {schematic : Finset Pos} :
+    ∀ S ∈ theSlices schematic, SliceConn S := by
+  intro S hS
+  obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+  have key : ∀ x, Relation.ReflTransGen (sliceAdj schematic) p x →
+      Relation.ReflTransGen (sliceAdj (component schematic p)) p x := by
+    intro x hchain
+    induction hchain with
+    | refl => exact .refl
+    | tail hc hstep ih =>
+      exact ih.tail ⟨mem_component.mpr ⟨hstep.1, hc.tail hstep⟩, hstep.2⟩
+  intro a ha b hb
+  exact (sliceAdj_rtg_symm (self_mem_component hp)
+    (key a (mem_component.mp ha).2)).trans (key b (mem_component.mp hb).2)
+
+theorem theSlices_disj {schematic : Finset Pos} :
+    (theSlices schematic).Pairwise (fun A B => Disjoint A B) := by
+  classical
+  refine (Finset.nodup_toList _).pairwise_of_forall_ne ?_
+  intro A hA B hB hne
+  rw [Finset.mem_toList] at hA hB
+  obtain ⟨p, hp, rfl⟩ := Finset.mem_image.mp hA
+  obtain ⟨q, hq, rfl⟩ := Finset.mem_image.mp hB
+  rw [Finset.disjoint_left]
+  intro x hxA hxB
+  exact hne ((component_eq_of_mem hxA hp).symm.trans (component_eq_of_mem hxB hq))
+
+theorem theSlices_cover {schematic : Finset Pos} :
+    ∀ q ∈ schematic, ∃ S ∈ theSlices schematic, q ∈ S := by
+  intro q hq
+  exact ⟨component schematic q,
+    mem_theSlices.mpr ⟨q, hq, rfl⟩, self_mem_component hq⟩
+
+/-- A column whose whole eastern ray is unblocked is flood-reached: enter at the far
+east, where every column is all air, and step west along the ray. -/
+theorem flood_of_ray {schematic : Finset Pos} {y : ℤ} {E : Set Pos} {c : ℤ × ℤ}
+    (hray : ∀ t : ℕ, ¬ bandBlocked schematic y E (c.1 + t, c.2)) :
+    FloodReach (extOf schematic) schematic y E c := by
+  classical
+  obtain ⟨T, hT⟩ : ∃ T : ℕ, ∀ p ∈ schematic, p.x < c.1 + T := by
+    by_cases hne : schematic.Nonempty
+    · obtain ⟨b, hb, hmax⟩ := schematic.exists_max_image Pos.x hne
+      refine ⟨(b.x - c.1).toNat + 1, fun p hp => ?_⟩
+      have h1 := hmax p hp
+      have h2 : b.x - c.1 ≤ ((b.x - c.1).toNat : ℤ) := Int.self_le_toNat _
+      push_cast
+      omega
+    · exact ⟨1, fun p hp => absurd ⟨p, hp⟩ hne⟩
+  suffices h : ∀ k : ℕ, k ≤ T →
+      FloodReach (extOf schematic) schematic y E (c.1 + (T - k : ℕ), c.2) by
+    have := h T le_rfl
+    simpa using this
+  intro k
+  induction k with
+  | zero =>
+    intro _
+    refine .ext fun yy hmem => ?_
+    have h1 := hT _ hmem
+    have h2 : (colPos (c.1 + ((T - 0 : ℕ) : ℤ), c.2) yy).x = c.1 + (T : ℤ) := by
+      simp
+    omega
+  | succ n ih =>
+    intro hk
+    have hstep : colAdj (c.1 + ((T - n : ℕ) : ℤ), c.2)
+        (c.1 + ((T - (n + 1) : ℕ) : ℤ), c.2) := by
+      refine ⟨(-1, 0), by simp [dirs], ?_⟩
+      apply Prod.ext
+      · simp only
+        omega
+      · simp
+    exact .step (ih (by omega)) hstep (hray (T - (n + 1)))
+
+/-- While any band cell is unerased, the flood touches a slice still holding one: the
+easternmost unerased band cell's column is lapped from the free east. -/
+theorem exists_touch_of_unerased {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {k : ℕ}
+    (hcov : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
+    {z : Pos} (hz : z ∈ schematic) (hzy : z.y = y ∨ z.y = y + 1)
+    (hzE : z ∉ erasedUpTo (extOf schematic) schematic slices y k) :
+    ∃ V ∈ slices, ∃ z' ∈ V, z' ∈ schematic ∧ (z'.y = y ∨ z'.y = y + 1) ∧
+      z' ∉ erasedUpTo (extOf schematic) schematic slices y k ∧
+      Touched (extOf schematic) schematic y
+        (erasedUpTo (extOf schematic) schematic slices y k) V := by
+  classical
+  obtain ⟨w, hwB, hwmax⟩ := Finset.exists_max_image
+    (schematic.filter fun v =>
+      (v.y = y ∨ v.y = y + 1) ∧ v ∉ erasedUpTo (extOf schematic) schematic slices y k)
+    Pos.x ⟨z, Finset.mem_filter.mpr ⟨hz, hzy, hzE⟩⟩
+  obtain ⟨hws, hwy, hwE⟩ := Finset.mem_filter.mp hwB
+  have hray : ∀ t : ℕ, ¬ bandBlocked schematic y
+      (erasedUpTo (extOf schematic) schematic slices y k)
+      ((w.col.1 + 1) + t, w.col.2) := by
+    rintro t (⟨h1, h2⟩ | ⟨h1, h2⟩)
+    · have := hwmax _ (Finset.mem_filter.mpr ⟨h1, Or.inl rfl, h2⟩)
+      simp only [Pos.col] at this
+      omega
+    · have := hwmax _ (Finset.mem_filter.mpr ⟨h1, Or.inr rfl, h2⟩)
+      simp only [Pos.col] at this
+      omega
+  have hflood := flood_of_ray (c := (w.col.1 + 1, w.col.2)) hray
+  have hadj : colAdj (w.col.1 + 1, w.col.2) w.col := by
+    refine ⟨(-1, 0), by simp [dirs], ?_⟩
+    apply Prod.ext
+    · simp only
+      omega
+    · simp [Pos.col]
+  obtain ⟨V, hV, hwV⟩ := hcov w hws
+  exact ⟨V, hV, w, hwV, hws, hwy, hwE, _, w.col, hflood, hadj, w, hwV, rfl, hwy⟩
+
+/-- **The band drains.** The flood erases at least one whole slice per round while
+anything in the band is unerased, so after as many rounds as the band has cells,
+everything in the band is erased. -/
+theorem band_drains {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    (hcov : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S) :
+    ∃ K : ℕ, ∀ z ∈ schematic, (z.y = y ∨ z.y = y + 1) →
+      z ∈ erasedUpTo (extOf schematic) schematic slices y K := by
+  classical
+  let live : ℕ → Finset Pos := fun k => schematic.filter fun v =>
+    (v.y = y ∨ v.y = y + 1) ∧ v ∉ erasedUpTo (extOf schematic) schematic slices y k
+  have hsub : ∀ k, live (k + 1) ⊆ live k := by
+    intro k v hv
+    obtain ⟨h1, h2, h3⟩ := Finset.mem_filter.mp hv
+    exact Finset.mem_filter.mpr ⟨h1, h2, fun hmem => h3 (erasedUpTo_le_succ hmem)⟩
+  have hdec : ∀ k, (live k).card = 0 ∨ (live (k + 1)).card < (live k).card := by
+    intro k
+    by_cases h0 : (live k).card = 0
+    · exact Or.inl h0
+    · right
+      obtain ⟨z, hzf⟩ := Finset.card_pos.mp (Nat.pos_of_ne_zero h0)
+      obtain ⟨hz, hzy, hzE⟩ := Finset.mem_filter.mp hzf
+      obtain ⟨V, hV, z', hz'V, hz's, hz'y, hz'E, htch⟩ :=
+        exists_touch_of_unerased hcov hz hzy hzE
+      obtain ⟨p, hple, hVp⟩ := exists_hasPeel htch
+      refine Finset.card_lt_card ((Finset.ssubset_iff_of_subset (hsub k)).mpr
+        ⟨z', Finset.mem_filter.mpr ⟨hz's, hz'y, hz'E⟩, fun hmem => ?_⟩)
+      exact (Finset.mem_filter.mp hmem).2.2
+        (mem_erasedUpTo_iff.mpr ⟨V, hV, hz'V, p, by omega, hVp⟩)
+  have hall : ∀ n, (live n).card = 0 ∨ (live n).card + n ≤ (live 0).card := by
+    intro n
+    induction n with
+    | zero => exact Or.inr (by omega)
+    | succ m ih =>
+      rcases hdec m with h | h
+      · left
+        have := Finset.card_le_card (hsub m)
+        omega
+      · rcases ih with h2 | h2
+        · left
+          omega
+        · rcases Nat.eq_zero_or_pos ((live (m + 1)).card) with h3 | h3
+          · exact Or.inl h3
+          · right
+            omega
+  refine ⟨(live 0).card, fun z hz hzy => ?_⟩
+  by_contra hzE
+  have hz0 : z ∈ live ((live 0).card) := Finset.mem_filter.mpr ⟨hz, hzy, hzE⟩
+  rcases hall ((live 0).card) with h | h
+  · rw [Finset.card_eq_zero] at h
+    rw [h] at hz0
+    exact absurd hz0 (Finset.notMem_empty z)
+  · have := Finset.card_pos.mpr ⟨z, hz0⟩
+    omega
+
+/-- Every slice has a reach-band rank: the band drains, so the slice is erased —
+which is to say, touched at its first-contact round. -/
+theorem theSlices_rkP {schematic : Finset Pos} :
+    ∀ S ∈ theSlices schematic, ∃ d,
+      HasPeel (extOf schematic) schematic (theSlices schematic) (lvl S) S d := by
+  intro S hS
+  obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+  have hpS := self_mem_component hp
+  have hlev : lvl (component schematic p) = p.y :=
+    lvl_eq hpS fun q hq => sliceAdj_rtg_level (mem_component.mp hq).2
+  obtain ⟨K, hK⟩ := band_drains (slices := theSlices schematic)
+    (y := lvl (component schematic p)) theSlices_cover
+  obtain ⟨S', hS', hpS', d, hd, hpeel⟩ :=
+    mem_erasedUpTo_iff.mp (hK p hp (Or.inl hlev.symm))
+  have hSS : S' = component schematic p := by
+    by_contra hne
+    exact Finset.disjoint_left.mp (theSlices_disj.forall hS' hS hne) hpS' hpS
+  rw [hSS] at hpeel
+  exact ⟨d, hpeel⟩
+
+/-- Every slice has a leave rank: once its leave band fully drains, nothing blocks,
+and the flood walks straight onto the slice's own columns. -/
+theorem theSlices_rkL {schematic : Finset Pos} :
+    ∀ S ∈ theSlices schematic, ∃ d,
+      HasLeaveRank (extOf schematic) schematic (theSlices schematic) (lvl S + 1) S d := by
+  intro S hS
+  obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+  obtain ⟨K, hK⟩ := band_drains (slices := theSlices schematic)
+    (y := lvl (component schematic p) + 1) theSlices_cover
+  have hflood : FloodReach (extOf schematic) schematic (lvl (component schematic p) + 1)
+      (erasedUpTo (extOf schematic) schematic (theSlices schematic)
+        (lvl (component schematic p) + 1) K) p.col := by
+    refine flood_of_ray fun t => ?_
+    rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
+    · exact h2 (hK _ h1 (Or.inl rfl))
+    · exact h2 (hK _ h1 (Or.inr rfl))
+  obtain ⟨d, -, hd⟩ := exists_hasLeaveRank ⟨p.col, hflood, p, self_mem_component hp, rfl⟩
+  exact ⟨d, hd⟩
+
+/-- **Buildability, from the schematic alone.** The slices are computed (`theSlices`),
+their structure and every band rank are theorems, and the exterior is the canonical
+all-air-column one. What remains is the physical premise: blocks at or above the
+ground, every block carrying a potential support in its own gate box, and a start
+outside the schematic's columns and above its top. However the black-box strategy
+chooses among the conforming available entries, the walk run finishes the build. -/
+theorem buildable_on_foot (schematic : Finset Pos) (start : Pos)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
+    (hstart : ∀ yy : ℤ, colPos start.col yy ∉ schematic)
+    (hhigh : ∀ p ∈ schematic, p.y < start.y) :
+    ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+      σ'.built = schematic := by
+  refine walk_buildable_conforming schematic (theSlices schematic) start habove
+    (fun c hc yy => hc yy) (theSlices_good hseed) theSlices_conn theSlices_disj
+    theSlices_cover theSlices_rkP theSlices_rkL hstart ?_
+  intro S hS
+  obtain ⟨w, hw⟩ := ((theSlices_good hseed) S hS).nonempty
+  have h1 := ((theSlices_good hseed) S hS).lvl_lev w hw
+  have h2 := hhigh w (((theSlices_good hseed) S hS).sub w hw)
+  omega
 
 end PlusTeleport
