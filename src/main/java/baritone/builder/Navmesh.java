@@ -622,28 +622,6 @@ public class Navmesh {
         }
     }
 
-    /**
-     * Withdraw a registered work without placing it - the last-gate reservation's re-lock
-     * ({@link SliceManager#takeRefrozen}): the work's slice was unlocked before it became the last incomplete gate of
-     * a dangerously held ring, so it goes back behind the lock and re-registers through the ordinary unlock path when
-     * the danger drains. Undoes {@link #registerNewlyUnlockedWork} whichever way the work landed: unsubscribes a
-     * parked splitter's deadness mark, drops an imprinted work from the height-ordered set and its stance, and clears
-     * an unimprinted one from every pending key it was parked under.
-     */
-    public void withdraw(Work work) {
-        unsubscribeDeadness(work);
-        consume(work);
-        for (BetterBlockPos stance : work.potentialStances()) {
-            List<Work> parked = pendingByStance.get(stance.toLong());
-            if (parked != null) {
-                parked.remove(work);
-                if (parked.isEmpty()) {
-                    pendingByStance.remove(stance.toLong());
-                }
-            }
-        }
-    }
-
     private void imprint(Work work, BetterBlockPos stance) {
         work.playerStance = stance;
         worksByStance.computeIfAbsent(stance.toLong(), k -> new ArrayList<>()).add(work);

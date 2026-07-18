@@ -72,8 +72,8 @@ import java.util.*;
  * the proximity/peel cycle - a slice can no longer be held in its own leave band behind the very gate it rests on -
  * with no excuse machinery, while every corridor the returns need stays protected by the body-band charges alone.
  * Complementing it is the <b>last-gate reservation</b> ({@link #reserveFrozen}): a slice holding a dangerously held
- * ring's last incomplete gate is deferred - kept locked, claiming no altitude - until the ring's last foreign drain
- * completes, unless the ring is gap-seeded ({@link #gapSeeded}) and re-enters on its own. A new unlock is tagged
+ * ring's last unstarted gate is deferred - kept locked, claiming no altitude - until the ring's last foreign drain
+ * completes, unless the ring is seeded ({@link #seeded}) and re-enters on its own. A new unlock is tagged
  * {@code peelAdvanced} iff its gates were already complete before the placement, so a floor drop alone freed it; when
  * one placement finishes the last gate and drains a floor in the same stroke, the slice reads proximity - the gate is
  * the surface at the player's hand, not a return owed.
@@ -117,10 +117,12 @@ public class SliceManager {
         final Set<Long> charges = new HashSet<>();
         int level;
         int gatesRemaining;
+        int unstartedGates; // gates with no block placed yet: only these can carry a reserve (reserveFrozen)
         int blocksRemaining;
         boolean unlocked;
         boolean complete;
         boolean scaffold; // a transient pillar cell inserted at plan time (addScaffold), not a schematic block
+        boolean seeded;   // re-enters on its own when dangerously held (decided once from the band flood): no reserve
     }
 
     /**
@@ -174,8 +176,9 @@ public class SliceManager {
     private final Map<Integer, Band> bands = new HashMap<>();
     private final List<BetterBlockPos> initiallyUnlocked = new ArrayList<>();
     private final Set<BetterBlockPos> schematic;
-    private final Map<Slice, Boolean> gapSeededCache = new HashMap<>();
-    private final List<BetterBlockPos> refrozen = new ArrayList<>();
+    // level -> leave rank -> how many INCOMPLETE slices at that level still owe a leave of that depth across the band
+    // above them: the dangerous-hold query (dangerousBeyond), kept current as slices complete
+    private final Map<Integer, TreeMap<Integer, Integer>> pendingLeavesByLevel = new HashMap<>();
 
     public SliceManager(Set<BetterBlockPos> schematic) {
         this.schematic = schematic;
@@ -221,6 +224,7 @@ public class SliceManager {
             }
             slice.gates.addAll(gates);
             slice.gatesRemaining = gates.size();
+            slice.unstartedGates = gates.size();
             for (Slice gate : gates) {
                 gate.dependents.add(slice);
             }
@@ -230,6 +234,7 @@ public class SliceManager {
             baselines.add(slice.level - 1);
             baselines.add(slice.level - 2);
         }
+        Map<Integer, Map<Long, Integer>> firstWalkByBaseline = new HashMap<>();
         for (int baseline : baselines) {
             List<Slice> band = new ArrayList<>();
             List<Slice> atBaseline = new ArrayList<>();
@@ -240,7 +245,7 @@ public class SliceManager {
                     atBaseline.add(slice);
                 }
             }
-            stampBandPeels(baseline, band, atBaseline);
+            firstWalkByBaseline.put(baseline, stampBandPeels(baseline, band, atBaseline));
         }
         // build the per-band ledgers from the stamped peels. A slice CHARGES a band (counts toward its floor) only
         // where its own body-work lives: its reach band (baseline level-1) and its leave band (baseline level). Its
@@ -275,6 +280,14 @@ public class SliceManager {
         for (Band band : bands.values()) {
             band.recomputeFloor();
         }
+        for (Slice slice : allSlices) {
+            Map<Long, Integer> firstWalk = firstWalkByBaseline.get(slice.level - 2);
+            slice.seeded = firstWalk != null && seeded(slice, firstWalk);
+            Integer leave = slice.peelByBand.get(slice.level);
+            if (leave != null) {
+                pendingLeavesByLevel.computeIfAbsent(slice.level, k -> new TreeMap<>()).merge(leave, 1, Integer::sum);
+            }
+        }
         List<Slice> bottoms = new ArrayList<>();
         for (Slice slice : allSlices) {
             if (slice.gatesRemaining == 0) {
@@ -307,7 +320,7 @@ public class SliceManager {
      * is skipped - its ordering against the wall above it is that wall's own peel plus the gates - and depth zero,
      * never enclosed, is not recorded.
      */
-    private static void stampBandPeels(int baseline, List<Slice> band, List<Slice> atBaseline) {
+    private static Map<Long, Integer> stampBandPeels(int baseline, List<Slice> band, List<Slice> atBaseline) {
         Map<Long, List<Slice>> columns = new HashMap<>();
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (Slice slice : band) {
@@ -319,21 +332,20 @@ public class SliceManager {
                 maxZ = Math.max(maxZ, block.z);
             }
         }
-        Set<Long> watched = new HashSet<>();
         for (Slice slice : atBaseline) {
             for (BetterBlockPos block : slice.blocks) {
-                if (!columns.containsKey(xz(block.x, block.z))) {
-                    watched.add(xz(block.x, block.z));
-                    minX = Math.min(minX, block.x);
-                    maxX = Math.max(maxX, block.x);
-                    minZ = Math.min(minZ, block.z);
-                    maxZ = Math.max(maxZ, block.z);
-                }
+                minX = Math.min(minX, block.x);
+                maxX = Math.max(maxX, block.x);
+                minZ = Math.min(minZ, block.z);
+                maxZ = Math.max(maxZ, block.z);
             }
         }
-        Map<Long, Integer> walkDepth = new HashMap<>();
+        // per column, the first pass whose flood walks it - the one record everything downstream reads: the
+        // atBaseline escape ranks below, and the seed decisions (a stance column open by the ring's own pass + 1)
+        Map<Long, Integer> firstWalk = new HashMap<>();
         Set<Slice> remaining = new LinkedHashSet<>(band);
-        for (int depth = 0; !remaining.isEmpty() || walkDepth.size() < watched.size(); depth++) {
+        int depth = 0;
+        for (; !remaining.isEmpty(); depth++) {
             Set<Slice> touched = new LinkedHashSet<>();
             Set<Long> flooded = new HashSet<>();
             Deque<long[]> frontier = new ArrayDeque<>();
@@ -361,43 +373,47 @@ public class SliceManager {
                 if (blocked) {
                     continue;
                 }
-                if (watched.contains(xz((int) x, (int) z))) {
-                    walkDepth.putIfAbsent(xz((int) x, (int) z), depth);
-                }
+                firstWalk.putIfAbsent(xz((int) x, (int) z), depth);
                 frontier.push(new long[]{x + 1, z});
                 frontier.push(new long[]{x - 1, z});
                 frontier.push(new long[]{x, z + 1});
                 frontier.push(new long[]{x, z - 1});
             }
-            if (!remaining.isEmpty()) {
-                if (touched.isEmpty()) { // unreachable remainder (cannot arise from a real onion, but never spin)
-                    for (Slice slice : remaining) {
-                        slice.peelByBand.put(baseline, depth);
-                    }
-                    remaining.clear();
-                    for (long col : watched) {
-                        walkDepth.putIfAbsent(col, depth);
-                    }
-                } else {
-                    for (Slice slice : touched) {
-                        slice.peelByBand.put(baseline, depth);
-                    }
-                    remaining.removeAll(touched);
+            if (touched.isEmpty()) { // unreachable remainder (cannot arise from a real onion, but never spin)
+                for (Slice slice : remaining) {
+                    slice.peelByBand.put(baseline, depth);
                 }
+                remaining.clear();
+            } else {
+                for (Slice slice : touched) {
+                    slice.peelByBand.put(baseline, depth);
+                }
+                remaining.removeAll(touched);
+            }
+        }
+        // the pass after the last erasure: nothing blocks any longer, so the flood walks whatever the final peel
+        // still covered - record those columns at this round rather than running the (now trivial) pass itself
+        for (int x = minX - 1; x <= maxX + 1; x++) {
+            for (int z = minZ - 1; z <= maxZ + 1; z++) {
+                firstWalk.putIfAbsent(xz(x, z), depth);
             }
         }
         for (Slice slice : atBaseline) {
             int deepest = 0;
             for (BetterBlockPos block : slice.blocks) {
-                Integer depth = walkDepth.get(xz(block.x, block.z));
-                if (depth != null && depth > deepest) {
-                    deepest = depth;
+                if (columns.containsKey(xz(block.x, block.z))) {
+                    continue; // carries band blocks: its ordering against the wall above is that wall's own peel
+                }
+                Integer walked = firstWalk.get(xz(block.x, block.z));
+                if (walked != null && walked > deepest) {
+                    deepest = walked;
                 }
             }
             if (deepest > 0) {
                 slice.peelByBand.put(baseline, deepest);
             }
         }
+        return firstWalk;
     }
 
     private static long xz(int x, int z) {
@@ -519,6 +535,13 @@ public class SliceManager {
         if (!slice.unlocked) {
             throw new IllegalStateException("placed " + block + " while its slice is still locked");
         }
+        if (slice.blocksRemaining == slice.blocks.size()) {
+            // the slice's first block: no longer an unstarted gate, so each dependent's reserve count drops - a
+            // dependent down to ONE unstarted gate holds that gate frozen while dangerously held (reserveFrozen)
+            for (Slice dependent : slice.dependents) {
+                dependent.unstartedGates--;
+            }
+        }
         if (--slice.blocksRemaining > 0) {
             return Collections.emptyList();
         }
@@ -528,39 +551,20 @@ public class SliceManager {
         }
         slice.complete = true;
         drainCharges(slice);
+        Integer leave = slice.peelByBand.get(slice.level);
+        if (leave != null) {
+            TreeMap<Integer, Integer> leaves = pendingLeavesByLevel.get(slice.level);
+            if (leaves.merge(leave, -1, Integer::sum) == 0) {
+                leaves.remove(leave);
+            }
+        }
         Set<Slice> gateJustCompleted = new HashSet<>();
         for (Slice dependent : slice.dependents) {
             if (--dependent.gatesRemaining == 0) {
                 gateJustCompleted.add(dependent);
             }
         }
-        List<Unlock> unlocks = settle(floorsBefore, gateJustCompleted);
-        for (Slice other : allSlices) {
-            // a placement elsewhere - a gate completing, or a sibling reserve's first block going down - can make an
-            // already-unlocked slice the LAST unstarted gate of a dangerously held ring. The reservation then takes
-            // it back: re-lock it (the planner withdraws its queued works via takeRefrozen) so it re-emerges through
-            // the ordinary unlock path when the danger drains. One placement starts at most one slice, so sweeping
-            // here keeps at least one reserve unstarted-and-frozen for as long as the danger lives.
-            if (other.unlocked && !other.complete && !other.scaffold && reserveFrozen(other)) {
-                other.unlocked = false;
-                refrozen.addAll(other.blocks);
-            }
-        }
-        return unlocks;
-    }
-
-    /**
-     * The blocks of every slice the reservation re-locked during the most recent {@link #blockPlaced} sweep, cleared
-     * by this call: the planner withdraws their registered works from the navmesh, and the slice re-emerges - work
-     * minted afresh - through the ordinary unlock path when its ring's last foreign drain completes.
-     */
-    public List<BetterBlockPos> takeRefrozen() {
-        if (refrozen.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<BetterBlockPos> out = new ArrayList<>(refrozen);
-        refrozen.clear();
-        return out;
+        return settle(floorsBefore, gateJustCompleted);
     }
 
     /**
@@ -670,148 +674,82 @@ public class SliceManager {
     /**
      * The last-gate reservation (the {@code horriblePeelAscendCounterexample} fix): {@code candidate} must stay
      * locked while it is the last UNSTARTED gate of a dangerously held ring that cannot serve itself - a started
-     * slice is committed, its blocks will complete, so only a wholly-unstarted gate can carry the ring's reserve. A
-     * ring is dangerous while some OTHER incomplete slice at the ring's gate level (two below) still owes a leave
-     * across the ring's underside plane DEEPER than the ring's own rank there: that drain's completion lands the
-     * player one level below the ring's approach, so if the ring's gates had already completed, its freshly unlocked
-     * work would imprint strictly above the reachable roof. Deferring the candidate keeps the ring gated through the
-     * danger; when the last drain completes, the freeze ends - the drain's landing plane covers the candidate's own
-     * approach, since holding a reserve cell puts the candidate within two levels below the ring - and the ring then
-     * unlocks by proximity off the candidate itself, with the stance forced from where the player already stands. A
-     * gap-seeded ring ({@link #gapSeeded}) is exempt and needs no reserve.
+     * slice is committed, its blocks will complete, so only a wholly-unstarted gate can carry a ring's reserve.
+     * Deferring the candidate keeps the ring gated through the danger; when the last drain completes, the freeze
+     * ends - the drain's landing plane covers the candidate's own approach, since holding a reserve cell puts the
+     * candidate within two levels below the ring - and the ring then unlocks by proximity off the candidate itself,
+     * with the stance forced from where the player already stands. A seeded ring re-enters on its own and needs no
+     * reserve.
      */
     private boolean reserveFrozen(Slice candidate) {
         if (candidate.scaffold || candidate.blocksRemaining != candidate.blocks.size()) {
-            return false; // a started slice is committed - its blocks will complete - so it can carry no reserve
+            return false; // a started slice is committed - its blocks will complete - so it carries no reserve
         }
         for (Slice ring : candidate.dependents) {
-            if (ring.complete || ring.scaffold) {
-                continue;
-            }
-            boolean lastReserve = true;
-            for (Slice gate : ring.gates) {
-                if (gate != candidate && !gate.complete && gate.blocksRemaining == gate.blocks.size()) {
-                    lastReserve = false; // another wholly-unstarted gate still carries the ring's reserve
-                    break;
-                }
-            }
-            if (!lastReserve) {
-                continue;
-            }
-            Integer ringRank = ring.peelByBand.get(ring.level - 2);
-            if (ringRank == null) {
-                continue;
-            }
-            boolean dangerous = false;
-            for (Slice drain : allSlices) {
-                if (drain == candidate || drain == ring || drain.complete || drain.scaffold
-                        || drain.level != ring.level - 2) {
-                    continue;
-                }
-                Integer leave = drain.peelByBand.get(drain.level);
-                if (leave != null && leave > ringRank) {
-                    dangerous = true;
-                    break;
-                }
-            }
-            if (dangerous && !gapSeeded(ring)) {
-                return true;
+            if (!ring.complete && !ring.scaffold && !ring.seeded && ring.unstartedGates == 1
+                    && dangerousBeyond(candidate, ring)) {
+                return true; // the candidate is the ring's one remaining reserve: hold it through the danger
             }
         }
         return false;
     }
 
     /**
-     * The seed exemption, read off the ring's own underside band flood (static): erase every band slice at or
-     * shallower than the ring's own rank - the ring is erased whole at its first contact, so one pass later the
-     * flood walks through the ring's own columns into its interior - and ask whether the flood then reaches a stance
-     * one level below some ring block with schematic support beneath it: the GAP form (the flood stands cardinally
-     * beside a ring block with nothing directly below it and support two below - the wake jump-places into the gap)
-     * or the DIAG2 form (the flood walks a free column cardinally beside a ring block whose two cells in the band are
-     * non-schematic and whose floor two below is schematic - the wake rises on {@link Planner#scaffoldOnto}'s
-     * two-tall pillar). Either way the ring re-enters on its own at the drain's landing plane and needs no reserve.
-     * The corridor's openness at wake time is the peel discipline itself: while the drain owes its deeper leave,
-     * everything placeable in this band ranks at or past the drain's charge, strictly past the ring's own rank.
+     * Whether some incomplete slice OTHER than {@code excluded} still owes a leave across {@code ring}'s underside
+     * plane deeper than the ring's own rank there - the dangerous hold: that drain's completion lands the player one
+     * level below the ring's approach, so the ring must not come gates-complete while it stands. The exclusion is the
+     * reserve candidate itself: a ring endangered only by its own reserve is defused by placing it (the foreign-drain
+     * condition of PeelWalk.lean's {@code Frozen}).
      */
-    private boolean gapSeeded(Slice ring) {
-        Boolean cached = gapSeededCache.get(ring);
-        if (cached != null) {
-            return cached;
+    private boolean dangerousBeyond(Slice excluded, Slice ring) {
+        Integer rank = ring.peelByBand.get(ring.level - 2);
+        TreeMap<Integer, Integer> leaves = pendingLeavesByLevel.get(ring.level - 2);
+        if (rank == null || leaves == null || leaves.isEmpty() || leaves.lastKey() <= rank) {
+            return false;
         }
-        boolean seeded = computeGapSeeded(ring);
-        gapSeededCache.put(ring, seeded);
-        return seeded;
+        Integer own = excluded.level == ring.level - 2 ? excluded.peelByBand.get(excluded.level) : null;
+        if (own == null || own <= rank) {
+            return true; // the excluded slice is not among the deep leavers, so someone else is
+        }
+        if (leaves.lastKey() > own || leaves.get(own) > 1) {
+            return true; // someone deeper than the excluded slice, or a peer at its own depth
+        }
+        Integer next = leaves.lowerKey(own);
+        return next != null && next > rank;
     }
 
-    private boolean computeGapSeeded(Slice ring) {
-        int baseline = ring.level - 2;
-        Integer rank = ring.peelByBand.get(baseline);
+    /**
+     * The seed exemption, decided once per slice from the same band flood that stamps the peels: the slice is seeded
+     * iff some column of its blocks' plus-dilated footprint is free at stance height (one below the slice),
+     * schematic-supported at two below, and walked by its underside band flood no later than one pass after the
+     * slice's own rank - the slice erases whole at its first contact, so that pass walks through its own columns into
+     * its interior. Such a slice, dangerously held, re-enters on its own at the drain's landing plane: the wake walks
+     * the corridor to the reached column and jump-places up its stance (the gap directly below a block, or
+     * {@link Planner#scaffoldOnto}'s pillar beside one - a schematic cell at slice level in the plus is a block of
+     * this very slice by same-level closure, so the two shapes are one condition). The corridor's openness at wake
+     * time is the peel discipline itself: while the drain owes its deeper leave, everything placeable in the band
+     * ranks at or past the drain's charge, strictly past the slice's own rank.
+     */
+    private boolean seeded(Slice ring, Map<Long, Integer> firstWalk) {
+        Integer rank = ring.peelByBand.get(ring.level - 2);
         if (rank == null) {
             return false;
         }
-        Set<Long> blockedColumns = new HashSet<>();
-        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
-        for (Slice slice : allSlices) {
-            if (slice.scaffold || (slice.level != baseline + 1 && slice.level != baseline + 2)) {
-                continue;
-            }
-            Integer peel = slice.peelByBand.get(baseline);
-            boolean blocks = peel == null || peel > rank; // unerased one pass after the ring's first contact
-            for (BetterBlockPos block : slice.blocks) {
-                if (blocks) {
-                    blockedColumns.add(xz(block.x, block.z));
-                }
-                minX = Math.min(minX, block.x);
-                maxX = Math.max(maxX, block.x);
-                minZ = Math.min(minZ, block.z);
-                maxZ = Math.max(maxZ, block.z);
-            }
-        }
-        Set<Long> flooded = new HashSet<>();
-        Deque<long[]> frontier = new ArrayDeque<>();
-        for (int x = minX - 1; x <= maxX + 1; x++) {
-            frontier.push(new long[]{x, minZ - 1});
-            frontier.push(new long[]{x, maxZ + 1});
-        }
-        for (int z = minZ - 1; z <= maxZ + 1; z++) {
-            frontier.push(new long[]{minX - 1, z});
-            frontier.push(new long[]{maxX + 1, z});
-        }
-        while (!frontier.isEmpty()) {
-            long[] cell = frontier.pop();
-            long x = cell[0], z = cell[1];
-            if (x < minX - 1 || x > maxX + 1 || z < minZ - 1 || z > maxZ + 1
-                    || !flooded.add(xz((int) x, (int) z)) || blockedColumns.contains(xz((int) x, (int) z))) {
-                continue;
-            }
-            frontier.push(new long[]{x + 1, z});
-            frontier.push(new long[]{x - 1, z});
-            frontier.push(new long[]{x, z + 1});
-            frontier.push(new long[]{x, z - 1});
-        }
         for (BetterBlockPos block : ring.blocks) {
-            if (!schematic.contains(block.down()) && schematic.contains(block.down().down())) {
-                // the GAP form: air directly below the block, support two below - enter beside and jump-place in
-                for (Face face : Face.HORIZONTALS) {
-                    BetterBlockPos beside = block.offset(face.toMC());
-                    if (flooded.contains(xz(beside.x, beside.z))) {
-                        return true;
-                    }
-                }
-            }
-            for (Face face : Face.HORIZONTALS) {
-                // the DIAG2 form: a free column beside the block (both band cells non-schematic) whose floor two
-                // below is schematic - the wake's two-tall pillar rises there, sneak-placing the block from atop
-                BetterBlockPos beside = block.offset(face.toMC());
-                if (!schematic.contains(beside) && !schematic.contains(beside.down())
-                        && schematic.contains(beside.down().down())
-                        && flooded.contains(xz(beside.x, beside.z))) {
+            for (int[] d : PLUS) {
+                int x = block.x + d[0], z = block.z + d[1];
+                Integer walked = firstWalk.get(xz(x, z));
+                if (walked != null && walked <= rank + 1
+                        && !schematic.contains(new BetterBlockPos(x, ring.level - 1, z))
+                        && schematic.contains(new BetterBlockPos(x, ring.level - 2, z))) {
                     return true;
                 }
             }
         }
         return false;
     }
+
+    private static final int[][] PLUS = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     /**
      * A slice is peel-eligible when, in every band that ranks it, nothing deeper than it is still outstanding.
@@ -910,6 +848,7 @@ public class SliceManager {
         }
         slice.gates.addAll(gates);
         slice.gatesRemaining = gates.size();
+        slice.unstartedGates = gates.size();
         if (slice.gatesRemaining == 0) {
             slice.unlocked = true;
             return Collections.singletonList(new Unlock(Collections.unmodifiableList(slice.blocks), false, true));
@@ -951,6 +890,7 @@ public class SliceManager {
         }
         slice.gates.add(scaffold);
         slice.gatesRemaining++;
+        slice.unstartedGates++;
         slice.unlocked = false;
         scaffold.dependents.add(slice);
         Set<Slice> prerequisites = new LinkedHashSet<>();

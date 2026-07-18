@@ -1136,13 +1136,14 @@ public class PlannerTest {
     }
 
     @Test
-    public void reservationWithdrawsAQueuedWorkWhenItBecomesTheLastReserve() {
-        // fuzzBroaderBlobs seed 16567, minimized to 17 blocks: the late freeze. The second C slice (4,2,7) unlocks
-        // early - the D cluster's other supports are still unstarted, so it carries no reserve yet - but a placement
-        // elsewhere later makes it the LAST unstarted gate of the dangerously held E ring (B still owes a deep leave
-        // across E's underside plane). The reservation takes it back mid-plan: the queued work is withdrawn
-        // (Navmesh.withdraw via SliceManager.takeRefrozen), visible in the order as the C pieces parting around B's
-        // completion, and re-registers through the ordinary unlock path once the danger drains.
+    public void aSeededRingsLastSupportNeedsNoDeferralEvenWhenItArrivesLate() {
+        // fuzzBroaderBlobs seed 16567, minimized to 17 blocks. The second C slice (4,2,7) unlocks early, while the
+        // F ring's other support (the first C) is still unstarted - so it carries no reserve at unlock time - and
+        // only a later placement leaves it the LAST unstarted gate of the dangerously held F ring (B still owes a
+        // deep leave across F's underside plane then). No deferral is needed, and none happens: F is seeded (a free
+        // stance column in its plus over the first C), so it re-enters on its own pillar whenever its supports land.
+        // This is the geometry that forced the reservation to bind at unstarted-gate granularity rather than
+        // trying to re-lock queued work after the fact.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "##########",
