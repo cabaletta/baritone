@@ -40,6 +40,29 @@ in a `WalkRun` ending with the schematic built.
 Each file's module docstring is its own tour; the section prose in
 [`Progress.lean`](Progress.lean) narrates the proof tower layer by layer.
 
+## The conformance checker
+
+[`Conformance.lean`](Conformance.lean) is an executable mirror of
+`Strategy.lean`'s conforming menu, run over traces the Java `PlanValidator`
+dumps (PLAN §13's conformance harness): every validated plan's slice completion
+order is replayed against the menu — gates, the strict-floor eligibility, the
+reservation, the shapes, the preemption guard, the entry corridors.
+
+```sh
+# Java side: dump every validated plan (PlannerTest + PlannerFuzzTest)
+JAVA_HOME=... ./gradlew test --tests 'baritone.builder.Planner*' \
+    '-Dbuilder.traceDump=/path/to/traces'
+# Lean side: replay each trace's slice order against the menu
+docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
+    sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
+```
+
+The checker is deliberately **not part of the trust chain yet**: it is the
+executable half of the planned `menuB`/`menuB_sound` pair, and until that
+one-directional soundness theorem is proven its verdicts have the same standing
+as the python tools. Known deltas between the Java's ledger and the model's are
+tracked in PLAN §13 (Tier 2's first run).
+
 ## The 3-splitters proof
 
 [`ThreeSplitters/`](ThreeSplitters/) holds the two guarantees the PLAN §9

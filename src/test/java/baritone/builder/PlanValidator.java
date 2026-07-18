@@ -19,16 +19,24 @@ package baritone.builder;
 
 import baritone.api.utils.BetterBlockPos;
 
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Replays a finished {@link Planner} plan step by step against a fresh navmesh and re-derives its legality from
  * physics - the PLAN §13 validator posture: never trust the planner's own bookkeeping. Throws {@link AssertionError}
  * describing the first violation, else returns. Shared by {@link PlannerTest} (one drawn case at a time) and
  * {@link PlannerFuzzTest} (many generated ones) so the two can never drift.
+ * <p>
+ * When {@code BUILDER_TRACE_DUMP} (env) or {@code builder.traceDump} (system property) names a directory, every plan
+ * that validates clean is also dumped there as a text trace (terrain, schematic, start, and the placement sequence) -
+ * the PLAN §13 conformance-harness feed, replayed by {@code lean/Conformance.lean} against the proven conforming menu.
  */
 final class PlanValidator {
 
@@ -36,6 +44,11 @@ final class PlanValidator {
     }
 
     static void validate(AsciiWorld world, List<Planner.PlanStep> plan) {
+        validateInner(world, plan);
+        dumpTrace(world, plan);
+    }
+
+    private static void validateInner(AsciiWorld world, List<Planner.PlanStep> plan) {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
         Set<BetterBlockPos> scaffolds = new HashSet<>();
@@ -117,5 +130,55 @@ final class PlanValidator {
         if (!condition) {
             throw new AssertionError(message);
         }
+    }
+
+    private static final AtomicInteger TRACE_COUNTER = new AtomicInteger();
+
+    /** Dump a validated plan as a conformance trace, if a dump directory is configured. Never throws. */
+    private static void dumpTrace(AsciiWorld world, List<Planner.PlanStep> plan) {
+        String dir = System.getenv("BUILDER_TRACE_DUMP");
+        if (dir == null) {
+            dir = System.getProperty("builder.traceDump");
+        }
+        if (dir == null) {
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("NAME ").append(testName()).append('\n');
+        sb.append("START ").append(world.start.x).append(' ').append(world.start.y).append(' ').append(world.start.z).append('\n');
+        for (BetterBlockPos t : world.terrain) {
+            sb.append("T ").append(t.x).append(' ').append(t.y).append(' ').append(t.z).append('\n');
+        }
+        for (BetterBlockPos s : world.schematic) {
+            sb.append("S ").append(s.x).append(' ').append(s.y).append(' ').append(s.z).append('\n');
+        }
+        for (Planner.PlanStep step : plan) {
+            switch (step.type) {
+                case PLACE_AT:
+                    sb.append("P ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
+                    break;
+                case PLACE_SCAFFOLD_AT:
+                    sb.append("C ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
+                    break;
+                default:
+                    break;
+            }
+        }
+        File out = new File(dir, "trace-" + System.nanoTime() + "-" + TRACE_COUNTER.getAndIncrement() + ".txt");
+        try (FileWriter w = new FileWriter(out)) {
+            w.write(sb.toString());
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** The innermost test-class frame on the stack, for trace naming. */
+    private static String testName() {
+        for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
+            String c = e.getClassName();
+            if (c.endsWith("Test")) {
+                return c.substring(c.lastIndexOf('.') + 1) + "." + e.getMethodName();
+            }
+        }
+        return "unknown";
     }
 }

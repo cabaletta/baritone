@@ -50,7 +50,7 @@ def slice_dep_masks(w):
 def peel_sound_b(w, sim, built_ids, pending_ids, strict_feet=False):
     """Built slice W, band y in {lvl W, lvl W - 1} where W has a peel r:
     every pending charge d in that band satisfies d <= r. Under the strict
-    feet discipline, leave charges in W's own reach band must satisfy d < r."""
+    feet discipline, positive leave charges in W's own reach band satisfy d < r."""
     for iw in built_ids:
         for y in (w.lvl[iw], w.lvl[iw] - 1):
             r = w.has_peel(y, iw)
@@ -62,7 +62,7 @@ def peel_sound_b(w, sim, built_ids, pending_ids, strict_feet=False):
                     continue
                 if d > r:
                     return False
-                if (strict_feet and d == r and y == w.lvl[iw]
+                if (strict_feet and d == r and d > 0 and y == w.lvl[iw]
                         and w.lvl[iu] == y - 1):
                     return False
     return True

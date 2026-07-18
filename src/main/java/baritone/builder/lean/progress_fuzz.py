@@ -230,9 +230,9 @@ class Sim:
 
     def charge_blocks(self, y, j, r, feet_band):
         """Does pending slice j's charge in band y forbid rank r? Reach
-        charges block at d > r; leave charges block at d >= r under the
-        strict disciplines (strict_feet: only in the candidate's own reach
-        band)."""
+        charges block at d > r; POSITIVE leave charges block at d >= r under
+        the strict disciplines (strict_feet: only in the candidate's own
+        reach band)."""
         d = self.charges(y, j)
         if d is None:
             return False
@@ -240,7 +240,10 @@ class Sim:
             return True
         if d < r or self.w.lvl[j] != y - 1:
             return False
-        return self.strict_leave or (self.strict_feet and feet_band)
+        # depth-zero escapes are walkable from the exterior past every standing
+        # band wall (never encloseable), so they never bind - the Java's
+        # "depth zero, never enclosed, is not recorded"
+        return d > 0 and (self.strict_leave or (self.strict_feet and feet_band))
 
     def eligible(self, i, pending):
         for y in (self.w.lvl[i], self.w.lvl[i] - 1):

@@ -2533,7 +2533,7 @@ theorem peel_progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         rcases hsy with h6 | h6 <;> omega
     · -- the strict half is vacuous at the bottom: a leave charger one below the
       -- witness's feet would be a pending slice strictly below the minimum level
-      intro hTfeet hUlev'
+      intro _ hTfeet hUlev'
       have h5 := hUlev' u hu
       have h6 := hlev U hU u hu
       have h7 := hTfeet s hsT
@@ -3769,14 +3769,14 @@ theorem not_held_iff_elig {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     refine ⟨?_, ?_⟩
     · by_contra hlt
       exact h ⟨y, r, hr, U, hU, hUT, d, hch, Or.inl (by omega)⟩
-    · intro hT hUlev
+    · intro hd0 hT hUlev
       by_contra hge
-      exact h ⟨y, r, hr, U, hU, hUT, d, hch, Or.inr ⟨by omega, hT, hUlev⟩⟩
+      exact h ⟨y, r, hr, U, hU, hUT, d, hch, Or.inr ⟨by omega, hd0, hT, hUlev⟩⟩
   · rintro helig ⟨y, r, hr, U, hU, hUT, d, hch, hviol⟩
     obtain ⟨h1, h2⟩ := helig y r hr U hU hUT d hch
-    rcases hviol with h | ⟨hrd, hT, hUlev⟩
+    rcases hviol with h | ⟨hrd, hd0, hT, hUlev⟩
     · omega
-    · exact absurd (h2 hT hUlev) (by omega)
+    · exact absurd (h2 hd0 hT hUlev) (by omega)
 
 /-- Serviceability is monotone: growing the world promotes the shape, and the promoted
 shape's pillar gates are a subset of the old ones. -/
@@ -4400,7 +4400,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               rcases hssy with hss | hss
               · exact Or.inl (harm1 (by omega))
               · have hrd' : r < d := by
-                  rcases hrd with h | ⟨-, hTfeet, -⟩
+                  rcases hrd with h | ⟨-, -, hTfeet, -⟩
                   · exact h
                   · have h3 := hTfeet ss hssT'
                     omega
@@ -4716,7 +4716,7 @@ theorem bottom_thaw {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       intro q hq
       have h3 := (hgood V hVs).lvl_lev q hq
       omega
-    have hstrict := (hpsound V hVs hVfull (lvl R - 1) p hVp U hU d hch).2 hVlev
+    have hstrict := (hpsound V hVs hVfull (lvl R - 1) p hVp U hU d hch).2 (by omega) hVlev
       (fun q hq => by have := hUlev q hq; omega)
     omega
   -- an UNBUILT one is a gate the freeze sends to `M`, a level too low: the feet row

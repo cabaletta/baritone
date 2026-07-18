@@ -125,6 +125,9 @@ test {
     if (System.getProperty('probeCell') != null) {
         systemProperty 'probeCell', System.getProperty('probeCell') // -DprobeCell=x,y,z: which cell the trace probes for connectivity
     }
+    if (System.getProperty('builder.traceDump') != null) {
+        systemProperty 'builder.traceDump', System.getProperty('builder.traceDump') // PlanValidator dumps conformance traces here (PLAN 13, lean/Conformance.lean)
+    }
 }
 
 mixin {

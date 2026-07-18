@@ -1,0 +1,531 @@
+import Strategy
+
+/-!
+# The conformance checker: Java planner traces vs the conforming menu
+
+An executable, computable mirror of `Strategy.lean`'s conforming menu, run over traces
+dumped by the Java `PlanValidator` (PLAN §13, "The Lean⇄Java conformance harness",
+Tier 2). A trace is a validated plan: terrain, schematic, start, and the placement
+sequence. The checker maps it into the model (terrain top ↦ the ground plane at
+`y < 0`), derives the slice completion order, and replays it slice by slice, requiring
+each next slice to be a member of the menu in the state reached so far: gates complete,
+peel-eligible under the strict reach-band leave floor, reservation-respecting, and
+entered by a fitting clean shape below the feet that preserves every other unlocked
+slice's reach (the preemption guard) with a live entry corridor (return, continuation,
+or the gap wake).
+
+This file is deliberately NOT part of the trust chain yet: it is the executable side of
+the planned `menuB`/`menuB_sound` pair, and until the one-directional soundness theorem
+(`menuB = true → ConformingSeq`) is proven, its verdicts have python-fuzzer standing —
+hypothesis selection, divergence detection. It imports `Strategy` as the semantic
+anchor it will be proven against.
+
+Trace mapping notes (the honest gaps, PLAN §13):
+* Slice-at-a-time vs block-by-block: the trace's placements are collapsed to a slice
+  completion order; a trace whose slices interleave is flagged `INTERLEAVED` and still
+  checked against the completed-union states.
+* Terrain: the model's ground is the infinite plane below `y = 0`. A trace maps iff
+  every terrain cell lies strictly below every schematic cell (shift by terrain top
+  + 1); anything else is `SKIP`ped with a reason. The infinite plane can only widen
+  the menu relative to Java's finite slab — safe for a membership check.
+* Feet: after serving a slice the model feet are `lvl + 1` regardless of entry block;
+  the initial feet are the Java start's (shifted) y.
+-/
+
+namespace Conformance
+
+structure C3 where
+  x : Int
+  y : Int
+  z : Int
+deriving BEq, Hashable, DecidableEq, Inhabited
+
+abbrev Col := Int × Int
+
+def dirs : List (Int × Int) := [(1, 0), (-1, 0), (0, 1), (0, -1)]
+
+def C3.str (p : C3) : String := s!"({p.x},{p.y},{p.z})"
+
+def C3.down (p : C3) (k : Int := 1) : C3 := ⟨p.x, p.y - k, p.z⟩
+
+def C3.side (p : C3) (d : Int × Int) : C3 := ⟨p.x + d.1, p.y, p.z + d.2⟩
+
+def C3.plusCells (b : C3) : List C3 := b :: dirs.map (b.side ·)
+
+def C3.gateCells (b : C3) : List C3 :=
+  b.plusCells.flatMap fun c => [c.down 1, c.down 2]
+
+def intRange (a b : Int) : List Int :=
+  (List.range (b - a + 1).toNat).map fun k => a + (k : Int)
+
+structure Wld where
+  schem : Std.HashSet C3
+  x0 : Int
+  x1 : Int
+  z0 : Int
+  z1 : Int
+  slices : Array (Array C3)
+  lvl : Array Int
+  sliceOf : Std.HashMap C3 Nat
+
+partial def components (cells : Array C3) (schem : Std.HashSet C3) : Array (Array C3) := Id.run do
+  let mut seen : Std.HashSet C3 := ∅
+  let mut out : Array (Array C3) := #[]
+  for c in cells do
+    if seen.contains c then
+      continue
+    let mut comp : Array C3 := #[c]
+    seen := seen.insert c
+    let mut i := 0
+    while i < comp.size do
+      let q := comp[i]!
+      i := i + 1
+      for d in dirs do
+        let n := q.side d
+        if schem.contains n && !seen.contains n then
+          seen := seen.insert n
+          comp := comp.push n
+    out := out.push comp
+  return out
+
+def mkWld (cells : Array C3) : Wld := Id.run do
+  let mut schem : Std.HashSet C3 := ∅
+  for c in cells do
+    schem := schem.insert c
+  let xs := cells.map (·.x)
+  let zs := cells.map (·.z)
+  let x0 := (xs.foldl min xs[0]!) - 2
+  let x1 := (xs.foldl max xs[0]!) + 2
+  let z0 := (zs.foldl min zs[0]!) - 2
+  let z1 := (zs.foldl max zs[0]!) + 2
+  let slices := components cells schem
+  let mut sliceOf : Std.HashMap C3 Nat := ∅
+  for i in [0:slices.size] do
+    for q in slices[i]! do
+      sliceOf := sliceOf.insert q i
+  return ⟨schem, x0, x1, z0, z1, slices, slices.map (fun S => S[0]!.y), sliceOf⟩
+
+def Wld.inBox (w : Wld) (c : Col) : Bool :=
+  w.x0 ≤ c.1 && c.1 ≤ w.x1 && w.z0 ≤ c.2 && c.2 ≤ w.z1
+
+/-- Generic band BFS over columns from the exterior boundary ring; a column is blocked
+iff `blocked` says so. -/
+partial def floodBy (w : Wld) (blocked : Col → Bool) : Std.HashSet Col := Id.run do
+  let mut reached : Std.HashSet Col := ∅
+  let mut queue : Array Col := #[]
+  for x in intRange w.x0 w.x1 do
+    for z in [w.z0, w.z1] do
+      if !reached.contains (x, z) then
+        reached := reached.insert (x, z)
+        queue := queue.push (x, z)
+  for z in intRange w.z0 w.z1 do
+    for x in [w.x0, w.x1] do
+      if !reached.contains (x, z) then
+        reached := reached.insert (x, z)
+        queue := queue.push (x, z)
+  let mut i := 0
+  while i < queue.size do
+    let c := queue[i]!
+    i := i + 1
+    for d in dirs do
+      let n : Col := (c.1 + d.1, c.2 + d.2)
+      if !reached.contains n && w.inBox n && !blocked n then
+        reached := reached.insert n
+        queue := queue.push n
+  return reached
+
+/-- The static band flood at feet height `y` with `erased` cells see-through
+(`FloodReach`). -/
+def flood (w : Wld) (y : Int) (erased : Std.HashSet C3) : Std.HashSet Col :=
+  floodBy w fun c =>
+    [y, y + 1].any fun yy =>
+      let q : C3 := ⟨c.1, yy, c.2⟩
+      w.schem.contains q && !erased.contains q
+
+/-- The live walk at feet height `y` over the built set (`openCol` corridors). -/
+def liveReach (w : Wld) (built : Std.HashSet C3) (y : Int) : Std.HashSet Col :=
+  floodBy w fun c =>
+    [y, y + 1].any fun yy => built.contains ⟨c.1, yy, c.2⟩
+
+structure Band where
+  peel : Std.HashMap Nat Nat
+  eras : Array (Std.HashSet C3)
+
+/-- Whole-slice erasure rounds: peels are first-touch rounds (`HasPeel`), `eras[k]` is
+the cells erased before round `k` (`erasedUpTo`). -/
+partial def mkBand (w : Wld) (y : Int) : Band := Id.run do
+  let cand := (List.range w.slices.size).filter fun i => w.lvl[i]! == y || w.lvl[i]! == y + 1
+  let mut peel : Std.HashMap Nat Nat := ∅
+  let mut eras : Array (Std.HashSet C3) := #[∅]
+  let mut E : Std.HashSet C3 := ∅
+  let mut p := 0
+  let mut go := true
+  while go do
+    let reach := flood w y E
+    let newly := cand.filter fun i =>
+      !peel.contains i &&
+      (w.slices[i]!).any fun q =>
+        (q.y == y || q.y == y + 1) &&
+        dirs.any fun d => reach.contains (q.x + d.1, q.z + d.2)
+    if newly.isEmpty then
+      go := false
+    else
+      for i in newly do
+        peel := peel.insert i p
+        for q in w.slices[i]! do
+          E := E.insert q
+      eras := eras.push E
+      p := p + 1
+  return ⟨peel, eras⟩
+
+structure Data where
+  w : Wld
+  bands : Std.HashMap Int Band
+  leaves : Std.HashMap (Int × Nat) Nat
+
+def Data.hasPeel (D : Data) (y : Int) (i : Nat) : Option Nat :=
+  (D.bands.get? y).bind fun b => b.peel.get? i
+
+def Data.erasedUpTo (D : Data) (y : Int) (k : Nat) : Std.HashSet C3 :=
+  match D.bands.get? y with
+  | some b => b.eras[min k (b.eras.size - 1)]!
+  | none => ∅
+
+/-- First round whose flood walks a column of slice `i`'s footprint (`HasLeaveRank`). -/
+partial def leaveRankOf (w : Wld) (b : Band) (y : Int) (i : Nat) : Option Nat := Id.run do
+  let cols := (w.slices[i]!).map fun q => (q.x, q.z)
+  for d in List.range (b.eras.size + 1) do
+    let E := b.eras[min d (b.eras.size - 1)]!
+    let reach := flood w y E
+    if cols.any reach.contains then
+      return some d
+  return none
+
+def mkData (w : Wld) : Data := Id.run do
+  let mut ys : Std.HashSet Int := ∅
+  for l in w.lvl do
+    ys := (ys.insert (l - 1)).insert l |>.insert (l + 1)
+  let mut bands : Std.HashMap Int Band := ∅
+  for y in ys do
+    bands := bands.insert y (mkBand w y)
+  let mut leaves : Std.HashMap (Int × Nat) Nat := ∅
+  for i in [0:w.slices.size] do
+    let y := w.lvl[i]! + 1
+    match bands.get? y with
+    | none => pure ()
+    | some b =>
+      match leaveRankOf w b y i with
+      | some d => leaves := leaves.insert (y, i) d
+      | none => pure ()
+  return ⟨w, bands, leaves⟩
+
+-- ---- the menu checks (ports of Strategy.lean's predicates) ----
+
+def solid (built : Std.HashSet C3) (p : C3) : Bool := p.y < 0 || built.contains p
+
+structure Shp where
+  name : String
+  supp : C3
+  cells : List C3
+  approach : Int
+
+/-- The five delivery shapes of `Shape`/`approachY`. -/
+def shapes (b : C3) : List Shp :=
+  ⟨"direct", b.down 1, [], b.y⟩ :: ⟨"gap", b.down 2, [b.down 1], b.y⟩ ::
+  dirs.flatMap fun d =>
+    [⟨"lateral", b.side d, [], b.y + 1⟩,
+     ⟨"diag1", (b.side d).down 1, [b.side d], b.y⟩,
+     ⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩]
+
+def fits (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
+  solid built sh.supp && sh.cells.all fun c => !solid built c && !w.schem.contains c
+
+def cleanSh (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
+  sh.cells.all fun c => c.gateCells.all fun q => !w.schem.contains q || built.contains q
+
+def gatesOk (w : Wld) (built : Std.HashSet C3) (i : Nat) : Bool :=
+  (w.slices[i]!).all fun b => b.gateCells.all fun q => !w.schem.contains q || built.contains q
+
+/-- The charge of pending slice `j` in band `y` — reach form at its own level, leave
+form one below (`Charges`). Returns `(rank, isLeaveForm)`. -/
+def Data.chargeOf (D : Data) (y : Int) (j : Nat) : Option (Nat × Bool) :=
+  if D.w.lvl[j]! == y then (D.hasPeel y j).map ((·, false))
+  else if D.w.lvl[j]! == y - 1 then (D.leaves.get? (y, j)).map ((·, true))
+  else none
+
+/-- Does `j`'s charge in band `y` forbid rank `r`? Reach charges block at `d > r`;
+positive leave charges also block ties, but only in the candidate's own reach band —
+the strict reach-band leave floor (`PeelEligibleB`'s strict conjunct; depth-zero
+escapes are never encloseable and never bind). -/
+def Data.chargeBlocks (D : Data) (y : Int) (j : Nat) (r : Nat) (feetBand : Bool) : Bool :=
+  match D.chargeOf y j with
+  | none => false
+  | some (d, isLeave) =>
+    if r < d then true
+    else if d < r || !isLeave then false
+    else feetBand && d != 0
+
+def Data.eligible (D : Data) (i : Nat) (pending : List Nat) : Bool :=
+  [D.w.lvl[i]!, D.w.lvl[i]! - 1].all fun y =>
+    match D.hasPeel y i with
+    | none => true
+    | some r => pending.all fun j => j == i || !D.chargeBlocks y j r (y == D.w.lvl[i]!)
+
+def Data.waiting (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
+  (D.w.slices[i]!).any fun b =>
+    !built.contains b &&
+    (shapes b).any fun sh => fits D.w built sh && !cleanSh D.w built sh
+
+def Data.walkReach (D : Data) (built : Std.HashSet C3) (i : Nat) (h : Int) : Bool :=
+  (D.w.slices[i]!).any fun b =>
+    !built.contains b &&
+    (shapes b).any fun sh =>
+      fits D.w built sh && cleanSh D.w built sh && sh.approach ≤ h
+
+def Data.drains (D : Data) (iR iU : Nat) : Bool :=
+  D.w.lvl[iU]! == D.w.lvl[iR]! - 2 &&
+  match D.hasPeel (D.w.lvl[iR]! - 1) iR, D.leaves.get? (D.w.lvl[iR]! - 1, iU) with
+  | some r, some d => r < d
+  | _, _ => false
+
+/-- The unified plus-column seed (`GapSeeded`): some column of a ring block's plus,
+flood-walked at erasure `r + 1`, free at stance height, schematic-or-ground-supported
+two below. -/
+def Data.gapSeeded (D : Data) (iR : Nat) : Bool :=
+  let y := D.w.lvl[iR]! - 1
+  match D.hasPeel y iR with
+  | none => false
+  | some r =>
+    let reach := flood D.w y (D.erasedUpTo y (r + 1))
+    (D.w.slices[iR]!).any fun x =>
+      x.plusCells.any fun c =>
+        reach.contains (c.x, c.z) && !D.w.schem.contains (c.down 1) &&
+          (D.w.schem.contains (c.down 2) || (c.down 2).y < 0)
+
+def Data.unbuiltGates (D : Data) (built : Std.HashSet C3) (iR : Nat) : List C3 :=
+  ((D.w.slices[iR]!).toList.flatMap C3.gateCells).filter fun q =>
+    D.w.schem.contains q && !built.contains q
+
+def Data.frozen (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat) : Bool :=
+  let T := D.w.slices[i]!
+  pending.any fun iR =>
+    iR != i &&
+    (let ug := D.unbuiltGates built iR
+     !ug.isEmpty && ug.all (fun q => T.any (· == q)) && !D.gapSeeded iR &&
+       pending.any fun iU => iU != i && iU != iR && D.drains iR iU)
+
+def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat) : Bool :=
+  let T := D.w.slices[i]!
+  pending.all fun iR =>
+    iR == i ||
+    !(pending.any fun iU => iU != i && iU != iR && D.drains iR iU) ||
+    (D.unbuiltGates built iR).any (fun q => !T.any (· == q)) ||
+    D.gapSeeded iR
+
+/-- The preemption guard: every other unlocked, unsuspended pending slice must stay
+walk-reachable at the landing (`Conforming`'s guard). -/
+def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat)
+    (landY : Int) : Bool :=
+  pending.all fun j =>
+    j == i ||
+    !gatesOk D.w built j ||
+    D.waiting built j ||
+    !D.eligible j pending ||
+    D.frozen built j pending ||
+    D.walkReach built j (landY + 1)
+
+/-- The entry corridor (`hentry`): continuation off the just-placed slice, a live
+return walk at the approach band, or the gap wake one below the block. -/
+def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
+    (last : Option Nat) (feetY : Int) : Bool :=
+  (match last with
+   | some l =>
+     let X := D.w.slices[l]!
+     X.any (· == sh.supp) || X.any fun x => dirs.any fun d => x.side d == sh.supp
+   | none => false) ||
+  (sh.approach ≤ feetY &&
+    (let reach := liveReach D.w built sh.approach
+     dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2))) ||
+  (sh.name == "gap" && feetY == b.y - 1 &&
+    (let reach := liveReach D.w built (b.y - 1)
+     dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
+
+/-- Menu membership for serving slice `i` next; `none` = on the menu, `some reason`
+otherwise. -/
+def Data.checkStep (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) : Option String := Id.run do
+  if !gatesOk D.w built i then
+    return some "gates incomplete"
+  if !D.eligible i pending then
+    return some "not peel-eligible (strict reach-band leave floor)"
+  if !D.reserveOk built i pending then
+    return some "reserve-forbidden (last gates of a dangerous unseeded ring)"
+  let mut bestRank := 0
+  let mut best := "no fitting shape"
+  for b in D.w.slices[i]! do
+    for sh in shapes b do
+      if !fits D.w built sh then
+        continue
+      if bestRank < 1 then
+        bestRank := 1
+        best := s!"shape {sh.name}@{b.str} fits but dirty pillar"
+      if !cleanSh D.w built sh then
+        continue
+      if bestRank < 2 then
+        bestRank := 2
+        best := s!"shape {sh.name}@{b.str} clean but support {sh.supp.y} ≥ feet {feetY}"
+      if sh.supp.y ≥ feetY then
+        continue
+      if bestRank < 3 then
+        bestRank := 3
+        best := s!"shape {sh.name}@{b.str} admissible but preemption fails"
+      if !D.preemptOk built i pending b.y then
+        continue
+      if bestRank < 4 then
+        bestRank := 4
+        best := s!"shape {sh.name}@{b.str} conforming but no entry corridor (feet {feetY})"
+      if !D.enterable built b sh last feetY then
+        continue
+      return none
+  return some best
+
+def Data.statusLine (D : Data) (built : Std.HashSet C3) (pending : List Nat) (i : Nat) : String :=
+  s!"    slice {i} lvl={D.w.lvl[i]!} n={(D.w.slices[i]!).size} gates={gatesOk D.w built i} " ++
+  s!"waiting={D.waiting built i} elig={D.eligible i pending} " ++
+  s!"frozen={D.frozen built i pending} reserve={D.reserveOk built i pending}"
+
+-- ---- traces ----
+
+structure Trace where
+  name : String
+  start : C3
+  terrain : Array C3
+  blocks : Array C3
+  places : Array C3
+
+def parseTrace (text : String) : Except String Trace := Id.run do
+  let mut name := "unnamed"
+  let mut start : Option C3 := none
+  let mut terrain : Array C3 := #[]
+  let mut blocks : Array C3 := #[]
+  let mut places : Array C3 := #[]
+  for line in text.splitOn "\n" do
+    let parts := (line.splitOn " ").filter (· ≠ "")
+    match parts with
+    | [] => pure ()
+    | ["NAME", n] => name := n
+    | [tag, xs, ys, zs] =>
+      match xs.toInt?, ys.toInt?, zs.toInt? with
+      | some x, some y, some z =>
+        let c : C3 := ⟨x, y, z⟩
+        match tag with
+        | "START" => start := some c
+        | "T" => terrain := terrain.push c
+        | "S" => blocks := blocks.push c
+        | "P" => places := places.push c
+        | "C" => pure ()
+        | _ => return .error s!"bad tag {tag}"
+      | _, _, _ => return .error s!"bad coords: {line}"
+    | _ => return .error s!"bad line: {line}"
+  match start with
+  | none => return .error "no START"
+  | some s => return .ok ⟨name, s, terrain, blocks, places⟩
+
+inductive Verdict where
+  | pass (interleaved : Bool) (nslices : Nat)
+  | skip (reason : String)
+  | fail (detail : List String)
+
+/-- Replay a trace against the menu. -/
+def replay (t : Trace) : Verdict := Id.run do
+  if t.blocks.isEmpty then
+    return .skip "empty schematic"
+  let tmax : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
+  let smin : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+  if !t.terrain.isEmpty && tmax ≥ smin then
+    return .skip s!"terrain (top {tmax}) not strictly below schematic (bottom {smin})"
+  let shift : Int := if t.terrain.isEmpty then min smin 0 else tmax + 1
+  let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
+  let w := mkWld (t.blocks.map sh)
+  let D := mkData w
+  -- slice sequence from the placement order
+  let mut seq : Array Nat := #[]
+  for p in t.places do
+    match w.sliceOf.get? (sh p) with
+    | some i =>
+      if seq.back? != some i then
+        seq := seq.push i
+    | none => return .fail [s!"placement {p.str} not in schematic"]
+  let interleaved := seq.size != w.slices.size
+  -- completion order: order of last occurrence in seq
+  let mut order : Array Nat := #[]
+  for k in [0:seq.size] do
+    let i := seq[k]!
+    if !(seq.toList.drop (k + 1)).contains i then
+      order := order.push i
+  if order.size != w.slices.size then
+    return .fail [s!"placed {order.size} slices but schematic has {w.slices.size}"]
+  -- replay
+  let mut built : Std.HashSet C3 := ∅
+  let mut pending : List Nat := (List.range w.slices.size)
+  let mut last : Option Nat := none
+  let mut feetY : Int := (sh t.start).y
+  for k in [0:order.size] do
+    let i := order[k]!
+    match D.checkStep built pending last feetY i with
+    | some reason =>
+      let head := s!"step {k}: slice {i} (lvl {w.lvl[i]!}, {(w.slices[i]!).size} blocks)"
+      let mut lines := [s!"{head} OFF-MENU: {reason}"]
+      for j in pending do
+        lines := lines ++ [D.statusLine built pending j]
+      return .fail lines
+    | none =>
+      for q in w.slices[i]! do
+        built := built.insert q
+      pending := pending.filter (· != i)
+      last := some i
+      feetY := w.lvl[i]! + 1
+  return .pass interleaved w.slices.size
+
+end Conformance
+
+open Conformance in
+partial def main (args : List String) : IO UInt32 := do
+  let mut files : Array System.FilePath := #[]
+  for a in args do
+    let p : System.FilePath := a
+    if ← p.isDir then
+      for e in ← p.readDir do
+        if e.path.extension == some "txt" then
+          files := files.push e.path
+    else
+      files := files.push p
+  let mut nPass := 0
+  let mut nInter := 0
+  let mut nSkip := 0
+  let mut nFail := 0
+  for f in files do
+    let text ← IO.FS.readFile f
+    match parseTrace text with
+    | .error e =>
+      nFail := nFail + 1
+      IO.println s!"FAIL {f} parse: {e}"
+    | .ok t =>
+      match replay t with
+      | .pass interleaved n =>
+        if interleaved then
+          nInter := nInter + 1
+          IO.println s!"PASS-INTERLEAVED {t.name} ({n} slices)"
+        else
+          nPass := nPass + 1
+      | .skip r =>
+        nSkip := nSkip + 1
+        IO.println s!"SKIP {t.name}: {r}"
+      | .fail lines =>
+        nFail := nFail + 1
+        IO.println s!"FAIL {t.name} [{f}]"
+        for l in lines do
+          IO.println s!"  {l}"
+  IO.println (s!"== conformance: {nPass} pass, {nInter} pass-interleaved, " ++
+    s!"{nSkip} skip, {nFail} fail ({files.size} traces)")
+  return if nFail == 0 then 0 else 1

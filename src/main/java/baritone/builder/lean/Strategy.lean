@@ -303,27 +303,31 @@ walls' converse claim against the slice's own escape rank. -/
 
 /-- The body invariant: for every built slice and every band its body meets, no pending
 charge is deeper — and in the slice's own reach band (its cells at the band's feet row),
-pending LEAVE charges are strictly shallower. The strict half is the fortress fix: a
-rank-tied feet-row cell is exactly the wall piece that can complete a dangerously held
-ring's enclosure while the drain still pends, hiding every seed column at the tie
+pending POSITIVE leave charges are strictly shallower. The strict half is the fortress
+fix: a rank-tied feet-row cell is exactly the wall piece that can complete a dangerously
+held ring's enclosure while the drain still pends, hiding every seed column at the tie
 (`fortress.py` — the weak ledger deadlocks the whole conforming class in two placements
 on the mutual fortress). Head-band membership compares weakly, so rings over rank-tied
-drains stay unsuspended and guard-protected rather than held. -/
+drains stay unsuspended and guard-protected rather than held. Depth-zero leave charges
+never bind (the Java's "depth zero, never enclosed, is not recorded"): a round-0 escape
+is walkable from the exterior past every standing band wall, so no wall needs to wait
+for it — and the floor is only ever load-bearing against a drain, whose charge is
+strictly positive (`Drains` demands `r < d`). -/
 def PeelSoundB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
   ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
     ∀ y r, HasPeel Ext schematic slices y W r →
       ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d →
-        d ≤ r ∧ ((∀ q ∈ W, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
+        d ≤ r ∧ (0 < d → (∀ q ∈ W, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
 
 /-- Body eligibility: in the two bands the slice's body meets, no other pending charge
-is deeper — strictly so for leave charges in the slice's own reach band. The slice's own
-leave rank is never compared. -/
+is deeper — strictly so for positive leave charges in the slice's own reach band. The
+slice's own leave rank is never compared. -/
 def PeelEligibleB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∀ y r, HasPeel Ext schematic slices y T r →
     ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d →
-      d ≤ r ∧ ((∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
 
 /-! ## The reservation: the horrible ascend counterexample, dissolved
 
@@ -455,7 +459,7 @@ def Held (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∃ y r, HasPeel Ext schematic slices y T r ∧
     ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧
-      (r < d ∨ (r ≤ d ∧ (∀ q ∈ T, q.y = y) ∧ (∀ q ∈ U, q.y = y - 1)))
+      (r < d ∨ (r ≤ d ∧ 0 < d ∧ (∀ q ∈ T, q.y = y) ∧ (∀ q ∈ U, q.y = y - 1)))
 
 /-- A clean fitting shape exists — the raw serviceability a held slice retains while it
 waits for its holders to drain. -/

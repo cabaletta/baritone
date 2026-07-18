@@ -31,3 +31,7 @@ name = "Strategy"
 
 [[lean_lib]]
 name = "Progress"
+
+[[lean_exe]]
+name = "conformance"
+root = "Conformance"
