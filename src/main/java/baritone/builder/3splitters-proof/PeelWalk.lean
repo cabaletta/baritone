@@ -1026,19 +1026,28 @@ unchanged — a pending slice still holds its leave band's walls; dropped is onl
 walls' converse claim against the slice's own escape rank. -/
 
 /-- The body invariant: for every built slice and every band its body meets, no pending
-charge is deeper. -/
+charge is deeper — and in the slice's own reach band (its cells at the band's feet row),
+pending LEAVE charges are strictly shallower. The strict half is the fortress fix: a
+rank-tied feet-row cell is exactly the wall piece that can complete a dangerously held
+ring's enclosure while the drain still pends, hiding every seed column at the tie
+(`fortress.py` — the weak ledger deadlocks the whole conforming class in two placements
+on the mutual fortress). Head-band membership compares weakly, so rings over rank-tied
+drains stay unsuspended and guard-protected rather than held. -/
 def PeelSoundB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
   ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
     ∀ y r, HasPeel Ext schematic slices y W r →
-      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d → d ≤ r
+      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d →
+        d ≤ r ∧ ((∀ q ∈ W, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
 
 /-- Body eligibility: in the two bands the slice's body meets, no other pending charge
-is deeper. The slice's own leave rank is never compared. -/
+is deeper — strictly so for leave charges in the slice's own reach band. The slice's own
+leave rank is never compared. -/
 def PeelEligibleB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∀ y r, HasPeel Ext schematic slices y T r →
-    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d → d ≤ r
+    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d →
+      d ≤ r ∧ ((∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
 
 /-- The body invariant is maintained by servicing any body-eligible slice. -/
 theorem PeelSoundB.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -1225,22 +1234,30 @@ theorem peel_progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hslev := hlev T hTr s hsT
     obtain ⟨u, hu⟩ := hgoodne U hU
     have h4 := hMmin U hU
-    rcases hch with ⟨hUlev, hUpeel⟩ | ⟨hUlev, hUleave⟩
-    · have h5 : y = lvl U := by
-        rw [← hUlev u hu]
-        exact hlev U hU u hu
-      rcases hsy with h6 | h6
-      · have h7 : lvl U = lvl M := by omega
-        have hd : d = f U := HasPeel.unique (h5 ▸ hUpeel) (hfP U hU)
-        have h8 : y = lvl T := by omega
-        have hr : r = f T := HasPeel.unique (h8 ▸ hrank) (hfP T hTr)
-        rw [hd, hr]
-        exact hTmax U hU h7
-      · omega
-    · have h5 : y - 1 = lvl U := by
-        rw [← hUlev u hu]
-        exact hlev U hU u hu
-      rcases hsy with h6 | h6 <;> omega
+    refine ⟨?_, ?_⟩
+    · rcases hch with ⟨hUlev, hUpeel⟩ | ⟨hUlev, hUleave⟩
+      · have h5 : y = lvl U := by
+          rw [← hUlev u hu]
+          exact hlev U hU u hu
+        rcases hsy with h6 | h6
+        · have h7 : lvl U = lvl M := by omega
+          have hd : d = f U := HasPeel.unique (h5 ▸ hUpeel) (hfP U hU)
+          have h8 : y = lvl T := by omega
+          have hr : r = f T := HasPeel.unique (h8 ▸ hrank) (hfP T hTr)
+          rw [hd, hr]
+          exact hTmax U hU h7
+        · omega
+      · have h5 : y - 1 = lvl U := by
+          rw [← hUlev u hu]
+          exact hlev U hU u hu
+        rcases hsy with h6 | h6 <;> omega
+    · -- the strict half is vacuous at the bottom: a leave charger one below the
+      -- witness's feet would be a pending slice strictly below the minimum level
+      intro hTfeet hUlev'
+      have h5 := hUlev' u hu
+      have h6 := hlev U hU u hu
+      have h7 := hTfeet s hsT
+      omega
 
 /-- **The scheduler's step, end to end.** In a peel-sound atomic state, service any
 peel-eligible slice `X`: at the instant it completes, for every still-pending slice `T`
@@ -2192,11 +2209,13 @@ delivery invariant survives every choice (`WalkSched.service`): reachable slices
 the guard and `WalkReach.mono`, suspended ones `waiting_evolve_walk`, held ones keep
 their shape and revive at the last holder's landing, a fresh unlock's seed shape rests
 on the slice that unlocked it, and a ripe ring is served the moment it is picked. And
-progress: the menu is never empty (`WalkSched.progress`) — the maximal-level pending
-slice among those free of all three suspensions is a conforming available entry — up
-to ONE remaining geometric obligation, the bottom thaw: a minimum-level pending slice
-is never frozen. Open: the bottom-thaw lemma, and the completion induction over
-`WalkSched.service`. -/
+progress: the menu is never empty (`WalkSched.progress`), unconditionally — the
+maximal-level pending slice among those free of all three suspensions is a conforming
+available entry, and the bottom witness is never frozen (`bottom_thaw`, the strict
+leave floor's theorem). Completion closes the tower: the induction over the class step
+(`WalkSched.complete`), fed by the ground-served first placement from the exterior
+start (`WalkSched.init`), gives `walk_buildable_conforming` — however the black-box
+strategy chooses, the walk run finishes the schematic. -/
 
 /-- Every cell of a good slice sits at the slice's level. -/
 theorem GoodSlice.lvl_lev {schematic S : Finset Pos} (h : GoodSlice schematic S) :
@@ -2590,7 +2609,8 @@ it, and its revival on the last holder's completion is a theorem, not a rule. -/
 def Held (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∃ y r, HasPeel Ext schematic slices y T r ∧
-    ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧ r < d
+    ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧
+      (r < d ∨ (r ≤ d ∧ (∀ q ∈ T, q.y = y) ∧ (∀ q ∈ U, q.y = y - 1)))
 
 /-- A hold survives growing the menu it is stated against. -/
 theorem Held.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -2608,10 +2628,17 @@ theorem not_held_iff_elig {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       PeelEligibleB Ext schematic slices remaining T := by
   constructor
   · intro h y r hr U hU hUT d hch
-    by_contra hlt
-    exact h ⟨y, r, hr, U, hU, hUT, d, hch, by omega⟩
-  · rintro helig ⟨y, r, hr, U, hU, hUT, d, hch, hrd⟩
-    exact absurd (helig y r hr U hU hUT d hch) (by omega)
+    refine ⟨?_, ?_⟩
+    · by_contra hlt
+      exact h ⟨y, r, hr, U, hU, hUT, d, hch, Or.inl (by omega)⟩
+    · intro hT hUlev
+      by_contra hge
+      exact h ⟨y, r, hr, U, hU, hUT, d, hch, Or.inr ⟨by omega, hT, hUlev⟩⟩
+  · rintro helig ⟨y, r, hr, U, hU, hUT, d, hch, hviol⟩
+    obtain ⟨h1, h2⟩ := helig y r hr U hU hUT d hch
+    rcases hviol with h | ⟨hrd, hT, hUlev⟩
+    · omega
+    · exact absurd (h2 hT hUlev) (by omega)
 
 /-- A clean fitting shape exists — the raw serviceability a held slice retains while it
 waits for its holders to drain. -/
@@ -3275,11 +3302,16 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               have h2 := hTlev w hw
               rcases hssy with hss | hss
               · exact Or.inl (harm1 (by omega))
-              · have hyT' : y = lvl T' - 1 := by omega
+              · have hrd' : r < d := by
+                  rcases hrd with h | ⟨-, hTfeet, -⟩
+                  · exact h
+                  · have h3 := hTfeet ss hssT'
+                    omega
+                have hyT' : y = lvl T' - 1 := by omega
                 have hdanger : DangerHold Ext schematic slices remaining T' :=
                   ⟨T, hc.mem, r, d, hyT' ▸ hr,
                     fun q hq => by have h3 := hTlev q hq; omega,
-                    hyT' ▸ (hUeq ▸ hlr), hrd⟩
+                    hyT' ▸ (hUeq ▸ hlr), hrd'⟩
                 rcases hW.reserved T' hT'mem hdanger with
                   ⟨bR, hbR, s, hs, hgb, hsnb⟩ | hseed
                 · exact absurd (hgOld bR hbR s hs hgb) hsnb
@@ -3491,8 +3523,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
 level hold a gates-complete, body-eligible, non-waiting member (`peel_progress`'s
 witness): an unbuilt gate or a dirty pillar cell would gate on a pending slice
 strictly below the minimum. Frozen-ness is the one suspension this does not settle —
-that is the reservation's own geometry, and `WalkSched.progress` names it as its
-single remaining obligation. -/
+that is the reservation's own geometry, and `bottom_thaw` settles it. -/
 theorem min_level_unsuspended {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {σ : State}
     (hne : remaining ≠ [])
@@ -3513,6 +3544,199 @@ theorem min_level_unsuspended {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
   have h4 := hlev U hU q hqU
   have h5 := hmin U hU
   omega
+
+/-- **The bottom thaw.** A pending slice of minimum level is never frozen: the strict
+reach-band leave floor makes the freeze's own geometry produce the wake it denies. A
+frozen minimum-level `M` puts the ring two above and the drain at `M`'s own level, and
+forces every unbuilt ring gate into `M` at depth two — so the row beneath the ring is
+BUILT wherever it is schematic at all. But a built cell there sits at its own band's
+feet row over the drain's owed escape: the strict invariant demands its rank exceed the
+drain's leave rank `d`, while the ring's own corridor laps it one round past the ring's
+rank — at most `r + 1 ≤ d`. The contradiction clears the whole footprint: the corridor
+sweeps the ring's columns unopposed (head row erased with the ring, feet row provably
+air), reaches the reserve's plus column — whose stance cell is air by the gate-sound
+moat, anything built there would sit over the unbuilt reserve — and the ring is
+gap-seeded after all, contradicting the freeze. This was FALSE under the weak ledger:
+`fortress.py` builds rank-tied seal shells that satisfy every old invariant while
+hiding every seed, and doubling the construction deadlocks the whole conforming class
+(the mutual fortress). The strict floor is exactly what forbids the seals. -/
+theorem bottom_thaw {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {M : Finset Pos} {σ : State}
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hcovS : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
+    (hrs : ∀ S ∈ remaining, S ∈ slices)
+    (hatomic : Atomic slices remaining σ)
+    (hpsound : PeelSoundB Ext schematic slices remaining σ)
+    (hGS : GateSound schematic σ)
+    (hM : M ∈ remaining)
+    (hmin : ∀ S ∈ remaining, lvl M ≤ lvl S) :
+    ¬ Frozen Ext schematic slices remaining σ.built M := by
+  classical
+  rintro ⟨R, hR, hRM, ⟨U, hU, hUM, r, d, hrR, hUlev, hlrU, hrd⟩,
+    ⟨b₀, hb₀, s₀, hs₀, hgb₀, hs₀nb, hs₀M⟩, hall, hnseed⟩
+  have hgoodR := hgood R (hrs R hR)
+  have hgoodM := hgood M (hrs M hM)
+  have hRlev : ∀ q ∈ R, q.y = lvl R := hgoodR.lvl_lev
+  have hMlev : ∀ q ∈ M, q.y = lvl M := hgoodM.lvl_lev
+  -- the drain pins the minimum two below the ring, and the reserve with it
+  obtain ⟨u, hu⟩ := (hgood U (hrs U hU)).nonempty
+  have hUlvl : lvl U = lvl R - 2 := by
+    have h1 := hUlev u hu
+    have h2 := (hgood U (hrs U hU)).lvl_lev u hu
+    omega
+  have hminU := hmin U hU
+  have hs₀y : s₀.y = lvl R - 2 := by
+    have h1 := hMlev s₀ hs₀M
+    have h2 := gateBox_y hgb₀
+    have h3 := hRlev b₀ hb₀
+    omega
+  have hMlvl : lvl M = lvl R - 2 := by
+    have h1 := hMlev s₀ hs₀M
+    omega
+  -- the drain's leave charge in the ring's head band
+  have hch : Charges Ext schematic slices (lvl R - 1) U d :=
+    Or.inr ⟨fun q hq => by have := hUlev q hq; omega, hlrU⟩
+  -- the ring erases whole at its own round
+  have hRerased : ∀ x ∈ R, x ∈ erasedUpTo Ext schematic slices (lvl R - 1) (r + 1) :=
+    fun x hx => mem_erasedUpTo_iff.mpr ⟨R, hrs R hR, hx, r, Nat.lt_succ_self r, hrR⟩
+  -- no BUILT cell meets the head band's feet row beside the corridor: lapped at most
+  -- one round past the ring's rank, yet the strict floor demands it exceed the drain
+  have hnoseal : ∀ c c', FloodReach Ext schematic (lvl R - 1)
+      (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) c → colAdj c c' →
+      ∀ z, z ∈ schematic → z.col = c' → z.y = lvl R - 1 → z ∉ σ.built := by
+    intro c c' hfl hadj z hz hzc hzy hzb
+    obtain ⟨V, hVs, hzV⟩ := hcovS z hz
+    have hVfull : ∀ q ∈ V, q ∈ σ.built := by
+      rcases hatomic.2 V hVs with hrem | hfull
+      · exact absurd hzb (hatomic.1 V hrem z hzV)
+      · exact hfull
+    obtain ⟨p, hple, hVp⟩ := exists_hasPeel
+      (⟨c, c', hfl, hadj, z, hzV, hzc, Or.inl hzy⟩ : Touched Ext schematic (lvl R - 1)
+        (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) V)
+    have hVlev : ∀ q ∈ V, q.y = lvl R - 1 := by
+      have h2 := (hgood V hVs).lvl_lev z hzV
+      intro q hq
+      have h3 := (hgood V hVs).lvl_lev q hq
+      omega
+    have hstrict := (hpsound V hVs hVfull (lvl R - 1) p hVp U hU d hch).2 hVlev
+      (fun q hq => by have := hUlev q hq; omega)
+    omega
+  -- an UNBUILT one is a gate the freeze sends to `M`, a level too low: the feet row
+  -- beside the corridor is simply not schematic under the ring's own columns
+  have hfeetair : ∀ c c', FloodReach Ext schematic (lvl R - 1)
+      (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) c → colAdj c c' →
+      ∀ x ∈ R, x.col = c' → colPos c' (lvl R - 1) ∉ schematic := by
+    intro c c' hfl hadj x hx hxc hzin
+    have hgb : gateBox x (colPos c' (lvl R - 1)) := by
+      refine ⟨x, Or.inl rfl, Or.inl ?_⟩
+      have hxy := hRlev x hx
+      subst hxc
+      ext
+      · rfl
+      · simp only [Pos.down_y, hxy]
+      · rfl
+    by_cases hb : colPos c' (lvl R - 1) ∈ σ.built
+    · exact hnoseal c c' hfl hadj _ hzin rfl rfl hb
+    · have hin := hall x hx _ hzin hgb hb
+      have h1 := hMlev _ hin
+      simp only [colPos_y] at h1
+      omega
+  -- the touch column is reached one round after the touch
+  obtain ⟨c₀, c₁, hfl₀, hadj₀, q₁, hq₁R, hq₁c, -⟩ := hrR.1
+  have herased₀ : ∀ z, z ∈ schematic → z.col = c₁ →
+      (z.y = lvl R - 1 ∨ z.y = lvl R) →
+      z ∈ erasedUpTo Ext schematic slices (lvl R - 1) (r + 1) := by
+    intro z hz hzc hzy
+    obtain ⟨V, hVs, hzV⟩ := hcovS z hz
+    obtain ⟨p, hple, hVp⟩ := exists_hasPeel
+      (⟨c₀, c₁, hfl₀, hadj₀, z, hzV, hzc, by omega⟩ : Touched Ext schematic (lvl R - 1)
+        (erasedUpTo Ext schematic slices (lvl R - 1) r) V)
+    exact mem_erasedUpTo_iff.mpr ⟨V, hVs, hzV, p, by omega, hVp⟩
+  have hflc₁ : FloodReach Ext schematic (lvl R - 1)
+      (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) c₁ := by
+    refine .step (hfl₀.mono (erasedUpTo_mono (Nat.le_succ r))) hadj₀ ?_
+    rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
+    · exact h2 (herased₀ _ h1 rfl (Or.inl rfl))
+    · exact h2 (herased₀ _ h1 rfl (Or.inr (by simp only [colPos_y]; omega)))
+  -- the corridor sweeps every column of the connected ring
+  have hsweep : ∀ x, Relation.ReflTransGen (sliceAdj R) q₁ x →
+      FloodReach Ext schematic (lvl R - 1)
+        (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) x.col := by
+    intro x hpath
+    induction hpath with
+    | refl => exact hq₁c ▸ hflc₁
+    | tail hst hstep ih =>
+      rename_i m x'
+      obtain ⟨hx'R, dd, hdd, heq⟩ := hstep
+      have hadj : colAdj m.col x'.col := heq ▸ colAdj_side m hdd
+      refine .step ih hadj ?_
+      rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
+      · exact hfeetair m.col x'.col ih hadj x' hx'R rfl h1
+      · refine h2 (hRerased _ ?_) |>.elim
+        · show colPos x'.col (lvl R - 1 + 1) ∈ R
+          have hxy := hRlev x' hx'R
+          have : colPos x'.col (lvl R - 1 + 1) = x' := by
+            ext
+            · rfl
+            · simp only [colPos_y]
+              omega
+            · rfl
+          rw [this]
+          exact hx'R
+  -- the reserve's plus column: stance air by the gate-sound moat, support the reserve
+  obtain ⟨cP, hplusP, hs₀eq⟩ := hgb₀
+  have hcPy : cP.y = lvl R := by
+    have h1 := inPlus_y hplusP
+    have h2 := hRlev b₀ hb₀
+    omega
+  have hs₀eq' : s₀ = cP.down.down := by
+    rcases hs₀eq with h | h
+    · exfalso
+      rw [h] at hs₀y
+      simp only [Pos.down_y] at hs₀y
+      omega
+    · exact h
+  have hstance : cP.down ∉ schematic := by
+    intro hcd
+    by_cases hb : cP.down ∈ σ.built
+    · exact hs₀nb (hGS cP.down (Or.inl hb) s₀ hs₀
+        (hs₀eq' ▸ gateBox_down cP.down))
+    · have hin := hall b₀ hb₀ cP.down hcd ⟨cP, hplusP, Or.inl rfl⟩ hb
+      have h1 := hMlev _ hin
+      simp only [Pos.down_y, hcPy] at h1
+      omega
+  have hflP : FloodReach Ext schematic (lvl R - 1)
+      (erasedUpTo Ext schematic slices (lvl R - 1) (r + 1)) cP.col := by
+    have hpath := hconnS R (hrs R hR) q₁ hq₁R b₀ hb₀
+    rcases hplusP with heq | ⟨dd, hdd, heq⟩
+    · rw [heq]
+      exact hsweep b₀ hpath
+    · have hadjP : colAdj b₀.col cP.col := heq ▸ colAdj_side b₀ hdd
+      refine .step (hsweep b₀ hpath) hadjP ?_
+      rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
+      · refine hstance ?_
+        have : colPos cP.col (lvl R - 1) = cP.down := by
+          ext
+          · rfl
+          · simp only [colPos_y, Pos.down_y]
+            omega
+          · rfl
+        rwa [this] at h1
+      · have hzeq : colPos cP.col (lvl R - 1 + 1) = b₀.side dd := by
+          rw [heq]
+          ext
+          · rfl
+          · simp only [colPos_y, Pos.side_y]
+            have := hRlev b₀ hb₀
+            omega
+          · rfl
+        refine h2 (hRerased _ ?_)
+        rw [hzeq] at h1 ⊢
+        exact hgoodR.closed b₀ hb₀ _ h1 (by simp [Pos.side_y, hRlev b₀ hb₀])
+          ⟨dd, hdd, rfl⟩
+  exact hnseed ⟨r, hrR, b₀, hb₀, cP, hplusP, hflP, hstance,
+    Or.inl (hs₀eq' ▸ hs₀)⟩
 
 /-- **The menu contains every top unsuspended slice.** A pending slice that is
 gates-complete and free of all three suspensions, at maximal level among such
@@ -3626,23 +3850,21 @@ theorem WalkSched.available {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hnone bR hbR s hs hgb hsnb⟩, hnone, hseed⟩
       · exact hseed hseed'
 
-/-- **Progress: the menu is never empty**, reduced to one geometric obligation. In
-any class state with pending work, some conforming entry is available — the
-maximal-level pending slice among those free of all three suspensions, whose
-delivery arm is its way in. The single hypothesis this leaves open, `hthaw`, is the
-reservation's own bottom geometry: a slice of MINIMUM pending level is never frozen.
-Everything else — the bottom witness's gates, eligibility, and non-waiting
-(`min_level_unsuspended`), and the top witness's whole menu entry
-(`WalkSched.available`) — is discharged here. -/
+/-- **Progress: the menu is never empty.** In any class state with pending work, some
+conforming entry is available — the maximal-level pending slice among those free of
+all three suspensions, whose delivery arm is its way in. The bottom witness's gates,
+eligibility, and non-waiting are `min_level_unsuspended`; its non-frozen-ness is the
+`bottom_thaw` (the strict floor's theorem); and the top witness's whole menu entry is
+`WalkSched.available`. -/
 theorem WalkSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {X : Finset Pos} {σ : State}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hcovS : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hW : WalkSched Ext schematic slices remaining X σ)
-    (hne : remaining ≠ [])
-    (hthaw : ∀ M ∈ remaining, (∀ S ∈ remaining, lvl M ≤ lvl S) →
-      ¬ Frozen Ext schematic slices remaining σ.built M) :
+    (hne : remaining ≠ []) :
     ∃ T bT sh, Conforming Ext schematic slices remaining σ T bT sh ∧
       (approachY sh bT ≤ σ.feet.y ∨
         sh.support bT ∈ X ∨ (∃ x ∈ X, ∃ d ∈ dirs, sh.support bT = x.side d) ∨
@@ -3660,7 +3882,8 @@ theorem WalkSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       ¬ Held Ext schematic slices remaining S ∧
       ¬ Frozen Ext schematic slices remaining σ.built S)
     (fun S => (lvl S - lvl M).toNat) remaining
-    ⟨M, hM, hgM, hnwM, not_held_iff_elig.mpr heligM, hthaw M hM hminM⟩
+    ⟨M, hM, hgM, hnwM, not_held_iff_elig.mpr heligM,
+      bottom_thaw hgood hconnS hcovS hW.rsub hW.atomic hW.psound hW.inv.gateSound hM hminM⟩
   obtain ⟨hgT, hnwT, hnhT, hnfT⟩ := hTA
   obtain ⟨bT, sh, hc, he⟩ := WalkSched.available habove hgood hW hTr hgT hnwT hnhT
     hnfT (by
@@ -3670,5 +3893,407 @@ theorem WalkSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       have h3 := hminM T hTr
       omega)
   exact ⟨T, bT, sh, hc, he⟩
+
+/-- Nothing pending means everything built: the cover has nowhere to send an unbuilt
+cell. -/
+theorem WalkSched.done {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {X : Finset Pos} {σ : State}
+    (hW : WalkSched Ext schematic slices [] X σ) : σ.built = schematic := by
+  refine Finset.Subset.antisymm hW.builtSub fun q hq => ?_
+  by_contra hqb
+  obtain ⟨T, hT, -⟩ := hW.cover q hq hqb
+  cases hT
+
+/-- **Completion, for the whole conforming class.** From any class state, however the
+black-box strategy chooses among the conforming available entries — `progress`
+guarantees the menu is never empty, `service` re-establishes the invariant around any
+choice with one fewer slice pending — the physically-executed walk run finishes the
+schematic. -/
+theorem WalkSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hcovS : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d) :
+    ∀ (n : ℕ) (remaining : List (Finset Pos)) (X : Finset Pos) (σ : State),
+      remaining.length ≤ n →
+      WalkSched Ext schematic slices remaining X σ →
+      ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+        σ'.built = schematic := by
+  intro n
+  induction n with
+  | zero =>
+    intro remaining X σ hlen hW
+    have hnil : remaining = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp hlen)
+    subst hnil
+    exact ⟨[], σ, .nil hW.inv, hW.done⟩
+  | succ n ih =>
+    intro remaining X σ hlen hW
+    by_cases hne : remaining = []
+    · subst hne
+      exact ⟨[], σ, .nil hW.inv, hW.done⟩
+    · obtain ⟨T, bT, sh, hc, hentry⟩ :=
+        WalkSched.progress habove hgood hconnS hcovS hrkP hW hne
+      obtain ⟨pre, post, es₁, σ₁, hsplit, hrun₁, hW₁⟩ :=
+        WalkSched.service habove hext hgood hconnS hdisj hrkP hrkL hW hc hentry
+      have hlen' : (pre ++ post).length ≤ n := by
+        rw [hsplit] at hlen
+        simp only [List.length_append, List.length_cons] at hlen ⊢
+        omega
+      obtain ⟨es₂, σ₂, hrun₂, hfin⟩ := ih (pre ++ post) T σ₁ hlen' hW₁
+      exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
+
+/-- **The ground serves the gateless.** In any scaffold-free schematic-built state, a
+pending slice with no schematic gates at all is ground-seeded — level 0 or 1 — and its
+seeded block admits a clean shape off the terrain: the direct shape on the ground, or
+the gap shape over the provably-empty cell one above it. The approach is the slice's
+own level and the support strictly beneath it. -/
+theorem ground_shape {schematic : Finset Pos} {σ : State} {S : Finset Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbuiltSub : σ.built ⊆ schematic) (hscaf : σ.scaf = ∅)
+    (hgoodS : GoodSlice schematic S)
+    (hnogate : ∀ b ∈ S, ∀ q ∈ schematic, ¬ gateBox b q) :
+    lvl S ≤ 1 ∧ ∃ b ∈ S, ∃ sh, ShapeFits schematic σ b sh ∧
+      (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
+      approachY sh b = lvl S ∧ (sh.support b).y < lvl S := by
+  obtain ⟨b, hb, q, hgb, hq⟩ := hgoodS.seeded
+  have hqg : q.y < 0 := by
+    rcases hq with h | h
+    · exact h
+    · exact absurd hgb (hnogate b hb q h)
+  have hby : b.y = lvl S := hgoodS.lvl_lev b hb
+  have hb0 : 0 ≤ b.y := habove b (hgoodS.sub b hb)
+  have hgy := gateBox_y hgb
+  have hlvl : lvl S ≤ 1 := by omega
+  refine ⟨hlvl, b, hb, ?_⟩
+  by_cases h0 : b.y = 0
+  · refine ⟨.direct, ⟨trivial, Or.inl (by simp only [Shape.support, Pos.down_y]; omega),
+      fun c hc => by simp [Shape.cells] at hc⟩,
+      fun c hc => by simp [Shape.cells] at hc, ?_, ?_⟩
+    · rw [approachY_direct, hby]
+    · simp only [Shape.support, Pos.down_y]
+      omega
+  · have hb1 : b.y = 1 := by omega
+    have hbd : b.down ∉ schematic := fun hmem =>
+      hnogate b hb b.down hmem (gateBox_down b)
+    have hbdns : ¬ σ.solid b.down := by
+      rintro (h | h | h)
+      · simp only [Pos.down_y, hb1] at h
+        omega
+      · exact hbd (hbuiltSub h)
+      · rw [hscaf] at h
+        exact absurd h (Finset.notMem_empty _)
+    refine ⟨.gap, ⟨trivial, Or.inl (by simp only [Shape.support, Pos.down_y]; omega), ?_⟩, ?_, ?_, ?_⟩
+    · intro c hc
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst hc
+      exact ⟨hbdns, hbd⟩
+    · intro c hc q' hq' hgq'
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst hc
+      have h1 := gateBox_y hgq'
+      have h2 := habove q' hq'
+      simp only [Pos.down_y] at h1
+      omega
+    · rw [approachY_gap, hby]
+    · simp only [Shape.support, Pos.down_y]
+      omega
+
+/-- **The first placement, from the exterior start.** In the pristine state nothing is
+built, so a gates-complete slice has no schematic gates at all: ground-seeded, level 0
+or 1, served clean off the terrain (`ground_shape`). Take the maximal-level slice among
+the gates-complete, non-waiting, unheld, unfrozen ones — nonempty by
+`min_level_unsuspended` and `bottom_thaw` — and the choice conforms: the guard because
+every protected slice is itself ground-served beneath the landing, the reservation
+because the choice is not frozen. The run walks in from the exterior along the slice's
+own reach corridor, mounts, and places it whole; the landing state carries the full
+class invariant, and `WalkSched.complete` takes it from there. -/
+theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {start : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hcovS : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hne : slices ≠ [])
+    (hstart : Ext start.col)
+    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    ∃ (T : Finset Pos) (remaining' : List (Finset Pos)) (es : List Event) (σ₁ : State),
+      remaining'.length + 1 = slices.length ∧
+      WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ₁ ∧
+      WalkSched Ext schematic slices remaining' T σ₁ := by
+  classical
+  set σ₀ : State := ⟨∅, ∅, start⟩ with hσ₀def
+  have hbuilt₀ : σ₀.built = ∅ := rfl
+  have hbsub₀ : σ₀.built ⊆ schematic := by
+    rw [hbuilt₀]
+    exact Finset.empty_subset _
+  have hGS₀ : GateSound schematic σ₀ := by
+    rintro s (h | h) <;> exact absurd h (Finset.notMem_empty s)
+  have hI₀ : Inv schematic σ₀ :=
+    ⟨hGS₀, fun p hp => absurd hp (Finset.notMem_empty p)⟩
+  have hPS₀ : ∀ rem, PeelSoundB Ext schematic slices rem σ₀ := by
+    intro rem W hWs hWb y r hrank U hU d hch
+    obtain ⟨w, hw⟩ := (hgood W hWs).nonempty
+    exact absurd (hWb w hw) (Finset.notMem_empty w)
+  have hun₀ : ∀ (q : Pos), q ∉ σ₀.built := fun q hq => absurd hq (Finset.notMem_empty q)
+  -- the pristine witness pool: gates-complete, non-waiting, unheld, unfrozen
+  obtain ⟨M, hM, hgM, heligM, hnwM, hminM⟩ := min_level_unsuspended (σ := σ₀) hne
+    (fun S hS => (hgood S hS).nonempty) (fun S hS => (hgood S hS).lvl_lev)
+    (fun q hq _ => hcovS q hq) hrkP
+  have hnfM : ¬ Frozen Ext schematic slices slices σ₀.built M :=
+    bottom_thaw hgood hconnS hcovS (fun S hS => hS)
+      ⟨fun S _ q _ hq => absurd hq (Finset.notMem_empty q), fun S hS => Or.inl hS⟩
+      (hPS₀ slices) hGS₀ hM hminM
+  obtain ⟨T, hTs, hTA, hTmax⟩ := exists_max_measure
+    (P := fun S => Gates schematic σ₀.built S ∧ ¬ Waiting schematic σ₀ S ∧
+      ¬ Held Ext schematic slices slices S ∧
+      ¬ Frozen Ext schematic slices slices σ₀.built S)
+    (fun S => (lvl S - lvl M).toNat) slices
+    ⟨M, hM, hgM, hnwM, not_held_iff_elig.mpr heligM, hnfM⟩
+  obtain ⟨hgT, hnwT, hnhT, hnfT⟩ := hTA
+  have hgoodT := hgood T hTs
+  have hTsub : ∀ q ∈ T, q ∈ schematic := hgoodT.sub
+  have hTlev : ∀ q ∈ T, q.y = lvl T := hgoodT.lvl_lev
+  have hTnonempty := hgoodT.nonempty
+  have h0T : 0 ≤ lvl T := by
+    obtain ⟨w, hw⟩ := hTnonempty
+    have h1 := habove w (hTsub w hw)
+    have h2 := hTlev w hw
+    omega
+  have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
+    absurd (hgT b hb q hq hgb) (Finset.notMem_empty _)
+  obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
+    ground_shape habove hbsub₀ rfl hgoodT hnogateT
+  have hbTy : bT.y = lvl T := hTlev bT hbT
+  -- the walk in: exterior descent to the slice's own reach corridor, porch, mount
+  obtain ⟨dT, hpT⟩ := hrkP T hTs
+  obtain ⟨qT, hqT, hescT⟩ := peel_access hGS₀ hbsub₀ hext h0T
+    hTsub hTlev (fun q _ => hun₀ q) hpT
+    (fun S' _ p' _ _ q _ => hun₀ q)
+  obtain ⟨n, hadjn, hescn⟩ := porch_exists hGS₀ hext h0T hTsub hTlev
+    (fun q _ => hun₀ q) hqT (hconnS T hTs qT hqT bT hbT) hescT
+  have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
+    hescn.walk_in hstart (by have := hhigh T hTs; omega)
+  have hmountw : Walk Ext σ₀ σ₀.feet ((sh.support bT).up) :=
+    mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q)
+      (by omega) hadjn hwalkin
+  obtain ⟨es, σ₁, hrun, hbuilt₁, hfeet₁, hscaf₁⟩ := hfit.executeWalk habove hTsub hbT
+    hbTy hTlev
+    (fun p hp => by
+      rintro (h | h | h)
+      · have h1 := habove p (hTsub p hp)
+        omega
+      · exact hun₀ p h
+      · exact absurd h (Finset.notMem_empty p))
+    (fun p hp q hq hgq => absurd hgq (hnogateT p hp q hq)) hclean hI₀
+    (by show (sh.support bT).y < start.y
+        have := hhigh T hTs
+        omega)
+    hmountw
+  have hI₁ : Inv schematic σ₁ := hrun.last_inv
+  have hbuilt₁' : σ₁.built = T := by
+    rw [hbuilt₁, hbuilt₀]
+    exact Finset.empty_union T
+  have hbuiltSub₁ : σ₁.built ⊆ schematic := by
+    rw [hbuilt₁']
+    intro q hq
+    exact hTsub q hq
+  -- the split around the choice
+  obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hTs
+  have hpairs := List.pairwise_append.mp (hsplit ▸ hdisj)
+  have hTnot : T ∉ pre ++ post := by
+    intro hmem
+    have hdisjTT : Disjoint T T := by
+      rcases List.mem_append.mp hmem with h | h
+      · exact hpairs.2.2 T h T List.mem_cons_self
+      · exact (List.pairwise_cons.mp hpairs.2.1).1 T h
+    obtain ⟨w, hw⟩ := hTnonempty
+    exact Finset.disjoint_left.mp hdisjTT hw hw
+  have hmem_pp : ∀ S ∈ pre ++ post, S ∈ slices := by
+    intro S hS
+    rw [hsplit]
+    rcases List.mem_append.mp hS with h | h
+    · exact List.mem_append.mpr (Or.inl h)
+    · exact List.mem_append.mpr (Or.inr (List.mem_cons_of_mem T h))
+  have hcov_split : ∀ S ∈ slices, S = T ∨ S ∈ pre ++ post := by
+    intro S hS
+    rw [hsplit] at hS
+    rcases List.mem_append.mp hS with h | h
+    · exact Or.inr (List.mem_append.mpr (Or.inl h))
+    · rcases List.mem_cons.mp h with h | h
+      · exact Or.inl h
+      · exact Or.inr (List.mem_append.mpr (Or.inr h))
+  have hTun_pp : ∀ S ∈ pre ++ post, ∀ q ∈ S, q ∉ σ₁.built := by
+    intro S hS q hq hqb
+    rw [hbuilt₁'] at hqb
+    have hSne : S ≠ T := fun h => hTnot (h ▸ hS)
+    exact Finset.disjoint_left.mp (hdisj.forall (hmem_pp S hS) hTs hSne) hq hqb
+  -- eligibility of the choice
+  have heligT : PeelEligibleB Ext schematic slices slices T := not_held_iff_elig.mp hnhT
+  -- the pristine reservation: a dangerous ring's seed contact cannot be ground, so it
+  -- has a schematic gate, and everything is unbuilt
+  have hreserved₀ : Reserved Ext schematic slices slices σ₀.built := by
+    intro R hR hdanger
+    left
+    obtain ⟨b, hb, q, hgb, hq⟩ := (hgood R hR).seeded
+    rcases hq with h | h
+    · exfalso
+      obtain ⟨U, hU, r', d', -, hUlev, -, -⟩ := hdanger
+      obtain ⟨u, hu⟩ := (hgood U hU).nonempty
+      have h1 := hUlev u hu
+      have h2 := habove u ((hgood U hU).sub u hu)
+      have h3 := gateBox_y hgb
+      have h4 := (hgood R hR).lvl_lev b hb
+      have h5 := habove b ((hgood R hR).sub b hb)
+      omega
+    · exact ⟨b, hb, q, h, hgb, hun₀ q⟩
+  -- the conforming record for the pristine choice
+  have hc : Conforming Ext schematic slices slices σ₀ T bT sh := by
+    refine ⟨hTs, hgT, heligT, hbT, hfit, hclean, ?_, ?_, ?_⟩
+    · show (sh.support bT).y < start.y
+      have := hhigh T hTs
+      omega
+    · -- the guard: every protected slice is ground-served beneath the landing
+      intro T' hT' hne' hg' hnw' hnh' hnf'
+      have hnogate' : ∀ b ∈ T', ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
+        absurd (hg' b hb q hq hgb) (Finset.notMem_empty _)
+      obtain ⟨hlvl', b', hb', sh', hfit', hclean', happ', -⟩ :=
+        ground_shape habove hbsub₀ rfl (hgood T' hT') hnogate'
+      exact ⟨b', hb', sh', hfit', hclean', by omega⟩
+    · -- the reservation: anything else would freeze the unfrozen choice
+      intro R hR hRT hdanger
+      by_cases hseed : GapSeeded Ext schematic slices R
+      · exact Or.inr hseed
+      · left
+        by_contra hnone
+        push Not at hnone
+        rcases hreserved₀ R hR
+            (by obtain ⟨U, hU, hUT, hdr⟩ := hdanger; exact ⟨U, hU, hdr⟩) with
+          ⟨bR, hbR, s, hs, hgb, hsnb⟩ | hseed'
+        · exact hnfT ⟨R, hR, hRT, hdanger, ⟨bR, hbR, s, hs, hgb, hsnb,
+            hnone bR hbR s hs hgb hsnb⟩, hnone, hseed⟩
+        · exact hseed hseed'
+  refine ⟨T, pre ++ post, es, σ₁, ?_, hrun, ?_⟩
+  · rw [hsplit]
+    simp only [List.length_append, List.length_cons]
+    omega
+  refine ⟨hI₁, hbuiltSub₁, ?_, hmem_pp, ?_, ⟨hTun_pp, ?_⟩,
+    PeelSoundB.service (hPS₀ slices) hdisj hTs heligT hbuilt₁ hmem_pp hTnot,
+    by rw [hscaf₁], Conforming.reserved hc hbuilt₁ hmem_pp hTnot, ?_, ?_⟩
+  · -- cover
+    intro q hq hqb
+    obtain ⟨S, hS, hqS⟩ := hcovS q hq
+    rcases hcov_split S hS with rfl | h
+    · exact absurd (hbuilt₁' ▸ hqS) hqb
+    · exact ⟨S, h, hqS⟩
+  · -- rdisj
+    refine List.pairwise_append.mpr ⟨hpairs.1, (List.pairwise_cons.mp hpairs.2.1).2, ?_⟩
+    intro a ha b' hb'
+    exact hpairs.2.2 a ha b' (List.mem_cons_of_mem T hb')
+  · -- atomic: pending or fully built
+    intro S hS
+    rcases hcov_split S hS with rfl | h
+    · right
+      intro q hq
+      rw [hbuilt₁']
+      exact hq
+    · exact Or.inl h
+  · -- delivery at the landing
+    intro T' hT' hg'
+    have hT'mem : T' ∈ slices := hmem_pp T' hT'
+    have hgoodT' := hgood T' hT'mem
+    by_cases hno : ∀ b ∈ T', ∀ q ∈ schematic, ¬ gateBox b q
+    · -- gateless: ground-served, in reach of the landing band
+      obtain ⟨hlvl', b', hb', sh', hfit', hclean', happ', -⟩ :=
+        ground_shape habove hbuiltSub₁ (by rw [hscaf₁]) hgoodT' hno
+      left
+      refine ⟨b', hb', sh', hfit', hclean', ?_⟩
+      rw [happ', hfeet₁]
+      simp only [Pos.up_y]
+      omega
+    · -- its gates just completed inside the choice: a fresh shape rests on it
+      push Not at hno
+      obtain ⟨b₂, hb₂, q, hq, hgb⟩ := hno
+      have hqT : q ∈ T := by
+        have h1 := hg' b₂ hb₂ q hq hgb
+        rwa [hbuilt₁'] at h1
+      have hqy : q.y = lvl T := hTlev q hqT
+      have hshield : ∀ c, gateBox c q → ¬ σ₁.solid c := by
+        intro c hgc
+        have hcy := gateBox_strictly_below hgc
+        rintro (h1 | h1 | h1)
+        · have := habove q hq
+          omega
+        · rw [hbuilt₁'] at h1
+          have := hTlev c h1
+          omega
+        · rw [hscaf₁] at h1
+          exact absurd h1 (Finset.notMem_empty c)
+      have hgatesolid : ∀ b' ∈ T', ∀ q' ∈ schematic, gateBox b' q' → σ₁.solid q' :=
+        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg' b' hb' q' hq' hgq'))
+      have hqsolid : σ₁.solid q := Or.inr (Or.inl (by rw [hbuilt₁']; exact hqT))
+      obtain ⟨b₃, hb₃, sh₃, hfit₃, hsupp₃⟩ :=
+        shape_fresh hgatesolid hgoodT'.closed hshield hb₂ hqsolid hgb
+      by_cases hcl : ∀ c ∈ sh₃.cells b₃, ∀ q' ∈ schematic, gateBox c q' → q' ∈ σ₁.built
+      · right; left
+        exact ⟨b₃, hb₃, sh₃, hfit₃, hcl, Or.inl (by rw [hsupp₃]; exact hqT)⟩
+      · right; right; left
+        push Not at hcl
+        obtain ⟨c, hc', q', hq', hgq', hq'nb⟩ := hcl
+        exact ⟨b₃, hb₃, sh₃, hfit₃, c, hc', q', hq', hgq', hq'nb⟩
+  · -- the departure pack around the first landing
+    obtain ⟨dTL, hdTL⟩ := hrkL T hTs
+    refine ⟨σ₀, lvl T, bT, dTL, hI₀, hbsub₀, hTs, hTlev, h0T,
+      hPS₀ _, ⟨fun S hS q hq => hun₀ q, ?_⟩, ?_, hTnot, hbuilt₁, hbT, hfeet₁, hdTL⟩
+    · intro S hS
+      refine Or.inl ?_
+      rcases hcov_split S hS with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ h
+    · intro y r hrank U hU hUT d hch
+      refine heligT y r hrank U ?_ hUT d hch
+      rcases List.mem_cons.mp hU with rfl | h
+      · exact hTs
+      · exact hmem_pp U h
+
+/-- **Buildability, for the whole conforming class, on foot.** From an exterior start
+above the schematic, however the black-box strategy chooses among the conforming
+available entries, the physically-executed walk run — cardinal steps, descend-only,
+jump places, transient climbing scaffolds — finishes the schematic. -/
+theorem walk_buildable_conforming {Ext : ℤ × ℤ → Prop} (schematic : Finset Pos)
+    (slices : List (Finset Pos)) (start : Pos)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hcovS : ∀ q ∈ schematic, ∃ S ∈ slices, q ∈ S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hstart : Ext start.col)
+    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    ∃ es σ', WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+      σ'.built = schematic := by
+  by_cases hne : slices = []
+  · subst hne
+    refine ⟨[], _, .nil ⟨by rintro s (h | h) <;> exact absurd h (Finset.notMem_empty s),
+      fun p hp => absurd hp (Finset.notMem_empty p)⟩, ?_⟩
+    show (∅ : Finset Pos) = schematic
+    refine (Finset.eq_empty_iff_forall_notMem.mpr fun q hq => ?_).symm
+    obtain ⟨S, hS, -⟩ := hcovS q hq
+    cases hS
+  · obtain ⟨T, remaining', es₁, σ₁, -, hrun₁, hW₁⟩ := WalkSched.init habove hext hgood
+      hconnS hdisj hcovS hrkP hrkL hne hstart hhigh
+    obtain ⟨es₂, σ₂, hrun₂, hfin⟩ := WalkSched.complete habove hext hgood hconnS hdisj
+      hcovS hrkP hrkL remaining'.length remaining' T σ₁ le_rfl hW₁
+    exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
 
 end PlusTeleport

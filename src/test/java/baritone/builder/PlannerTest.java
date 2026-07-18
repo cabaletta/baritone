@@ -1198,6 +1198,166 @@ public class PlannerTest {
         assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.CCBD.DD.E-.F");
     }
 
+    @Test
+    public void mutualFortressSealsWaitForBothBuriedSnakes() {
+        // The engineered mutual fortress (3splitters-proof/fortress.py, machine-verified against the Lean's
+        // invariants): two parallel rings Q and R at y4, each resting on a built-to-be seal shell S at y3 plus one
+        // buried snake (M under Q, N under R) at y2 - each ring's LAST gate. Each snake's leave rank across the
+        // rings' underside band is deepened to 1 by its C2 cover (C) with a leave window, so each ring is
+        // dangerously held with the OTHER fortress's snake as its foreign drain, and the seal shells hide every
+        // seed column of both rings from the head-band flood. Under the weak ledger (rank >= leave charge, ties
+        // allowed) the seal shells are placeable while both snakes pend, and completing them freezes BOTH snakes -
+        // each the other ring's drain - emptying the menu: a genuine deadlock two shell placements deep. The strict
+        // reach-band leave floor makes every seal cell (rank-tied with the snakes' owed leaves in its own reach
+        // band) wait for both snakes, and the fortress dissolves into a plain bottom-up build. P: sacrificial
+        // canopies grading the flood ranks; A: their anchors; G: the shared ground slab (v0 wants one bottom slice).
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################",
+                        "#####################"},
+                new String[]{
+                        "@....................",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        "....................."},
+                new String[]{
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        "......MMMMMMMMMMMMM..",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        "......NNNNNNNNNNNNN..",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        ".....................",
+                        "....................."},
+                new String[]{
+                        ".....................",
+                        "..........A..........",
+                        "...SSSSSSS...........",
+                        "..SSSSSSSSS..........",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSS......CCC.CCCC..",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.SSSS..........",
+                        ".A.SS...SS...........",
+                        "..A.......A..........",
+                        ".....................",
+                        "..........A..........",
+                        "...SSSSSSS...........",
+                        "..SSSSSSSSS..........",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSS......CCC.CCCC..",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.SSSS..........",
+                        ".A.SS...SS...........",
+                        "..A.......A..........",
+                        "....................."},
+                new String[]{
+                        ".....................",
+                        "..PPPPPPPPP..........",
+                        ".P.........P.........",
+                        ".P.QQQQQQQ.P.........",
+                        ".P.QQQQQQQ.PPPPPPPPP.",
+                        ".P.QQQQQQQ.P..P....P.",
+                        ".P.QQQ.QQQ.P..P....P.",
+                        ".P.QQQQQQQ.P..P....P.",
+                        ".P.QQQQQQQ.PPPPPPPPP.",
+                        ".P.QQQQQQQ.P.........",
+                        ".P...Q.Q...P.........",
+                        "..PPP...PPP..........",
+                        ".....................",
+                        "..PPPPPPPPP..........",
+                        ".P.........P.........",
+                        ".P.RRRRRRR.P.........",
+                        ".P.RRRRRRR.PPPPPPPPP.",
+                        ".P.RRRRRRR.P..P....P.",
+                        ".P.RRR.RRR.P..P....P.",
+                        ".P.RRRRRRR.P..P....P.",
+                        ".P.RRRRRRR.PPPPPPPPP.",
+                        ".P.RRRRRRR.P.........",
+                        ".P...R.R...P.........",
+                        "..PPP...PPP..........",
+                        "....................."});
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        int lastSnake = -1, firstSeal = Integer.MAX_VALUE;
+        for (int i = 0; i < plan.size(); i++) {
+            if (plan.get(i).type != Planner.PlanStep.Type.PLACE_AT) {
+                continue;
+            }
+            char letter = world.letterAt(plan.get(i).pos);
+            if (letter == 'M' || letter == 'N') {
+                lastSnake = i;
+            } else if (letter == 'S') {
+                firstSeal = Math.min(firstSeal, i);
+            }
+        }
+        assertTrue("every rank-tied seal cell must wait for both buried snakes", lastSnake < firstSeal);
+    }
+
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
     // ---- reachable only by pillaring a scaffold beside/beneath it. Minimized from fuzz3DBlob's four fully-connected
     // ---- needs-scaffold survivors: the peel order can delay such a block's unlock past its gate's completion (its

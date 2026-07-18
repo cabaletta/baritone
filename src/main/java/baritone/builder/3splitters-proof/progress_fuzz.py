@@ -183,8 +183,15 @@ def shapes(b):
 
 
 class Sim:
-    def __init__(self, w):
+    def __init__(self, w, strict_leave=False, strict_feet=False):
         self.w = w
+        # strict_leave: band ranks must strictly exceed pending LEAVE charges
+        # in BOTH body bands, and the danger relation extends to ties.
+        # strict_feet (the surgical variant): strictness only in the slice's
+        # own reach band (its feet row); head-band comparisons stay weak and
+        # the danger relation stays r < d.
+        self.strict_leave = strict_leave
+        self.strict_feet = strict_feet
 
     def solid(self, built, p):
         return p[1] < 0 or p in built
@@ -221,6 +228,20 @@ class Sim:
             return self.w.leave_rank(y, i)
         return None
 
+    def charge_blocks(self, y, j, r, feet_band):
+        """Does pending slice j's charge in band y forbid rank r? Reach
+        charges block at d > r; leave charges block at d >= r under the
+        strict disciplines (strict_feet: only in the candidate's own reach
+        band)."""
+        d = self.charges(y, j)
+        if d is None:
+            return False
+        if d > r:
+            return True
+        if d < r or self.w.lvl[j] != y - 1:
+            return False
+        return self.strict_leave or (self.strict_feet and feet_band)
+
     def eligible(self, i, pending):
         for y in (self.w.lvl[i], self.w.lvl[i] - 1):
             r = self.w.has_peel(y, i)
@@ -229,8 +250,7 @@ class Sim:
             for j in pending:
                 if j == i:
                     continue
-                d = self.charges(y, j)
-                if d is not None and d > r:
+                if self.charge_blocks(y, j, r, y == self.w.lvl[i]):
                     return False
         return True
 
@@ -258,23 +278,27 @@ class Sim:
             return False
         r = self.w.has_peel(self.w.lvl[iR] - 1, iR)
         d = self.w.leave_rank(self.w.lvl[iR] - 1, iU)
-        return r is not None and d is not None and r < d
+        if r is None or d is None:
+            return False
+        return r <= d if self.strict_leave else r < d
 
     def gap_seeded(self, iR):
+        """The unified plus-column seed: some column of a ring block's plus,
+        flood-walked at erasure r+1, free at stance height, schematic-or-
+        ground-supported two below."""
         y = self.w.lvl[iR] - 1
         r = self.w.has_peel(y, iR)
         if r is None:
             return False
         reach = self.w.flood(y, self.w.erased_up_to(y, r + 1))
         for x in self.w.slices[iR]:
-            xd = down(x)
-            xdd = down(x, 2)
-            if xd in self.w.schematic:
-                continue
-            if not (xdd in self.w.schematic or xdd[1] < 0):
-                continue
-            for (dx, dz) in DIRS:
-                if (x[0] + dx, x[2] + dz) in reach:
+            for c in plus(x):
+                if (c[0], c[2]) not in reach:
+                    continue
+                if down(c) in self.w.schematic:
+                    continue
+                cdd = down(c, 2)
+                if cdd in self.w.schematic or cdd[1] < 0:
                     return True
         return False
 
@@ -414,9 +438,12 @@ class Sim:
         return out
 
 
-def run(w, seed=0, verbose=False):
-    """Random rollout; returns None on success or a diagnostic dict."""
-    sim = Sim(w)
+def run(w, seed=0, verbose=False, strict_leave=False, strict_feet=False,
+        avoid=None):
+    """Random rollout; returns None on success or a diagnostic dict. `avoid`
+    is an adversarial preference: slice indices chosen only when the menu
+    offers nothing else."""
+    sim = Sim(w, strict_leave=strict_leave, strict_feet=strict_feet)
     rng = random.Random(seed)
     built = set()
     pending = set(range(len(w.slices)))
@@ -430,6 +457,9 @@ def run(w, seed=0, verbose=False):
             return {"built": frozenset(built), "pending": frozenset(pending),
                     "last": last, "feet": feet_y, "steps": steps,
                     "conforming_no_entry": [i for (i, _, _) in m0]}
+        if avoid:
+            pref = [e for e in m if e[0] not in avoid]
+            m = pref or m
         (i, b, sh) = rng.choice(m)
         built |= set(w.slices[i])
         pending.discard(i)
@@ -455,8 +485,10 @@ def gen_schematic(rng, nx=5, ny=4, nz=5, fill=0.35):
 
 
 def main():
-    n_iter = int(sys.argv[1]) if len(sys.argv) > 1 else 300
-    seed0 = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    strict = "--strict-feet" in sys.argv
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    n_iter = int(args[0]) if args else 300
+    seed0 = int(args[1]) if len(args) > 1 else 0
     fails = 0
     for it in range(n_iter):
         rng = random.Random(seed0 + it)
@@ -465,7 +497,7 @@ def main():
             continue
         w = World(cells)
         for rollout in range(3):
-            res = run(w, seed=seed0 * 1000 + it * 10 + rollout)
+            res = run(w, seed=seed0 * 1000 + it * 10 + rollout, strict_feet=strict)
             if res is not None:
                 fails += 1
                 print(f"=== FAIL it={it} rollout={rollout} "

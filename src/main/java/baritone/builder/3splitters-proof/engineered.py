@@ -144,9 +144,9 @@ def gen_towers(rng):
     return cells
 
 
-def audit_run(w, seed, stats):
+def audit_run(w, seed, stats, strict_feet=False):
     """Rollout recording mechanism firings + witness-hypothesis checks."""
-    sim = pf.Sim(w)
+    sim = pf.Sim(w, strict_feet=strict_feet)
     rng = random.Random(seed)
     built = set()
     pending = set(range(len(w.slices)))
@@ -194,6 +194,7 @@ def audit_run(w, seed, stats):
 
 
 def main():
+    strict = "--strict-feet" in sys.argv
     stats = {"frozen_states": 0, "seeded_danger_states": 0,
              "H_no_cand": 0, "H_top_not_in_menu": 0}
     fails = 0
@@ -203,7 +204,7 @@ def main():
         w = pf.World(cells)
         print(f"[{name}] slices={len(w.slices)}")
         for rollout in range(8):
-            res = audit_run(w, 100 + rollout, stats)
+            res = audit_run(w, 100 + rollout, stats, strict)
             if res is not None:
                 fails += 1
                 print(f"  DEADLOCK rollout={rollout} "
@@ -218,13 +219,14 @@ def main():
                           f"frozen={sim.frozen(res['built'], i, res['pending'])} "
                           f"resv={sim.reserve_ok(res['built'], i, res['pending'])}")
                 break
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    n = int(args[0]) if args else 300
     for it in range(n):
         rng = random.Random(50000 + it)
         cells = gen_towers(rng)
         w = pf.World(cells)
         for rollout in range(2):
-            res = audit_run(w, 60000 + it * 10 + rollout, stats)
+            res = audit_run(w, 60000 + it * 10 + rollout, stats, strict)
             if res is not None:
                 fails += 1
                 print(f"=== DEADLOCK towers it={it}")

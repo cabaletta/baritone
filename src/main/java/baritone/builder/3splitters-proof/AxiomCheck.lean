@@ -132,11 +132,23 @@ open Proof3Splitters
 #print axioms PlusTeleport.ShapeFits.ground_of_pending
 #print axioms PlusTeleport.WalkSched.service
 
--- Progress: the menu is never empty, reduced to the single bottom-thaw obligation
--- (a minimum-level pending slice is never frozen), taken as a hypothesis.
+-- Progress: the menu is never empty, unconditionally. The bottom thaw — a
+-- minimum-level pending slice is never frozen — is the strict leave floor's theorem:
+-- rank-tied walls beside the corridor are forbidden, so the corridor sweeps the
+-- frozen ring's footprint to a seed.
 #print axioms PlusTeleport.min_level_unsuspended
+#print axioms PlusTeleport.bottom_thaw
 #print axioms PlusTeleport.WalkSched.available
 #print axioms PlusTeleport.WalkSched.progress
+
+-- Completion, on foot, for the whole conforming class: the induction over the class
+-- step, the ground-served first placement from the exterior start, and the composed
+-- end-to-end theorem.
+#print axioms PlusTeleport.WalkSched.done
+#print axioms PlusTeleport.WalkSched.complete
+#print axioms PlusTeleport.ground_shape
+#print axioms PlusTeleport.WalkSched.init
+#print axioms PlusTeleport.walk_buildable_conforming
 
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
