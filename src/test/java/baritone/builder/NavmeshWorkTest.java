@@ -285,7 +285,7 @@ public class NavmeshWorkTest {
 
     /**
      * Two multi-stance works are simultaneously 3-splitters - the executable counterexample the §9 avoidability proof
-     * cites for why Rule C-7 (one live stance per work) is load-bearing (see {@code 3splitters-proof/README.md}). Each
+     * cites for why Rule C-7 (one live stance per work) is load-bearing (see {@code lean/ThreeSplitters/README.md}). Each
      * work is imprinted at BOTH its side stances; placing either then leaves three pairwise-disconnected live pieces (the
      * player's landing plus the other work's two stances), i.e. {@code imagineSurfaceCountIfPlacedAt == 3} for each work.
      * Parametrized over a big legible courtyard and a small golfed one; both take the works' {@code -z}/{@code -x} stances.

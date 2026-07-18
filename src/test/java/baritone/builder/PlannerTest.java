@@ -1069,7 +1069,7 @@ public class PlannerTest {
         // (atop y=4), the top C ring unlocks at y=6, and *nothing* remains at y=5 for a level return maneuver - the
         // freshly unlocked work is strictly too high, at eye level not foot level.
 
-        // The reservation (SliceManager.reserveFrozen, the frozen suspension of PeelWalk.lean) is exactly the
+        // The reservation (SliceManager.reserveFrozen, the frozen suspension of lean/Strategy.lean) is exactly the
         // deferral: (5,5,5) is the critical last support of the dangerously held C ring - the B pillar still owes a
         // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until B
         // completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity off it.
@@ -1095,7 +1095,7 @@ public class PlannerTest {
         // last-gate reservation would freeze both and deadlock. Both sides' rings are diag2-SEEDED - a free column
         // beside each ring block whose floor two below is schematic (I's pillar rises beside it off B, H's off C) -
         // so the reservation exempts them and either reserve may go first: build B, then C, then pillar up to each
-        // ring from the supports they left (PeelWalk.lean's GapSeeded exemption, "build either one").
+        // ring from the supports they left (lean/Strategy.lean's GapSeeded exemption, "build either one").
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "###############",
@@ -1200,7 +1200,7 @@ public class PlannerTest {
 
     @Test
     public void mutualFortressSealsWaitForBothBuriedSnakes() {
-        // The engineered mutual fortress (3splitters-proof/fortress.py, machine-verified against the Lean's
+        // The engineered mutual fortress (lean/fortress.py, machine-verified against the Lean's
         // invariants): two parallel rings Q and R at y4, each resting on a built-to-be seal shell S at y3 plus one
         // buried snake (M under Q, N under R) at y2 - each ring's LAST gate. Each snake's leave rank across the
         // rings' underside band is deepened to 1 by its C2 cover (C) with a leave window, so each ring is

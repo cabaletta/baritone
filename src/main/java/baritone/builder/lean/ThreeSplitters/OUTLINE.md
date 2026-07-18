@@ -7,8 +7,9 @@ job and why it is shaped the way it is. Landmarks are named in `code font` so yo
 can grep for them.
 
 The whole file is `import Mathlib` and lives in `namespace Proof3Splitters`. It builds
-in ~10s (`lake build`); `AxiomCheck.lean` prints the axiom set of every headline
-theorem (all `[propext, Classical.choice, Quot.sound]`).
+in ~10s (`lake build Proof3Splitters`, from the [`lean/`](../) project root);
+`AxiomCheck.lean` prints the axiom set of every headline theorem (all
+`[propext, Classical.choice, Quot.sound]`).
 
 ## The strategy in one breath
 

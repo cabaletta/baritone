@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Progress fuzzer for the PeelWalk conforming menu.
+"""Progress fuzzer for the Lean conforming menu (lean/Strategy.lean).
 
-Mirrors PeelWalk.lean's semantics: same-level connected slices, static band
+Mirrors the Lean semantics (Strategy.lean): same-level connected slices, static band
 floods with whole-slice erasure (HasPeel / HasLeaveRank), body-band
 eligibility, Waiting/Held/Frozen suspensions, the last-gate reservation with
 the GapSeeded (r+1) exemption, and the WalkReach preemption guard.

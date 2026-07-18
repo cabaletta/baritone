@@ -18,15 +18,19 @@ theorems, see [`OUTLINE.md`](OUTLINE.md); the proof itself is
 
 ## Verifying it
 
+From the Lake project root ([`lean/`](../), one directory up):
+
 ```sh
-docker build -t proof-3splitters-lean4 .
-docker run --rm -v "$PWD":/work proof-3splitters-lean4 lake build          # ~10s
-docker run --rm -v "$PWD":/work proof-3splitters-lean4 lake env lean AxiomCheck.lean
+docker build -t builder-lean4 .
+docker run --rm -v "$PWD":/work builder-lean4 lake build Proof3Splitters   # ~10s
+docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 ```
 
-Every headline theorem reports exactly `[propext, Classical.choice, Quot.sound]`
-— mathlib's standard axioms. No `sorry`, no project-specific axiom: nothing is
-asserted, everything below the inputs is derived.
+(`AxiomCheck.lean` audits the whole directory; this proof's prints are the
+`Proof3Splitters.*` block.) Every headline theorem reports exactly
+`[propext, Classical.choice, Quot.sound]` — mathlib's standard axioms. No
+`sorry`, no project-specific axiom: nothing is asserted, everything below the
+inputs is derived.
 
 ---
 
@@ -53,7 +57,7 @@ The **one stance per work** input is not a harmless simplification. If a single
 pending block can make multiple currently valid physical stances live at once, the
 avoidability theorem is false: the executable Navmesh counterexample is
 `multiStanceWorksCanBothBeThreeSplitters` in
-[`NavmeshWorkTest`](../../../../../test/java/baritone/builder/NavmeshWorkTest.java).
+[`NavmeshWorkTest`](../../../../../../test/java/baritone/builder/NavmeshWorkTest.java).
 It builds one connected 8×8×4 surface with two pending blocks `A` and `B`, gives
 each block two valid side-place stances, and shows that placing either block
 creates three pairwise disconnected live components. So this Lean proof applies

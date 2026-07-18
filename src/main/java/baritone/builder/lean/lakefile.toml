@@ -1,0 +1,33 @@
+name = "builder_lean"
+version = "0.1.0"
+keywords = ["math"]
+defaultTargets = ["Proof3Splitters", "Definitions", "Rules", "Strategy", "Progress"]
+
+[leanOptions]
+pp.unicode.fun = true
+relaxedAutoImplicit = false
+weak.linter.mathlibStandardSet = true
+# `simp [X] at h` mid-proof is this codebase's idiom; the flexible-tactic lint disagrees
+weak.linter.flexible = false
+maxSynthPendingDepth = 3
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.31.0"
+
+[[lean_lib]]
+name = "Proof3Splitters"
+srcDir = "ThreeSplitters"
+
+[[lean_lib]]
+name = "Definitions"
+
+[[lean_lib]]
+name = "Rules"
+
+[[lean_lib]]
+name = "Strategy"
+
+[[lean_lib]]
+name = "Progress"

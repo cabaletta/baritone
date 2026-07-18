@@ -50,7 +50,7 @@ import java.util.*;
  * LEAVES bind strictly ({@link Band#floorFor}): feet-row work that merely ties an escape owed from beneath it must
  * wait for the escape, because rank-tied feet-row cells are exactly the wall pieces that can complete a dangerously
  * held ring's enclosure while its drain still pends - the weak ledger deadlocks in two placements on the mutual
- * fortress schematics (3splitters-proof/fortress.py). As a head-band member the same slice compares weakly, so rings
+ * fortress schematics (lean/fortress.py). As a head-band member the same slice compares weakly, so rings
  * over a rank-tied drain stay unsuspended and guard-protected rather than held. Charging is asymmetric: a slice counts toward a
  * floor only in its reach and leave bands, where its body-work lives; in the band one further down it is merely the
  * walls' upper half - held, never counted - since no work on it puts the body in that plane. Without the asymmetry,
@@ -73,7 +73,7 @@ import java.util.*;
  * Eligibility consults only the two bands a slice's own body meets - its reach band and the rank-only one below it.
  * A slice's LEAVE band ranks it for other slices' floors (the departure it owes) but never holds the slice itself:
  * no work on it puts the body below its own level, so a deep leave rank is a fact about leaving, not about being
- * reached. This asymmetry (machine-checked in 3splitters-proof/PeelWalk.lean, {@code PeelSoundB}) is what dissolves
+ * reached. This asymmetry (machine-checked in lean/Strategy.lean, {@code PeelSoundB}) is what dissolves
  * the proximity/peel cycle - a slice can no longer be held in its own leave band behind the very gate it rests on -
  * with no excuse machinery, while every corridor the returns need stays protected by the body-band charges alone.
  * Complementing it is the <b>last-gate reservation</b> ({@link #reserveFrozen}): a slice holding a dangerously held
@@ -139,7 +139,7 @@ public class SliceManager {
      * ({@link #leaveFloor} tracks the leave-form entries alone). A tie between feet-row work and an escape owed from
      * one level beneath it must resolve escape-first: rank-tied feet-row cells are exactly the wall pieces that can
      * otherwise complete a dangerously held ring's enclosure while the drain still pends (the fortress schematics in
-     * 3splitters-proof/fortress.py, which deadlock the weak ledger in two placements).
+     * lean/fortress.py, which deadlock the weak ledger in two placements).
      */
     private static final class Band {
         final int baseline;
@@ -749,7 +749,7 @@ public class SliceManager {
      * plane deeper than the ring's own rank there - the dangerous hold: that drain's completion lands the player one
      * level below the ring's approach, so the ring must not come gates-complete while it stands. The exclusion is the
      * reserve candidate itself: a ring endangered only by its own reserve is defused by placing it (the foreign-drain
-     * condition of PeelWalk.lean's {@code Frozen}).
+     * condition of lean/Strategy.lean's {@code Frozen}).
      */
     private boolean dangerousBeyond(Slice excluded, Slice ring) {
         Integer rank = ring.peelByBand.get(ring.level - 2);

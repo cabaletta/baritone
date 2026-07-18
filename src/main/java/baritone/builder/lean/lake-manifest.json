@@ -91,6 +91,6 @@
    "inputRev": "v4.31.0",
    "inherited": true,
    "configFile": "lakefile.toml"}],
- "name": "proof_3splitters",
+ "name": "builder_lean",
  "lakeDir": ".lake",
  "fixedToolchain": false}
