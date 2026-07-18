@@ -132,6 +132,12 @@ open Proof3Splitters
 #print axioms PlusTeleport.ShapeFits.ground_of_pending
 #print axioms PlusTeleport.WalkSched.service
 
+-- Progress: the menu is never empty, reduced to the single bottom-thaw obligation
+-- (a minimum-level pending slice is never frozen), taken as a hypothesis.
+#print axioms PlusTeleport.min_level_unsuspended
+#print axioms PlusTeleport.WalkSched.available
+#print axioms PlusTeleport.WalkSched.progress
+
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
 #print axioms Proof3Splitters.OriginalState.stanceProbe_wakes
