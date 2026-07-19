@@ -531,4 +531,9 @@ structure LedgerStep (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   elig : PeelEligibleB Ext schematic slices remaining T
   reserve : ReserveFor Ext schematic slices remaining built T
 
+instance (schematic E : Finset Pos) (y : ℤ) (c : ℤ × ℤ) :
+    Decidable (bandBlocked schematic y ↑E c) := by
+  unfold bandBlocked
+  exact inferInstance
+
 end Builder

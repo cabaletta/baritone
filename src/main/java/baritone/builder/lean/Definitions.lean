@@ -128,4 +128,55 @@ hypothesis where needed. -/
 def SliceConn (S : Finset Pos) : Prop :=
   ∀ a ∈ S, ∀ b ∈ S, Relation.ReflTransGen (sliceAdj S) a b
 
+/-! ## Decidability of the vocabulary
+
+The finite parts of the vocabulary are decided as written — no second definition. The
+flood- and rank-level predicates get their decision procedure in `Progress.lean`'s
+final section, proven exact. -/
+
+/-- The plus of a block, as a list. -/
+def plusList (b : Pos) : List Pos := b :: dirs.map (b.side ·)
+
+theorem inPlus_iff_mem {b c : Pos} : inPlus b c ↔ c ∈ plusList b := by
+  unfold inPlus plusList
+  simp only [List.mem_cons, List.mem_map]
+  constructor
+  · rintro (rfl | ⟨d, hd, rfl⟩)
+    · exact Or.inl rfl
+    · exact Or.inr ⟨d, hd, rfl⟩
+  · rintro (rfl | ⟨d, hd, rfl⟩)
+    · exact Or.inl rfl
+    · exact Or.inr ⟨d, hd, rfl⟩
+
+instance (b c : Pos) : Decidable (inPlus b c) :=
+  decidable_of_iff _ inPlus_iff_mem.symm
+
+theorem gateBox_iff_mem {b q : Pos} :
+    gateBox b q ↔ ∃ c ∈ plusList b, q = c.down ∨ q = c.down.down := by
+  constructor
+  · rintro ⟨c, hc, h⟩
+    exact ⟨c, inPlus_iff_mem.mp hc, h⟩
+  · rintro ⟨c, hc, h⟩
+    exact ⟨c, inPlus_iff_mem.mpr hc, h⟩
+
+instance (b q : Pos) : Decidable (gateBox b q) :=
+  decidable_of_iff _ gateBox_iff_mem.symm
+
+instance (c c' : ℤ × ℤ) : Decidable (colAdj c c') := by
+  unfold colAdj
+  exact inferInstance
+
+instance (schematic built T : Finset Pos) : Decidable (Gates schematic built T) := by
+  unfold Gates
+  exact inferInstance
+
+instance (E : Finset Pos) (p : Pos) : Decidable (p ∈ (↑E : Set Pos)) :=
+  decidable_of_iff (p ∈ E) Finset.mem_coe.symm
+
+/-- Cardinal offsets are unit steps. -/
+theorem dirs_bound {d : ℤ × ℤ} (hd : d ∈ dirs) :
+    -1 ≤ d.1 ∧ d.1 ≤ 1 ∧ -1 ≤ d.2 ∧ d.2 ≤ 1 := by
+  simp [dirs] at hd
+  rcases hd with rfl | rfl | rfl | rfl <;> decide
+
 end Builder

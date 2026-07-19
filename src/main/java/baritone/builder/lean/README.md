@@ -42,19 +42,20 @@ Each file's module docstring is its own tour; the section prose in
 
 ## The conformance checker
 
-The harness has two halves. [`MenuB.lean`](MenuB.lean) is the **verified core,
-in the trust chain**: a bounded, decidable mirror of the menu's ledger — the
-band flood as an iterated step function proven exact against `FloodReach` in
-both directions, the erasure rounds and first-contact ranks proven exact
-against `HasPeel`/`HasLeaveRank` (a strict-growth pigeonhole bounds every rank
-by the schematic's size, so the bounded search is complete) — ending in two
-soundness theorems. `ledgerStepB_sound`: a passing bounded check is a
-`LedgerStep` (membership, gates, eligibility, reservation) of the proven menu.
-`replayB_sound`: a passing span replay certifies, through `span_linearize`,
-every slice's full ledger menu at its own finish — the completion order is a
-ledger-conforming sequence. Only the sound direction is claimed; a failing
-check claims nothing. The positional fields (shapes below the feet, the guard,
-the entry corridors) are the player-position axis PLAN §13 audits separately.
+**The ledger menu is decidable.** `Progress.lean`'s final section proves
+`Decidable (LedgerStep (extOf schematic) …)` and
+`Decidable (ReserveFor (extOf schematic) …)` as honest instances — no side
+conditions, the bounding box computed internally from the cells in play — so a
+span replay (`replayB`) is a decidable proposition stated wholly in the proven
+menu's own vocabulary, and `replayB_sound` certifies, through
+`span_linearize`, that a passing replay's completion order is a
+ledger-conforming sequence. Under the instances sits a decision core proven
+*exact*, not mirrored: the band flood equals `FloodReach` in both directions
+(`floodB_sound`/`floodB_complete`), and the bounded rank searches equal
+`HasPeel`/`HasLeaveRank` (`peelB`/`leaveB`, complete because a least
+first-contact round is at most the band's cell count). The positional fields
+(shapes below the feet, the guard, the entry corridors) are the
+player-position axis PLAN §13 audits separately.
 
 [`Conformance.lean`](Conformance.lean) is the fast, unverified twin: the same
 ledger semantics over hash-set BFS, plus the positional diagnostics the

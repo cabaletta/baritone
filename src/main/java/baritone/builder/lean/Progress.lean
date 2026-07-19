@@ -5617,6 +5617,10 @@ def extOf (schematic : Finset Pos) : ℤ × ℤ → Prop :=
   fun c => (∀ q ∈ schematic, c.1 < q.x) ∨ (∀ q ∈ schematic, q.x < c.1) ∨
     (∀ q ∈ schematic, c.2 < q.z) ∨ (∀ q ∈ schematic, q.z < c.2)
 
+instance (schematic : Finset Pos) (c : ℤ × ℤ) : Decidable (extOf schematic c) := by
+  unfold extOf
+  exact inferInstance
+
 open Classical in
 /-- The slice through `p`: the maximal same-level 4-connected chunk of the schematic
 containing it — the Java flood fill, as a specification. -/
@@ -5931,5 +5935,930 @@ theorem buildable_on_foot (schematic : Finset Pos) (start : Pos)
   have h1 := ((theSlices_good hseed) S hS).lvl_lev w hw
   have h2 := hhigh w (((theSlices_good hseed) S hS).sub w hw)
   omega
+
+/-! # The decidable menu
+
+The ledger menu is decidable: `Decidable (LedgerStep (extOf schematic) …)` and
+`Decidable (ReserveFor (extOf schematic) …)` are honest instances — no side
+conditions, the bounding box computed internally from the cells in play — so a span
+replay (`replayB`) is a decidable proposition stated wholly in the proven menu's own
+vocabulary, and `replayB_sound` certifies, through `span_linearize`, that a passing
+replay's completion order is a ledger-conforming sequence.
+
+The instances rest on a bounded decision core proven *exact*, not mirrored: the band
+flood as an iterated step function over a finite box of columns, equal to `FloodReach`
+in both directions (`floodB_sound`/`floodB_complete` — a step entering the box from
+beyond it lands on an exterior column, so nothing is missed); the erasure rounds equal
+to `erasedUpTo`; and the ranks equal to `HasPeel`/`HasLeaveRank`, the bounded search
+complete because a least first-contact round is at most the band's cell count — below
+it the erasure grows strictly (`first_round_le_card`). Everything bounded is internal
+to the instances; no exported statement mentions it. -/
+
+/-! ## Option-guarded quantifiers and the bounded search -/
+
+/-- Guarded Option elimination, decidably: the property holds of the payload if any. -/
+def onSome {α : Type} (o : Option α) (P : α → Prop) : Prop :=
+  ∀ a, o = some a → P a
+
+instance {α : Type} (o : Option α) (P : α → Prop) [DecidablePred P] :
+    Decidable (onSome o P) :=
+  match o with
+  | none => isTrue fun _ h => nomatch h
+  | some b =>
+    decidable_of_iff (P b) ⟨fun hb a ha => by cases ha; exact hb, fun h => h b rfl⟩
+
+/-- Guarded Option introduction, decidably: the payload exists and satisfies `P`. -/
+def onSomeE {α : Type} (o : Option α) (P : α → Prop) : Prop :=
+  ∃ a, o = some a ∧ P a
+
+instance {α : Type} (o : Option α) (P : α → Prop) [DecidablePred P] :
+    Decidable (onSomeE o P) :=
+  match o with
+  | none => isFalse fun ⟨_, h, _⟩ => nomatch h
+  | some b =>
+    decidable_of_iff (P b)
+      ⟨fun hb => ⟨b, rfl, hb⟩, fun ⟨a, ha, h⟩ => by cases ha; exact h⟩
+
+/-- The first `j ∈ [k, k + fuel)` with `P j`. -/
+def firstSuch (P : ℕ → Prop) [DecidablePred P] : ℕ → ℕ → Option ℕ
+  | _, 0 => none
+  | k, fuel + 1 => if P k then some k else firstSuch P (k + 1) fuel
+
+theorem firstSuch_some {P : ℕ → Prop} [DecidablePred P] {k fuel p : ℕ}
+    (h : firstSuch P k fuel = some p) :
+    P p ∧ k ≤ p ∧ ∀ j, k ≤ j → j < p → ¬ P j := by
+  induction fuel generalizing k with
+  | zero => simp [firstSuch] at h
+  | succ n ih =>
+    by_cases hk : P k
+    · simp [firstSuch, hk] at h
+      subst h
+      exact ⟨hk, le_refl _, fun j h1 h2 => absurd h1 (by omega)⟩
+    · simp [firstSuch, hk] at h
+      obtain ⟨hp, hkp, hmin⟩ := ih h
+      refine ⟨hp, by omega, fun j h1 h2 => ?_⟩
+      rcases eq_or_lt_of_le h1 with rfl | h3
+      · exact hk
+      · exact hmin j h3 h2
+
+theorem firstSuch_complete {P : ℕ → Prop} [DecidablePred P] {p : ℕ} (hp : P p)
+    (hmin : ∀ j < p, ¬ P j) {fuel : ℕ} (hlt : p < fuel) :
+    firstSuch P 0 fuel = some p := by
+  suffices h : ∀ f k, k ≤ p → p < k + f → firstSuch P k f = some p from
+    h fuel 0 (by omega) (by omega)
+  intro f
+  induction f with
+  | zero => intro k h1 h2; omega
+  | succ n ih =>
+    intro k h1 h2
+    by_cases hkp : k = p
+    · subst hkp
+      simp [firstSuch, hp]
+    · have h3 : ¬ P k := hmin k (by omega)
+      simp [firstSuch, h3]
+      exact ih (k + 1) (by omega) (by omega)
+
+/-- An inflationary step function bounded by a finite universe reaches a fixpoint
+within `U.card` iterations: strict growth costs a card each round. -/
+theorem iterate_fix {α : Type} {f : Finset α → Finset α}
+    (hf : ∀ R, R ⊆ f R) {U : Finset α} (hU : ∀ R, R ⊆ U → f R ⊆ U)
+    {R₀ : Finset α} (h₀ : R₀ ⊆ U) :
+    f (f^[U.card] R₀) = f^[U.card] R₀ := by
+  have hsub : ∀ k, f^[k] R₀ ⊆ U := by
+    intro k
+    induction k with
+    | zero => exact h₀
+    | succ n ih =>
+      rw [Function.iterate_succ_apply']
+      exact hU _ ih
+  by_cases hstab : ∃ k ≤ U.card, f (f^[k] R₀) = f^[k] R₀
+  · obtain ⟨k, hk, hfix⟩ := hstab
+    have hprop : ∀ m, k ≤ m → f^[m] R₀ = f^[k] R₀ := by
+      intro m hm
+      induction m with
+      | zero =>
+        have hz : k = 0 := by omega
+        subst hz
+        rfl
+      | succ n ih =>
+        rcases Nat.lt_or_ge k (n + 1) with h | h
+        · have h2 := ih (by omega)
+          rw [Function.iterate_succ_apply', h2, hfix]
+        · have hz : k = n + 1 := by omega
+          subst hz
+          rfl
+    rw [hprop U.card hk]
+    exact hfix
+  · push Not at hstab
+    have hgrow : ∀ k, k ≤ U.card → k ≤ (f^[k] R₀).card := by
+      intro k
+      induction k with
+      | zero => omega
+      | succ n ih =>
+        intro hn
+        have h1 := ih (by omega)
+        have h2 : f^[n] R₀ ⊂ f^[n + 1] R₀ := by
+          rw [Function.iterate_succ_apply']
+          exact Finset.ssubset_iff_subset_ne.mpr
+            ⟨hf _, fun h => hstab n (by omega) h.symm⟩
+        have := Finset.card_lt_card h2
+        omega
+    have h1 := hgrow U.card (le_refl _)
+    have h3 := hstab U.card (le_refl _)
+    have h4 : f^[U.card] R₀ ⊂ f (f^[U.card] R₀) :=
+      Finset.ssubset_iff_subset_ne.mpr ⟨hf _, fun h => h3 h.symm⟩
+    have h5 := Finset.card_lt_card h4
+    have h6 := Finset.card_le_card (hU _ (hsub U.card))
+    omega
+
+/-! ## The box and the bounded flood -/
+
+/-- The `n` integers starting at `a`, as a list. -/
+def intRangeB (a : ℤ) : ℕ → List ℤ
+  | 0 => []
+  | n + 1 => a :: intRangeB (a + 1) n
+
+theorem mem_intRangeB {x : ℤ} : ∀ {n : ℕ} {a : ℤ},
+    x ∈ intRangeB a n ↔ a ≤ x ∧ x < a + n := by
+  intro n
+  induction n with
+  | zero => simp [intRangeB]
+  | succ m ih =>
+    intro a
+    simp only [intRangeB, List.mem_cons, ih]
+    constructor
+    · rintro (rfl | ⟨h1, h2⟩) <;> constructor <;> omega
+    · intro ⟨h1, h2⟩
+      rcases eq_or_lt_of_le h1 with rfl | h3
+      · exact Or.inl rfl
+      · exact Or.inr ⟨by omega, by omega⟩
+
+/-- The box of columns the flood runs over. -/
+def boxB (lo hi : ℤ × ℤ) : Finset (ℤ × ℤ) :=
+  ((intRangeB lo.1 (hi.1 + 1 - lo.1).toNat).flatMap fun x =>
+    (intRangeB lo.2 (hi.2 + 1 - lo.2).toNat).map fun z => (x, z)).toFinset
+
+theorem mem_boxB {lo hi c : ℤ × ℤ} :
+    c ∈ boxB lo hi ↔ lo.1 ≤ c.1 ∧ c.1 ≤ hi.1 ∧ lo.2 ≤ c.2 ∧ c.2 ≤ hi.2 := by
+  simp only [boxB, List.mem_toFinset, List.mem_flatMap, List.mem_map, mem_intRangeB]
+  constructor
+  · rintro ⟨x, hx, z, hz, rfl⟩
+    refine ⟨hx.1, by omega, hz.1, by omega⟩
+  · intro ⟨h1, h2, h3, h4⟩
+    exact ⟨c.1, ⟨h1, by omega⟩, c.2, ⟨h3, by omega⟩, Prod.mk.eta⟩
+
+/-- The cells of `S` sit strictly inside the box: every column beside one is in the
+box, and every in-box column beside an outside-box one is exterior. -/
+def InBox (S : Finset Pos) (lo hi : ℤ × ℤ) : Prop :=
+  ∀ q ∈ S, lo.1 < q.x ∧ q.x < hi.1 ∧ lo.2 < q.z ∧ q.z < hi.2
+
+/-- The exterior seeds: the in-box part of `extOf`. -/
+def seedsB (schematic : Finset Pos) (lo hi : ℤ × ℤ) : Finset (ℤ × ℤ) :=
+  (boxB lo hi).filter fun c => extOf schematic c
+
+/-- One flood round: everything reached, plus every unblocked box column beside it. -/
+def floodStep (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ)
+    (R : Finset (ℤ × ℤ)) : Finset (ℤ × ℤ) :=
+  R ∪ (boxB lo hi).filter fun c =>
+    ¬ bandBlocked schematic y ↑E c ∧ ∃ c' ∈ R, colAdj c' c
+
+/-- The bounded flood: the step function run to its fixpoint. -/
+def floodB (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) : Finset (ℤ × ℤ) :=
+  (floodStep schematic E y lo hi)^[(boxB lo hi).card] (seedsB schematic lo hi)
+
+theorem floodStep_infl (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ)
+    (R : Finset (ℤ × ℤ)) : R ⊆ floodStep schematic E y lo hi R :=
+  Finset.subset_union_left
+
+theorem floodStep_bounded (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ)
+    (R : Finset (ℤ × ℤ)) (hR : R ⊆ boxB lo hi) :
+    floodStep schematic E y lo hi R ⊆ boxB lo hi :=
+  Finset.union_subset hR (Finset.filter_subset _ _)
+
+theorem floodB_fixed (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) :
+    floodStep schematic E y lo hi (floodB schematic E y lo hi) =
+      floodB schematic E y lo hi :=
+  iterate_fix (U := boxB lo hi) (floodStep_infl schematic E y lo hi)
+    (floodStep_bounded schematic E y lo hi) (Finset.filter_subset _ _)
+
+theorem seedsB_subset_floodB (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) :
+    seedsB schematic lo hi ⊆ floodB schematic E y lo hi := by
+  unfold floodB
+  generalize (boxB lo hi).card = n
+  induction n with
+  | zero => exact subset_rfl
+  | succ k ih =>
+    rw [Function.iterate_succ_apply']
+    exact ih.trans (floodStep_infl _ _ _ _ _ _)
+
+/-- **Flood soundness**: every bounded-flood column is genuinely flood-reached. -/
+theorem floodB_sound {schematic E : Finset Pos} {y : ℤ} {lo hi : ℤ × ℤ} {c : ℤ × ℤ}
+    (h : c ∈ floodB schematic E y lo hi) :
+    FloodReach (extOf schematic) schematic y ↑E c := by
+  unfold floodB at h
+  generalize hn : (boxB lo hi).card = n at h
+  clear hn
+  induction n generalizing c with
+  | zero =>
+    rw [Function.iterate_zero_apply] at h
+    exact .ext (Finset.mem_filter.mp h).2
+  | succ k ih =>
+    rw [Function.iterate_succ_apply'] at h
+    rcases Finset.mem_union.mp h with h | h
+    · exact ih h
+    · have h2 := Finset.mem_filter.mp h
+      obtain ⟨hfree, c', hc', hadj⟩ := h2.2
+      exact .step (ih hc') hadj hfree
+
+/-- One cardinal step into the box from beyond it lands on an exterior column. -/
+theorem ext_of_step_in {schematic : Finset Pos} {lo hi : ℤ × ℤ}
+    (hbox : InBox schematic lo hi) {c c' : ℤ × ℤ}
+    (hout : c ∉ boxB lo hi) (hin : c' ∈ boxB lo hi) (hadj : colAdj c c') :
+    extOf schematic c' := by
+  obtain ⟨d, hd, rfl⟩ := hadj
+  have hb := dirs_bound hd
+  unfold extOf
+  by_cases h1 : c.1 < lo.1
+  · refine Or.inl fun q hq => ?_
+    have h2 := (hbox q hq).1
+    change c.1 + d.1 < q.x
+    omega
+  by_cases h2 : hi.1 < c.1
+  · refine Or.inr (Or.inl fun q hq => ?_)
+    have h3 := (hbox q hq).2.1
+    change q.x < c.1 + d.1
+    omega
+  by_cases h3 : c.2 < lo.2
+  · refine Or.inr (Or.inr (Or.inl fun q hq => ?_))
+    have h4 := (hbox q hq).2.2.1
+    change c.2 + d.2 < q.z
+    omega
+  by_cases h4 : hi.2 < c.2
+  · refine Or.inr (Or.inr (Or.inr fun q hq => ?_))
+    have h5 := (hbox q hq).2.2.2
+    change q.z < c.2 + d.2
+    omega
+  · exact absurd (mem_boxB.mpr ⟨by omega, by omega, by omega, by omega⟩) hout
+
+/-- **Flood completeness**: every genuinely flood-reached in-box column is found. -/
+theorem floodB_complete {schematic E : Finset Pos} {y : ℤ} {lo hi : ℤ × ℤ}
+    (hbox : InBox schematic lo hi) {c : ℤ × ℤ}
+    (h : FloodReach (extOf schematic) schematic y ↑E c) (hc : c ∈ boxB lo hi) :
+    c ∈ floodB schematic E y lo hi := by
+  induction h with
+  | ext hext =>
+    exact seedsB_subset_floodB _ _ _ _ _ (Finset.mem_filter.mpr ⟨hc, hext⟩)
+  | @step c₀ c₁ h hadj hfree ih =>
+    by_cases hc₀ : c₀ ∈ boxB lo hi
+    · have hmem := ih hc₀
+      rw [← floodB_fixed schematic E y lo hi]
+      exact Finset.mem_union_right _
+        (Finset.mem_filter.mpr ⟨hc, hfree, c₀, hmem, hadj⟩)
+    · exact seedsB_subset_floodB _ _ _ _ _
+        (Finset.mem_filter.mpr ⟨hc, ext_of_step_in hbox hc₀ hc hadj⟩)
+
+/-! ## The bounded bands: touches, erasure rounds, ranks -/
+
+/-- Bounded first contact (`Touched`): the flood holds a column beside a band cell of
+`S`, the flood column expressed from the cell's side so the search is finite. -/
+def touchedB (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) (S : Finset Pos) :
+    Prop :=
+  ∃ q ∈ S, (q.y = y ∨ q.y = y + 1) ∧
+    ∃ d ∈ dirs, (q.col.1 + d.1, q.col.2 + d.2) ∈ floodB schematic E y lo hi
+
+/-- Bounded escape-plane contact (`LeaveTouched`): the same, without the row test. -/
+def touchedLB (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) (S : Finset Pos) :
+    Prop :=
+  ∃ q ∈ S, ∃ d ∈ dirs, (q.col.1 + d.1, q.col.2 + d.2) ∈ floodB schematic E y lo hi
+
+instance (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) (S : Finset Pos) :
+    Decidable (touchedB schematic E y lo hi S) := by
+  unfold touchedB
+  exact inferInstance
+
+instance (schematic E : Finset Pos) (y : ℤ) (lo hi : ℤ × ℤ) (S : Finset Pos) :
+    Decidable (touchedLB schematic E y lo hi S) := by
+  unfold touchedLB
+  exact inferInstance
+
+theorem neighbor_in_box {lo hi : ℤ × ℤ} {q : Pos}
+    (hq : lo.1 < q.x ∧ q.x < hi.1 ∧ lo.2 < q.z ∧ q.z < hi.2) {d : ℤ × ℤ}
+    (hd : d ∈ dirs) : (q.col.1 + d.1, q.col.2 + d.2) ∈ boxB lo hi := by
+  have hb := dirs_bound hd
+  rw [mem_boxB]
+  change lo.1 ≤ q.x + d.1 ∧ q.x + d.1 ≤ hi.1 ∧ lo.2 ≤ q.z + d.2 ∧ q.z + d.2 ≤ hi.2
+  omega
+
+theorem touchedB_iff {schematic E : Finset Pos} {y : ℤ} {lo hi : ℤ × ℤ}
+    {S : Finset Pos} (hbox : InBox schematic lo hi) (hS : InBox S lo hi) :
+    touchedB schematic E y lo hi S ↔ Touched (extOf schematic) schematic y ↑E S := by
+  constructor
+  · rintro ⟨q, hq, hrow, d, hd, hmem⟩
+    exact ⟨(q.col.1 + d.1, q.col.2 + d.2), q.col, floodB_sound hmem,
+      (show colAdj q.col _ from ⟨d, hd, rfl⟩).symm, q, hq, rfl, hrow⟩
+  · rintro ⟨c, c', hr, hadj, q, hq, rfl, hrow⟩
+    obtain ⟨d, hd, rfl⟩ := hadj.symm
+    exact ⟨q, hq, hrow, d, hd,
+      floodB_complete hbox hr (neighbor_in_box (hS q hq) hd)⟩
+
+theorem touchedLB_iff {schematic E : Finset Pos} {y : ℤ} {lo hi : ℤ × ℤ}
+    {S : Finset Pos} (hbox : InBox schematic lo hi) (hS : InBox S lo hi) :
+    touchedLB schematic E y lo hi S ↔
+      LeaveTouched (extOf schematic) schematic y ↑E S := by
+  constructor
+  · rintro ⟨q, hq, d, hd, hmem⟩
+    exact ⟨(q.col.1 + d.1, q.col.2 + d.2), q.col, floodB_sound hmem,
+      (show colAdj q.col _ from ⟨d, hd, rfl⟩).symm, q, hq, rfl⟩
+  · rintro ⟨c, c', hr, hadj, q, hq, rfl⟩
+    obtain ⟨d, hd, rfl⟩ := hadj.symm
+    exact ⟨q, hq, d, hd, floodB_complete hbox hr (neighbor_in_box (hS q hq) hd)⟩
+
+/-- The union of a slice list's cells. -/
+def listUnion (l : List (Finset Pos)) : Finset Pos := l.foldr (· ∪ ·) ∅
+
+theorem mem_listUnion {l : List (Finset Pos)} {q : Pos} :
+    q ∈ listUnion l ↔ ∃ S ∈ l, q ∈ S := by
+  unfold listUnion
+  induction l with
+  | nil => simp
+  | cons S t ih => simp [ih]
+
+/-- One erasure round (`erasedUpTo`'s step, as a function of the set). -/
+def erasedStep (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ)
+    (lo hi : ℤ × ℤ) (E : Finset Pos) : Finset Pos :=
+  E ∪ listUnion (slices.filter fun S => decide (touchedB schematic E y lo hi S))
+
+/-- The erasure rounds, bounded (`erasedUpTo`). -/
+def erasedB (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ)
+    (lo hi : ℤ × ℤ) : ℕ → Finset Pos
+  | 0 => ∅
+  | k + 1 => erasedStep schematic slices y lo hi (erasedB schematic slices y lo hi k)
+
+theorem erasedB_eq {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} (hbox : InBox schematic lo hi)
+    (hsub : ∀ S ∈ slices, InBox S lo hi) (k : ℕ) :
+    ↑(erasedB schematic slices y lo hi k) =
+      erasedUpTo (extOf schematic) schematic slices y k := by
+  induction k with
+  | zero => simp [erasedB, erasedUpTo]
+  | succ n ih =>
+    ext q
+    simp only [erasedB, erasedStep, erasedUpTo, Finset.coe_union, Set.mem_union,
+      Finset.mem_coe, Set.mem_setOf_eq]
+    constructor
+    · rintro (h | h)
+      · exact Or.inl (by rw [← ih]; exact h)
+      · obtain ⟨S, hSf, hq⟩ := mem_listUnion.mp h
+        obtain ⟨hSl, hT⟩ := List.mem_filter.mp hSf
+        refine Or.inr ⟨S, hSl, ?_, hq⟩
+        rw [← ih]
+        exact (touchedB_iff hbox (hsub S hSl)).mp (of_decide_eq_true hT)
+    · rintro (h | h)
+      · exact Or.inl (by rw [← ih] at h; exact h)
+      · obtain ⟨S, hSl, hT, hq⟩ := h
+        refine Or.inr (mem_listUnion.mpr ⟨S, List.mem_filter.mpr ⟨hSl, ?_⟩, hq⟩)
+        exact decide_eq_true
+          ((touchedB_iff hbox (hsub S hSl)).mpr (by rw [ih]; exact hT))
+
+theorem erasedB_subset {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} (k : ℕ) :
+    erasedB schematic slices y lo hi k ⊆ listUnion slices := by
+  induction k with
+  | zero => simp [erasedB]
+  | succ n ih =>
+    refine Finset.union_subset ih ?_
+    intro q hq
+    obtain ⟨S, hSf, hqS⟩ := mem_listUnion.mp hq
+    exact mem_listUnion.mpr ⟨S, (List.mem_filter.mp hSf).1, hqS⟩
+
+/-- Stagnation of the erasure propagates: each round is a function of the set. -/
+theorem erasedB_stab {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} {k : ℕ}
+    (h : erasedB schematic slices y lo hi (k + 1) =
+      erasedB schematic slices y lo hi k) :
+    ∀ m, k ≤ m →
+      erasedB schematic slices y lo hi m = erasedB schematic slices y lo hi k := by
+  intro m hm
+  induction m with
+  | zero =>
+    have hz : k = 0 := by omega
+    subst hz
+    rfl
+  | succ n ih =>
+    rcases Nat.lt_or_ge k (n + 1) with h2 | h2
+    · have h3 := ih (by omega)
+      calc erasedB schematic slices y lo hi (n + 1)
+          = erasedStep schematic slices y lo hi
+            (erasedB schematic slices y lo hi n) := rfl
+        _ = erasedStep schematic slices y lo hi
+            (erasedB schematic slices y lo hi k) := by rw [h3]
+        _ = erasedB schematic slices y lo hi (k + 1) := rfl
+        _ = erasedB schematic slices y lo hi k := h
+    · have hz : k = n + 1 := by omega
+      subst hz
+      rfl
+
+theorem erasedB_mono_succ {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {y : ℤ} {lo hi : ℤ × ℤ} (k : ℕ) :
+    erasedB schematic slices y lo hi k ⊆ erasedB schematic slices y lo hi (k + 1) :=
+  Finset.subset_union_left
+
+/-- **The fuel bound**: a first-true round of any erasure-driven test is at most the
+band's cell count — below it the erasure grows strictly, and it lives inside the
+slices' union. -/
+theorem first_round_le_card {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {y : ℤ} {lo hi : ℤ × ℤ} {P : Finset Pos → Prop} {p : ℕ}
+    (hp : P (erasedB schematic slices y lo hi p))
+    (hmin : ∀ j < p, ¬ P (erasedB schematic slices y lo hi j)) :
+    p ≤ (listUnion slices).card := by
+  by_contra hgt
+  push Not at hgt
+  have hstrict : ∀ k, k + 1 ≤ p →
+      erasedB schematic slices y lo hi k ⊂ erasedB schematic slices y lo hi (k + 1) := by
+    intro k hk
+    refine Finset.ssubset_iff_subset_ne.mpr ⟨erasedB_mono_succ k, fun he => ?_⟩
+    have hstab := erasedB_stab he.symm p (by omega)
+    rcases Nat.lt_or_ge k p with h2 | h2
+    · exact hmin k h2 (by rw [← hstab]; exact hp)
+    · omega
+  have hcard : ∀ k, k ≤ p → k ≤ (erasedB schematic slices y lo hi k).card := by
+    intro k
+    induction k with
+    | zero => omega
+    | succ n ih =>
+      intro hn
+      have h1 := ih (by omega)
+      have h2 := Finset.card_lt_card (hstrict n (by omega))
+      omega
+  have h1 := hcard p (le_refl _)
+  have h2 := Finset.card_le_card
+    (erasedB_subset (schematic := schematic) (slices := slices) (y := y)
+      (lo := lo) (hi := hi) p)
+  omega
+
+/-- The rank fuel: every first-contact round is at most the band cells' count. -/
+def fuelB (slices : List (Finset Pos)) : ℕ := (listUnion slices).card + 1
+
+/-- The bounded reach rank (`HasPeel`): the first round whose flood touches `S`. -/
+def peelB (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ)
+    (lo hi : ℤ × ℤ) (S : Finset Pos) : Option ℕ :=
+  firstSuch (fun k => touchedB schematic (erasedB schematic slices y lo hi k) y lo hi S)
+    0 (fuelB slices)
+
+/-- The bounded escape rank (`HasLeaveRank`). -/
+def leaveB (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ)
+    (lo hi : ℤ × ℤ) (S : Finset Pos) : Option ℕ :=
+  firstSuch (fun k => touchedLB schematic (erasedB schematic slices y lo hi k) y lo hi S)
+    0 (fuelB slices)
+
+theorem peelB_sound {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} {S : Finset Pos} {p : ℕ} (hbox : InBox schematic lo hi)
+    (hsub : ∀ T ∈ slices, InBox T lo hi) (hS : InBox S lo hi)
+    (h : peelB schematic slices y lo hi S = some p) :
+    HasPeel (extOf schematic) schematic slices y S p := by
+  obtain ⟨hp, -, hmin⟩ := firstSuch_some h
+  refine ⟨?_, fun k hk => ?_⟩
+  · rw [← erasedB_eq hbox hsub]
+    exact (touchedB_iff hbox hS).mp hp
+  · rw [← erasedB_eq hbox hsub]
+    intro hT
+    exact hmin k (by omega) hk ((touchedB_iff hbox hS).mpr hT)
+
+theorem peelB_complete {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} {S : Finset Pos} {p : ℕ} (hbox : InBox schematic lo hi)
+    (hsub : ∀ T ∈ slices, InBox T lo hi) (hS : InBox S lo hi)
+    (h : HasPeel (extOf schematic) schematic slices y S p) :
+    peelB schematic slices y lo hi S = some p := by
+  have hp : touchedB schematic (erasedB schematic slices y lo hi p) y lo hi S := by
+    refine (touchedB_iff hbox hS).mpr ?_
+    rw [erasedB_eq hbox hsub]
+    exact h.1
+  have hmin : ∀ j < p,
+      ¬ touchedB schematic (erasedB schematic slices y lo hi j) y lo hi S := by
+    intro j hj hT
+    refine h.2 j hj ?_
+    rw [← erasedB_eq hbox hsub]
+    exact (touchedB_iff hbox hS).mp hT
+  exact firstSuch_complete hp hmin (by
+    have := first_round_le_card
+      (P := fun E => touchedB schematic E y lo hi S) hp hmin
+    unfold fuelB
+    omega)
+
+theorem leaveB_sound {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} {S : Finset Pos} {d : ℕ} (hbox : InBox schematic lo hi)
+    (hsub : ∀ T ∈ slices, InBox T lo hi) (hS : InBox S lo hi)
+    (h : leaveB schematic slices y lo hi S = some d) :
+    HasLeaveRank (extOf schematic) schematic slices y S d := by
+  obtain ⟨hp, -, hmin⟩ := firstSuch_some h
+  refine ⟨?_, fun k hk => ?_⟩
+  · rw [← erasedB_eq hbox hsub]
+    exact (touchedLB_iff hbox hS).mp hp
+  · rw [← erasedB_eq hbox hsub]
+    intro hT
+    exact hmin k (by omega) hk ((touchedLB_iff hbox hS).mpr hT)
+
+theorem leaveB_complete {schematic : Finset Pos} {slices : List (Finset Pos)} {y : ℤ}
+    {lo hi : ℤ × ℤ} {S : Finset Pos} {d : ℕ} (hbox : InBox schematic lo hi)
+    (hsub : ∀ T ∈ slices, InBox T lo hi) (hS : InBox S lo hi)
+    (h : HasLeaveRank (extOf schematic) schematic slices y S d) :
+    leaveB schematic slices y lo hi S = some d := by
+  have hp : touchedLB schematic (erasedB schematic slices y lo hi d) y lo hi S := by
+    refine (touchedLB_iff hbox hS).mpr ?_
+    rw [erasedB_eq hbox hsub]
+    exact h.1
+  have hmin : ∀ j < d,
+      ¬ touchedLB schematic (erasedB schematic slices y lo hi j) y lo hi S := by
+    intro j hj hT
+    refine h.2 j hj ?_
+    rw [← erasedB_eq hbox hsub]
+    exact (touchedLB_iff hbox hS).mp hT
+  exact firstSuch_complete hp hmin (by
+    have := first_round_le_card
+      (P := fun E => touchedLB schematic E y lo hi S) hp hmin
+    unfold fuelB
+    omega)
+
+/-! ## The ledger, decidably: everything quoted verbatim from the spec -/
+
+/-- A ranked slice holds a band cell: the row witness of its first contact. -/
+theorem HasPeel_row {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {S : Finset Pos} {r : ℕ}
+    (h : HasPeel Ext schematic slices y S r) : ∃ q ∈ S, q.y = y ∨ q.y = y + 1 := by
+  obtain ⟨⟨c, c', hr, hadj, q, hq, hcol, hrow⟩, -⟩ := h
+  exact ⟨q, hq, hrow⟩
+
+/-- The bands that can rank `T`: one of its cells sits at the band's feet or head row. -/
+def bandsOfB (T : Finset Pos) : Finset ℤ :=
+  T.image Pos.y ∪ (T.image Pos.y).image (· - 1)
+
+theorem mem_bandsOfB_of_rank {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {T : Finset Pos} {r : ℕ}
+    (h : HasPeel Ext schematic slices y T r) : y ∈ bandsOfB T := by
+  obtain ⟨q, hq, hrow⟩ := HasPeel_row h
+  rw [bandsOfB, Finset.mem_union]
+  rcases hrow with h1 | h1
+  · exact Or.inl (Finset.mem_image.mpr ⟨q, hq, h1⟩)
+  · exact Or.inr (Finset.mem_image.mpr ⟨q.y, Finset.mem_image.mpr ⟨q, hq, rfl⟩, by omega⟩)
+
+/-- One eligibility comparison: the spec's conclusion, quoted verbatim, against each
+charge form the pending `U` can carry in band `y`. -/
+def eligCheckB (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (T : Finset Pos) (y : ℤ) (r : ℕ) (U : Finset Pos) : Prop :=
+  ((∀ q ∈ U, q.y = y) →
+    onSome (peelB schematic slices y lo hi U) fun d =>
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)) ∧
+  ((∀ q ∈ U, q.y = y - 1) →
+    onSome (leaveB schematic slices y lo hi U) fun d =>
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r))
+
+set_option maxSynthPendingDepth 20 in
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (T : Finset Pos) (y : ℤ) (r : ℕ) (U : Finset Pos) :
+    Decidable (eligCheckB schematic slices lo hi T y r U) := by
+  unfold eligCheckB
+  haveI i1 : DecidablePred fun d : ℕ =>
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r) :=
+    fun _ => inferInstance
+  haveI i2 : Decidable (onSome (peelB schematic slices y lo hi U) fun d =>
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)) :=
+    inferInstance
+  haveI i3 : Decidable (onSome (leaveB schematic slices y lo hi U) fun d =>
+      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)) :=
+    inferInstance
+  exact inferInstance
+
+/-- Body eligibility, decidably: `PeelEligibleB` with the ranks computed, the spec's
+conclusion quoted verbatim, and the `∀ y` collapsed onto the bands that can rank the
+choice. -/
+def eligB (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (lo hi : ℤ × ℤ) (T : Finset Pos) : Prop :=
+  ∀ y ∈ bandsOfB T,
+    onSome (peelB schematic slices y lo hi T) fun r =>
+      ∀ U ∈ remaining, U ≠ T → eligCheckB schematic slices lo hi T y r U
+
+instance (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (lo hi : ℤ × ℤ) (T : Finset Pos) :
+    Decidable (eligB schematic slices remaining lo hi T) := by
+  unfold eligB
+  exact inferInstance
+
+theorem elig_iff {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {lo hi : ℤ × ℤ} {T : Finset Pos}
+    (hbox : InBox schematic lo hi) (hsl : ∀ S ∈ slices, InBox S lo hi)
+    (hrem : ∀ U ∈ remaining, InBox U lo hi) (hT : InBox T lo hi) :
+    PeelEligibleB (extOf schematic) schematic slices remaining T ↔
+      eligB schematic slices remaining lo hi T := by
+  constructor
+  · intro h y hy r hr U hU hUT
+    have hp := peelB_sound hbox hsl hT hr
+    constructor
+    · intro hUlev d hd
+      exact h y r hp U hU hUT d (Or.inl ⟨hUlev, peelB_sound hbox hsl (hrem U hU) hd⟩)
+    · intro hUlev d hd
+      exact h y r hp U hU hUT d (Or.inr ⟨hUlev, leaveB_sound hbox hsl (hrem U hU) hd⟩)
+  · intro h y r hp U hU hUT d hch
+    have h2 := h y (mem_bandsOfB_of_rank hp) r (peelB_complete hbox hsl hT hp) U hU hUT
+    rcases hch with ⟨hUlev, hpU⟩ | ⟨hUlev, hlU⟩
+    · exact h2.1 hUlev d (peelB_complete hbox hsl (hrem U hU) hpU)
+    · exact h2.2 hUlev d (leaveB_complete hbox hsl (hrem U hU) hlU)
+
+/-- The drain relation, decidably (`Drains`, quoted verbatim). -/
+def drainsB (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (R U : Finset Pos) : Prop :=
+  onSomeE (peelB schematic slices (lvl R - 1) lo hi R) fun r =>
+    (∀ q ∈ U, q.y = lvl R - 2) ∧
+      onSomeE (leaveB schematic slices (lvl R - 1) lo hi U) fun d => r < d
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (R U : Finset Pos) : Decidable (drainsB schematic slices lo hi R U) := by
+  unfold drainsB
+  exact inferInstance
+
+theorem drains_iff {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {lo hi : ℤ × ℤ} {R U : Finset Pos}
+    (hbox : InBox schematic lo hi) (hsl : ∀ S ∈ slices, InBox S lo hi)
+    (hR : InBox R lo hi) (hU : InBox U lo hi) :
+    Drains (extOf schematic) schematic slices R U ↔
+      drainsB schematic slices lo hi R U := by
+  constructor
+  · rintro ⟨r, d, hpR, hUlev, hlU, hrd⟩
+    exact ⟨r, peelB_complete hbox hsl hR hpR, hUlev,
+      d, leaveB_complete hbox hsl hU hlU, hrd⟩
+  · rintro ⟨r, hr, hUlev, d, hd, hrd⟩
+    exact ⟨r, d, peelB_sound hbox hsl hR hr, hUlev, leaveB_sound hbox hsl hU hd, hrd⟩
+
+/-- A plus cell sits within one of its centre. -/
+theorem inPlus_close {x c : Pos} (hc : inPlus x c) :
+    x.x - 1 ≤ c.x ∧ c.x ≤ x.x + 1 ∧ x.z - 1 ≤ c.z ∧ c.z ≤ x.z + 1 := by
+  rcases hc with rfl | ⟨d, hd, rfl⟩
+  · omega
+  · have hb := dirs_bound hd
+    change x.x - 1 ≤ x.x + d.1 ∧ x.x + d.1 ≤ x.x + 1 ∧
+      x.z - 1 ≤ x.z + d.2 ∧ x.z + d.2 ≤ x.z + 1
+    omega
+
+theorem plus_col_in_box {lo hi : ℤ × ℤ} {x c : Pos}
+    (hx : lo.1 < x.x ∧ x.x < hi.1 ∧ lo.2 < x.z ∧ x.z < hi.2) (hc : inPlus x c) :
+    c.col ∈ boxB lo hi := by
+  have h5 := inPlus_close hc
+  obtain ⟨h1, h2, h3, h4⟩ := hx
+  rw [mem_boxB]
+  change lo.1 ≤ c.x ∧ c.x ≤ hi.1 ∧ lo.2 ≤ c.z ∧ c.z ≤ hi.2
+  omega
+
+/-- The seed exemption, decidably (`GapSeeded`, quoted verbatim). -/
+def gapSeededB (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (R : Finset Pos) : Prop :=
+  onSomeE (peelB schematic slices (lvl R - 1) lo hi R) fun r =>
+    ∃ x ∈ R, ∃ c ∈ plusList x,
+      c.col ∈ floodB schematic (erasedB schematic slices (lvl R - 1) lo hi (r + 1))
+        (lvl R - 1) lo hi ∧
+      c.down ∉ schematic ∧ (c.down.down ∈ schematic ∨ c.down.down.y < 0)
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (lo hi : ℤ × ℤ)
+    (R : Finset Pos) : Decidable (gapSeededB schematic slices lo hi R) := by
+  unfold gapSeededB
+  exact inferInstance
+
+theorem gapSeeded_iff {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {lo hi : ℤ × ℤ} {R : Finset Pos}
+    (hbox : InBox schematic lo hi) (hsl : ∀ S ∈ slices, InBox S lo hi)
+    (hR : InBox R lo hi) :
+    GapSeeded (extOf schematic) schematic slices R ↔
+      gapSeededB schematic slices lo hi R := by
+  constructor
+  · rintro ⟨r, hp, x, hx, c, hin, hfl, h1, h2⟩
+    refine ⟨r, peelB_complete hbox hsl hR hp, x, hx, c, inPlus_iff_mem.mp hin, ?_,
+      h1, h2⟩
+    have h3 : FloodReach (extOf schematic) schematic (lvl R - 1)
+        ↑(erasedB schematic slices (lvl R - 1) lo hi (r + 1)) c.col := by
+      rw [erasedB_eq hbox hsl]
+      exact hfl
+    exact floodB_complete hbox h3 (plus_col_in_box (hR x hx) hin)
+  · rintro ⟨r, hp, x, hx, c, hin, hfl, h1, h2⟩
+    refine ⟨r, peelB_sound hbox hsl hR hp, x, hx, c, inPlus_iff_mem.mpr hin, ?_,
+      h1, h2⟩
+    have h3 := floodB_sound hfl
+    rwa [erasedB_eq hbox hsl] at h3
+
+/-- The reservation, decidably (`ReserveFor`, quoted verbatim). -/
+def reserveB (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (lo hi : ℤ × ℤ) (built : Finset Pos) (T : Finset Pos) : Prop :=
+  ∀ R ∈ remaining, R ≠ T →
+    (∃ U ∈ remaining, U ≠ T ∧ drainsB schematic slices lo hi R U) →
+    (∃ b ∈ R, ∃ s ∈ schematic, gateBox b s ∧ s ∉ built ∧ s ∉ T) ∨
+    gapSeededB schematic slices lo hi R
+
+instance (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (lo hi : ℤ × ℤ) (built : Finset Pos) (T : Finset Pos) :
+    Decidable (reserveB schematic slices remaining lo hi built T) := by
+  unfold reserveB
+  exact inferInstance
+
+theorem reserveFor_iff {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {lo hi : ℤ × ℤ} {built T : Finset Pos}
+    (hbox : InBox schematic lo hi) (hsl : ∀ S ∈ slices, InBox S lo hi)
+    (hrem : ∀ U ∈ remaining, InBox U lo hi) :
+    ReserveFor (extOf schematic) schematic slices remaining built T ↔
+      reserveB schematic slices remaining lo hi built T := by
+  constructor
+  · intro h R hR hRT hdr
+    obtain ⟨U, hU, hUT, hdrB⟩ := hdr
+    rcases h R hR hRT
+        ⟨U, hU, hUT, (drains_iff hbox hsl (hrem R hR) (hrem U hU)).mpr hdrB⟩ with
+      h1 | h1
+    · exact Or.inl h1
+    · exact Or.inr ((gapSeeded_iff hbox hsl (hrem R hR)).mp h1)
+  · intro h R hR hRT hdr
+    obtain ⟨U, hU, hUT, hdrS⟩ := hdr
+    rcases h R hR hRT
+        ⟨U, hU, hUT, (drains_iff hbox hsl (hrem R hR) (hrem U hU)).mp hdrS⟩ with
+      h1 | h1
+    · exact Or.inl h1
+    · exact Or.inr ((gapSeeded_iff hbox hsl (hrem R hR)).mpr h1)
+
+/-- The ledger step against a box holding everything in play. -/
+theorem ledgerStep_iff {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {lo hi : ℤ × ℤ} {built T : Finset Pos}
+    (hbox : InBox schematic lo hi) (hsl : ∀ S ∈ slices, InBox S lo hi)
+    (hrem : ∀ U ∈ remaining, InBox U lo hi) (hT : InBox T lo hi) :
+    LedgerStep (extOf schematic) schematic slices remaining built T ↔
+      T ∈ remaining ∧ Gates schematic built T ∧
+        eligB schematic slices remaining lo hi T ∧
+        reserveB schematic slices remaining lo hi built T := by
+  constructor
+  · intro h
+    exact ⟨h.mem, h.gates, (elig_iff hbox hsl hrem hT).mp h.elig,
+      (reserveFor_iff hbox hsl hrem).mp h.reserve⟩
+  · rintro ⟨h1, h2, h3, h4⟩
+    exact ⟨h1, h2, (elig_iff hbox hsl hrem hT).mpr h3,
+      (reserveFor_iff hbox hsl hrem).mpr h4⟩
+
+/-! ## The instances: the box computed from the cells in play -/
+
+/-- The padded lower corner of a cell set's bounds. -/
+def loOf (cells : Finset Pos) : ℤ × ℤ :=
+  if h : cells.Nonempty
+  then ((cells.image Pos.x).min' (h.image _) - 1, (cells.image Pos.z).min' (h.image _) - 1)
+  else (0, 0)
+
+/-- The padded upper corner of a cell set's bounds. -/
+def hiOf (cells : Finset Pos) : ℤ × ℤ :=
+  if h : cells.Nonempty
+  then ((cells.image Pos.x).max' (h.image _) + 1, (cells.image Pos.z).max' (h.image _) + 1)
+  else (0, 0)
+
+theorem inBox_of_subset {cells S : Finset Pos} (hS : S ⊆ cells) :
+    InBox S (loOf cells) (hiOf cells) := by
+  intro q hq
+  have hne : cells.Nonempty := ⟨q, hS hq⟩
+  unfold loOf hiOf
+  rw [dif_pos hne, dif_pos hne]
+  have h1 := Finset.min'_le (cells.image Pos.x) q.x (Finset.mem_image_of_mem _ (hS hq))
+  have h2 := Finset.le_max' (cells.image Pos.x) q.x (Finset.mem_image_of_mem _ (hS hq))
+  have h3 := Finset.min'_le (cells.image Pos.z) q.z (Finset.mem_image_of_mem _ (hS hq))
+  have h4 := Finset.le_max' (cells.image Pos.z) q.z (Finset.mem_image_of_mem _ (hS hq))
+  dsimp only
+  refine ⟨by omega, by omega, by omega, by omega⟩
+
+/-- Everything a ledger decision touches. -/
+def hullOf (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (T : Finset Pos) : Finset Pos :=
+  ((schematic ∪ listUnion slices) ∪ listUnion remaining) ∪ T
+
+theorem hull_schematic {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {T : Finset Pos} : schematic ⊆ hullOf schematic slices remaining T := fun _ hq =>
+  Finset.mem_union_left _ (Finset.mem_union_left _ (Finset.mem_union_left _ hq))
+
+theorem hull_slices {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {T S : Finset Pos} (hS : S ∈ slices) :
+    S ⊆ hullOf schematic slices remaining T := fun _ hq =>
+  Finset.mem_union_left _ (Finset.mem_union_left _
+    (Finset.mem_union_right _ (mem_listUnion.mpr ⟨S, hS, hq⟩)))
+
+theorem hull_remaining {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {T U : Finset Pos} (hU : U ∈ remaining) :
+    U ⊆ hullOf schematic slices remaining T := fun _ hq =>
+  Finset.mem_union_left _ (Finset.mem_union_right _ (mem_listUnion.mpr ⟨U, hU, hq⟩))
+
+theorem hull_T {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {T : Finset Pos} : T ⊆ hullOf schematic slices remaining T :=
+  Finset.subset_union_right
+
+/-- **The ledger menu is decidable.** No side conditions: the box is computed from the
+cells in play, and `ledgerStep_iff` carries the decision to the proven menu. -/
+instance (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (built T : Finset Pos) :
+    Decidable (LedgerStep (extOf schematic) schematic slices remaining built T) :=
+  decidable_of_iff _ (ledgerStep_iff
+    (inBox_of_subset hull_schematic)
+    (fun _ hS => inBox_of_subset (hull_slices hS))
+    (fun _ hU => inBox_of_subset (hull_remaining hU))
+    (inBox_of_subset hull_T)).symm
+
+/-- **The reservation is decidable.** -/
+instance (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (built T : Finset Pos) :
+    Decidable (ReserveFor (extOf schematic) schematic slices remaining built T) :=
+  decidable_of_iff _ (reserveFor_iff
+    (hbox := inBox_of_subset (hull_schematic (slices := slices)
+      (remaining := remaining) (T := T)))
+    (fun _ hS => inBox_of_subset (hull_slices hS))
+    (fun _ hU => inBox_of_subset (hull_remaining hU))).symm
+
+/-! ## The certified replay -/
+
+theorem take_split {α : Type} :
+    ∀ (pre : List α) (l : List α), (pre ++ l).take pre.length = pre
+  | [], _ => rfl
+  | a :: t, l => congrArg (a :: ·) (take_split t l)
+
+theorem take_split_succ {α : Type} :
+    ∀ (pre : List α) (e : α) (l : List α),
+      (pre ++ e :: l).take (pre.length + 1) = pre ++ [e]
+  | [], _, _ => rfl
+  | a :: t, e, l => congrArg (a :: ·) (take_split_succ t e l)
+
+theorem getElem?_split {α : Type} (pre : List α) (e : α) (post : List α) :
+    (pre ++ e :: post)[pre.length]? = some e := by
+  simp
+
+/-- One replay event's obligation, in the proven menu's own vocabulary: the full
+ledger step at a begin, the reservation re-asserted for every open span at a finish. -/
+def replayCheckB (schematic : Finset Pos) (slices : List (Finset Pos))
+    (evs : List SpanEv) (i : ℕ) : SpanEv → Prop
+  | .begin T =>
+    LedgerStep (extOf schematic) schematic slices (remOf slices (evs.take i))
+      (builtOf (evs.take i)) T
+  | .finish _ =>
+    ∀ T ∈ remOf slices (evs.take (i + 1)),
+      SpanEv.begin T ∈ evs.take i →
+      ReserveFor (extOf schematic) schematic slices (remOf slices (evs.take (i + 1)))
+        (builtOf (evs.take (i + 1))) T
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (evs : List SpanEv)
+    (i : ℕ) (e : SpanEv) : Decidable (replayCheckB schematic slices evs i e) :=
+  match e with
+  | .begin T => inferInstanceAs (Decidable (LedgerStep _ _ _ _ _ T))
+  | .finish _ => inferInstanceAs (Decidable (∀ T ∈ _, _ ∈ _ → ReserveFor _ _ _ _ _ T))
+
+/-- The span replay, as one decidable proposition over the proven menu. -/
+def replayB (schematic : Finset Pos) (slices : List (Finset Pos))
+    (evs : List SpanEv) : Prop :=
+  ∀ i < evs.length, onSome evs[i]? (replayCheckB schematic slices evs i)
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (evs : List SpanEv) :
+    Decidable (replayB schematic slices evs) := by
+  unfold replayB
+  exact inferInstance
+
+/-- **The certified replay.** A passing replay certifies, through `span_linearize`,
+that every slice satisfies the full ledger menu at its own finish: the completion
+order is a ledger-conforming sequence of the proven menu. -/
+theorem replayB_sound {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {evs : List SpanEv} (hrep : replayB schematic slices evs) :
+    ∀ pre T post, evs = pre ++ SpanEv.finish T :: post →
+      SpanEv.begin T ∈ pre → T ∉ finishedOf pre →
+      LedgerStep (extOf schematic) schematic slices (remOf slices pre)
+        (builtOf pre) T := by
+  refine span_linearize ?_ ?_
+  · intro pre T post hsplit
+    have hlen : pre.length < evs.length := by
+      rw [hsplit, List.length_append, List.length_cons]
+      omega
+    have h := hrep pre.length hlen (SpanEv.begin T)
+      (by rw [hsplit]; exact getElem?_split pre _ post)
+    replace h : LedgerStep (extOf schematic) schematic slices
+        (remOf slices (evs.take pre.length)) (builtOf (evs.take pre.length)) T := h
+    rwa [show evs.take pre.length = pre by rw [hsplit]; exact take_split pre _] at h
+  · intro pre X post T hsplit hbT hTnf
+    obtain ⟨pre₀, post₀, hpre⟩ := List.append_of_mem hbT
+    have hsplit₀ : evs = pre₀ ++ SpanEv.begin T ::
+        (post₀ ++ SpanEv.finish X :: post) := by
+      rw [hsplit, hpre]
+      simp
+    have hlen₀ : pre₀.length < evs.length := by
+      rw [hsplit₀, List.length_append, List.length_cons]
+      omega
+    have h₀ := hrep pre₀.length hlen₀ (SpanEv.begin T)
+      (by rw [hsplit₀]; exact getElem?_split pre₀ _ _)
+    replace h₀ : LedgerStep (extOf schematic) schematic slices
+        (remOf slices (evs.take pre₀.length)) (builtOf (evs.take pre₀.length)) T := h₀
+    have hTs : T ∈ slices := (mem_remOf.mp h₀.mem).1
+    have hlen : pre.length < evs.length := by
+      rw [hsplit, List.length_append, List.length_cons]
+      omega
+    have h := hrep pre.length hlen (SpanEv.finish X)
+      (by rw [hsplit]; exact getElem?_split pre _ post)
+    replace h : ∀ T' ∈ remOf slices (evs.take (pre.length + 1)),
+        SpanEv.begin T' ∈ evs.take pre.length →
+        ReserveFor (extOf schematic) schematic slices
+          (remOf slices (evs.take (pre.length + 1)))
+          (builtOf (evs.take (pre.length + 1))) T' := h
+    rw [show evs.take pre.length = pre by rw [hsplit]; exact take_split pre _,
+      show evs.take (pre.length + 1) = pre ++ [SpanEv.finish X] by
+        rw [hsplit]; exact take_split_succ pre _ post] at h
+    exact h T (mem_remOf.mpr ⟨hTs, hTnf⟩) hbT
 
 end Builder

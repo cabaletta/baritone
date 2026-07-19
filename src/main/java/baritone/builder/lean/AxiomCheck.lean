@@ -1,6 +1,5 @@
 import Proof3Splitters
 import Progress
-import MenuB
 
 open Proof3Splitters
 
@@ -188,16 +187,19 @@ open Proof3Splitters
 #print axioms Proof3Splitters.OriginalState.cutGraph_reachable_of_upper
 #print axioms Proof3Splitters.OriginalState.cutPing_redundant_of_upper
 
--- The verified conformance core (MenuB.lean): the bounded flood is exact against the
--- proven `FloodReach`, the bounded ranks are exact against `HasPeel`/`HasLeaveRank`,
--- a passing bounded check is a `LedgerStep` of the proven menu, and a passing bounded
--- span replay linearizes (through `span_linearize`) to a ledger-conforming completion
--- order. Only the sound direction is in the trust chain: a failing check claims nothing.
+-- The decidable menu (Progress.lean's final section): the bounded flood is exact
+-- against the proven `FloodReach`, the bounded ranks against `HasPeel`/`HasLeaveRank`,
+-- the ledger menu and the reservation are decidable outright (`ledgerStep_iff`,
+-- `reserveFor_iff` — no side conditions, the box computed from the cells in play), and
+-- a passing span replay linearizes (through `span_linearize`) to a ledger-conforming
+-- completion order.
 #print axioms Builder.floodB_sound
 #print axioms Builder.floodB_complete
 #print axioms Builder.peelB_sound
 #print axioms Builder.peelB_complete
 #print axioms Builder.leaveB_sound
 #print axioms Builder.leaveB_complete
-#print axioms Builder.ledgerStepB_sound
+#print axioms Builder.elig_iff
+#print axioms Builder.reserveFor_iff
+#print axioms Builder.ledgerStep_iff
 #print axioms Builder.replayB_sound

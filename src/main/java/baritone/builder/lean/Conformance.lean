@@ -20,13 +20,14 @@ the reservation — the one designed non-monotone rule, `Frozen` being exactly t
 hand-off of a ring's last gates to a begun slice — is rechecked for every open span
 after every completion.
 
-This file is the fast, UNVERIFIED twin of the verified core: `MenuB.lean` carries the
-trust chain (`ledgerStepB_sound`, `replayB_sound` — a passing bounded check is a
-`LedgerStep` of the proven menu, a passing span replay a ledger-conforming completion
-order), while this exe computes the same ledger semantics over hash sets, fast enough
-for whole corpora, and adds the positional diagnostics (shapes, guard, entry) the
-certificate deliberately omits — the Δ3 axis. Its verdicts have screening standing;
-certificates come from the verified core.
+This file is the fast, UNVERIFIED twin of the trust-chain core: the ledger menu is
+decidable outright (`Progress.lean`'s final section — `Decidable (LedgerStep …)`,
+`Decidable (ReserveFor …)`, and `replayB_sound`: a passing span replay is a
+ledger-conforming completion order of the proven menu), while this exe computes the
+same ledger semantics over hash sets, fast enough for whole corpora, and adds the
+positional diagnostics (shapes, guard, entry) the certificate deliberately omits — the
+Δ3 axis. Its verdicts have screening standing; certificates come from `decide`-ing the
+menu itself.
 
 Trace mapping notes (the honest gaps, PLAN §13):
 * Slice-at-a-time vs block-by-block: the trace's placements are collapsed to per-slice
