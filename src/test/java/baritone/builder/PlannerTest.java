@@ -23,9 +23,7 @@ import org.junit.Test;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.Assert.*;
 
 /**
  * End-to-end tests for the v0 {@link Planner} on {@link AsciiWorld} cross-sections: build the terrain, run the greedy
@@ -34,7 +32,9 @@ import static org.junit.Assert.fail;
  */
 public class PlannerTest {
 
-    /** Run the planner on the drawn world, then replay its plan on an independent copy ({@link PlanValidator}). */
+    /**
+     * Run the planner on the drawn world, then replay its plan on an independent copy ({@link PlanValidator}).
+     */
     private static List<Planner.PlanStep> solveAndValidate(AsciiWorld world) {
         List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
         PlanValidator.validate(world, plan);
@@ -165,7 +165,7 @@ public class PlannerTest {
                 "XXXXX@",
                 "######");
         plan = solveAndValidate(world);
-        // even still, 1 gap vertical also creates proximity dependency:
+        // 2 block vertical gap changes the order, now we build the full central prong in between
         assertPlacementOrder(world, plan, "XXXXXAAAB-CDEZYWYW-B");
     }
 
@@ -1003,7 +1003,9 @@ public class PlannerTest {
                         "..........."}};
     }
 
-    /** The suggestion2 world with the given cells cleared to air; each tuple is (y, x, z, ch). */
+    /**
+     * The suggestion2 world with the given cells cleared to air; each tuple is (y, x, z, ch).
+     */
     private static AsciiWorld suggestion2(Object... clears) {
         String[][] levels = suggestion2Levels();
         for (int i = 0; i < clears.length; i += 4) {
@@ -1074,7 +1076,8 @@ public class PlannerTest {
         // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until B
         // completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity off it.
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.');
-        solveAndValidate(world);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 18) + "-" + letters('Z', 32));
     }
 
     @Test
@@ -1085,6 +1088,130 @@ public class PlannerTest {
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 81) + "AAA-" + letters('B', 18) + "-C." + letters('C', 16) + "-" + letters('Z', 32));
+    }
+
+    @Test
+    public void multiProngHorribleCounterexample() {
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########"},
+                new String[]{
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        ".ZZZZZZZZZ.",
+                        ".Z.......Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.......Z.",
+                        ".ZZZZZZZZZ.",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "....CCCCCCC",
+                        "....CCCCCCC",
+                        "....CC...CC",
+                        "....CC...CC",
+                        "....CC...CC",
+                        "....CCCCCCC",
+                        "....CCCCCCC",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."});
+
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 108) +
+                        "LLL" + // begin with bottom block of the three pillars
+                        "AAD-AAD-" + // the first two of the three pillars are allowed to build the "D"angerous block D
+                        "AA-" + // but the third one cannot be permitted to place D, as that would fulfill the last direct support of C too early
+                        letters('B', 26) + "-D" + // it can only be built now after B's completion allows us to build C and therefore the last D before it
+                        letters('C', 40) + "-" + letters('Z', 40)
+        );
     }
 
     @Test
