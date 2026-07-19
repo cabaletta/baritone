@@ -134,16 +134,17 @@ class World:
         return peel.get(i)
 
     def leave_rank(self, y, i):
-        """First round whose flood WALKS a column of slice i's footprint."""
+        """First round whose flood TOUCHES slice i's footprint: reaches a column
+        cardinally adjacent to one of its columns (HasLeaveRank, touch-form)."""
         key = (y, i)
         if key in self._leave:
             return self._leave[key]
         _, eras = self.band(y)
-        cols = {(q[0], q[2]) for q in self.slices[i]}
+        adj = {(q[0] + dx, q[2] + dz) for q in self.slices[i] for (dx, dz) in DIRS}
         out = None
         for d in range(len(eras) + 1):
             reach = self.flood(y, self.erased_up_to(y, d))
-            if cols & reach:
+            if adj & reach:
                 out = d
                 break
         self._leave[key] = out

@@ -18,8 +18,9 @@ it trivializes every corridor argument and is not a build order the mod could sh
   from the exterior inward; a not-yet-erased schematic cell at either body row blocks.
   Slices erase whole, round by round (`erasedUpTo`); a slice's first-contact round is
   its peel in that band (`HasPeel` — `SliceManager.stampBandPeels`), and its leave rank
-  is the round the flood one band up first walks one of the slice's own columns
-  (`LeaveTouched`, `HasLeaveRank` — the escape plane of a player standing atop it).
+  is the round the flood one band up first comes cardinally adjacent to the slice's
+  footprint (`LeaveTouched`, `HasLeaveRank` — first contact of the escape plane of a
+  player standing atop it).
 * **The ledger** (`Charges`, `RankedAt`, and the `PeelSound*` generations ending in
   `PeelSoundB`): while a deeper slice still charges a band, what may be built there.
   Reach-form charges compare weakly; a slice's rank in its own reach band must strictly
@@ -181,17 +182,22 @@ def HasPeel (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List 
     ∀ k < p, ¬ Touched Ext schematic y (erasedUpTo Ext schematic slices y k) S
 
 /-- The escape-plane contact — the Java's `atBaseline` stamping. The band flood at feet
-height `y` (the leave band of the slices at level `y - 1`) *walks one of the slice's own
-columns*: the slice's cells sit one below the band's rows, so they never block the walk,
-and a covered column stays blocked until its cover's round erases it. The round at which
-this first happens is the slice's rank in its leave band. -/
+height `y` (the leave band of the slices at level `y - 1`) comes *cardinally adjacent* to
+one of the slice's columns — the same first-contact reading as `Touched`, without the row
+constraint: the slice's cells sit one below the band's rows and never block the walk.
+While the slice pends, everything directly above it is sky-gated on it, so its whole top
+is one open region and lapping its side is reaching it: the escape steps once from the
+adjacent flood column onto the open top. Demanding the flood *walk* the slice's own
+column instead would let the slice's own gated dependents — pending blocks one and two
+above, charging nothing — inflate the rank, and neighboring towers would each hold the
+other at every course: the 3d-printer order. -/
 def LeaveTouched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (y : ℤ) (E : Set Pos)
     (X : Finset Pos) : Prop :=
-  ∃ c, FloodReach Ext schematic y E c ∧ ∃ q ∈ X, q.col = c
+  ∃ c c', FloodReach Ext schematic y E c ∧ colAdj c c' ∧ ∃ q ∈ X, q.col = c'
 
 /-- Slice `X` (at level `y - 1`) carries escape-plane rank `d` in band `y`: round `d` is
-the first whose flood walks one of `X`'s own columns — the Java's `atBaseline` stamping,
-the flood running extra rounds past band exhaustion if needed. -/
+the first whose flood touches `X`'s footprint — the Java's `atBaseline` stamping, the
+flood running extra rounds past band exhaustion if needed. -/
 def HasLeaveRank (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices : List (Finset Pos)) (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
   LeaveTouched Ext schematic y (erasedUpTo Ext schematic slices y d) X ∧

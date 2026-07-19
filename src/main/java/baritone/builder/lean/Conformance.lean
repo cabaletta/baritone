@@ -191,13 +191,14 @@ def Data.erasedUpTo (D : Data) (y : Int) (k : Nat) : Std.HashSet C3 :=
   | some b => b.eras[min k (b.eras.size - 1)]!
   | none => ∅
 
-/-- First round whose flood walks a column of slice `i`'s footprint (`HasLeaveRank`). -/
+/-- First round whose flood touches slice `i`'s footprint — reaches a column cardinally
+adjacent to one of its columns (`HasLeaveRank`). -/
 partial def leaveRankOf (w : Wld) (b : Band) (y : Int) (i : Nat) : Option Nat := Id.run do
-  let cols := (w.slices[i]!).map fun q => (q.x, q.z)
   for d in List.range (b.eras.size + 1) do
     let E := b.eras[min d (b.eras.size - 1)]!
     let reach := flood w y E
-    if cols.any reach.contains then
+    if (w.slices[i]!).any fun q =>
+        dirs.any fun dd => reach.contains (q.x + dd.1, q.z + dd.2) then
       return some d
   return none
 

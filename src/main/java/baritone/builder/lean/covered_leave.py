@@ -16,15 +16,17 @@ two above U (covers U's only column, charges nothing in U's leave band); a lip a
 y3 over H, gated on the ring. Under the Java-form ledger the adversarial conforming
 order B, ring, lip, U passes gates + eligibility + reservation at every step and
 entombs the player atop U (the live leave-band flood cannot reach the exterior).
-Under the proven min-form ledger (Strategy.lean: first-touch leave rank, strict
-positive reach-band floor) the ring is held at its first attempt: U's leave rank
-is 2 and the ring's rank is 0.
+Under the proven touch-form ledger (Strategy.lean: leave rank = first round the
+band flood comes cardinally adjacent to the slice, strict positive reach-band
+floor) the ring is held at its first attempt: U's leave rank is 1 - the ring and
+the lip both block the flood from lapping U's side at round 0 - and the ring's
+rank is 0.
 
 Same epistemic status as fortress.py: the greedy planner would serve U first and
 never trip this - the deadlock is adversarial-order, at the level of the RULE SET,
 which is the standard the conforming-class proof holds everything to. Resolution:
-the Java should adopt the proven min-over-all-columns form (with the depth-zero
-drop), not the Lean the Java's; see PLAN.md section 13.
+the Java should adopt the proven touch form (with the depth-zero drop), not the
+Lean the Java's; see PLAN.md section 13.
 
 Hypothesis-selection only - NEVER part of the trust chain.
 """
@@ -85,10 +87,10 @@ def main():
              w.slice_of[(2, 3, 0)], w.slice_of[(0, 1, 0)]]
     names = ['slab', 'ring', 'lip', 'U']
     iU = order[-1]
-    print('U leave rank: min-form =', w.leave_rank(2, iU),
+    print('U leave rank: touch-form =', w.leave_rank(2, iU),
           ' java-form =', JavaSim(w).java_leave(2, iU))
     for label, sim in [('java-form', JavaSim(w, strict_feet=True)),
-                       ('min-form ', pf.Sim(w, strict_feet=True))]:
+                       ('touch-form', pf.Sim(w, strict_feet=True))]:
         built, pending = set(), set(range(len(w.slices)))
         log = []
         entombed = None
@@ -104,7 +106,7 @@ def main():
                 entombed = (0, 0) not in sim.live_band_reach(built, 2)
         tail = f'  ENTOMBED={entombed}' if entombed is not None else ''
         print(f'{label}: {" ".join(log)}{tail}')
-    print('expected: java-form serves all four and entombs; min-form holds the ring')
+    print('expected: java-form serves all four and entombs; touch-form holds the ring')
 
 
 if __name__ == '__main__':

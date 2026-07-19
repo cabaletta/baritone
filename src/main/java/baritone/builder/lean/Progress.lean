@@ -1764,22 +1764,25 @@ theorem peel_access {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
 
 /-- **Peel accessibility, leaving form.** At the moment slice `X` (level `ℓ`) completes,
 the player stands atop it, body filling the `(ℓ + 1, ℓ + 2)` rows. If the leave-band
-flood — under any erasure whose cells are unbuilt in the post-completion state — walks a
-column of `X`'s own footprint, that column is level-walk connected to the exterior in the
-live state: the escape launches from atop the fresh slice. A wall that would enclose
-`X`'s columns in this band reads shallower than `X`'s rank and must come strictly after
-`X` — the discipline that supplies `hE`. -/
+flood — under any erasure whose cells are unbuilt in the post-completion state — touches
+`X`'s footprint, the touched column is level-walk connected to the exterior in the live
+state: the flood path is open, and the last step onto `X`'s own column crosses the leave
+corridor the fresh slice guarantees (`openCol_above_completed`). A wall that would
+enclose `X`'s columns in this band reads shallower than `X`'s rank and must come strictly
+after `X` — the discipline that supplies `hE`. -/
 theorem peel_leave {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ' : State}
     {ℓ : ℤ} {X : Finset Pos} {E : Set Pos}
+    (hGS : GateSound schematic σ)
     (hbuilt : σ.built ⊆ schematic)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (h0 : 0 ≤ ℓ)
-    (hXsub : ∀ q ∈ X, q ∈ schematic)
+    (hXsub : ∀ q ∈ X, q ∈ schematic) (hXlev : ∀ q ∈ X, q.y = ℓ)
+    (hXun : ∀ q ∈ X, q ∉ σ.built)
     (hσ' : σ'.built = σ.built ∪ X)
     (hE : ∀ q ∈ E, q ∉ σ'.built)
     (htouch : LeaveTouched Ext schematic (ℓ + 1) E X) :
     ∃ q ∈ X, Escape Ext σ' (ℓ + 1) q.col := by
-  obtain ⟨c, hr, q, hqX, hqcol⟩ := htouch
+  obtain ⟨c, c', hr, hadj, q, hqX, hqcol⟩ := htouch
   have hbuilt' : σ'.built ⊆ schematic := by
     rw [hσ']
     intro r hr'
@@ -1787,8 +1790,13 @@ theorem peel_leave {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ' 
     · exact hbuilt h
     · exact hXsub r h
   refine ⟨q, hqX, ?_⟩
-  rw [hqcol]
-  exact hr.escape (by omega) hbuilt' hE hext
+  have hesc : Escape Ext σ' (ℓ + 1) c := hr.escape (by omega) hbuilt' hE hext
+  have hopen : openCol σ' (ℓ + 1) q.col := by
+    have h := openCol_above_completed hGS hσ' (hXsub q hqX)
+      (by rw [hXlev q hqX]; exact h0) (hXun q hqX)
+      (fun s hsX => by rw [hXlev s hsX, hXlev q hqX])
+    rwa [hXlev q hqX] at h
+  exact .step hesc (by rw [hqcol]; exact hadj) hopen
 
 /-! ## The return maneuver as a walk
 
@@ -1903,11 +1911,12 @@ theorem erased_unbuilt_after {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
 
 /-- **The return maneuver is always executable.** The player lands atop the
 just-completed slice `X`, walks its open top (`openCol_above_completed` + connectivity)
-to a column of `X` that the leave-band flood walks (`LeaveTouched` — `X`'s escape-plane
+to the column of `X` the leave-band flood touches (`LeaveTouched` — `X`'s escape-plane
 rank, whose shallower walls are all unbuilt by the peel discipline supplying `hE`),
-walks that path out to the exterior at `ℓ + 1`, descends freely outside, and walks the
-target's escape path in at any height at or below the landing feet. Every corridor is
-proven open in the post-completion state — same-height re-entry needs no adjacency. -/
+steps off onto the adjacent flood column, walks that path out to the exterior at
+`ℓ + 1`, descends freely outside, and walks the target's escape path in at any height at
+or below the landing feet. Every corridor is proven open in the post-completion state —
+same-height re-entry needs no adjacency. -/
 theorem return_maneuver {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {σ σ' : State} {ℓ : ℤ} {X : Finset Pos} {E : Set Pos}
     {b : Pos} {e : ℤ} {cT : ℤ × ℤ}
@@ -1930,7 +1939,7 @@ theorem return_maneuver {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rcases Finset.mem_union.mp hr' with h | h
     · exact hbuilt h
     · exact hXsub r h
-  obtain ⟨c, hr, q, hqX, hqcol⟩ := htouch
+  obtain ⟨c, c', hr, hadj, q, hqX, hqcol⟩ := htouch
   have hesc : Escape Ext σ' (ℓ + 1) c := hr.escape (by omega) hbuilt' hE hext
   have htop : ∀ r ∈ X, openCol σ' (ℓ + 1) r.col := by
     intro r hrX
@@ -1940,24 +1949,30 @@ theorem return_maneuver {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rwa [hXlev r hrX] at h
   have hwalkTop : Walk Ext σ' b.up q.up :=
     walk_atop htop hXlev hb (hconn b hb q hqX)
-  have hqup : q.up = colPos c (ℓ + 1) := by
+  have hqup : q.up = colPos c' (ℓ + 1) := by
     rw [← hqcol]
     ext <;> simp [Pos.up, hXlev q hqX]
+  have hwalkAdj : Walk Ext σ' b.up (colPos c (ℓ + 1)) := by
+    refine .step (hqup ▸ hwalkTop) ?_ ?_ ?_
+    · rw [col_colPos, col_colPos]
+      exact hadj.symm
+    · exact le_refl _
+    · exact hesc.openCol
   obtain ⟨c₀, hc₀, hout⟩ := hesc.walk_out
   have hin : Walk Ext σ' (colPos c₀ (ℓ + 1)) (colPos cT e) :=
     hT.walk_in (by rw [col_colPos]; exact hc₀) (by rw [colPos_y]; exact he)
-  exact ((hqup ▸ hwalkTop).trans hout).trans hin
+  exact (hwalkAdj.trans hout).trans hin
 
 /-! ## The escape-plane rank, and band ordering in slice form -/
 
 theorem LeaveTouched.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
     {E E' : Set Pos} (hE : E ⊆ E') {X : Finset Pos}
     (h : LeaveTouched Ext schematic y E X) : LeaveTouched Ext schematic y E' X := by
-  obtain ⟨c, hr, hq⟩ := h
-  exact ⟨c, hr.mono hE, hq⟩
+  obtain ⟨c, c', hr, hadj, hq⟩ := h
+  exact ⟨c, c', hr.mono hE, hadj, hq⟩
 
-/-- A slice whose columns the flood walks in some round has an escape-plane rank: its
-first such round. -/
+/-- A slice whose footprint the flood touches in some round has an escape-plane rank:
+its first such round. -/
 theorem exists_hasLeaveRank {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {y : ℤ} {X : Finset Pos} {k : ℕ}
     (h : LeaveTouched Ext schematic y (erasedUpTo Ext schematic slices y k) X) :
@@ -1974,16 +1989,18 @@ flood is guaranteed to find the path because the rank *is* the flood — the der
 round `d` is the walk. -/
 theorem leave_access {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {σ σ' : State} {ℓ : ℤ} {X : Finset Pos} {d : ℕ}
+    (hGS : GateSound schematic σ)
     (hbuilt : σ.built ⊆ schematic)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (h0 : 0 ≤ ℓ)
-    (hXsub : ∀ q ∈ X, q ∈ schematic)
+    (hXsub : ∀ q ∈ X, q ∈ schematic) (hXlev : ∀ q ∈ X, q.y = ℓ)
+    (hXun : ∀ q ∈ X, q ∉ σ.built)
     (hσ' : σ'.built = σ.built ∪ X)
     (hd : HasLeaveRank Ext schematic slices (ℓ + 1) X d)
     (hlow : ∀ S' ∈ slices, ∀ p' < d, HasPeel Ext schematic slices (ℓ + 1) S' p' →
       ∀ q ∈ S', q ∉ σ'.built) :
     ∃ q ∈ X, Escape Ext σ' (ℓ + 1) q.col := by
-  refine peel_leave hbuilt hext h0 hXsub hσ' ?_ hd.1
+  refine peel_leave hGS hbuilt hext h0 hXsub hXlev hXun hσ' ?_ hd.1
   intro q hq
   obtain ⟨S', hS', hqS', p', hp', hpeel⟩ := mem_erasedUpTo_iff.mp hq
   exact hlow S' hS' p' hp' hpeel q hqS'
@@ -2424,7 +2441,7 @@ theorem HasPeel.unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · exact h
   · exact absurd h2.1 (h1.2 p' h)
 
-/-- Leave ranks are unique: the first walked round is a function of the slice and band. -/
+/-- Leave ranks are unique: the first touch round is a function of the slice and band. -/
 theorem HasLeaveRank.unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {y : ℤ} {X : Finset Pos} {d d' : ℕ}
     (h1 : HasLeaveRank Ext schematic slices y X d)
@@ -2921,21 +2938,24 @@ theorem openCol_above_unbuilt {schematic : Finset Pos} {σ : State}
     exact hqb (hGS q.up.up (Or.inl hb) q hq (by simpa using gateBox_downDown q.up.up))
 
 /-- **The upper approach.** A pending slice is reachable on the band above it as well:
-if the flood of its escape rank walks one of its columns and everything erased before
-that round is unbuilt, the player level-walks from the exterior to over the slice at
-`(yT + 1, yT + 2)` — no completion, no stance assumption. -/
+if the flood of its escape rank touches its footprint and everything erased before that
+round is unbuilt, the player level-walks from the exterior to over the slice at
+`(yT + 1, yT + 2)` — no completion, no stance assumption. The last step, off the
+adjacent flood column onto the slice's own column, crosses the rows `htop` holds open —
+the slice's sky boxes while it pends, the leave corridor once it is built. -/
 theorem peel_enter_above {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {yT : ℤ} {T : Finset Pos} {E : Set Pos}
     (hbuilt : σ.built ⊆ schematic)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (h0 : 0 ≤ yT)
+    (htop : ∀ q ∈ T, openCol σ (yT + 1) q.col)
     (hE : ∀ q ∈ E, q ∉ σ.built)
     (htouch : LeaveTouched Ext schematic (yT + 1) E T) :
     ∃ q ∈ T, Escape Ext σ (yT + 1) q.col := by
-  obtain ⟨c, hr, q, hqT, hqcol⟩ := htouch
+  obtain ⟨c, c', hr, hadj, q, hqT, hqcol⟩ := htouch
   refine ⟨q, hqT, ?_⟩
-  rw [hqcol]
-  exact hr.escape (by omega) hbuilt hE hext
+  exact .step (hr.escape (by omega) hbuilt hE hext) (by rw [hqcol]; exact hadj)
+    (htop q hqT)
 
 /-- **The lateral mount.** A side stance is entered from the band above the block: walk
 over the pending slice at `(yT + 1, yT + 2)` — its sky boxes — and step onto the support
@@ -3045,8 +3065,13 @@ theorem peel_service_lateral {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     · exact hbuilt h
     · exact hXsub r h
   have hlowT := hPS'.reach_above hatomic' hTr hTlev hdT
+  have htopT : ∀ q ∈ T, openCol σ' (yT + 1) q.col := by
+    intro q hq
+    have h := openCol_above_unbuilt hI'.gateSound (hTsub q hq)
+      (by rw [hTlev q hq]; exact h0T) (hTun' q hq)
+    rwa [hTlev q hq] at h
   obtain ⟨qc, hqc, hescT⟩ :=
-    peel_enter_above hbuilt' hext h0T hlowT hdT.1
+    peel_enter_above hbuilt' hext h0T htopT hlowT hdT.1
   have hE := hPS.leave hatomic hdisj hXs hXr hXlev hdX hσ'
   have hwalk₀ : Walk Ext σ' b.up (colPos qc.col (yT + 1)) :=
     return_maneuver hI.gateSound hbuilt hext h0 hXsub hXlev hXun hconn hσ' hb
@@ -3212,7 +3237,7 @@ theorem peel_reenter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ
     rcases Finset.mem_union.mp hr with h | h
     · exact hbuilt h
     · exact hX'sub r h
-  obtain ⟨qc, hqc, hesc⟩ := peel_enter_above hbuilt' hext h0 hE htouch
+  obtain ⟨qc, hqc, hesc⟩ := peel_enter_above hbuilt' hext h0 htop hE htouch
   have hwalk₀ : Walk Ext σ' b.up (colPos qc.col (ℓ + 1)) :=
     return_maneuver hI.gateSound hbuilt hext h0' hX'sub hX'lev hX'un hconn' hσ' hb
       hE' htouch' hesc he
@@ -5680,7 +5705,7 @@ theorem theSlices_rkP {schematic : Finset Pos} :
   exact ⟨d, hpeel⟩
 
 /-- Every slice has a leave rank: once its leave band fully drains, nothing blocks,
-and the flood walks straight onto the slice's own columns. -/
+and the flood laps the slice's own columns from the free east. -/
 theorem theSlices_rkL {schematic : Finset Pos} :
     ∀ S ∈ theSlices schematic, ∃ d,
       HasLeaveRank (extOf schematic) schematic (theSlices schematic) (lvl S + 1) S d := by
@@ -5690,12 +5715,19 @@ theorem theSlices_rkL {schematic : Finset Pos} :
     (y := lvl (component schematic p) + 1) theSlices_cover
   have hflood : FloodReach (extOf schematic) schematic (lvl (component schematic p) + 1)
       (erasedUpTo (extOf schematic) schematic (theSlices schematic)
-        (lvl (component schematic p) + 1) K) p.col := by
+        (lvl (component schematic p) + 1) K) (p.col.1 + 1, p.col.2) := by
     refine flood_of_ray fun t => ?_
     rintro (⟨h1, h2⟩ | ⟨h1, h2⟩)
     · exact h2 (hK _ h1 (Or.inl rfl))
     · exact h2 (hK _ h1 (Or.inr rfl))
-  obtain ⟨d, -, hd⟩ := exists_hasLeaveRank ⟨p.col, hflood, p, self_mem_component hp, rfl⟩
+  have hadj : colAdj (p.col.1 + 1, p.col.2) p.col := by
+    refine ⟨(-1, 0), by simp [dirs], ?_⟩
+    apply Prod.ext
+    · simp only
+      omega
+    · simp
+  obtain ⟨d, -, hd⟩ := exists_hasLeaveRank
+    ⟨(p.col.1 + 1, p.col.2), p.col, hflood, hadj, p, self_mem_component hp, rfl⟩
   exact ⟨d, hd⟩
 
 /-- **Buildability, from the schematic alone.** The slices are computed (`theSlices`),
