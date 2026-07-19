@@ -135,7 +135,13 @@ class World:
 
     def leave_rank(self, y, i):
         """First round whose flood TOUCHES slice i's footprint: reaches a column
-        cardinally adjacent to one of its columns (HasLeaveRank, touch-form)."""
+        cardinally adjacent to one of its columns (HasLeaveRank, touch-form).
+        Do NOT weaken this with gating/porch arguments (sky-transparent flood,
+        distance-2 contact): both zero the fortress snake's charge - the plugs
+        pinning its rank are gated cells, and the static blindness to gating is
+        what lets the leave charge protect the ENTRY corridor too (the bands
+        share a row) - and the mutual fortress then deadlocks 30/30 under the
+        strict rules."""
         key = (y, i)
         if key in self._leave:
             return self._leave[key]

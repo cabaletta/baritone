@@ -349,10 +349,12 @@ public class SliceManager {
      * who has just placed a baseline block stands atop it, body filling exactly these two levels, so a band wall that
      * encloses that column must come strictly after the whole slice - it would seal the launch of the return that
      * placing the block owes. Such a slice never obstructs the walk (the player stands ON it, the plane above is
-     * clear); it is ranked at the deepest depth at which the flood first walks one of its uncovered columns, the
-     * flood running extra passes past band exhaustion until it has walked them all. A column that carries band blocks
-     * is skipped - its ordering against the wall above it is that wall's own peel plus the gates - and depth zero,
-     * never enclosed, is not recorded.
+     * clear); it is ranked at the first depth at which the flood walks a column of its plus-dilated footprint -
+     * first contact, exactly like the band slices' own peels ({@code Strategy.lean}'s {@code HasLeaveRank}) - the
+     * pass past band exhaustion guaranteeing every column an entry. One step off the slice's open top onto the
+     * touched column launches the escape; the slice's own columns and their covers never matter, because everything
+     * directly above a pending slice is gated on it and stands only after it. Depth zero, never enclosed, is not
+     * recorded.
      */
     private static Map<Long, Integer> stampBandPeels(int baseline, List<Slice> band, List<Slice> atBaseline) {
         Map<Long, List<Slice>> columns = new HashMap<>();
@@ -433,18 +435,17 @@ public class SliceManager {
             }
         }
         for (Slice slice : atBaseline) {
-            int deepest = 0;
+            int rank = Integer.MAX_VALUE;
             for (BetterBlockPos block : slice.blocks) {
-                if (columns.containsKey(xz(block.x, block.z))) {
-                    continue; // carries band blocks: its ordering against the wall above is that wall's own peel
-                }
-                Integer walked = firstWalk.get(xz(block.x, block.z));
-                if (walked != null && walked > deepest) {
-                    deepest = walked;
+                for (int[] d : PLUS) {
+                    Integer walked = firstWalk.get(xz(block.x + d[0], block.z + d[1]));
+                    if (walked != null && walked < rank) {
+                        rank = walked;
+                    }
                 }
             }
-            if (deepest > 0) {
-                slice.peelByBand.put(baseline, deepest);
+            if (rank > 0 && rank < Integer.MAX_VALUE) {
+                slice.peelByBand.put(baseline, rank);
             }
         }
         return firstWalk;

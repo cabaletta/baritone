@@ -24,9 +24,11 @@ rank is 0.
 
 Same epistemic status as fortress.py: the greedy planner would serve U first and
 never trip this - the deadlock is adversarial-order, at the level of the RULE SET,
-which is the standard the conforming-class proof holds everything to. Resolution:
-the Java should adopt the proven touch form (with the depth-zero drop), not the
-Lean the Java's; see PLAN.md section 13.
+which is the standard the conforming-class proof holds everything to. Resolution
+LANDED: SliceManager.stampBandPeels' atBaseline stamp is the touch form (min
+firstWalk over the plus-dilated footprint, depth-zero drop), and this schematic is
+pinned as PlannerTest.aHeadRowCanopyNeverHidesTheBuriedBlocksEscapeCharge with the
+start parked beside the ring; see PLAN.md section 13.
 
 Hypothesis-selection only - NEVER part of the trust chain.
 """

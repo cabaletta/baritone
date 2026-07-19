@@ -1137,13 +1137,13 @@ public class PlannerTest {
 
     @Test
     public void aSeededRingsLastSupportNeedsNoDeferralEvenWhenItArrivesLate() {
-        // fuzzBroaderBlobs seed 16567, minimized to 17 blocks. The second C slice (4,2,7) unlocks early, while the
-        // F ring's other support (the first C) is still unstarted - so it carries no reserve at unlock time - and
-        // only a later placement leaves it the LAST unstarted gate of the dangerously held F ring (B still owes a
-        // deep leave across F's underside plane then). No deferral is needed, and none happens: F is seeded (a free
-        // stance column in its plus over the first C), so it re-enters on its own pillar whenever its supports land.
-        // This is the geometry that forced the reservation to bind at unstarted-gate granularity rather than
-        // trying to re-lock queued work after the fact.
+        // fuzzBroaderBlobs seed 16567, minimized to 17 blocks. B's escape across the D/E underside plane is free at
+        // round zero: the band flood laps its fringe immediately, and the covers over it are B's own gated
+        // dependents, which stand only after it. So B charges nothing, neither ring is ever dangerously held, and
+        // no reservation or deferral fires: the rings order freely once their supports land, F's supports arriving
+        // late (the second C unlocks well before the first). Guards the escape stamp's form: a per-column stamp
+        // that skips covered columns reads a depth-1 charge out of the pocket between B's own dependents here and
+        // defers E behind a drain that does not exist.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=0 terrain
                         "##########",
@@ -1195,7 +1195,7 @@ public class PlannerTest {
                         "....F.....",
                         "..........",
                         ".........."});
-        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.CCBD.DD.E-.F");
+        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.CC.BD.DD.F-.E");
     }
 
     @Test
@@ -1356,6 +1356,81 @@ public class PlannerTest {
             }
         }
         assertTrue("every rank-tied seal cell must wait for both buried snakes", lastSnake < firstSeal);
+    }
+
+    @Test
+    public void aHeadRowCanopyNeverHidesTheBuriedBlocksEscapeCharge() {
+        // The covered-leave countermodel (lean/covered_leave.py, machine-verified against the Lean's menu): B is a
+        // buried block on the slab, C a holed ring across its escape plane, D a canopy two above B, E a lip over
+        // the ring's hole. B's escape rank across its leave band is 1 - the ring and the lip pin its first contact
+        // past round zero - so the rank-0 ring waits for B, even with the start parked beside the ring. A stamp
+        // that skips covered columns drops B's charge entirely (the canopy covers B's only column at the HEAD row
+        // while charging nothing in the band), and the adversarial conforming order slab, ring, lip, B then
+        // entombs the player atop B. The greedy dodges the trap on its own; parking the start by the ring makes
+        // this pin the ledger's refusal, not the dodge.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y=0 terrain
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########",
+                        "###########"},
+                new String[]{ // y=1  the slab
+                        "...........",
+                        "...........",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA.@",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=2  B: the buried block
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....B.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=3  C: the ring, holed toward the start
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...CCCCC...",
+                        "...C...C...",
+                        "...C.......",
+                        "...C...C...",
+                        "...CCCCC...",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=4  D: the canopy over B; E: the lip over the hole
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....D.E...",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."});
+        assertPlacementOrder(world, solveAndValidate(world),
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB.D-.CCCCCCCCCCCCCCC.E");
     }
 
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
