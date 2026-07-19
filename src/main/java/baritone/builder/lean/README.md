@@ -44,9 +44,14 @@ Each file's module docstring is its own tour; the section prose in
 
 [`Conformance.lean`](Conformance.lean) is an executable mirror of
 `Strategy.lean`'s conforming menu, run over traces the Java `PlanValidator`
-dumps (PLAN §13's conformance harness): every validated plan's slice completion
-order is replayed against the menu — gates, the strict-floor eligibility, the
-reservation, the shapes, the preemption guard, the entry corridors.
+dumps (PLAN §13's conformance harness): every validated plan's per-slice
+placement spans are replayed against the menu — the full check (gates, the
+strict-floor eligibility, the reservation, the shapes, the preemption guard,
+the entry corridors) at each slice's first placement, completion at its last.
+A begun slice must stay on the menu for its whole span: gates and eligibility
+persist by the proven `menu_mono` (the ledger menu never shrinks), and the
+reservation — the one designed non-monotone rule — is rechecked for every open
+span after every completion.
 
 ```sh
 # Java side: dump every validated plan (PlannerTest + PlannerFuzzTest)

@@ -2431,6 +2431,27 @@ theorem PeelSoundB.reach_above {Ext : ℤ × ℤ → Prop} {schematic : Finset P
     have := hTlev r hr
     omega
 
+/-- **The ledger menu never shrinks.** Once a pending slice is gates-complete and
+body-eligible, it stays so as other work completes: placements only grow `built`, and
+completing other slices only removes chargers from `remaining`. This is what licenses
+the span-wide reading of an interleaved trace (a slice begun, others completing
+meanwhile, the slice finished later): the conformance checker asserts the ledger menu
+once, at the slice's first placement, and monotonicity carries it to every later state
+of the span. The one designed exception is the reservation — another slice's
+completion can hand a dangerous ring's last unbuilt gates to a begun slice (`Frozen`
+exists for exactly this hand-off) — so the reserve rule alone is rechecked across the
+span; the positional fields (`below`, the guard, the entry) are decision-time facts
+and belong to the first placement by construction. -/
+theorem menu_mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {built built' : Finset Pos}
+    {T : Finset Pos}
+    (hb : built ⊆ built') (hr : ∀ U ∈ remaining', U ∈ remaining)
+    (hg : Gates schematic built T)
+    (he : PeelEligibleB Ext schematic slices remaining T) :
+    Gates schematic built' T ∧ PeelEligibleB Ext schematic slices remaining' T :=
+  ⟨fun b hbT q hq hgb => hb (hg b hbT q hq hgb),
+   fun y r hp U hU hUT d hch => he y r hp U (hr U hU) hUT d hch⟩
+
 /-- Ranks are unique: the first-touch round is a function of the slice and band. -/
 theorem HasPeel.unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {y : ℤ} {S : Finset Pos} {p p' : ℕ}

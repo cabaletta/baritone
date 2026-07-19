@@ -103,6 +103,7 @@ open Proof3Splitters
 #print axioms Builder.PeelSoundB.reach
 #print axioms Builder.PeelSoundB.leave
 #print axioms Builder.PeelSoundB.reach_above
+#print axioms Builder.menu_mono
 #print axioms Builder.HasPeel.unique
 #print axioms Builder.HasLeaveRank.unique
 #print axioms Builder.peel_progress
