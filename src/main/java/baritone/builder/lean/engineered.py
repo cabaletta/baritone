@@ -144,9 +144,9 @@ def gen_towers(rng):
     return cells
 
 
-def audit_run(w, seed, stats, strict_feet=False):
+def audit_run(w, seed, stats):
     """Rollout recording mechanism firings + witness-hypothesis checks."""
-    sim = pf.Sim(w, strict_feet=strict_feet)
+    sim = pf.Sim(w)
     rng = random.Random(seed)
     built = set()
     pending = set(range(len(w.slices)))
@@ -194,7 +194,6 @@ def audit_run(w, seed, stats, strict_feet=False):
 
 
 def main():
-    strict = "--strict-feet" in sys.argv
     stats = {"frozen_states": 0, "seeded_danger_states": 0,
              "H_no_cand": 0, "H_top_not_in_menu": 0}
     fails = 0
@@ -204,7 +203,7 @@ def main():
         w = pf.World(cells)
         print(f"[{name}] slices={len(w.slices)}")
         for rollout in range(8):
-            res = audit_run(w, 100 + rollout, stats, strict)
+            res = audit_run(w, 100 + rollout, stats)
             if res is not None:
                 fails += 1
                 print(f"  DEADLOCK rollout={rollout} "
@@ -226,7 +225,7 @@ def main():
         cells = gen_towers(rng)
         w = pf.World(cells)
         for rollout in range(2):
-            res = audit_run(w, 60000 + it * 10 + rollout, stats, strict)
+            res = audit_run(w, 60000 + it * 10 + rollout, stats)
             if res is not None:
                 fails += 1
                 print(f"=== DEADLOCK towers it={it}")

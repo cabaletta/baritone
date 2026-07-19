@@ -46,12 +46,12 @@ import java.util.*;
  * incomplete slices sit at each peel, and its {@link Band#releasedFloor} is the deepest peel still unbuilt. A slice is
  * peel-eligible only where, in every band it belongs to, nothing deeper is outstanding - so an enclosing ring waits on
  * the interior it wraps even when the two are reached by disjoint gate chains and share no completing ancestor (a
- * tower whose top fans out into a ring over another tower's tip). In the slice's own reach band the outstanding
- * LEAVES bind strictly ({@link Band#floorFor}): feet-row work that merely ties an escape owed from beneath it must
- * wait for the escape, because rank-tied feet-row cells are exactly the wall pieces that can complete a dangerously
- * held ring's enclosure while its drain still pends - the weak ledger deadlocks in two placements on the mutual
- * fortress schematics (lean/fortress.py). As a head-band member the same slice compares weakly, so rings
- * over a rank-tied drain stay unsuspended and guard-protected rather than held. Charging is asymmetric: a slice counts toward a
+ * tower whose top fans out into a ring over another tower's tip). Ties never hold: the round-d flood already routes
+ * around every tied column, so rank-tied feet-row work beside a pending escape closes nothing the escape needs. What
+ * a tie could smuggle in is not corridor blockage but gate fulfillment - completing a dangerously held ring's whole
+ * support row at the tie (the seal shells of lean/fortress.py) - and that is {@link #reserveFrozen}'s
+ * business, caught support by support, never a band-wide hold: forty-five pillars capping a ring defer one cap, not
+ * forty-five. Charging is asymmetric: a slice counts toward a
  * floor only in its reach and leave bands, where its body-work lives; in the band one further down it is merely the
  * walls' upper half - held, never counted - since no work on it puts the body in that plane. Without the asymmetry,
  * two adjacent bands can impose opposite orders on the same two slices and deadlock (each deep in the view where the
@@ -76,9 +76,13 @@ import java.util.*;
  * reached. This asymmetry (machine-checked in lean/Strategy.lean, {@code PeelSoundB}) is what dissolves
  * the proximity/peel cycle - a slice can no longer be held in its own leave band behind the very gate it rests on -
  * with no excuse machinery, while every corridor the returns need stays protected by the body-band charges alone.
- * Complementing it is the <b>last-gate reservation</b> ({@link #reserveFrozen}): a slice holding a dangerously held
- * ring's last unstarted gate is deferred - kept locked, claiming no altitude - until the ring's last foreign drain
- * completes, unless the ring is seeded ({@link #seeded}) and re-enters on its own. A new unlock is tagged
+ * Complementing it is the <b>direct-support reservation</b> ({@link #reserveFrozen}): a slice holding a dangerously
+ * held ring's last unstarted DIRECT gate - a schematic support one level down, the surface the ring is served from -
+ * is deferred, kept locked and claiming no altitude, until the ring's last drain completes, unless the ring is seeded
+ * ({@link #seeded}) and re-enters on its own. Only direct supports carry reserves: a drain lives exactly two below
+ * its ring, so a reserve (one below) is never a drain, freezes cannot cycle, and the bottom always thaws
+ * (lean/Progress.lean {@code bottom_thaw} - the mutual fortresses of lean/fortress.py freeze each other's snakes
+ * forever if depth-two gates may carry reserves). A new unlock is tagged
  * {@code peelAdvanced} iff its gates were already complete before the placement, so a floor drop alone freed it; when
  * one placement finishes the last gate and drains a floor in the same stroke, the slice reads proximity - the gate is
  * the surface at the player's hand, not a return owed.
@@ -122,7 +126,10 @@ public class SliceManager {
         final Set<Long> charges = new HashSet<>();
         int level;
         int gatesRemaining;
-        int unstartedGates; // gates with no block placed yet: only these can carry a reserve (reserveFrozen)
+        // DIRECT gates (schematic gate slices one level down, the supports the player serves this slice FROM) with
+        // no block placed yet: only these can carry a reserve (reserveFrozen). A direct reserve sits strictly above
+        // every drain, so reserve freezes bottom out by level and can never cycle (lean/Progress.lean bottom_thaw).
+        int unstartedDirectGates;
         int blocksRemaining;
         boolean unlocked;
         boolean complete;
@@ -134,19 +141,15 @@ public class SliceManager {
      * One baseline's peel ledger over its body band (the two levels above it). {@link #outstanding} counts, per peel,
      * how many charges against it are still unbuilt - direct reach/leave entries plus inherited ones, never rank-only
      * upper-level members; {@link #releasedFloor} is the deepest such peel. A slice at peel p is peel-eligible here
-     * iff no deeper peel is outstanding, i.e. p is at or below the floor's reach - {@code p >= releasedFloor} - and,
-     * in the slice's own REACH band only, strictly below every outstanding leave: {@code p > leaveFloor}
-     * ({@link #leaveFloor} tracks the leave-form entries alone). A tie between feet-row work and an escape owed from
-     * one level beneath it must resolve escape-first: rank-tied feet-row cells are exactly the wall pieces that can
-     * otherwise complete a dangerously held ring's enclosure while the drain still pends (the fortress schematics in
-     * lean/fortress.py, which deadlock the weak ledger in two placements).
+     * iff no deeper peel is outstanding: {@code p >= releasedFloor}. Ties never hold: the round-d flood already
+     * routes around every tied column, so rank-tied feet-row work beside a pending escape closes nothing the escape
+     * needs - and what a tie could once smuggle in (completing a dangerously held ring's whole support row, the seal
+     * shells of lean/fortress.py) is {@link #reserveFrozen}'s business, caught support by support, not the floor's.
      */
     private static final class Band {
         final int baseline;
         final Map<Integer, Integer> outstanding = new HashMap<>();
-        final Map<Integer, Integer> outstandingLeave = new HashMap<>();
         int releasedFloor = NO_FLOOR;
-        int leaveFloor = NO_FLOOR;
 
         Band(int baseline) {
             this.baseline = baseline;
@@ -160,24 +163,6 @@ public class SliceManager {
                 }
             }
             releasedFloor = floor;
-            floor = NO_FLOOR;
-            for (Map.Entry<Integer, Integer> entry : outstandingLeave.entrySet()) {
-                if (entry.getValue() > 0 && entry.getKey() > floor) {
-                    floor = entry.getKey();
-                }
-            }
-            leaveFloor = floor;
-        }
-
-        /**
-         * The floor a slice must clear here: weak ({@code >= releasedFloor}) as a head-band member, strict over the
-         * leaves ({@code > leaveFloor}) as a feet-row (reach band) member.
-         */
-        int floorFor(boolean reachBand) {
-            if (!reachBand || leaveFloor == NO_FLOOR) {
-                return releasedFloor;
-            }
-            return Math.max(releasedFloor, leaveFloor + 1);
         }
     }
 
@@ -254,8 +239,10 @@ public class SliceManager {
             }
             slice.gates.addAll(gates);
             slice.gatesRemaining = gates.size();
-            slice.unstartedGates = gates.size();
             for (Slice gate : gates) {
+                if (gate.level == slice.level - 1) {
+                    slice.unstartedDirectGates++;
+                }
                 gate.dependents.add(slice);
             }
         }
@@ -303,12 +290,8 @@ public class SliceManager {
                     continue; // rank-only: held by this band's floor, never counted toward it
                 }
                 Band band = bands.get(baseline);
-                boolean leaveForm = baseline == slice.level;
                 band.outstanding.merge(peel, 1, Integer::sum);
-                if (leaveForm) {
-                    band.outstandingLeave.merge(peel, 1, Integer::sum);
-                }
-                slice.charges.add(chargeKey(baseline, peel, leaveForm));
+                slice.charges.add(chargeKey(baseline, peel));
             }
         }
         for (Band band : bands.values()) {
@@ -495,8 +478,7 @@ public class SliceManager {
         }
         for (int baseline : slice.bands) {
             int peel = slice.peelByBand.get(baseline);
-            Band band = bands.get(baseline);
-            int floor = band.floorFor(baseline == slice.level - 1);
+            int floor = bands.get(baseline).releasedFloor;
             if (peel < floor) {
                 sb.append(" held by band ").append(baseline).append(" (peel ").append(peel)
                         .append(" < floor ").append(floor).append(")");
@@ -516,8 +498,7 @@ public class SliceManager {
             }
             sb.append("\n  band ").append(band.baseline).append(" floor ").append(band.releasedFloor).append(" held by:");
             for (Slice slice : allSlices) {
-                if (!slice.complete && (slice.charges.contains(chargeKey(band.baseline, band.releasedFloor, false))
-                        || slice.charges.contains(chargeKey(band.baseline, band.releasedFloor, true)))) {
+                if (!slice.complete && slice.charges.contains(chargeKey(band.baseline, band.releasedFloor))) {
                     sb.append(" ").append(slice.blocks.get(0))
                             .append(slice.scaffold ? "(scaffold," : "(")
                             .append(slice.unlocked ? "unlocked" : "locked");
@@ -552,7 +533,6 @@ public class SliceManager {
         }
         for (Band band : bands.values()) {
             sb.append("band ").append(band.baseline).append(" floor=").append(band.releasedFloor)
-                    .append(" leaveFloor=").append(band.leaveFloor)
                     .append(" outstanding=").append(new java.util.TreeMap<>(band.outstanding)).append("\n");
         }
         return sb.toString();
@@ -573,19 +553,22 @@ public class SliceManager {
         if (!slice.unlocked) {
             throw new IllegalStateException("placed " + block + " while its slice is still locked");
         }
-        if (slice.blocksRemaining == slice.blocks.size()) {
-            // the slice's first block: no longer an unstarted gate, so each dependent's reserve count drops - a
-            // dependent down to ONE unstarted gate holds that gate frozen while dangerously held (reserveFrozen)
+        if (slice.blocksRemaining == slice.blocks.size() && !slice.scaffold) {
+            // the slice's first block: no longer an unstarted direct gate, so each dependent one level up sees its
+            // reserve count drop - a dependent down to ONE unstarted direct gate holds that gate frozen while
+            // dangerously held (reserveFrozen)
             for (Slice dependent : slice.dependents) {
-                dependent.unstartedGates--;
+                if (dependent.level == slice.level + 1) {
+                    dependent.unstartedDirectGates--;
+                }
             }
         }
         if (--slice.blocksRemaining > 0) {
             return Collections.emptyList();
         }
-        Map<Integer, int[]> floorsBefore = new HashMap<>();
+        Map<Integer, Integer> floorsBefore = new HashMap<>();
         for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
-            floorsBefore.put(entry.getKey(), new int[]{entry.getValue().releasedFloor, entry.getValue().leaveFloor});
+            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
         }
         slice.complete = true;
         drainCharges(slice);
@@ -612,7 +595,7 @@ public class SliceManager {
      * ({@link #dependSliceOnScaffold}) - a floor drop no settle observes strands what it freed, eligible yet never
      * unlocked.
      */
-    private List<Unlock> settle(Map<Integer, int[]> floorsBefore, Set<Slice> gateJustCompleted) {
+    private List<Unlock> settle(Map<Integer, Integer> floorsBefore, Set<Slice> gateJustCompleted) {
         List<Unlock> newlyUnlocked = new ArrayList<>();
         boolean progress = true;
         while (progress) {
@@ -668,9 +651,6 @@ public class SliceManager {
         for (long key : slice.charges) {
             Band band = bands.get(baselineOf(key));
             band.outstanding.merge(peelOf(key), -1, Integer::sum);
-            if (leaveOf(key)) {
-                band.outstandingLeave.merge(peelOf(key), -1, Integer::sum);
-            }
             band.recomputeFloor();
         }
     }
@@ -682,11 +662,6 @@ public class SliceManager {
      * runs this, so the drain climbs only as far as it is actually buildable and stops there. The guard skips a charge
      * deeper than this slice's own peel in that band: such a slice is exterior to that peel (a wall transition), and
      * that peel has already drained relative to it, so re-holding it would be backwards.
-     * <p>
-     * Inherited entries are demoted to reach form: unlocking requires complete gates, so every inherited charge's
-     * original owner has already taken its escape - the entry is the tower's conservative hold on enclosing rings,
-     * not a pending departure, and it must not bind the strict leave floor (a fountain cap inheriting its own floor
-     * fragment's spent leave would otherwise hold itself forever).
      */
     private void inheritCharges(Slice slice) {
         for (Slice gate : slice.gates) {
@@ -696,8 +671,7 @@ public class SliceManager {
                 if (own != null && own < peel) {
                     continue; // this slice is shallower than the inherited peel in that band: not its interior to hold
                 }
-                long key = chargeKey(baseline, peel, false);
-                if (slice.charges.add(key)) {
+                if (slice.charges.add(inherited)) {
                     Band band = bands.get(baseline);
                     band.outstanding.merge(peel, 1, Integer::sum);
                     band.recomputeFloor();
@@ -706,16 +680,12 @@ public class SliceManager {
         }
     }
 
-    private static long chargeKey(int baseline, int peel, boolean leaveForm) {
-        return ((long) baseline << 33) | ((leaveForm ? 1L : 0L) << 32) | (peel & 0xffffffffL);
+    private static long chargeKey(int baseline, int peel) {
+        return ((long) baseline << 32) | (peel & 0xffffffffL);
     }
 
     private static int baselineOf(long chargeKey) {
-        return (int) (chargeKey >> 33);
-    }
-
-    private static boolean leaveOf(long chargeKey) {
-        return ((chargeKey >> 32) & 1) != 0;
+        return (int) (chargeKey >> 32);
     }
 
     private static int peelOf(long chargeKey) {
@@ -723,22 +693,25 @@ public class SliceManager {
     }
 
     /**
-     * The last-gate reservation (the {@code horriblePeelAscendCounterexample} fix): {@code candidate} must stay
-     * locked while it is the last UNSTARTED gate of a dangerously held ring that cannot serve itself - a started
-     * slice is committed, its blocks will complete, so only a wholly-unstarted gate can carry a ring's reserve.
-     * Deferring the candidate keeps the ring gated through the danger; when the last drain completes, the freeze
-     * ends - the drain's landing plane covers the candidate's own approach, since holding a reserve cell puts the
-     * candidate within two levels below the ring - and the ring then unlocks by proximity off the candidate itself,
-     * with the stance forced from where the player already stands. A seeded ring re-enters on its own and needs no
-     * reserve.
+     * The direct-support reservation (the {@code horriblePeelAscendCounterexample} fix, sharpened by
+     * {@code multiProngHorribleCounterexample}): {@code candidate} must stay locked while it is the last UNSTARTED
+     * direct gate - a schematic support at the ring's own level minus one, the surface the ring is served from - of
+     * a dangerously held ring that cannot serve itself. A started slice is committed, its blocks will complete, so
+     * only a wholly-unstarted gate can carry a ring's reserve; and only a DIRECT gate may: a drain lives exactly two
+     * below its ring, so a direct reserve is never anyone's drain, freezes cannot chain into a cycle, and the bottom
+     * always thaws (lean/Progress.lean {@code bottom_thaw}). The ring's other direct supports complete freely - of a
+     * roof on forty-six pillars, one cap is deferred, not forty-six. When the last drain completes, the freeze ends -
+     * the drain's landing plane is the candidate's own level, covering its approach - and the ring then unlocks by
+     * proximity off the candidate itself, with the stance forced from where the player already stands. A seeded ring
+     * re-enters on its own and needs no reserve.
      */
     private boolean reserveFrozen(Slice candidate) {
         if (candidate.scaffold || candidate.blocksRemaining != candidate.blocks.size()) {
             return false; // a started slice is committed - its blocks will complete - so it carries no reserve
         }
         for (Slice ring : candidate.dependents) {
-            if (!ring.complete && !ring.scaffold && !ring.seeded && ring.unstartedGates == 1
-                    && dangerousBeyond(candidate, ring)) {
+            if (!ring.complete && !ring.scaffold && !ring.seeded && ring.unstartedDirectGates == 1
+                    && candidate.level == ring.level - 1 && dangerousBeyond(ring)) {
                 return true; // the candidate is the ring's one remaining reserve: hold it through the danger
             }
         }
@@ -746,27 +719,16 @@ public class SliceManager {
     }
 
     /**
-     * Whether some incomplete slice OTHER than {@code excluded} still owes a leave across {@code ring}'s underside
-     * plane deeper than the ring's own rank there - the dangerous hold: that drain's completion lands the player one
-     * level below the ring's approach, so the ring must not come gates-complete while it stands. The exclusion is the
-     * reserve candidate itself: a ring endangered only by its own reserve is defused by placing it (the foreign-drain
-     * condition of lean/Strategy.lean's {@code Frozen}).
+     * Whether some incomplete slice still owes a leave across {@code ring}'s underside plane deeper than the ring's
+     * own rank there - the dangerous hold: that drain's completion lands the player one level below the ring's
+     * approach, so the ring must not come gates-complete while it stands. A drain is a slice two below the ring; the
+     * reserve candidate sits one below, so it is never among the leavers it is held against (the foreign-drain
+     * condition of lean/Strategy.lean's {@code Frozen}, automatic at the direct-support depth).
      */
-    private boolean dangerousBeyond(Slice excluded, Slice ring) {
+    private boolean dangerousBeyond(Slice ring) {
         Integer rank = ring.peelByBand.get(ring.level - 2);
         TreeMap<Integer, Integer> leaves = pendingLeavesByLevel.get(ring.level - 2);
-        if (rank == null || leaves == null || leaves.isEmpty() || leaves.lastKey() <= rank) {
-            return false;
-        }
-        Integer own = excluded.level == ring.level - 2 ? excluded.peelByBand.get(excluded.level) : null;
-        if (own == null || own <= rank) {
-            return true; // the excluded slice is not among the deep leavers, so someone else is
-        }
-        if (leaves.lastKey() > own || leaves.get(own) > 1) {
-            return true; // someone deeper than the excluded slice, or a peer at its own depth
-        }
-        Integer next = leaves.lowerKey(own);
-        return next != null && next > rank;
+        return rank != null && leaves != null && !leaves.isEmpty() && leaves.lastKey() > rank;
     }
 
     /**
@@ -807,7 +769,7 @@ public class SliceManager {
      */
     private boolean peelEligible(Slice slice) {
         for (int baseline : slice.bands) {
-            if (slice.peelByBand.get(baseline) < bands.get(baseline).floorFor(baseline == slice.level - 1)) {
+            if (slice.peelByBand.get(baseline) < bands.get(baseline).releasedFloor) {
                 return false;
             }
         }
@@ -817,12 +779,9 @@ public class SliceManager {
     /**
      * Peel eligibility judged against the floors as they stood before this placement: distinguishes a gate release from a floor drop.
      */
-    private boolean peelEligibleUnder(Slice slice, Map<Integer, int[]> floorsBefore) {
+    private boolean peelEligibleUnder(Slice slice, Map<Integer, Integer> floorsBefore) {
         for (int baseline : slice.bands) {
-            int[] floors = floorsBefore.get(baseline);
-            int floor = baseline == slice.level - 1 && floors[1] != NO_FLOOR
-                    ? Math.max(floors[0], floors[1] + 1) : floors[0];
-            if (slice.peelByBand.get(baseline) < floor) {
+            if (slice.peelByBand.get(baseline) < floorsBefore.get(baseline)) {
                 return false;
             }
         }
@@ -902,7 +861,6 @@ public class SliceManager {
         }
         slice.gates.addAll(gates);
         slice.gatesRemaining = gates.size();
-        slice.unstartedGates = gates.size();
         if (slice.gatesRemaining == 0) {
             slice.unlocked = true;
             return Collections.singletonList(new Unlock(Collections.unmodifiableList(slice.blocks), false, true));
@@ -938,13 +896,12 @@ public class SliceManager {
         if (slice == null || scaffold == null) {
             throw new IllegalStateException("dependSliceOnScaffold on unknown slice " + sliceBlock + " or scaffold " + scaffoldCell);
         }
-        Map<Integer, int[]> floorsBefore = new HashMap<>();
+        Map<Integer, Integer> floorsBefore = new HashMap<>();
         for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
-            floorsBefore.put(entry.getKey(), new int[]{entry.getValue().releasedFloor, entry.getValue().leaveFloor});
+            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
         }
         slice.gates.add(scaffold);
         slice.gatesRemaining++;
-        slice.unstartedGates++;
         slice.unlocked = false;
         scaffold.dependents.add(slice);
         Set<Slice> prerequisites = new LinkedHashSet<>();
@@ -974,9 +931,6 @@ public class SliceManager {
             it.remove();
             Band band = bands.get(baseline);
             band.outstanding.merge(peel, -1, Integer::sum);
-            if (leaveOf(key)) {
-                band.outstandingLeave.merge(peel, -1, Integer::sum);
-            }
             band.recomputeFloor();
         }
         return settle(floorsBefore, Collections.emptySet());

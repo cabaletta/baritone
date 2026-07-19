@@ -3,8 +3,10 @@
 
 Mirrors the Lean semantics (Strategy.lean): same-level connected slices, static band
 floods with whole-slice erasure (HasPeel / HasLeaveRank), body-band
-eligibility, Waiting/Held/Frozen suspensions, the last-gate reservation with
-the GapSeeded (r+1) exemption, and the WalkReach preemption guard.
+eligibility, Waiting/Held/Frozen suspensions, the direct-support reservation
+(a dangerously held ring keeps an unbuilt support directly beneath its
+plus-dilated footprint) with the GapSeeded (r+1) exemption, and the WalkReach
+preemption guard.
 
 Explores reachable states via conforming choices and reports any state with
 pending work but an empty menu (deadlock), or a menu whose entries are all
@@ -139,10 +141,11 @@ class World:
         cardinally adjacent to one of its columns (HasLeaveRank, touch-form).
         Do NOT weaken this with gating/porch arguments (sky-transparent flood,
         distance-2 contact): both zero the fortress snake's charge - the plugs
-        pinning its rank are gated cells, and the static blindness to gating is
-        what lets the leave charge protect the ENTRY corridor too (the bands
-        share a row) - and the mutual fortress then deadlocks 30/30 under the
-        strict rules."""
+        pinning its rank are themselves cells gated on the snake - and a zeroed
+        charge erases the DANGER wholesale: no drain, no reservation, nothing
+        keeps the seal shells off the buried snake's entry corridor (the bands
+        share a row, so the leave charge in the band above is what shields the
+        walls of the entry below). Machine-rejected on the fortress battery."""
         key = (y, i)
         if key in self._leave:
             return self._leave[key]
@@ -191,15 +194,16 @@ def shapes(b):
 
 
 class Sim:
-    def __init__(self, w, strict_leave=False, strict_feet=False):
+    def __init__(self, w, any_gate_reserve=False):
         self.w = w
-        # strict_leave: band ranks must strictly exceed pending LEAVE charges
-        # in BOTH body bands, and the danger relation extends to ties.
-        # strict_feet (the surgical variant): strictness only in the slice's
-        # own reach band (its feet row); head-band comparisons stay weak and
-        # the danger relation stays r < d.
-        self.strict_leave = strict_leave
-        self.strict_feet = strict_feet
+        # any_gate_reserve: the REJECTED reservation form (any unbuilt gate
+        # cell, either depth, may carry a dangerous ring's reserve), kept so
+        # the countermodel batteries can demonstrate why the shipped form is
+        # the DIRECT-support reservation: a depth-2 reserve can itself be a
+        # drain (drains live exactly two below their ring), so mutual
+        # fortresses freeze each other's reserves and the whole conforming
+        # class deadlocks (mutual_dynamic.py, 30/30 under this flag).
+        self.any_gate_reserve = any_gate_reserve
 
     def solid(self, built, p):
         return p[1] < 0 or p in built
@@ -236,22 +240,15 @@ class Sim:
             return self.w.leave_rank(y, i)
         return None
 
-    def charge_blocks(self, y, j, r, feet_band):
-        """Does pending slice j's charge in band y forbid rank r? Reach
-        charges block at d > r; POSITIVE leave charges block at d >= r under
-        the strict disciplines (strict_feet: only in the candidate's own
-        reach band)."""
+    def charge_blocks(self, y, j, r):
+        """Does pending slice j's charge in band y forbid rank r? Any charge
+        strictly deeper than r blocks; ties never do. Rank-tied feet-row work
+        beside a pending escape is legal - the round-d flood already routes
+        around every tied column - and what a tie could once smuggle in (the
+        fortress seal shells completing a held ring's gates) is the
+        reservation's business, not the floor's."""
         d = self.charges(y, j)
-        if d is None:
-            return False
-        if d > r:
-            return True
-        if d < r or self.w.lvl[j] != y - 1:
-            return False
-        # depth-zero escapes are walkable from the exterior past every standing
-        # band wall (never encloseable), so they never bind - the Java's
-        # "depth zero, never enclosed, is not recorded"
-        return d > 0 and (self.strict_leave or (self.strict_feet and feet_band))
+        return d is not None and d > r
 
     def eligible(self, i, pending):
         for y in (self.w.lvl[i], self.w.lvl[i] - 1):
@@ -261,7 +258,7 @@ class Sim:
             for j in pending:
                 if j == i:
                     continue
-                if self.charge_blocks(y, j, r, y == self.w.lvl[i]):
+                if self.charge_blocks(y, j, r):
                     return False
         return True
 
@@ -291,7 +288,7 @@ class Sim:
         d = self.w.leave_rank(self.w.lvl[iR] - 1, iU)
         if r is None or d is None:
             return False
-        return r <= d if self.strict_leave else r < d
+        return r < d
 
     def gap_seeded(self, iR):
         """The unified plus-column seed: some column of a ring block's plus,
@@ -321,12 +318,31 @@ class Sim:
                     out.add(q)
         return out
 
+    def unbuilt_direct_gates(self, built, iR):
+        """The ring's unbuilt DIRECT supports: schematic cells one below its
+        plus-dilated footprint - the cells a player serves the ring FROM. Only
+        these may carry a reservation: a direct reserve sits at lvl R - 1,
+        strictly above every drain (lvl R - 2), so reserve freezes bottom out
+        by level and can never cycle (Progress.lean's bottom_thaw)."""
+        out = set()
+        for b in self.w.slices[iR]:
+            for c in plus(b):
+                q = down(c)
+                if q in self.w.schematic and q not in built:
+                    out.add(q)
+        return out
+
+    def reserve_cells(self, built, iR):
+        if self.any_gate_reserve:
+            return self.unbuilt_gates(built, iR)
+        return self.unbuilt_direct_gates(built, iR)
+
     def frozen(self, built, i, pending):
         T = self.w.slices[i]
         for iR in pending:
             if iR == i:
                 continue
-            ug = self.unbuilt_gates(built, iR)
+            ug = self.reserve_cells(built, iR)
             if not ug or not all(q in T for q in ug):
                 continue
             if self.gap_seeded(iR):
@@ -347,7 +363,7 @@ class Sim:
                          if iU not in (i, iR))
             if not danger:
                 continue
-            ug = self.unbuilt_gates(built, iR)
+            ug = self.reserve_cells(built, iR)
             if any(q not in T for q in ug):
                 continue
             if not self.gap_seeded(iR):
@@ -449,12 +465,11 @@ class Sim:
         return out
 
 
-def run(w, seed=0, verbose=False, strict_leave=False, strict_feet=False,
-        avoid=None):
+def run(w, seed=0, verbose=False, any_gate_reserve=False, avoid=None):
     """Random rollout; returns None on success or a diagnostic dict. `avoid`
     is an adversarial preference: slice indices chosen only when the menu
     offers nothing else."""
-    sim = Sim(w, strict_leave=strict_leave, strict_feet=strict_feet)
+    sim = Sim(w, any_gate_reserve=any_gate_reserve)
     rng = random.Random(seed)
     built = set()
     pending = set(range(len(w.slices)))
@@ -496,7 +511,6 @@ def gen_schematic(rng, nx=5, ny=4, nz=5, fill=0.35):
 
 
 def main():
-    strict = "--strict-feet" in sys.argv
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     n_iter = int(args[0]) if args else 300
     seed0 = int(args[1]) if len(args) > 1 else 0
@@ -508,7 +522,7 @@ def main():
             continue
         w = World(cells)
         for rollout in range(3):
-            res = run(w, seed=seed0 * 1000 + it * 10 + rollout, strict_feet=strict)
+            res = run(w, seed=seed0 * 1000 + it * 10 + rollout)
             if res is not None:
                 fails += 1
                 print(f"=== FAIL it={it} rollout={rollout} "

@@ -8,8 +8,12 @@ pending sacrificial canopies grading the ranks, and a leave window keeping M's
 own leave rank low. Seals adjacent to the round-0 flood would carry rank 0 -
 illegal against the drain's charge (PeelSoundB) - so seal placement runs to a
 FIXPOINT: delete seals adjacent to the flood, recompute the flood, repeat.
-Whether the unraveling stops before the reserve pocket or eats it is exactly
-the open question. Hypothesis-selection only - NEVER part of the trust chain.
+These states are what forced the reservation into its direct-support form: a
+snake two below a ring can be that ring's unbuilt GATE, but never its reserve,
+so the seal shells (the direct-support row itself) may not complete while the
+drain pends - verify() reports every assembled trap RESERVED-broken, i.e.
+unreachable, and mutual_dynamic.py confirms no conforming rollout can walk
+into one. Hypothesis-selection only - NEVER part of the trust chain.
 """
 import sys
 from collections import deque

@@ -10,15 +10,15 @@ sequence. The checker maps it into the model (terrain top ↦ the ground plane a
 `y < 0`), derives each slice's placement *span* (first block to last block), and
 replays the runs in order. The full menu check runs at a slice's FIRST placement —
 the strategy's decision point, where the Java unlocked and picked it: gates complete,
-peel-eligible under the strict reach-band leave floor, reservation-respecting, and
-entered by a fitting clean shape below the feet that preserves every other unlocked
-slice's reach (the preemption guard) with a live entry corridor (return, continuation,
-or the gap wake). A slice completes (its cells join `built`) at its LAST placement.
-Between the two, the slice must stay on the menu: gates and eligibility persist by
-`menu_mono` (the ledger menu never shrinks — proven, so they are asserted once), and
-the reservation — the one designed non-monotone rule, `Frozen` being exactly the
-hand-off of a ring's last gates to a begun slice — is rechecked for every open span
-after every completion.
+peel-eligible (no deeper pending charge), respecting the direct-support reservation,
+and entered by a fitting clean shape below the feet that preserves every other
+unlocked slice's reach (the preemption guard) with a live entry corridor (return,
+continuation, or the gap wake). A slice completes (its cells join `built`) at its
+LAST placement. Between the two, the slice must stay on the menu: gates and
+eligibility persist by `menu_mono` (the ledger menu never shrinks — proven, so they
+are asserted once), and the reservation — the one designed non-monotone rule,
+`Frozen` being exactly the hand-off of a ring's last direct supports to a begun
+slice — is rechecked for every open span after every completion.
 
 This file is the fast, UNVERIFIED twin of the trust-chain core: the ledger menu is
 decidable outright (`Progress.lean`'s final section — `Decidable (LedgerStep …)`,
@@ -264,23 +264,20 @@ def Data.chargeOf (D : Data) (y : Int) (j : Nat) : Option (Nat × Bool) :=
   else if D.w.lvl[j]! == y - 1 then (D.leaves.get? (y, j)).map ((·, true))
   else none
 
-/-- Does `j`'s charge in band `y` forbid rank `r`? Reach charges block at `d > r`;
-positive leave charges also block ties, but only in the candidate's own reach band —
-the strict reach-band leave floor (`PeelEligibleB`'s strict conjunct; depth-zero
-escapes are never encloseable and never bind). -/
-def Data.chargeBlocks (D : Data) (y : Int) (j : Nat) (r : Nat) (feetBand : Bool) : Bool :=
+/-- Does `j`'s charge in band `y` forbid rank `r`? Any charge strictly deeper than `r`
+blocks; ties never do (`PeelEligibleB` — the round-`d` flood already routes around
+every tied column, and completing a held ring's support row at a tie is the
+reservation's business, not the floor's). -/
+def Data.chargeBlocks (D : Data) (y : Int) (j : Nat) (r : Nat) : Bool :=
   match D.chargeOf y j with
   | none => false
-  | some (d, isLeave) =>
-    if r < d then true
-    else if d < r || !isLeave then false
-    else feetBand && d != 0
+  | some (d, _) => r < d
 
 def Data.eligible (D : Data) (i : Nat) (pending : List Nat) : Bool :=
   [D.w.lvl[i]!, D.w.lvl[i]! - 1].all fun y =>
     match D.hasPeel y i with
     | none => true
-    | some r => pending.all fun j => j == i || !D.chargeBlocks y j r (y == D.w.lvl[i]!)
+    | some r => pending.all fun j => j == i || !D.chargeBlocks y j r
 
 def Data.waiting (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (D.w.slices[i]!).any fun b =>
@@ -313,15 +310,19 @@ def Data.gapSeeded (D : Data) (iR : Nat) : Bool :=
         reach.contains (c.x, c.z) && !D.w.schem.contains (c.down 1) &&
           (D.w.schem.contains (c.down 2) || (c.down 2).y < 0)
 
-def Data.unbuiltGates (D : Data) (built : Std.HashSet C3) (iR : Nat) : List C3 :=
-  ((D.w.slices[iR]!).toList.flatMap C3.gateCells).filter fun q =>
+/-- The ring's unbuilt DIRECT supports (`ReserveFor`'s reserve cells): schematic
+cells one below its plus-dilated footprint. Only these carry reservations — a direct
+reserve sits at `lvl R - 1`, strictly above every drain, so freezes bottom out by
+level (`bottom_thaw`). -/
+def Data.unbuiltDirectGates (D : Data) (built : Std.HashSet C3) (iR : Nat) : List C3 :=
+  ((D.w.slices[iR]!).toList.flatMap fun b => b.plusCells.map (·.down 1)).filter fun q =>
     D.w.schem.contains q && !built.contains q
 
 def Data.frozen (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat) : Bool :=
   let T := D.w.slices[i]!
   pending.any fun iR =>
     iR != i &&
-    (let ug := D.unbuiltGates built iR
+    (let ug := D.unbuiltDirectGates built iR
      !ug.isEmpty && ug.all (fun q => T.any (· == q)) && !D.gapSeeded iR &&
        pending.any fun iU => iU != i && iU != iR && D.drains iR iU)
 
@@ -330,7 +331,7 @@ def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
   pending.all fun iR =>
     iR == i ||
     !(pending.any fun iU => iU != i && iU != iR && D.drains iR iU) ||
-    (D.unbuiltGates built iR).any (fun q => !T.any (· == q)) ||
+    (D.unbuiltDirectGates built iR).any (fun q => !T.any (· == q)) ||
     D.gapSeeded iR
 
 /-- The preemption guard: every other unlocked, unsuspended pending slice must stay
@@ -368,9 +369,9 @@ def Data.checkStep (D : Data) (built : Std.HashSet C3) (pending : List Nat)
   if !gatesOk D.w built i then
     return some "gates incomplete"
   if !D.eligible i pending then
-    return some "not peel-eligible (strict reach-band leave floor)"
+    return some "not peel-eligible (deeper pending charge)"
   if !D.reserveOk built i pending then
-    return some "reserve-forbidden (last gates of a dangerous unseeded ring)"
+    return some "reserve-forbidden (last direct support of a dangerous unseeded ring)"
   let mut bestRank := 0
   let mut best := "no fitting shape"
   for b in D.w.slices[i]! do

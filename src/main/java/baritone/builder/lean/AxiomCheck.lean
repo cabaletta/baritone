@@ -135,9 +135,11 @@ open Proof3Splitters
 #print axioms Builder.WalkSched.service
 
 -- Progress: the menu is never empty, unconditionally. The bottom thaw — a
--- minimum-level pending slice is never frozen — is the strict leave floor's theorem:
--- rank-tied walls beside the corridor are forbidden, so the corridor sweeps the
--- frozen ring's footprint to a seed.
+-- minimum-level pending slice is never frozen — is a level comparison once reserves
+-- are direct supports: a reserve sits one below its ring, every drain two below, so
+-- no freeze reaches the minimum. Rings with no direct support to reserve carry their
+-- own wake: the head-band corridor sweeps their footprint to the depth-two seed.
+#print axioms Builder.no_direct_support_seeded
 #print axioms Builder.min_level_unsuspended
 #print axioms Builder.bottom_thaw
 #print axioms Builder.WalkSched.available

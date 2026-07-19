@@ -23,12 +23,14 @@ it trivializes every corridor argument and is not a build order the mod could sh
   player standing atop it).
 * **The ledger** (`Charges`, `RankedAt`, and the `PeelSound*` generations ending in
   `PeelSoundB`): while a deeper slice still charges a band, what may be built there.
-  Reach-form charges compare weakly; a slice's rank in its own reach band must strictly
-  exceed every pending leave charge there — the strict reach-band leave floor
-  (`SliceManager.Band.leaveFloor`), forced by the engineered fortresses (fortress.py).
+  All charges compare weakly — ties never hold, because the round-`d` flood already
+  routes around every tied column; what a tie could smuggle in (completing a held
+  ring's whole support row, the fortress seal shells of fortress.py) is the
+  reservation's business, caught support by support.
 * **The suspensions and the menu guards**: `Drains`, `DangerHold`, `GapSeeded`,
-  `Reserved`, `Frozen`, `Held`, `Serviceable`, `Ripe`, with `WalkReach`/`Cont` the
-  walk-level delivery forms.
+  `Reserved` (the direct-support reservation — the reserve a drained ring keeps is a
+  support directly beneath it, `SliceManager.reserveFrozen`), `Frozen`, `Held`,
+  `Serviceable`, `Ripe`, with `WalkReach`/`Cont` the walk-level delivery forms.
 * **`Conforming`**: the menu bundle itself — what a legal "this slice, from this
   stance, by this shape" choice must satisfy.
 
@@ -308,32 +310,24 @@ unchanged — a pending slice still holds its leave band's walls; dropped is onl
 walls' converse claim against the slice's own escape rank. -/
 
 /-- The body invariant: for every built slice and every band its body meets, no pending
-charge is deeper — and in the slice's own reach band (its cells at the band's feet row),
-pending POSITIVE leave charges are strictly shallower. The strict half is the fortress
-fix: a rank-tied feet-row cell is exactly the wall piece that can complete a dangerously
-held ring's enclosure while the drain still pends, hiding every seed column at the tie
-(`fortress.py` — the weak ledger deadlocks the whole conforming class in two placements
-on the mutual fortress). Head-band membership compares weakly, so rings over rank-tied
-drains stay unsuspended and guard-protected rather than held. Depth-zero leave charges
-never bind (the Java's "depth zero, never enclosed, is not recorded"): a round-0 escape
-is walkable from the exterior past every standing band wall, so no wall needs to wait
-for it — and the floor is only ever load-bearing against a drain, whose charge is
-strictly positive (`Drains` demands `r < d`). -/
+charge is deeper. Ties never bind: the round-`d` flood assumes every rank-`d` column
+still blocks, so a built tied cell closes no corridor a pending charge protects —
+neither the drain's escape at its own rank nor a shallower ring's entry strictly
+inside it. What a tie CAN do is complete a dangerously held ring's support row (the
+fortress seal shells, `fortress.py`), and that is the reservation's job (`Reserved`),
+caught support by support rather than by a band-wide floor. -/
 def PeelSoundB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
   ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
     ∀ y r, HasPeel Ext schematic slices y W r →
-      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d →
-        d ≤ r ∧ (0 < d → (∀ q ∈ W, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
+      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d → d ≤ r
 
 /-- Body eligibility: in the two bands the slice's body meets, no other pending charge
-is deeper — strictly so for positive leave charges in the slice's own reach band. The
-slice's own leave rank is never compared. -/
+is deeper. The slice's own leave rank is never compared. -/
 def PeelEligibleB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∀ y r, HasPeel Ext schematic slices y T r →
-    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d →
-      d ≤ r ∧ (0 < d → (∀ q ∈ T, q.y = y) → (∀ q ∈ U, q.y = y - 1) → d < r)
+    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d → d ≤ r
 
 /-! ## The reservation: the horrible ascend counterexample, dissolved
 
@@ -344,10 +338,23 @@ ring's underside plane (`Drains`). That drain lands at `lvl R - 1`, eye level to
 ring. The ledger cannot see the difference when the escaping slice and a last support
 read equal depth — `horriblePeelAscendCounterexample` — so the rule is a reservation,
 not a floor: while a dangerous hold *other than the choice itself* lives, the ring
-keeps one gate cell unbuilt, whichever the strategy happens to leave last. The
-reserve's own freshness is free (everything over an unbuilt cell gates on it), its
-plane is the drain's landing plane (`reserved_below`), and placing it converts the
-ring's unlock into a proximity unlock with the stance on the seed — `peel_continue`.
+keeps one **direct support** unbuilt — a schematic cell directly beneath its
+plus-dilated footprint, whichever the strategy happens to leave last. The reserve's
+own freshness is free (everything over an unbuilt cell gates on it), its plane is the
+drain's landing plane (`reserved_below`), and placing it converts the ring's unlock
+into a proximity unlock with the stance on the seed — `peel_continue`.
+
+Only a direct support may carry the reserve, and this is what keeps the freezes
+well-founded: a drain lives exactly two below its ring, a reserve exactly one below,
+so a reserve is never anyone's drain and a freeze can never wait on another freeze at
+the bottom — a minimum-level pending slice holds no reserve at all, because its ring's
+drain would have to pend a level beneath it (`bottom_thaw`, now a level comparison).
+Let a depth-two gate carry the reserve instead and the mutual fortresses of
+`fortress.py` freeze each other's snakes forever: each buried snake is the last
+unbuilt gate of a ring the *other* snake drains, and the whole conforming class
+deadlocks in two placements (mutual_dynamic.py, 30/30). The ring's other direct
+supports complete freely — of a roof on forty-six pillars, one cap is deferred, not
+forty-six.
 
 The reservation has an escape hatch, and it needs one: rings can mutually reserve
 (each holding the other's drain), and a hard rule would empty the menu. A ring is
@@ -360,16 +367,18 @@ strictly shallower than the drain's charge — survives to the drain's completio
 player departs the drain, walks that corridor in at eye level, steps into the seed
 column, and executes the ring's gap shape one below its approach band. No reserve, no
 stance above the feet, no comparison of gate-slices' ranks: the permit is a static,
-per-ring fact the Java can read off the band flood.
+per-ring fact the Java can read off the band flood. A drained ring with *no* direct
+supports at all is always gap-seeded (`no_direct_support_seeded`): nothing schematic
+meets the feet row under its footprint, so the head-band flood sweeps its columns
+unopposed to the depth-two support its good-slice seeding guarantees.
 
 The reservation in turn suspends what it forbids. A slice holding a wakeless ring's
-last unbuilt gates is `Frozen`: the guard must exempt it, or the rules contradict each
-other — the guard would pin the player at the frozen slice's approach while the
-reservation forbids ever placing it there, deadlocking against the drain's own chain.
-The exemption is sound for the same reason every suspension here is: the freeze ends
-exactly when the ring's last foreign drain completes, and that landing — the ring's
-underside plane — covers the frozen slice's own approach, because holding a reserve
-cell puts the slice within two levels below the ring. -/
+last unbuilt direct supports is `Frozen`: the guard must exempt it, or the rules
+contradict each other — the guard would pin the player at the frozen slice's approach
+while the reservation forbids ever placing it there, deadlocking against the drain's
+own chain. The exemption is sound for the same reason every suspension here is: the
+freeze ends exactly when the ring's last foreign drain completes, and that landing —
+the ring's underside plane — is exactly the frozen slice's own level. -/
 
 /-- `U` dangerously *drains* pending `R`: `U`'s cells sit two below `R`, and `U`'s
 leave charge in `R`'s head band is strictly deeper than `R`'s rank there — the wake of
@@ -403,29 +412,30 @@ def GapSeeded (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       c.down ∉ schematic ∧ (c.down.down ∈ schematic ∨ c.down.down.y < 0)
 
 /-- The reservation invariant: every dangerously held pending slice keeps at least one
-gate cell unbuilt — the deferred last support, whichever it happens to be — unless the
-ring carries its own wake: a gap-seeded ring re-enters at its head-band rank when its
-last drain completes and needs no reserve. -/
+direct support unbuilt — a schematic cell directly beneath its plus-dilated footprint,
+the deferred last support, whichever it happens to be — unless the ring carries its
+own wake: a gap-seeded ring re-enters at its head-band rank when its last drain
+completes and needs no reserve. -/
 def Reserved (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (built : Finset Pos) : Prop :=
   ∀ R ∈ remaining, DangerHold Ext schematic slices remaining R →
-    (∃ b ∈ R, ∃ s ∈ schematic, gateBox b s ∧ s ∉ built) ∨
+    (∃ b ∈ R, ∃ c, inPlus b c ∧ c.down ∈ schematic ∧ c.down ∉ built) ∨
     GapSeeded Ext schematic slices R
 
 /-- `T` is *frozen*: some ring is dangerously held via a drain other than `T`, keeps
-its last unbuilt gates — at least one — inside `T`, and carries no wake. The
+its last unbuilt direct supports — at least one — inside `T`, and carries no wake. The
 reservation forbids placing `T`, so `T` imposes no altitude claim; pinning the player
 on work the rules forbid placing would deadlock against the drain's own chain. It
 thaws when the ring's last foreign drain completes, landing at the ring's underside
-plane — at or above `T`'s own approach, since `T`'s reserve cells put `T` within two
-levels below the ring. -/
+plane — exactly `T`'s own level, since `T`'s reserve cells put `T` one level below
+the ring. -/
 def Frozen (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (built : Finset Pos) (T : Finset Pos) :
     Prop :=
   ∃ R ∈ remaining, R ≠ T ∧
     (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) ∧
-    (∃ b ∈ R, ∃ s ∈ schematic, gateBox b s ∧ s ∉ built ∧ s ∈ T) ∧
-    (∀ b ∈ R, ∀ s ∈ schematic, gateBox b s → s ∉ built → s ∈ T) ∧
+    (∃ b ∈ R, ∃ c, inPlus b c ∧ c.down ∈ schematic ∧ c.down ∉ built ∧ c.down ∈ T) ∧
+    (∀ b ∈ R, ∀ c, inPlus b c → c.down ∈ schematic → c.down ∉ built → c.down ∈ T) ∧
     ¬ GapSeeded Ext schematic slices R
 
 /-- The approach band of a shape at its block: the feet height of the return that
@@ -464,8 +474,7 @@ it, and its revival on the last holder's completion is a theorem, not a rule. -/
 def Held (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∃ y r, HasPeel Ext schematic slices y T r ∧
-    ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧
-      (r < d ∨ (r ≤ d ∧ 0 < d ∧ (∀ q ∈ T, q.y = y) ∧ (∀ q ∈ U, q.y = y - 1)))
+    ∃ U ∈ remaining, U ≠ T ∧ ∃ d, Charges Ext schematic slices y U d ∧ r < d
 
 /-- A clean fitting shape exists — the raw serviceability a held slice retains while it
 waits for its holders to drain. -/
@@ -505,17 +514,18 @@ structure Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     WalkReach schematic σ T' (bT.y + 1)
   reserve : ∀ R ∈ remaining, R ≠ T →
     (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) →
-    (∃ b' ∈ R, ∃ s ∈ schematic, gateBox b' s ∧ s ∉ σ.built ∧ s ∉ T) ∨
+    (∃ b' ∈ R, ∃ c, inPlus b' c ∧ c.down ∈ schematic ∧ c.down ∉ σ.built ∧ c.down ∉ T) ∨
     GapSeeded Ext schematic slices R
 
 /-- The reservation, as a fact of a built-set and a choice: every pending ring
-dangerously held via a foreign drain keeps an unbuilt gate cell outside the choice, or
-carries its own wake — `Conforming.reserve` with the state projected to its built set. -/
+dangerously held via a foreign drain keeps an unbuilt direct support outside the
+choice, or carries its own wake — `Conforming.reserve` with the state projected to its
+built set. -/
 def ReserveFor (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (built : Finset Pos) (T : Finset Pos) : Prop :=
   ∀ R ∈ remaining, R ≠ T →
     (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) →
-    (∃ b' ∈ R, ∃ s ∈ schematic, gateBox b' s ∧ s ∉ built ∧ s ∉ T) ∨
+    (∃ b' ∈ R, ∃ c, inPlus b' c ∧ c.down ∈ schematic ∧ c.down ∉ built ∧ c.down ∉ T) ∨
     GapSeeded Ext schematic slices R
 
 /-- The ledger menu — the half of `Conforming` that is a fact of the slice-atomic state

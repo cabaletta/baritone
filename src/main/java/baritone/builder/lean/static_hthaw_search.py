@@ -47,10 +47,9 @@ def slice_dep_masks(w):
     return dep
 
 
-def peel_sound_b(w, sim, built_ids, pending_ids, strict_feet=False):
+def peel_sound_b(w, sim, built_ids, pending_ids):
     """Built slice W, band y in {lvl W, lvl W - 1} where W has a peel r:
-    every pending charge d in that band satisfies d <= r. Under the strict
-    feet discipline, positive leave charges in W's own reach band satisfy d < r."""
+    every pending charge d in that band satisfies d <= r."""
     for iw in built_ids:
         for y in (w.lvl[iw], w.lvl[iw] - 1):
             r = w.has_peel(y, iw)
@@ -62,34 +61,31 @@ def peel_sound_b(w, sim, built_ids, pending_ids, strict_feet=False):
                     continue
                 if d > r:
                     return False
-                if (strict_feet and d == r and d > 0 and y == w.lvl[iw]
-                        and w.lvl[iu] == y - 1):
-                    return False
     return True
 
 
 def reserved_ok(w, sim, built, pending_ids):
     """The Reserved invariant: every dangerously held pending ring keeps an
-    unbuilt gate or carries its own wake."""
+    unbuilt direct support or carries its own wake."""
     pending = set(pending_ids)
     for iR in pending_ids:
         danger = any(sim.drains(iR, iU) for iU in pending_ids if iU != iR)
         if not danger:
             continue
-        if sim.unbuilt_gates(built, iR):
+        if sim.reserve_cells(built, iR):
             continue
         if not sim.gap_seeded(iR):
             return False
     return True
 
 
-def search_world(w, report, strict_feet=False):
+def search_world(w, report):
     if not good_slices(w):
         return 0
     n = len(w.slices)
     if n > 16:
         return 0
-    sim = Sim(w, strict_feet=strict_feet)
+    sim = Sim(w)
     dep = slice_dep_masks(w)
     cells = [set(S) for S in w.slices]
     hits = 0
@@ -109,7 +105,7 @@ def search_world(w, report, strict_feet=False):
         pending_ids = [i for i in range(n) if not mask >> i & 1]
         if not pending_ids:
             continue
-        if not peel_sound_b(w, sim, built_ids, pending_ids, strict_feet):
+        if not peel_sound_b(w, sim, built_ids, pending_ids):
             continue
         built = set().union(*(cells[i] for i in built_ids))
         if not reserved_ok(w, sim, built, pending_ids):
@@ -142,7 +138,6 @@ def report(w, built_ids, pending_ids, i, kind):
 
 
 def main():
-    strict = "--strict-feet" in sys.argv
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     n_iter = int(args[0]) if args else 200
     seed0 = int(args[1]) if len(args) > 1 else 0
@@ -156,7 +151,7 @@ def main():
             continue
         w = World(cells)
         n_worlds += 1
-        total_hits += search_world(w, report, strict)
+        total_hits += search_world(w, report)
         if it % 20 == 19:
             print(f"...{it + 1}/{n_iter} schematics, {total_hits} hits")
             sys.stdout.flush()

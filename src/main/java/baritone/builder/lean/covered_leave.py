@@ -91,8 +91,8 @@ def main():
     iU = order[-1]
     print('U leave rank: touch-form =', w.leave_rank(2, iU),
           ' java-form =', JavaSim(w).java_leave(2, iU))
-    for label, sim in [('java-form', JavaSim(w, strict_feet=True)),
-                       ('touch-form', pf.Sim(w, strict_feet=True))]:
+    for label, sim in [('java-form', JavaSim(w)),
+                       ('touch-form', pf.Sim(w))]:
         built, pending = set(), set(range(len(w.slices)))
         log = []
         entombed = None
