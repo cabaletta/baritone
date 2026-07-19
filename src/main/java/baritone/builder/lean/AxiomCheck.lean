@@ -1,5 +1,6 @@
 import Proof3Splitters
 import Progress
+import MenuB
 
 open Proof3Splitters
 
@@ -104,6 +105,8 @@ open Proof3Splitters
 #print axioms Builder.PeelSoundB.leave
 #print axioms Builder.PeelSoundB.reach_above
 #print axioms Builder.menu_mono
+#print axioms Builder.span_linearize
+#print axioms Builder.Conforming.ledger
 #print axioms Builder.HasPeel.unique
 #print axioms Builder.HasLeaveRank.unique
 #print axioms Builder.peel_progress
@@ -184,3 +187,17 @@ open Proof3Splitters
 -- §9.5 keep-upper discharge of the D≠S one-ping co-location.
 #print axioms Proof3Splitters.OriginalState.cutGraph_reachable_of_upper
 #print axioms Proof3Splitters.OriginalState.cutPing_redundant_of_upper
+
+-- The verified conformance core (MenuB.lean): the bounded flood is exact against the
+-- proven `FloodReach`, the bounded ranks are exact against `HasPeel`/`HasLeaveRank`,
+-- a passing bounded check is a `LedgerStep` of the proven menu, and a passing bounded
+-- span replay linearizes (through `span_linearize`) to a ledger-conforming completion
+-- order. Only the sound direction is in the trust chain: a failing check claims nothing.
+#print axioms Builder.floodB_sound
+#print axioms Builder.floodB_complete
+#print axioms Builder.peelB_sound
+#print axioms Builder.peelB_complete
+#print axioms Builder.leaveB_sound
+#print axioms Builder.leaveB_complete
+#print axioms Builder.ledgerStepB_sound
+#print axioms Builder.replayB_sound

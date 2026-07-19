@@ -20,11 +20,13 @@ the reservation — the one designed non-monotone rule, `Frozen` being exactly t
 hand-off of a ring's last gates to a begun slice — is rechecked for every open span
 after every completion.
 
-This file is deliberately NOT part of the trust chain yet: it is the executable side of
-the planned `menuB`/`menuB_sound` pair, and until the one-directional soundness theorem
-(`menuB = true → ConformingSeq`) is proven, its verdicts have python-fuzzer standing —
-hypothesis selection, divergence detection. It imports `Strategy` as the semantic
-anchor it will be proven against.
+This file is the fast, UNVERIFIED twin of the verified core: `MenuB.lean` carries the
+trust chain (`ledgerStepB_sound`, `replayB_sound` — a passing bounded check is a
+`LedgerStep` of the proven menu, a passing span replay a ledger-conforming completion
+order), while this exe computes the same ledger semantics over hash sets, fast enough
+for whole corpora, and adds the positional diagnostics (shapes, guard, entry) the
+certificate deliberately omits — the Δ3 axis. Its verdicts have screening standing;
+certificates come from the verified core.
 
 Trace mapping notes (the honest gaps, PLAN §13):
 * Slice-at-a-time vs block-by-block: the trace's placements are collapsed to per-slice
@@ -114,8 +116,9 @@ def mkWld (cells : Array C3) : Wld := Id.run do
 def Wld.inBox (w : Wld) (c : Col) : Bool :=
   w.x0 ≤ c.1 && c.1 ≤ w.x1 && w.z0 ≤ c.2 && c.2 ≤ w.z1
 
-/-- Generic band BFS over columns from the exterior boundary ring; a column is blocked
-iff `blocked` says so. -/
+/-- Generic band BFS over columns from the exterior boundary ring (`extOf`: every
+column beyond the schematic's xz-bounds; the padded ring represents it); a column is
+blocked iff `blocked` says so. -/
 partial def floodBy (w : Wld) (blocked : Col → Bool) : Std.HashSet Col := Id.run do
   let mut reached : Std.HashSet Col := ∅
   let mut queue : Array Col := #[]

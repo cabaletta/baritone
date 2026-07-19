@@ -2452,6 +2452,157 @@ theorem menu_mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   ⟨fun b hbT q hq hgb => hb (hg b hbT q hq hgb),
    fun y r hp U hU hUT d hch => he y r hp U (hr U hU) hUT d hch⟩
 
+/-! ## The span linearization: an interleaved replay certifies its completion order
+
+The plan validator's traces interleave slices — a slice begins, others finish, it
+finishes later — while the model is slice-atomic. The honest reading of such a run is
+a *span* audit: the full menu at each slice's first placement, the reservation
+rechecked after every completion inside an open span. What that audit certifies is the
+completion order: `menu_mono` carries gates and eligibility from a span's begin to its
+finish, and — because begins do not move the slice-atomic state — the reservation at a
+slice's finish is verbatim the one asserted at the last preceding completion (or at
+its own begin, if none intervened). The positional fields of `Conforming` are facts of
+the player's true position at the decision instant and are not transported; they are
+checked at the begin and classified separately (PLAN §13's Δ3). -/
+
+/-- One event of a span replay: a slice begins (its first block is placed) or finishes
+(its last block lands and its cells join the built set). -/
+inductive SpanEv where
+  | begin (T : Finset Pos)
+  | finish (T : Finset Pos)
+deriving DecidableEq
+
+/-- The slices finished in a replay prefix, in order. -/
+def finishedOf (evs : List SpanEv) : List (Finset Pos) :=
+  evs.filterMap fun e => match e with
+    | .finish T => some T
+    | .begin _ => none
+
+/-- The built set of a replay prefix: everything finished so far. -/
+def builtOf (evs : List SpanEv) : Finset Pos :=
+  (finishedOf evs).foldr (· ∪ ·) ∅
+
+/-- The pending slices of a replay prefix. -/
+def remOf (slices : List (Finset Pos)) (evs : List SpanEv) : List (Finset Pos) :=
+  slices.filter fun S => decide (S ∉ finishedOf evs)
+
+@[simp] theorem finishedOf_nil : finishedOf [] = [] := rfl
+
+@[simp] theorem finishedOf_cons_begin (T : Finset Pos) (l : List SpanEv) :
+    finishedOf (SpanEv.begin T :: l) = finishedOf l := by
+  simp [finishedOf]
+
+@[simp] theorem finishedOf_cons_finish (T : Finset Pos) (l : List SpanEv) :
+    finishedOf (SpanEv.finish T :: l) = T :: finishedOf l := by
+  simp [finishedOf]
+
+@[simp] theorem finishedOf_append (a b : List SpanEv) :
+    finishedOf (a ++ b) = finishedOf a ++ finishedOf b :=
+  List.filterMap_append
+
+theorem mem_builtOf {evs : List SpanEv} {q : Pos} :
+    q ∈ builtOf evs ↔ ∃ S ∈ finishedOf evs, q ∈ S := by
+  unfold builtOf
+  induction finishedOf evs with
+  | nil => simp
+  | cons S l ih => simp [ih]
+
+theorem mem_remOf {slices : List (Finset Pos)} {evs : List SpanEv} {S : Finset Pos} :
+    S ∈ remOf slices evs ↔ S ∈ slices ∧ S ∉ finishedOf evs := by
+  simp [remOf]
+
+/-- States are a function of the finished list alone: begins never move them. -/
+theorem builtOf_congr {a b : List SpanEv} (h : finishedOf a = finishedOf b) :
+    builtOf a = builtOf b := by
+  unfold builtOf
+  rw [h]
+
+theorem remOf_congr {slices : List (Finset Pos)} {a b : List SpanEv}
+    (h : finishedOf a = finishedOf b) : remOf slices a = remOf slices b := by
+  unfold remOf
+  rw [h]
+
+theorem builtOf_prefix {a b : List SpanEv} : builtOf a ⊆ builtOf (a ++ b) := by
+  intro q hq
+  rw [mem_builtOf] at hq ⊢
+  obtain ⟨S, hS, hqS⟩ := hq
+  exact ⟨S, by rw [finishedOf_append]; exact List.mem_append_left _ hS, hqS⟩
+
+theorem remOf_prefix {slices : List (Finset Pos)} {a b : List SpanEv} :
+    ∀ S ∈ remOf slices (a ++ b), S ∈ remOf slices a := by
+  intro S hS
+  rw [mem_remOf] at hS ⊢
+  exact ⟨hS.1, fun h => hS.2 (by
+    rw [finishedOf_append]
+    exact List.mem_append_left _ h)⟩
+
+/-- A conforming choice is in particular a ledger step: `LedgerStep` is the
+state-projected half of the bundle. -/
+theorem Conforming.ledger {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos} {bT : Pos}
+    {sh : Shape} (hc : Conforming Ext schematic slices remaining σ T bT sh) :
+    LedgerStep Ext schematic slices remaining σ.built T :=
+  ⟨hc.mem, hc.gates, hc.elig, hc.reserve⟩
+
+/-- Every event list is finish-free or splits at its last finish. -/
+theorem exists_last_finish (l : List SpanEv) :
+    finishedOf l = [] ∨
+    ∃ mid X tail, l = mid ++ SpanEv.finish X :: tail ∧ finishedOf tail = [] := by
+  induction l with
+  | nil => exact Or.inl rfl
+  | cons e l ih =>
+    rcases ih with h | ⟨mid, X, tail, rfl, htail⟩
+    · cases e with
+      | begin T => exact Or.inl (by simpa [finishedOf] using h)
+      | finish T => exact Or.inr ⟨[], T, l, rfl, h⟩
+    · exact Or.inr ⟨e :: mid, X, tail, rfl, htail⟩
+
+/-- **The span linearization.** If a replay asserts the full ledger menu at every
+slice's begin, and re-asserts the reservation for every open span after every finish,
+then every slice satisfies the full ledger menu at its own finish — the completion
+order is a ledger-conforming sequence. Gates and eligibility ride `menu_mono` from the
+begin; the reservation is verbatim the last recheck (or the begin itself), because
+begins do not move the slice-atomic state. -/
+theorem span_linearize {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {evs : List SpanEv}
+    (hbegin : ∀ pre T post, evs = pre ++ SpanEv.begin T :: post →
+      LedgerStep Ext schematic slices (remOf slices pre) (builtOf pre) T)
+    (hrecheck : ∀ pre X post T, evs = pre ++ SpanEv.finish X :: post →
+      SpanEv.begin T ∈ pre → T ∉ finishedOf (pre ++ [SpanEv.finish X]) →
+      ReserveFor Ext schematic slices (remOf slices (pre ++ [SpanEv.finish X]))
+        (builtOf (pre ++ [SpanEv.finish X])) T) :
+    ∀ pre T post, evs = pre ++ SpanEv.finish T :: post →
+      SpanEv.begin T ∈ pre → T ∉ finishedOf pre →
+      LedgerStep Ext schematic slices (remOf slices pre) (builtOf pre) T := by
+  intro pre T post hsplit hbT hTnf
+  obtain ⟨pre₀, post₀, rfl⟩ := List.append_of_mem hbT
+  have hb := hbegin pre₀ T (post₀ ++ SpanEv.finish T :: post)
+    (by rw [hsplit]; simp)
+  rcases exists_last_finish post₀ with hnf | ⟨mid, X, tail, rfl, htail⟩
+  · -- no finish since the begin: the state is unchanged, the begin's bundle stands
+    have hfin : finishedOf (pre₀ ++ SpanEv.begin T :: post₀) = finishedOf pre₀ := by
+      simp [hnf]
+    rw [builtOf_congr hfin, remOf_congr hfin]
+    exact hb
+  · -- finishes intervened: gates/elig ride menu_mono; the reserve is the last recheck
+    have hmono := menu_mono (built' := builtOf (pre₀ ++ SpanEv.begin T ::
+        (mid ++ SpanEv.finish X :: tail)))
+      (remaining' := remOf slices (pre₀ ++ SpanEv.begin T :: (mid ++ SpanEv.finish X :: tail)))
+      (builtOf_prefix (a := pre₀) (b := SpanEv.begin T :: (mid ++ SpanEv.finish X :: tail)))
+      (remOf_prefix (a := pre₀) (b := SpanEv.begin T :: (mid ++ SpanEv.finish X :: tail)))
+      hb.gates hb.elig
+    have hfin : finishedOf ((pre₀ ++ SpanEv.begin T :: mid) ++ [SpanEv.finish X]) =
+        finishedOf (pre₀ ++ SpanEv.begin T :: (mid ++ SpanEv.finish X :: tail)) := by
+      simp [htail]
+    have hres := hrecheck (pre₀ ++ SpanEv.begin T :: mid) X (tail ++ SpanEv.finish T :: post) T
+      (by rw [hsplit]; simp)
+      (by simp)
+      (by rw [hfin]; exact hTnf)
+    rw [builtOf_congr hfin, remOf_congr hfin] at hres
+    refine ⟨?_, hmono.1, hmono.2, hres⟩
+    rw [mem_remOf]
+    exact ⟨(mem_remOf.mp hb.mem).1, hTnf⟩
+
 /-- Ranks are unique: the first-touch round is a function of the slice and band. -/
 theorem HasPeel.unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {y : ℤ} {S : Finset Pos} {p p' : ℕ}
@@ -5450,15 +5601,21 @@ schematic through a cell — `Pos.side` never moves `y`, so `sliceAdj schematic`
 are same-level by construction), `theSlices` collects the components, and the flood
 ranks exist because the band flood provably drains every band: whichever unerased
 band cell sits easternmost is lapped from the free east, so every round erases
-another whole slice. The exterior is instantiated as the canonical one — every
-all-air column. What remains of the input conditions is exactly the physical
+another whole slice. The exterior is instantiated as the canonical one — the open
+plain beyond the schematic's xz-bounds. What remains of the input conditions is exactly the physical
 premise: blocks at or above the ground, and every block carrying a potential support
 in its own gate box (`buildable_on_foot`'s `hseed` — ground or schematic, the
 proximity condition). -/
 
-/-- The canonical exterior: the all-air columns. -/
+/-- The canonical exterior: every column beyond the schematic's xz-bounds — the open
+plain around the whole footprint, freely walkable at ground level around the build.
+An all-air column *inside* the bounds (an enclosed shaft) is deliberately not
+exterior: `Walk.free` travels between exterior columns by fiat, which is honest only
+out on the plain. This is also exactly the exterior the Java's band flood enters from
+(`SliceManager.stampBandPeels` floods inward from the padded bounding box). -/
 def extOf (schematic : Finset Pos) : ℤ × ℤ → Prop :=
-  fun c => ∀ yy : ℤ, colPos c yy ∉ schematic
+  fun c => (∀ q ∈ schematic, c.1 < q.x) ∨ (∀ q ∈ schematic, q.x < c.1) ∨
+    (∀ q ∈ schematic, c.2 < q.z) ∨ (∀ q ∈ schematic, q.z < c.2)
 
 open Classical in
 /-- The slice through `p`: the maximal same-level 4-connected chunk of the schematic
@@ -5598,10 +5755,10 @@ theorem flood_of_ray {schematic : Finset Pos} {y : ℤ} {E : Set Pos} {c : ℤ �
   induction k with
   | zero =>
     intro _
-    refine .ext fun yy hmem => ?_
-    have h1 := hT _ hmem
-    have h2 : (colPos (c.1 + ((T - 0 : ℕ) : ℤ), c.2) yy).x = c.1 + (T : ℤ) := by
-      simp
+    refine .ext (Or.inr (Or.inl fun q hq => ?_))
+    have h1 := hT q hq
+    change q.x < c.1 + ((T - 0 : ℕ) : ℤ)
+    have h2 : ((T - 0 : ℕ) : ℤ) = (T : ℤ) := by simp
     omega
   | succ n ih =>
     intro hk
@@ -5753,19 +5910,21 @@ theorem theSlices_rkL {schematic : Finset Pos} :
 
 /-- **Buildability, from the schematic alone.** The slices are computed (`theSlices`),
 their structure and every band rank are theorems, and the exterior is the canonical
-all-air-column one. What remains is the physical premise: blocks at or above the
-ground, every block carrying a potential support in its own gate box, and a start
-outside the schematic's columns and above its top. However the black-box strategy
-chooses among the conforming available entries, the walk run finishes the build. -/
+one — the open plain beyond the schematic's xz-bounds. What remains is the physical
+premise: blocks at or above the ground, every block carrying a potential support in
+its own gate box, and a start out on the plain above the schematic's top. However the
+black-box strategy chooses among the conforming available entries, the walk run
+finishes the build. -/
 theorem buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
-    (hstart : ∀ yy : ℤ, colPos start.col yy ∉ schematic)
+    (hstart : extOf schematic start.col)
     (hhigh : ∀ p ∈ schematic, p.y < start.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic := by
   refine walk_buildable_conforming schematic (theSlices schematic) start habove
-    (fun c hc yy => hc yy) (theSlices_good hseed) theSlices_conn theSlices_disj
+    (fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1)
+    (theSlices_good hseed) theSlices_conn theSlices_disj
     theSlices_cover theSlices_rkP theSlices_rkL hstart ?_
   intro S hS
   obtain ⟨w, hw⟩ := ((theSlices_good hseed) S hS).nonempty

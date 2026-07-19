@@ -59,7 +59,8 @@ class World:
 
     def flood(self, y, erased):
         """Static band flood at feet height y with erased cells. Returns
-        reached column set (bounded box; boundary ring is exterior)."""
+        reached column set (bounded box; the exterior - extOf, every column
+        beyond the schematic's xz-bounds - enters via the boundary ring)."""
         reached, dq = set(), deque()
         for x in range(self.x0, self.x1 + 1):
             for z in (self.z0, self.z1):

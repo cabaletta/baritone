@@ -508,4 +508,27 @@ structure Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∃ b' ∈ R, ∃ s ∈ schematic, gateBox b' s ∧ s ∉ σ.built ∧ s ∉ T) ∨
     GapSeeded Ext schematic slices R
 
+/-- The reservation, as a fact of a built-set and a choice: every pending ring
+dangerously held via a foreign drain keeps an unbuilt gate cell outside the choice, or
+carries its own wake — `Conforming.reserve` with the state projected to its built set. -/
+def ReserveFor (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (built : Finset Pos) (T : Finset Pos) : Prop :=
+  ∀ R ∈ remaining, R ≠ T →
+    (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) →
+    (∃ b' ∈ R, ∃ s ∈ schematic, gateBox b' s ∧ s ∉ built ∧ s ∉ T) ∨
+    GapSeeded Ext schematic slices R
+
+/-- The ledger menu — the half of `Conforming` that is a fact of the slice-atomic state
+alone: membership, gates, body eligibility, and the reservation. The positional fields
+(the fitting shape below the feet, the guard, the entry corridor) are facts of the
+player's true position at the decision instant; a span audit checks them at a slice's
+first placement and does not transport them. -/
+structure LedgerStep (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (built : Finset Pos) (T : Finset Pos) :
+    Prop where
+  mem : T ∈ remaining
+  gates : Gates schematic built T
+  elig : PeelEligibleB Ext schematic slices remaining T
+  reserve : ReserveFor Ext schematic slices remaining built T
+
 end Builder

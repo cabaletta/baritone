@@ -42,16 +42,27 @@ Each file's module docstring is its own tour; the section prose in
 
 ## The conformance checker
 
-[`Conformance.lean`](Conformance.lean) is an executable mirror of
-`Strategy.lean`'s conforming menu, run over traces the Java `PlanValidator`
-dumps (PLAN §13's conformance harness): every validated plan's per-slice
-placement spans are replayed against the menu — the full check (gates, the
-strict-floor eligibility, the reservation, the shapes, the preemption guard,
-the entry corridors) at each slice's first placement, completion at its last.
-A begun slice must stay on the menu for its whole span: gates and eligibility
-persist by the proven `menu_mono` (the ledger menu never shrinks), and the
-reservation — the one designed non-monotone rule — is rechecked for every open
-span after every completion.
+The harness has two halves. [`MenuB.lean`](MenuB.lean) is the **verified core,
+in the trust chain**: a bounded, decidable mirror of the menu's ledger — the
+band flood as an iterated step function proven exact against `FloodReach` in
+both directions, the erasure rounds and first-contact ranks proven exact
+against `HasPeel`/`HasLeaveRank` (a strict-growth pigeonhole bounds every rank
+by the schematic's size, so the bounded search is complete) — ending in two
+soundness theorems. `ledgerStepB_sound`: a passing bounded check is a
+`LedgerStep` (membership, gates, eligibility, reservation) of the proven menu.
+`replayB_sound`: a passing span replay certifies, through `span_linearize`,
+every slice's full ledger menu at its own finish — the completion order is a
+ledger-conforming sequence. Only the sound direction is claimed; a failing
+check claims nothing. The positional fields (shapes below the feet, the guard,
+the entry corridors) are the player-position axis PLAN §13 audits separately.
+
+[`Conformance.lean`](Conformance.lean) is the fast, unverified twin: the same
+ledger semantics over hash-set BFS, plus the positional diagnostics the
+certificate deliberately omits. It screens the trace corpora the Java
+`PlanValidator` dumps — every validated plan's per-slice placement spans, the
+full check at each slice's first placement, completion at its last, the
+reservation (the one non-monotone rule, by `menu_mono`) rechecked for every
+open span after every completion.
 
 ```sh
 # Java side: dump every validated plan (PlannerTest + PlannerFuzzTest)
@@ -62,11 +73,8 @@ docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
-The checker is deliberately **not part of the trust chain yet**: it is the
-executable half of the planned `menuB`/`menuB_sound` pair, and until that
-one-directional soundness theorem is proven its verdicts have the same standing
-as the python tools. Known deltas between the Java's ledger and the model's are
-tracked in PLAN §13 (Tier 2's first run).
+Known deltas between the Java and the model — all of them on the
+player-position axis — are tracked in PLAN §13.
 
 ## The 3-splitters proof
 
