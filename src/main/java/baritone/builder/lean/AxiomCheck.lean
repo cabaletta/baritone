@@ -67,6 +67,15 @@ open Proof3Splitters
 #print axioms Builder.ShapeFits.executeBlocks
 #print axioms Builder.span_access
 
+-- The access route, executed: climbs are climb events, the return maneuver is one
+-- walk-justified teleport, and every arm of the anchored no-strand guard's
+-- `AccessibleFrom` places its block — the widened menu stays honest movement.
+#print axioms Builder.Climb.endpoint
+#print axioms Builder.climb_run
+#print axioms Builder.walk_to_landing
+#print axioms Builder.access_place
+#print axioms Builder.access_serve_slice
+
 -- The mount and the full physically-executed scheduler step.
 #print axioms Builder.porch_exists
 #print axioms Builder.mount

@@ -32,7 +32,11 @@ it trivializes every corridor argument and is not a build order the mod could sh
   support directly beneath it, `SliceManager.reserveFrozen`), `Frozen`, `Held`,
   `Serviceable`, `Ripe`, with `WalkReach`/`Cont` the walk-level delivery forms.
 * **`Conforming`**: the menu bundle itself — what a legal "this slice, from this
-  stance, by this shape" choice must satisfy.
+  stance, by this shape" choice must satisfy. Its positional guards each carry a
+  reunion arm (`AccessAll` — the anchored no-strand guard, `Rules.lean`'s
+  `AccessibleFrom` over every unbuilt block): the menu contains the planner's
+  climb-and-return choices, and every placement leaves all owed work reachable from
+  the perch it forces.
 
 Java counterpart: `SliceManager` (bands, peels, charges, floors, reservations) and
 `Planner`'s serve loop. The superseded ledger generations (`PeelSound`, `PeelSoundE`)
@@ -496,8 +500,27 @@ def Ripe (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ T ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es
 
+/-- **The anchored no-strand guard, per slice.** Every unbuilt block of `T` is
+`AccessibleFrom` the state's own feet, the landing menu the unbuilt schematic — the
+conformance checker's `strandReason`, in the model's movement vocabulary. Judged at a
+post-placement state (feet atop the fresh block, `Conforming.preempt`'s wide arm), it
+says exactly "placing that block strands nothing": the reunion invariant the Java
+planner maintains (`Navmesh.descentThreat`). Judged at the current state
+(`WalkSched.deliv`'s access arm and `Conforming.below`'s wide arm), it says the player
+can genuinely go there now — and `access_serve_slice` executes it. -/
+def AccessAll (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
+    (T : Finset Pos) : Prop :=
+  ∀ w ∈ T, w ∉ σ.built →
+    AccessibleFrom Ext schematic σ {q | q ∈ schematic ∧ q ∉ σ.built} σ.feet w
+
 /-- A conforming choice — one entry of the menu the black-box strategy picks from.
-Exactly the Java's rules; nothing here may be strengthened to ease a proof. -/
+Exactly the Java's rules; nothing here may be strengthened to ease a proof. The two
+positional guards each carry a reunion arm: the chosen slice is entered at or below the
+feet *or* is accessible from them by climb-and-return (`below` — the Java serve loop's
+reunion-form choices, which the landing-row reading alone provably does not contain),
+and every other unlocked, unsuspended slice keeps a ground approach at or below the
+landing band *or* stays accessible from the forced perch atop the placed entry
+(`preempt` — the anchored no-strand guard, judged at the post-placement state). -/
 structure Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State)
     (T : Finset Pos) (bT : Pos) (sh : Shape) : Prop where
@@ -507,11 +530,12 @@ structure Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   block : bT ∈ T
   fit : ShapeFits schematic σ bT sh
   clean : ∀ c ∈ sh.cells bT, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
-  below : (sh.support bT).y < σ.feet.y
+  below : (sh.support bT).y < σ.feet.y ∨ AccessAll Ext schematic σ T
   preempt : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
     ¬ Waiting schematic σ T' → ¬ Held Ext schematic slices remaining T' →
     ¬ Frozen Ext schematic slices remaining σ.built T' →
-    WalkReach schematic σ T' (bT.y + 1)
+    WalkReach schematic σ T' (bT.y + 1) ∨
+    AccessAll Ext schematic ⟨σ.built ∪ T, σ.scaf, bT.up⟩ T'
   reserve : ∀ R ∈ remaining, R ≠ T →
     (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) →
     (∃ b' ∈ R, ∃ c, inPlus b' c ∧ c.down ∈ schematic ∧ c.down ∉ σ.built ∧ c.down ∉ T) ∨

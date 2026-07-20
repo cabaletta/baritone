@@ -27,7 +27,7 @@ Four files, mirroring the Java split:
 | File | Contents | Java counterpart |
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes, player state, columns, slices | the vocabulary shared by planner, slicer, and validator |
-| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Escape` (movement, openness to the exterior), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
+| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Escape`/`Climb` (maneuver, openness to the exterior, the navmesh's 12-move repertoire), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | every theorem: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 
@@ -49,11 +49,26 @@ already-placed neighbour, headroom from the still-unbuilt target's own sky box),
 `block_menu_nonempty` gives the block reading of "the menu is never empty" (a
 conforming choice's entry block is always a placeable, unbuilt schematic cell),
 and `span_access` is the anchored accessibility: the player's position after every
-block is forced — atop the block just placed — and the serve guard's reach
-guarantee for every other unlocked pending slice rides to every placement inside
-the span. The one remaining generalization: the theorem's black box chooses per
-slice (execution is per block); a per-block black box — arbitrary interleaving of
-open spans, as the checker already validates — is the outstanding induction.
+block is forced — atop the block just placed — and every other unlocked pending
+slice either keeps its reach guarantee through the span or keeps the anchored
+no-strand fact at the span's end. The one remaining generalization: the theorem's
+black box chooses per slice (execution is per block); a per-block black box —
+arbitrary interleaving of open spans, as the checker already validates — is the
+outstanding induction.
+
+**The reunion menu.** `Conforming`'s two positional guards each carry a proven
+wide arm (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the
+chosen slice may be entered *above* the feet when it is accessible from them by a
+navmesh climb or the full return maneuver, and every other unlocked, unsuspended
+slice must stay accessible from the perch the placement forces — the anchored
+no-strand guard, judged at the literal post-placement state, which is exactly the
+state the service lands in (the invariant is re-anchored from each choice's own
+guard, never transported — accessibility does not survive placements in general).
+The widened menu is executable movement end to end: `Step.climb` is the navmesh's
+single move as physics, and `climb_run`/`access_place`/`access_serve_slice`
+compile every arm of an `AccessibleFrom` route into the same walk-run form the
+shape entries produce. This is the menu form that contains the Java planner's own
+reunion-form choices — which the landing-row guard alone provably does not.
 
 Each file's module docstring is its own tour; the section prose in
 [`Progress.lean`](Progress.lean) narrates the proof tower layer by layer.
@@ -116,11 +131,12 @@ climb-reachable from the new perch. `conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent
-invariant, recognized from the world alone. PLAN §13 has the history and the
-open edges: a small pillar-entry residual in the guard's corpus sweep, and the
-proof-side widening of `Conforming`'s guard to `Rules.lean`'s `AccessibleFrom`
-(`Climb` + `Escape` chains) — mandatory, since the landing-row `preempt` the
-model proves today does not contain Java's own reunion-form choices.
+invariant, recognized from the world alone. The guard's proof-side twin is in
+the menu itself: `Conforming`'s reunion arms (`AccessAll`, judged at the forced
+perch) with their executors — the hpre lift, landed. PLAN §13 has the history
+and the one open edge: a small pillar-entry residual in the guard's corpus
+sweep (reunion landings on superposition footing, which the strict-solid model
+stance deliberately excludes).
 
 ## The 3-splitters proof
 

@@ -7,12 +7,13 @@ The Lean mirror of the Java `PlanValidator`: the physics plus THE constraint, wi
 strategy content — nothing in this file names an order, a rank, or a menu.
 
 * `Step`: the legal events. A teleport goes only level or down (the descent-only return
-  maneuver); a scaffold is jump-placed at the feet — solid support below, two cells of
-  headroom, never in a schematic cell — or side-placed into a free cell beside a solid
-  the player stands atop, both under the `addScaffold` gate; a slice is placed atomically
-  from a jump or side stance with every schematic cell in every block's gate box already
-  built — slice eligibility. These are `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance,
-  support, and headroom checks.
+  maneuver); a climb is one navmesh move — cardinal, one down to one up, standable
+  landing — the only ascent over existing terrain; a scaffold is jump-placed at the
+  feet — solid support below, two cells of headroom, never in a schematic cell — or
+  side-placed into a free cell beside a solid the player stands atop, both under the
+  `addScaffold` gate; a slice is placed atomically from a jump or side stance with every
+  schematic cell in every block's gate box already built — slice eligibility. These are
+  `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance, support, and headroom checks.
 * `Run`: a step sequence whose every state satisfies a given invariant. `Inv` is the one
   the validator re-derives from physics — gate soundness (`GateSound`) plus scaffolds
   never sitting in schematic cells — and `OpenSky` is its transposed reading.
@@ -39,6 +40,7 @@ namespace Builder
 
 inductive Event where
   | teleport (target : Pos)
+  | climb (target : Pos)
   | scaffold
   | scaffoldSide (c : Pos)
   | unscaffold (c : Pos)
@@ -46,7 +48,11 @@ inductive Event where
   | placeBlock (b : Pos)
 
 /-- The physics plus THE constraint. A teleport may only go to the same height or lower
-(the idealized descent-only return maneuver). A scaffold is jump-placed at the player's
+(the idealized descent-only return maneuver). A climb is one navmesh move — a cardinal
+step to a standable stance one level down, level, or one level up (the plain Minecraft
+jump), with the extra headroom cell a descent needs at the destination and an ascent
+needs over the source. It is the single-step form of `Climb` below, and the only event
+that raises the feet over existing terrain. A scaffold is jump-placed at the player's
 own feet: solid support below, two cells of headroom for the jump, never a schematic
 cell, and — the plus constraint, the Java `addScaffold` gate — every schematic cell in
 its own gate box already built. A scaffold may also be side-placed into a free cell
@@ -67,6 +73,13 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hdesc : t.y ≤ σ.feet.y)
       (hcell : ¬ σ.solid t) (hhead : ¬ σ.solid t.up) (hstand : σ.solid t.down) :
       Step schematic σ (.teleport t) ⟨σ.built, σ.scaf, t⟩
+  | climb {σ : State} {t : Pos}
+      (hadj : colAdj σ.feet.col t.col)
+      (hy : t.y = σ.feet.y - 1 ∨ t.y = σ.feet.y ∨ t.y = σ.feet.y + 1)
+      (hstand : σ.solid t.down) (hcell : ¬ σ.solid t) (hhead : ¬ σ.solid t.up)
+      (hdesc : t.y = σ.feet.y - 1 → ¬ σ.solid t.up.up)
+      (hasc : t.y = σ.feet.y + 1 → ¬ σ.solid σ.feet.up.up) :
+      Step schematic σ (.climb t) ⟨σ.built, σ.scaf, t⟩
   | scaffold {σ : State}
       (hcell : ¬ σ.solid σ.feet) (hschem : σ.feet ∉ schematic)
       (hstand : σ.solid σ.feet.down)
@@ -212,23 +225,58 @@ the Java `Work.potentialStances` and the movement pass's placement repertoire. B
 forms put the entering player's feet plane at `w.y + 1`: the work's uniform approach. -/
 def workStance (w s : Pos) : Prop := s = w ∨ ∃ d ∈ dirs, s = (w.side d).up
 
+/-- A standable stance: solid footing, the feet and head cells clear. What a `Climb`
+guarantees at every step, stated for the endpoints a route needs it at. -/
+def stanceOK (σ : State) (s : Pos) : Prop :=
+  σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up
+
 /-- **Anchored accessibility** — the guard's reachability condition, judged from the
 perch a placement forces (the player ends atop the fresh block) against the owed set
 (the pending, unlocked, unsuspended blocks minted at or below the entitled plane). The
 owed block `w` stays accessible when a certificate-shaped chain exists: a `Climb` from
 the perch to one of its stances, or the return maneuver — climb to an exit stance whose
-flat corridor (at its plane, or one above by the at-feet jump) reaches the exterior,
-descend outside, land at some owed block's own approach corridor (`l.y + 1`, at or below
-the exit plane and itself open to the exterior), and climb from the landing stance to a
-stance of `w`. Landing at `w` itself is the direct arm; landing lower in its component
-and climbing is the reunion — the low door. This is `Navmesh.descentThreat` in per-work
-form, and the conformance checker's `strandReason` computes exactly this predicate. -/
-def AccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State) (owed : Set Pos)
-    (perch w : Pos) : Prop :=
+flat corridor reaches the exterior, descend outside, land at some owed block's own
+approach corridor (`l.y + 1`, at or below the exit plane and itself open to the
+exterior), and climb from the landing stance to a stance of `w`. Landing at `w` itself
+is the direct arm; landing lower in its component and climbing is the reunion — the low
+door. The exit corridor runs at the exit stance's own plane or one above — the at-feet
+jump; the raised form carries exactly what its execution by a transient feet scaffold
+requires (a non-schematic, gate-clean feet cell with jump headroom), so every arm of the
+predicate is realizable movement (`access_place`). The landing stance is standable where
+it is used (`stanceOK`; the exit's standability is the climb's own conclusion). This is
+`Navmesh.descentThreat` in per-work form, and the conformance checker's `strandReason`
+computes exactly this predicate. -/
+def AccessibleFrom (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
+    (owed : Set Pos) (perch w : Pos) : Prop :=
   (∃ s, workStance w s ∧ Climb σ perch s) ∨
-  (∃ e ep, Climb σ perch e ∧ (ep = e.y ∨ ep = e.y + 1) ∧ Escape Ext σ ep e.col ∧
+  (∃ e ep, Climb σ perch e ∧
+    (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ schematic ∧ ¬ σ.solid e.up.up ∧
+      ∀ q ∈ schematic, gateBox e q → q ∈ σ.built)) ∧
+    Escape Ext σ ep e.col ∧
     ∃ l ∈ owed, l.y + 1 ≤ ep ∧ Escape Ext σ (l.y + 1) l.col ∧
-      ∃ sl sw, workStance l sl ∧ workStance w sw ∧ Climb σ sl sw)
+      ∃ sl sw, workStance l sl ∧ stanceOK σ sl ∧ workStance w sw ∧ Climb σ sl sw)
+
+/-- A climb ends standably — or never left the start. -/
+theorem Climb.endpoint {σ : State} {p t : Pos} (h : Climb σ p t) :
+    t = p ∨ stanceOK σ t := by
+  cases h with
+  | refl => exact Or.inl rfl
+  | step _ _ _ hstand hcell hhead _ _ => exact Or.inr ⟨hstand, hcell, hhead⟩
+
+/-- A climb reads only the state's solids: it survives any state change that leaves the
+built set and the scaffolds unchanged — in particular, a feet move. -/
+theorem Climb.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
+    (hs : σ'.scaf = σ.scaf) {p q : Pos} (h : Climb σ p q) : Climb σ' p q := by
+  have hsol : ∀ x, σ'.solid x ↔ σ.solid x := by
+    intro x
+    change x.y < 0 ∨ x ∈ σ'.built ∨ x ∈ σ'.scaf ↔ x.y < 0 ∨ x ∈ σ.built ∨ x ∈ σ.scaf
+    rw [hb, hs]
+  induction h with
+  | refl => exact .refl
+  | step _ hadj hy hstand hcell hhead hdesc hasc ih =>
+    exact .step ih hadj hy ((hsol _).mpr hstand) (fun hc => hcell ((hsol _).mp hc))
+      (fun hc => hhead ((hsol _).mp hc)) (fun hyy hc => hdesc hyy ((hsol _).mp hc))
+      (fun hyy hc => hasc hyy ((hsol _).mp hc))
 
 /-! ## Block-granular runs -/
 

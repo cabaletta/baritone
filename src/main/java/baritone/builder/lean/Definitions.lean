@@ -65,7 +65,7 @@ def gateBox (b q : Pos) : Prop := ∃ c, inPlus b c ∧ (q = c.down ∨ q = c.do
 /-! ## The world state and the physics steps -/
 
 /-- World state: placed schematic blocks, placed scaffold blocks, and the player's feet cell. -/
-structure State where
+@[ext] structure State where
   built : Finset Pos
   scaf : Finset Pos
   feet : Pos
