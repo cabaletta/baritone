@@ -86,25 +86,35 @@ public class Planner {
         // flat-open to the exterior; descend outside; enter at the landing C's corridor (level C.y + cf, at or below
         // the exit level, flat-open to the exterior); climb from C to W by walk connectivity.
         public final int[] escapeCert;
+        // PLACE_AT / PLACE_SCAFFOLD_AT only: the escape guarantee at this placement - the stance the planner
+        // maintains walkable and the plane its flat corridor covers. Emitted so the conformance checker's anchored
+        // no-strand guard can judge COUNTERFACTUAL placements with Java's own escapeAfter rule: a candidate perch
+        // retains this plane only while the stance stays climb-reachable from it, and re-bases to the perch's own
+        // plane when the placement severs it (imagineDescentThreatIfPlacedAt's arithmetic). Verified by the
+        // movement pass: the stance is standable and its corridor at escapeYAt is flat-open to the exterior.
+        public final BetterBlockPos escapeStanceAt;
+        public final int escapeYAt;
 
         PlanStep(Type type, BetterBlockPos pos) {
-            this(type, pos, false, 0, null);
+            this(type, pos, false, 0, null, null, 0);
         }
 
         PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork) {
-            this(type, pos, descendOntoWork, 0, null);
+            this(type, pos, descendOntoWork, 0, null, null, 0);
         }
 
-        PlanStep(Type type, BetterBlockPos pos, int feetHint, int[] escapeCert) {
-            this(type, pos, false, feetHint, escapeCert);
+        PlanStep(Type type, BetterBlockPos pos, int feetHint, int[] escapeCert, BetterBlockPos escapeStanceAt, int escapeYAt) {
+            this(type, pos, false, feetHint, escapeCert, escapeStanceAt, escapeYAt);
         }
 
-        private PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork, int feetHint, int[] escapeCert) {
+        private PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork, int feetHint, int[] escapeCert, BetterBlockPos escapeStanceAt, int escapeYAt) {
             this.type = type;
             this.pos = pos;
             this.descendOntoWork = descendOntoWork;
             this.feetHint = feetHint;
             this.escapeCert = escapeCert;
+            this.escapeStanceAt = escapeStanceAt;
+            this.escapeYAt = escapeYAt;
         }
 
         @Override
@@ -395,13 +405,13 @@ public class Planner {
         int bj = escapeY - escapeStance.y; // 1 right after a descend-onto arrival: the guaranteed plane is one above
         if (owedTop == null || Navmesh.approachOf(owedTop) <= escapeY) {
             return new PlanStep(type, work.blockPos, escapeY,
-                    new int[]{1, escapeStance.x, escapeStance.y, escapeStance.z, bj});
+                    new int[]{1, escapeStance.x, escapeStance.y, escapeStance.z, bj}, escapeStance, escapeY);
         }
         int feetHint = Navmesh.approachOf(owedTop);
         BetterBlockPos w = owedTop.playerStance;
         int j = w.equals(owedTop.blockPos) ? 1 : 0;
         if (navmesh.connected(w, playerSuperposition)) {
-            return new PlanStep(type, work.blockPos, feetHint, new int[]{1, w.x, w.y, w.z, j});
+            return new PlanStep(type, work.blockPos, feetHint, new int[]{1, w.x, w.y, w.z, j}, escapeStance, escapeY);
         }
         Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(w);
         int lowestWorkY = component.minWorkY;
@@ -417,7 +427,8 @@ public class Planner {
             cf = 0;
         }
         return new PlanStep(type, work.blockPos, feetHint, new int[]{2,
-                escapeStance.x, escapeStance.y, escapeStance.z, bj, c.x, c.y, c.z, cf, w.x, w.y, w.z, j});
+                escapeStance.x, escapeStance.y, escapeStance.z, bj, c.x, c.y, c.z, cf, w.x, w.y, w.z, j},
+                escapeStance, escapeY);
     }
 
     private Work register(BetterBlockPos block) {

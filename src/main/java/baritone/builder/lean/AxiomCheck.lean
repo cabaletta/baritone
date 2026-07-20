@@ -57,13 +57,15 @@ open Proof3Splitters
 #print axioms Builder.WalkRun.of_head_walk
 #print axioms Builder.ShapeFits.executeWalk
 
--- The block-granular refinement: single-block physics, a slice filled cell by cell.
+-- The block-granular refinement: single-block physics, a slice filled cell by cell,
+-- and the anchored accessibility (preempt rides every placement of the span).
 #print axioms Builder.placed_against_solid
 #print axioms Builder.frontier_edge
 #print axioms Builder.slice_tops_air
 #print axioms Builder.fill_slice
 #print axioms Builder.ShapeFits.placeEntryBlock
 #print axioms Builder.ShapeFits.executeBlocks
+#print axioms Builder.span_access
 
 -- The mount and the full physically-executed scheduler step.
 #print axioms Builder.porch_exists

@@ -494,7 +494,7 @@ def Ripe (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
     (sh.support b).y < σ.feet.y ∧
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-      σ'.built = σ.built ∪ T ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf
+      σ'.built = σ.built ∪ T ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es
 
 /-- A conforming choice — one entry of the menu the black-box strategy picks from.
 Exactly the Java's rules; nothing here may be strengthened to ease a proof. -/

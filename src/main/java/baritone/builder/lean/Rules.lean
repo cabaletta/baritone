@@ -180,4 +180,77 @@ inductive WalkRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : Stat
       (hstep : Step schematic σ e σ') (hj : Justified Ext σ e)
       (hrest : WalkRun Ext schematic I σ' es σ'') : WalkRun Ext schematic I σ (e :: es) σ''
 
+/-! ## The navmesh climb
+
+`Walk` is the maneuver movement — level or descending, floorless by the scaffold fiat.
+The navmesh's own connectivity is richer and stricter at once: every step lands on a
+standable stance (solid footing, two clear cells), may ascend one block (the plain
+Minecraft jump), and descending needs a three-tall destination while ascending needs one
+extra cell over the source — the exact twelve-move repertoire the conformance movement
+pass replays. `Climb` is that relation, the model's reading of "walk-connected" in the
+Java `Navmesh`; the accessibility guard below speaks it. -/
+
+/-- One navmesh move to a cardinal neighbour, one level down, level, or one level up. -/
+inductive Climb (σ : State) : Pos → Pos → Prop
+  | refl {p : Pos} : Climb σ p p
+  | step {p q r : Pos} (h : Climb σ p q) (hadj : colAdj q.col r.col)
+      (hy : r.y = q.y - 1 ∨ r.y = q.y ∨ r.y = q.y + 1)
+      (hstand : σ.solid r.down) (hcell : ¬ σ.solid r) (hhead : ¬ σ.solid r.up)
+      (hdesc : r.y = q.y - 1 → ¬ σ.solid r.up.up)
+      (hasc : r.y = q.y + 1 → ¬ σ.solid q.up.up) : Climb σ p r
+
+theorem Climb.trans {σ : State} {p q r : Pos}
+    (h1 : Climb σ p q) (h2 : Climb σ q r) : Climb σ p r := by
+  induction h2 with
+  | refl => exact h1
+  | step _ hadj hy hstand hcell hhead hdesc hasc ih =>
+    exact .step ih hadj hy hstand hcell hhead hdesc hasc
+
+/-- A pending block's potential stances: its own cell (the jump stance — stand in the
+cell, on its support, and place at the feet) or a cardinal perch one level up — exactly
+the Java `Work.potentialStances` and the movement pass's placement repertoire. Both
+forms put the entering player's feet plane at `w.y + 1`: the work's uniform approach. -/
+def workStance (w s : Pos) : Prop := s = w ∨ ∃ d ∈ dirs, s = (w.side d).up
+
+/-- **Anchored accessibility** — the guard's reachability condition, judged from the
+perch a placement forces (the player ends atop the fresh block) against the owed set
+(the pending, unlocked, unsuspended blocks minted at or below the entitled plane). The
+owed block `w` stays accessible when a certificate-shaped chain exists: a `Climb` from
+the perch to one of its stances, or the return maneuver — climb to an exit stance whose
+flat corridor (at its plane, or one above by the at-feet jump) reaches the exterior,
+descend outside, land at some owed block's own approach corridor (`l.y + 1`, at or below
+the exit plane and itself open to the exterior), and climb from the landing stance to a
+stance of `w`. Landing at `w` itself is the direct arm; landing lower in its component
+and climbing is the reunion — the low door. This is `Navmesh.descentThreat` in per-work
+form, and the conformance checker's `strandReason` computes exactly this predicate. -/
+def AccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State) (owed : Set Pos)
+    (perch w : Pos) : Prop :=
+  (∃ s, workStance w s ∧ Climb σ perch s) ∨
+  (∃ e ep, Climb σ perch e ∧ (ep = e.y ∨ ep = e.y + 1) ∧ Escape Ext σ ep e.col ∧
+    ∃ l ∈ owed, l.y + 1 ≤ ep ∧ Escape Ext σ (l.y + 1) l.col ∧
+      ∃ sl sw, workStance l sl ∧ workStance w sw ∧ Climb σ sl sw)
+
+/-! ## Block-granular runs -/
+
+/-- A run free of atomic slice placements — only single-block places, scaffolds, and
+teleports. The refined tower's runs are `blocky`: every placement in them is one block,
+landed against a solid face (`placed_against_solid`) from a legal stance. -/
+def blocky (es : List Event) : Prop := ∀ e ∈ es, ∀ S b, e ≠ Event.place S b
+
+theorem blocky_nil : blocky [] := by intro e he; simp at he
+
+theorem blocky_cons {e : Event} {es : List Event}
+    (he : ∀ S b, e ≠ Event.place S b) (hes : blocky es) : blocky (e :: es) := by
+  intro e' he' S b
+  rcases List.mem_cons.mp he' with rfl | h
+  · exact he S b
+  · exact hes e' h S b
+
+theorem blocky_append {a b : List Event} (ha : blocky a) (hb : blocky b) :
+    blocky (a ++ b) := by
+  intro e he S b'
+  rcases List.mem_append.mp he with h | h
+  · exact ha e h S b'
+  · exact hb e h S b'
+
 end Builder

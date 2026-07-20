@@ -185,7 +185,9 @@ final class PlanValidator {
                 case PLACE_SCAFFOLD_AT:
                     sb.append(step.type == Planner.PlanStep.Type.PLACE_AT ? "P " : "C ")
                             .append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
-                            .append(' ').append(step.feetHint);
+                            .append(' ').append(step.feetHint)
+                            .append(' ').append(step.escapeStanceAt.x).append(' ').append(step.escapeStanceAt.y)
+                            .append(' ').append(step.escapeStanceAt.z).append(' ').append(step.escapeYAt);
                     for (int v : step.escapeCert) {
                         sb.append(' ').append(v);
                     }

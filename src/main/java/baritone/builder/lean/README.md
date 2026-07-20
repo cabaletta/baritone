@@ -18,8 +18,9 @@ docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 
 **The guarantee** (`Progress.lean`'s `buildable_on_foot`): any strategy that
 draws its next slice from the conforming menu completes any schematic, on foot,
-with a valid plan. The strategy is a black box — nothing anywhere names a build
-order — so the theorem covers every planner policy that respects the menu.
+block by block, with a valid plan. The strategy is a black box — nothing anywhere
+names a build order — so the theorem covers every planner policy that respects
+the menu.
 
 Four files, mirroring the Java split:
 
@@ -37,18 +38,22 @@ start column is schematic-free. The slices, their structure, every band rank,
 and the exterior are computed and proven from the schematic itself. It concludes
 in a `WalkRun` ending with the schematic built.
 
-**Block granularity.** `Rules.lean`'s `Step.placeBlock` is the single-block
-placement (`placed_against_solid`: every block lands against a solid face below
-or beside it, ground included), and `Progress.lean`'s `fill_slice` /
-`ShapeFits.executeBlocks` prove any served slice fills cell by cell — each further
-cell placed from a perch atop an already-placed neighbour, the headroom supplied
-by the still-unbuilt target's own sky box — into a `blocky` run (no atomic
-placements). `block_menu_nonempty` is the block-granular reading of "the menu is
-never empty": at every reachable state with work left, a conforming choice's entry
-block is a placeable, unbuilt schematic cell of the block menu. Restating the whole
-completion induction over the block menu (state = the built set, finished slices
-derived) is the remaining lift; the physics, the within-slice refinement, and the
-per-block conformance checker are in place.
+**Block granularity.** The concluded run is `blocky`: every placement in it is a
+single block (`Rules.lean`'s `Step.placeBlock`), landed against a solid face below
+or beside it (`placed_against_solid`, ground included), from a jump or perch
+stance, with every movement between placements walk-justified — the return
+maneuver and the navmesh connection are in the theorem's conclusion, not an
+execution convention. Under it: `fill_slice`/`ShapeFits.executeBlocks` fill any
+served slice cell by cell (each further cell placed from a perch atop an
+already-placed neighbour, headroom from the still-unbuilt target's own sky box),
+`block_menu_nonempty` gives the block reading of "the menu is never empty" (a
+conforming choice's entry block is always a placeable, unbuilt schematic cell),
+and `span_access` is the anchored accessibility: the player's position after every
+block is forced — atop the block just placed — and the serve guard's reach
+guarantee for every other unlocked pending slice rides to every placement inside
+the span. The one remaining generalization: the theorem's black box chooses per
+slice (execution is per block); a per-block black box — arbitrary interleaving of
+open spans, as the checker already validates — is the outstanding induction.
 
 Each file's module docstring is its own tour; the section prose in
 [`Progress.lean`](Progress.lean) narrates the proof tower layer by layer.
@@ -92,18 +97,30 @@ docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
-Each placement line carries the Java planner's superposition feet hint and its
+Each placement line carries the Java planner's superposition feet hint, its
 escape certificate — the witness chain (reachable exit stance whose plane
 floods to the exterior, landing corridor at or below it, climb by walk
-connectivity) for the claimed plane — and a block-granular movement pass
-verifies every certificate link plus the plan's walks, placements, and return
-corridors against the exact built set (partial slices included). The
-positional side-conditions are therefore judged at a verified fact of the
-built world, and nothing positional rides on Java's word. The corpus replays
-with zero failures and no waived classes. PLAN §13 has the history, including
-the one deliberate looseness: the checker's serve guard is the
-superposition-relaxed form of the proven model's, pending the same relaxation
-in the proof.
+connectivity) for the claimed plane — and the maintained escape guarantee
+(stance + plane), all verified by a block-granular movement pass against the
+exact built set (partial slices included), alongside the plan's walks,
+placements, and return corridors. The positional side-conditions are therefore
+judged at verified facts of the built world, and nothing positional rides on
+Java's word.
+
+The menu also carries the **anchored no-strand guard** (`strandReason`): every
+placement must leave the player — atop the fresh block, by the placement's own
+physics — with a climb or a descending-return route to every owed block (the
+pending, unlocked, unsuspended work minted at or below its unlock instant's
+verified plane), the emitted escape retained only while its stance stays
+climb-reachable from the new perch. `conformance --menu <trace> <k>` evaluates
+the whole menu counterfactually at an instant; on the pinned reunion test at
+the all-`X` instant it reports M and S on the menu and B off it *solely*
+because placing B strands the player below the owed work — the descent
+invariant, recognized from the world alone. PLAN §13 has the history and the
+open edges: a small pillar-entry residual in the guard's corpus sweep, and the
+proof-side widening of `Conforming`'s guard to `Rules.lean`'s `AccessibleFrom`
+(`Climb` + `Escape` chains) — mandatory, since the landing-row `preempt` the
+model proves today does not contain Java's own reunion-form choices.
 
 ## The 3-splitters proof
 

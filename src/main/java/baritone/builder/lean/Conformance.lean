@@ -450,8 +450,8 @@ work)` - the plane the descent invariant entitles the player to claim (see
 are the movement script the movement pass validates block-by-block. -/
 inductive TStep where
   | walk (c : C3)
-  | place (c : C3) (feet : Int) (cert : Cert)
-  | scaffold (c : C3) (feet : Int) (cert : Cert)
+  | place (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
+  | scaffold (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
   | ret (c : C3) (descend : Bool)
 
 structure Trace where
@@ -464,7 +464,7 @@ structure Trace where
 /-- The schematic placements with their feet hints, in order - the order pass's view of the plan. -/
 def Trace.places (t : Trace) : Array (C3 × Int) :=
   t.steps.filterMap fun s => match s with
-    | .place c f _ => some (c, f)
+    | .place c f _ _ _ => some (c, f)
     | _ => none
 
 def parseInts (ss : List String) : Option (List Int) :=
@@ -488,13 +488,14 @@ def parseTrace (text : String) : Except String Trace := Id.run do
       | none => return .error s!"bad coords: {line}"
       | some vals =>
         if tag == "P" || tag == "C" then
-          let mk (c : C3) (f : Int) (cert : Cert) : TStep :=
-            if tag == "P" then .place c f cert else .scaffold c f cert
+          let mk (c : C3) (f : Int) (es : C3) (ey : Int) (cert : Cert) : TStep :=
+            if tag == "P" then .place c f es ey cert else .scaffold c f es ey cert
           match vals with
-          | [x, y, z, f, 1, wx, wy, wz, j] =>
-            steps := steps.push (mk ⟨x, y, z⟩ f (.direct ⟨wx, wy, wz⟩ (j == 1)))
-          | [x, y, z, f, 2, bx, bY, bz, bj, cx, cy, cz, cf, wx, wy, wz, j] =>
-            steps := steps.push (mk ⟨x, y, z⟩ f
+          | [x, y, z, f, ex, eyy, ez, eY, 1, wx, wy, wz, j] =>
+            steps := steps.push (mk ⟨x, y, z⟩ f ⟨ex, eyy, ez⟩ eY
+              (.direct ⟨wx, wy, wz⟩ (j == 1)))
+          | [x, y, z, f, ex, eyy, ez, eY, 2, bx, bY, bz, bj, cx, cy, cz, cf, wx, wy, wz, j] =>
+            steps := steps.push (mk ⟨x, y, z⟩ f ⟨ex, eyy, ez⟩ eY
               (.maneuver ⟨bx, bY, bz⟩ (bj == 1) ⟨cx, cy, cz⟩ (cf == 1) ⟨wx, wy, wz⟩ (j == 1)))
           | _ => return .error s!"bad placement line (certificate malformed): {line}"
         else
@@ -581,6 +582,154 @@ partial def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
         queue := queue.push n
   return false
 
+/-- Standability with the superposition's footing: the support may be an owed (pending,
+unlocked) work cell - the player is entitled to place owed work under their own feet on
+the way (the Java navmesh imprints stances on pending work cells; adjacent works imprint
+on each other). Obstacles are judged against the real solid world only. -/
+def canStandV (solid virtual_ : Std.HashSet C3) (c : C3) : Bool :=
+  (solid.contains (MC3 c 0 (-1) 0) || virtual_.contains (MC3 c 0 (-1) 0)) &&
+    !solid.contains c && !solid.contains (MC3 c 0 1 0)
+
+/-- The climb-reachable stance set: `walkConnected`'s BFS as a set - the navmesh component
+of a stance, by the exact 12-move repertoire, with the superposition's virtual footing on
+owed cells. This is the GUARD's connectivity (entitlement); the movement pass's
+`walkConnected` stays strictly solid (physics). -/
+partial def climbSet (solid virtual_ : Std.HashSet C3) (from_ : C3) :
+    Std.HashSet C3 := Id.run do
+  if !canStandV solid virtual_ from_ then
+    return ∅
+  let mut seen : Std.HashSet C3 := ∅
+  let mut queue : Array C3 := #[from_]
+  seen := seen.insert from_
+  let mut i := 0
+  while i < queue.size do
+    let a := queue[i]!
+    i := i + 1
+    for (dx, dz) in dirs do
+      for dy in [(-1 : Int), 0, 1] do
+        let b := MC3 a dx dy dz
+        if seen.contains b then
+          continue
+        if !canStandV solid virtual_ b then
+          continue
+        if dy == -1 && solid.contains (MC3 b 0 2 0) then
+          continue
+        if dy == 1 && solid.contains (MC3 a 0 2 0) then
+          continue
+        seen := seen.insert b
+        queue := queue.push b
+  return seen
+
+/-- The candidate stances for placing pending block `w`: its own cell (the jump stance)
+and the four cardinal perches one level up - exactly `Work.potentialStances`. -/
+def stancesOf (w : C3) : List C3 := w :: dirs.map fun d => MC3 w d.1 1 d.2
+
+/-- The columns open to the exterior at feet plane `p`: the two-row flood seeded from the
+ring outside the schematic bounds (padded, so terrain slabs a little wider than the
+schematic do not fake a seal). A cell at plane `p` `flatEscapes` iff its column is
+here. -/
+partial def openRegion (sealing : Std.HashSet C3) (minX maxX minZ maxZ p : Int) :
+    Std.HashSet Col := Id.run do
+  let lox := minX - 3
+  let hix := maxX + 3
+  let loz := minZ - 3
+  let hiz := maxZ + 3
+  let mut seen : Std.HashSet Col := ∅
+  let mut queue : Array Col := #[]
+  let mut x := lox
+  while x ≤ hix do
+    for z in [loz, hiz] do
+      if !seen.contains (x, z) then
+        seen := seen.insert (x, z)
+        queue := queue.push (x, z)
+    x := x + 1
+  let mut z := loz
+  while z ≤ hiz do
+    for x' in [lox, hix] do
+      if !seen.contains (x', z) then
+        seen := seen.insert (x', z)
+        queue := queue.push (x', z)
+    z := z + 1
+  let mut region : Std.HashSet Col := ∅
+  let mut i := 0
+  while i < queue.size do
+    let (cx, cz) := queue[i]!
+    i := i + 1
+    if sealing.contains ⟨cx, p, cz⟩ || sealing.contains ⟨cx, p + 1, cz⟩ then
+      continue
+    region := region.insert (cx, cz)
+    for (dx, dz) in dirs do
+      let n : Col := (cx + dx, cz + dz)
+      if n.1 ≥ lox && n.1 ≤ hix && n.2 ≥ loz && n.2 ≤ hiz && !seen.contains n then
+        seen := seen.insert n
+        queue := queue.push n
+  return region
+
+/-- **The anchored no-strand guard** - the menu's accessibility condition, judged on the
+post-placement world from the perch the placement forces (the player ends atop the fresh
+block). Every owed block must remain reachable by a certificate-shaped chain: a navmesh
+CLIMB from the perch (the 12-move BFS), or the RETURN maneuver - exit at a climb-reachable
+stance whose flat corridor (at its plane, or one above by the at-feet jump) reaches the
+exterior, descend outside, and enter at the target's own approach corridor
+(`approachOf` = the work's plane + 1, its stance repertoire's uniform entry band), at or
+below the exit plane and itself open to the exterior - or land the same way at ANY owed
+work's corridor and climb from that landing to the target by connectivity (the reunion:
+the low door of the target's component). This is `Navmesh.descentThreat` /
+`imagineDescentThreatIfPlacedAt` in per-work form: the Java plans under exactly this
+invariant, so real placements pass; a placement that would strand the player below owed
+work (the low block of a reunion pair, say) is off the menu, the stranded work the
+reason. The caller filters the owed set to approaches at or below the instant's verified
+feet hint: works above that plane are - by the mint invariant, whose emitted witness the
+hint is - not yet minted in the Java (re-locked behind future scaffold pillars), and
+their access is owed later, when their deliverers land. -/
+def strandReason (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owed : List C3) : Option C3 := Id.run do
+  if owed.isEmpty then
+    return none
+  let virt : Std.HashSet C3 := owed.foldl (·.insert ·) ∅
+  let R := climbSet solid virt perch
+  -- the open regions at every plane in play, computed once each
+  let mut planes : List Int := [ey]
+  for s in R.toList do
+    for p in [s.y, s.y + 1] do
+      if !planes.contains p then
+        planes := p :: planes
+  for w in owed do
+    if !planes.contains (w.y + 1) then
+      planes := (w.y + 1) :: planes
+  let mut regions : Std.HashMap Int (Std.HashSet Col) := ∅
+  for p in planes do
+    regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
+  let openAt (p : Int) (c : Col) : Bool := ((regions.get? p).map (·.contains c)).getD false
+  -- the best exit plane: a climb-reachable stance whose flat corridor (at its own plane,
+  -- or one above by the at-feet jump) reaches the exterior - and the maintained escape
+  -- guarantee, RETAINED only while its stance stays climb-reachable from this perch
+  -- (`imagineDescentThreatIfPlacedAt`'s escapeAfter: severance re-bases to the perch)
+  let mut exitPlane : Int := -1000000
+  for s in R.toList do
+    for p in [s.y, s.y + 1] do
+      if exitPlane < p && openAt p (s.x, s.z) then
+        exitPlane := p
+  if exitPlane < ey && R.contains es && openAt ey (es.x, es.z) then
+    exitPlane := ey
+  -- a work's approach corridor is open: its plane + 1, at its own or a cardinal column
+  let corridorOpen (w : C3) : Bool :=
+    w.y + 1 ≤ exitPlane &&
+      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1))
+  -- the reunion landings: owed works with open corridors and standable stances; the climb
+  -- from any of them counts
+  let mut L : Std.HashSet C3 := ∅
+  for l in owed do
+    if corridorOpen l then
+      for sl in stancesOf l do
+        if canStandV solid virt sl && !L.contains sl then
+          for r in (climbSet solid virt sl).toList do
+            L := L.insert r
+  for w in owed do
+    if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w then
+      return some w
+  return none
+
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
 reachability by the exact move rules, corridor openness by the exterior flood, the descent by level
 arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a pending
@@ -636,9 +785,17 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !walkConnected solid player c then
         return some s!"walk target {c.str} not reachable from {player.str}"
       player := c
-    | .place b f cert =>
+    | .place b f es ey cert =>
       if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
         return some e
+      -- the emitted escape guarantee is a verified fact: standable stance, plane at the
+      -- stance or one above, flat corridor open to the exterior
+      if !canStand solid es then
+        return some s!"escape stance {es.str} not standable"
+      if ey != es.y && ey != es.y + 1 then
+        return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
+      if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+        return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
       if solid.contains b then
         return some s!"placing into solid {b.str}"
       if !(player == b || (player.y == b.y + 1 && dirs.any fun d => player == MC3 b d.1 1 d.2)) then
@@ -653,9 +810,15 @@ def movementReplay (t : Trace) : Option String := Id.run do
         return some s!"player stranded unstandable atop {b.str}"
       if !flatEscapes sealing minX maxX minZ maxZ player then
         return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
-    | .scaffold b f cert =>
+    | .scaffold b f es ey cert =>
       if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
         return some e
+      if !canStand solid es then
+        return some s!"escape stance {es.str} not standable"
+      if ey != es.y && ey != es.y + 1 then
+        return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
+      if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+        return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
       if solid.contains b then
         return some s!"scaffold into solid {b.str}"
       if player != b then
@@ -708,61 +871,225 @@ def replay (t : Trace) : Verdict := Id.run do
   -- guarantee the span audit only rechecked at completions - and the full positional serve
   -- check (a fitting shape below the feet, the guard, the entry corridor, at the feet hint)
   -- at each slice's first block, the moment it is served.
+  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
+  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
+  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
+  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
   let mut built : Std.HashSet C3 := ∅
+  let mut solidLive : Std.HashSet C3 := ∅ -- shifted terrain + schematic AND scaffold cells
+  let mut sealingLive : Std.HashSet C3 := ∅ -- shifted terrain + schematic cells only
+  for tc in t.terrain do
+    solidLive := solidLive.insert (sh tc)
+    sealingLive := sealingLive.insert (sh tc)
+  if t.terrain.isEmpty then
+    -- the trace world stands on implicit ground: give the strand BFS a floor one below
+    -- the schematic's bottom, spanning the padded bounds (as the Java navmesh does)
+    let mut x := minX - 2
+    while x ≤ maxX + 2 do
+      let mut z := minZ - 2
+      while z ≤ maxZ + 2 do
+        solidLive := solidLive.insert ⟨x, -1, z⟩
+        sealingLive := sealingLive.insert ⟨x, -1, z⟩
+        z := z + 1
+      x := x + 1
   let mut remCount : Array Nat := (Array.range w.slices.size).map fun i => (w.slices[i]!).size
   let mut pending : List Nat := List.range w.slices.size
   let mut begun : Std.HashSet Nat := ∅
   let mut last : Option Nat := none
   let mut switches : Nat := 0
   let mut prevSlice : Option Nat := none
-  for (p, f) in t.places do
-    let c := sh p
-    match w.sliceOf.get? c with
-    | none => return .fail [s!"placement {p.str} not in schematic"]
-    | some i =>
-      let feetY := f - shift
-      if prevSlice != some i then
-        switches := switches + 1
-      prevSlice := some i
-      -- the positional serve check, once, when the slice is first served
-      if !begun.contains i then
-        match D.checkStep built pending last feetY i with
-        | some reason =>
-          let head := s!"serve {i} (lvl {w.lvl[i]!}, {(w.slices[i]!).size} blocks) at {p.str}"
-          let mut lines := [s!"{head} OFF-MENU at first block: {reason}"]
+  -- born-above tracking: a slice whose gates complete while its approach (lvl + 1) sits
+  -- ABOVE the instant's verified feet plane is the peel-born-above class - the mint
+  -- invariant re-locks it behind a scaffold pillar and delivers it by continuation, so
+  -- the descent obligation exempts it (the audited global form "guarantee covers ALL
+  -- unlocked work" is FALSE exactly for this class)
+  let mut unlockSeen : Std.HashSet Nat := ∅
+  let mut bornAbove : Std.HashSet Nat := ∅
+  for step in t.steps do
+    match step with
+    | .walk _ => pure ()
+    | .ret _ _ => pure ()
+    | .scaffold b _ _ _ _ =>
+      solidLive := solidLive.insert (sh b)
+    | .place p f pes pey _ =>
+      let c := sh p
+      match w.sliceOf.get? c with
+      | none => return .fail [s!"placement {p.str} not in schematic"]
+      | some i =>
+        let feetY := f - shift
+        if prevSlice != some i then
+          switches := switches + 1
+        prevSlice := some i
+        -- the positional serve check, once, when the slice is first served
+        if !begun.contains i then
+          match D.checkStep built pending last feetY i with
+          | some reason =>
+            let head := s!"serve {i} (lvl {w.lvl[i]!}, {(w.slices[i]!).size} blocks) at {p.str}"
+            let mut lines := [s!"{head} OFF-MENU at first block: {reason}"]
+            for j in pending do
+              lines := lines ++ [D.statusLine built pending j]
+            return .fail lines
+          | none => pure ()
+          begun := begun.insert i
+        -- the ledger menu, rechecked against the built world at EVERY block
+        if !gatesOk D.w built i then
+          return .fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"]
+        if !D.eligible i pending then
+          return .fail [s!"block {p.str} of slice {i}: not peel-eligible (deeper pending charge)"]
+        if !D.reserveOk built i pending then
+          let mut lines := [s!"block {p.str} of slice {i} (lvl {w.lvl[i]!}): reserve broken " ++
+            "mid-slice (a prior placement took the last direct support of a dangerous " ++
+            "unseeded ring)"]
+          for j in pending do
+            lines := lines ++ [D.statusLine built pending j]
+          return .fail lines
+        -- place the block; a slice finishes when its last cell lands
+        built := built.insert c
+        solidLive := solidLive.insert c
+        sealingLive := sealingLive.insert c
+        remCount := remCount.set! i (remCount[i]! - 1)
+        if remCount[i]! == 0 then
+          pending := pending.filter (· != i)
+          last := some i
+        -- record fresh unlocks at this instant's verified plane
+        for j in pending do
+          if !unlockSeen.contains j && gatesOk D.w built j then
+            unlockSeen := unlockSeen.insert j
+            if w.lvl[j]! + 1 > feetY then
+              bornAbove := bornAbove.insert j
+        -- the anchored no-strand guard: the placement leaves the player atop the fresh
+        -- block, and every owed block (a pending unlocked unsuspended slice's unbuilt
+        -- cell, minted at or below its unlock instant's verified feet plane) must remain
+        -- reachable by climb or by the descending return + climb
+        let mut owed : List C3 := []
+        for j in pending do
+          if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j then
+            for q in w.slices[j]! do
+              if !built.contains q then
+                owed := q :: owed
+        match strandReason solidLive sealingLive minX maxX minZ maxZ (MC3 c 0 1 0)
+            (sh pes) (pey - shift) owed with
+        | some ws =>
+          let mut lines := [s!"block {p.str} of slice {i} STRANDS the player: owed block " ++
+            s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
+            "return whose landing covers it)"]
           for j in pending do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
         | none => pure ()
-        begun := begun.insert i
-      -- the ledger menu, rechecked against the built world at EVERY block
-      if !gatesOk D.w built i then
-        return .fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"]
-      if !D.eligible i pending then
-        return .fail [s!"block {p.str} of slice {i}: not peel-eligible (deeper pending charge)"]
-      if !D.reserveOk built i pending then
-        let mut lines := [s!"block {p.str} of slice {i} (lvl {w.lvl[i]!}): reserve broken " ++
-          "mid-slice (a prior placement took the last direct support of a dangerous " ++
-          "unseeded ring)"]
-        for j in pending do
-          lines := lines ++ [D.statusLine built pending j]
-        return .fail lines
-      -- place the block; a slice finishes when its last cell lands
-      built := built.insert c
-      remCount := remCount.set! i (remCount[i]! - 1)
-      if remCount[i]! == 0 then
-        pending := pending.filter (· != i)
-        last := some i
   if !pending.isEmpty then
     return .fail [s!"{pending.length} slices left unplaced"]
   if begun.size != w.slices.size then
     return .fail [s!"placed {begun.size} slices but schematic has {w.slices.size}"]
   return .pass (switches > w.slices.size) w.slices.size
 
+/-- The menu, evaluated at an instant: replay the first `k` schematic placements (with
+every intervening scaffold), then judge EVERY pending slice - the ledger and positional
+serve checks at the instant's feet plane (the `k+1`-th placement's hint, the plane Java
+chose under), and the anchored no-strand guard per candidate block. This is the
+counterfactual reading the replay gate cannot see: the replay checks the block Java
+chose; this enumerates what the menu offered and why the rest was off it. -/
+partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
+  let tmax : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
+  let smin : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+  let shift : Int := if t.terrain.isEmpty then min smin 0 else tmax + 1
+  let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
+  let w := mkWld (t.blocks.map sh)
+  let D := mkData w
+  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
+  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
+  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
+  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+  let mut built : Std.HashSet C3 := ∅
+  let mut solidLive : Std.HashSet C3 := ∅
+  let mut sealingLive : Std.HashSet C3 := ∅
+  for tc in t.terrain do
+    solidLive := solidLive.insert (sh tc)
+    sealingLive := sealingLive.insert (sh tc)
+  let mut remCount : Array Nat := (Array.range w.slices.size).map fun i => (w.slices[i]!).size
+  let mut pending : List Nat := List.range w.slices.size
+  let mut begun : Std.HashSet Nat := ∅
+  let mut last : Option Nat := none
+  let mut feetY : Int := 1000000
+  let mut esNow : C3 := ⟨0, 1000000, 0⟩
+  let mut eyNow : Int := -1000000
+  let mut nP := 0
+  let mut stopped := false
+  let mut unlockSeen : Std.HashSet Nat := ∅
+  let mut bornAbove : Std.HashSet Nat := ∅
+  for step in t.steps do
+    if !stopped then
+      match step with
+      | .scaffold b _ _ _ _ =>
+        solidLive := solidLive.insert (sh b)
+      | .place p f pes pey _ =>
+        if nP == k then
+          feetY := f - shift
+          esNow := sh pes
+          eyNow := pey - shift
+          stopped := true
+        else
+          nP := nP + 1
+          let c := sh p
+          match w.sliceOf.get? c with
+          | none => pure ()
+          | some i =>
+            built := built.insert c
+            solidLive := solidLive.insert c
+            sealingLive := sealingLive.insert c
+            remCount := remCount.set! i (remCount[i]! - 1)
+            if remCount[i]! == 0 then
+              pending := pending.filter (· != i)
+              last := some i
+            begun := begun.insert i
+            for j in pending do
+              if !unlockSeen.contains j && gatesOk D.w built j then
+                unlockSeen := unlockSeen.insert j
+                if w.lvl[j]! + 1 > f - shift then
+                  bornAbove := bornAbove.insert j
+      | _ => pure ()
+  let mut lines := [s!"MENU {t.name} @ instant {nP} (feet plane {feetY}, shifted):"]
+  for j in pending do
+    let serve := if begun.contains j then "mid-span (begun)"
+      else match D.checkStep built pending last feetY j with
+      | none => "serve OK"
+      | some r => s!"serve FAILS: {r}"
+    lines := lines ++ [s!"slice {j} lvl={w.lvl[j]!} ({(w.slices[j]!).size} blocks): {serve}"]
+    for bb in w.slices[j]! do
+      if !built.contains bb then
+        let built' := built.insert bb
+        let solid' := solidLive.insert bb
+        let sealing' := sealingLive.insert bb
+        let pending' := if remCount[j]! == 1 then pending.filter (· != j) else pending
+        let mut owed : List C3 := []
+        for j' in pending' do
+          if gatesOk D.w built' j' && !D.waiting built' j' &&
+              !(bornAbove.contains j' ||
+                (!unlockSeen.contains j' && w.lvl[j']! + 1 > feetY)) then
+            for q in w.slices[j']! do
+              if q != bb && !built'.contains q then
+                owed := q :: owed
+        let verdict := match strandReason solid' sealing' minX maxX minZ maxZ
+            (MC3 bb 0 1 0) esNow eyNow owed with
+          | none => "no strand"
+          | some ws => s!"STRANDS the player below owed {ws.str}"
+        lines := lines ++ [s!"    place {bb.str} -> {verdict}"]
+  return lines
+
 end Conformance
 
 open Conformance in
 partial def main (args : List String) : IO UInt32 := do
+  if let "--menu" :: file :: kStr :: [] := args then
+    let text ← IO.FS.readFile file
+    match parseTrace text with
+    | .error e =>
+      IO.println s!"parse: {e}"
+      return 1
+    | .ok t =>
+      for l in menuAt t kStr.toNat! do
+        IO.println l
+      return 0
   let mut files : Array System.FilePath := #[]
   for a in args do
     let p : System.FilePath := a
