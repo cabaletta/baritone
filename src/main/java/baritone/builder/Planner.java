@@ -147,6 +147,19 @@ public class Planner {
             register(block);
         }
         while (true) {
+            // Global escape sanity: the reunion-form invariant, continuously. Whatever the schedule does next, the
+            // highest owed work anywhere must remain serviceable by descent: the LOWEST work of its component (the
+            // reunion landing; the rest of the component rides on walk connectivity) must sit at or below the
+            // guaranteed escape. Fail at the first state that breaks it, not at the return that trips over it.
+            Work highestOwed = navmesh.highestImprintedWork();
+            if (highestOwed != null) {
+                int lowestConnectedY = navmesh.lookupRootNodeSummary(highestOwed.playerStance).minWorkY;
+                if (escapeY < lowestConnectedY) {
+                    throw new IllegalStateException("guaranteed escape " + escapeStance + " (level " + escapeY
+                            + ") is below the lowest work (level " + lowestConnectedY + ") of the component holding"
+                            + " the highest owed work " + highestOwed.blockPos + " - the descent invariant broke");
+                }
+            }
             Navmesh.SubtreeSummary area = navmesh.lookupRootNodeSummary(playerSuperposition);
             if (area == null || !area.hasWork()) {
                 // this area is topped out. return to the highest work left anywhere, or finish.
