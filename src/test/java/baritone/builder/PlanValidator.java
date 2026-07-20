@@ -174,6 +174,13 @@ final class PlanValidator {
         }
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
+                case WALK_TO:
+                    sb.append("W ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
+                    break;
+                case RETURN_MANEUVER_TO:
+                    sb.append("R ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
+                            .append(' ').append(step.descendOntoWork ? 1 : 0).append('\n');
+                    break;
                 case PLACE_AT:
                     sb.append("P ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
                             .append(' ').append(step.feetHint).append('\n');
@@ -181,8 +188,6 @@ final class PlanValidator {
                 case PLACE_SCAFFOLD_AT:
                     sb.append("C ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
                             .append(' ').append(step.feetHint).append('\n');
-                    break;
-                default:
                     break;
             }
         }

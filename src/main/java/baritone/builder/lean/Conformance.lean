@@ -42,6 +42,13 @@ Trace mapping notes (the honest gaps, PLAN §13):
   invariant (Planner's loop-top check and commit-time guard) entitles the player to
   claim at that moment. The checker judges its positional side-conditions at that
   emitted plane rather than modeling feet itself.
+* Movement: the trace also carries the full movement script (walks, returns), and a
+  separate block-granular pass re-validates every step against the exact built set,
+  partial slices included - walks by the navmesh's exact move repertoire, placements
+  by the stance repertoire, each return's exit and entry corridors flood-checked to
+  the exterior from the player's ACTUAL stances. Nothing positional is taken on
+  Java's word there; the feet hint above is the order pass's superposition plane,
+  whose attainability the movement pass's verified script backs concretely.
 -/
 
 namespace Conformance
@@ -337,11 +344,12 @@ def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
     (D.unbuiltDirectGates built iR).any (fun q => !T.any (· == q)) ||
     D.gapSeeded iR
 
-/-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended pending slice must stay
-walk-reachable at the superposition plane - the trace's feet hint, `max(escape guarantee, highest owed approach)`,
-which the Java descent invariant maintains as attainable at every step. Judging at the landing row instead would
-model a single-band player; the superposition legitimately serves below higher serviceable work because it is
-entitled to climb back. -/
+/-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended
+pending slice must stay walk-reachable at the superposition plane - the trace's feet
+hint, `max(escape guarantee, highest owed approach)`, which the Java descent invariant
+maintains as attainable at every step. Judging at the landing row instead would model
+a single-band player; the superposition legitimately serves below higher serviceable
+work because it is entitled to climb back. -/
 def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat)
     (feetY : Int) : Bool :=
   pending.all fun j =>
@@ -414,32 +422,50 @@ def Data.statusLine (D : Data) (built : Std.HashSet C3) (pending : List Nat) (i 
 
 -- ---- traces ----
 
+/-- One plan step. `place`/`scaffold` carry the feet hint: the Java superposition's
+honest level at that placement, `max(escape guarantee, approach of the highest owed
+work)` - the plane the descent invariant entitles the player to claim (see
+`Planner.PlanStep.feetHint`). `walk` and `ret` are the movement script the movement
+pass validates block-by-block. -/
+inductive TStep where
+  | walk (c : C3)
+  | place (c : C3) (feet : Int)
+  | scaffold (c : C3) (feet : Int)
+  | ret (c : C3) (descend : Bool)
+
 structure Trace where
   name : String
   start : C3
   terrain : Array C3
   blocks : Array C3
-  /-- Each schematic placement with its feet hint: the Java superposition's honest level at that placement,
-  `max(escape guarantee, approach of the highest owed work)` - the plane the descent invariant entitles the player
-  to claim (see `Planner.PlanStep.feetHint`). -/
-  places : Array (C3 × Int)
+  steps : Array TStep
+
+/-- The schematic placements with their feet hints, in order - the order pass's view of the plan. -/
+def Trace.places (t : Trace) : Array (C3 × Int) :=
+  t.steps.filterMap fun s => match s with
+    | .place c f => some (c, f)
+    | _ => none
 
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
   let mut terrain : Array C3 := #[]
   let mut blocks : Array C3 := #[]
-  let mut places : Array (C3 × Int) := #[]
+  let mut steps : Array TStep := #[]
   for line in text.splitOn "\n" do
     let parts := (line.splitOn " ").filter (· ≠ "")
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
-    | ["P", xs, ys, zs, fs] =>
+    | [tag, xs, ys, zs, fs] =>
       match xs.toInt?, ys.toInt?, zs.toInt?, fs.toInt? with
-      | some x, some y, some z, some f => places := places.push (⟨x, y, z⟩, f)
+      | some x, some y, some z, some f =>
+        match tag with
+        | "P" => steps := steps.push (.place ⟨x, y, z⟩ f)
+        | "C" => steps := steps.push (.scaffold ⟨x, y, z⟩ f)
+        | "R" => steps := steps.push (.ret ⟨x, y, z⟩ (f == 1))
+        | _ => return .error s!"bad tag {tag}"
       | _, _, _, _ => return .error s!"bad coords: {line}"
-    | ["C", _, _, _, _] => pure ()
     | [tag, xs, ys, zs] =>
       match xs.toInt?, ys.toInt?, zs.toInt? with
       | some x, some y, some z =>
@@ -448,23 +474,162 @@ def parseTrace (text : String) : Except String Trace := Id.run do
         | "START" => start := some c
         | "T" => terrain := terrain.push c
         | "S" => blocks := blocks.push c
+        | "W" => steps := steps.push (.walk c)
         | "P" | "C" => return .error "old trace format (no feet hint) - regenerate the dump"
         | _ => return .error s!"bad tag {tag}"
       | _, _, _ => return .error s!"bad coords: {line}"
     | _ => return .error s!"bad line: {line}"
   match start with
   | none => return .error "no START"
-  | some s => return .ok ⟨name, s, terrain, blocks, places⟩
+  | some s => return .ok ⟨name, s, terrain, blocks, steps⟩
+
+-- ---- the movement pass: PlanValidator's replay, re-derived ----
+-- Validates the plan's movement script block-by-block against the exact built set (partial slices
+-- included), in raw
+-- trace coordinates. Nothing positional is taken on Java's word here: walks are checked against the
+-- navmesh's exact
+-- move repertoire (four cardinals at dy ∈ {-1,0,+1}; descending needs the destination three tall,
+-- ascending needs
+-- the extra head clearance above the source), placements against the stance repertoire (jump at the
+-- block's own
+-- cell, or a cardinal perch one level up), and each return maneuver's two flat corridors (exit from
+-- the actual
+-- launch stance, entry at the arrival corridor) are flood-checked to the exterior of the
+-- schematic's x/z bounds,
+-- with scaffold cells see-through (temporary and ours to break) exactly as in the Java validator.
+
+def MC3 (c : C3) (dx dy dz : Int) : C3 := ⟨c.x + dx, c.y + dy, c.z + dz⟩
+
+def canStand (solid : Std.HashSet C3) (c : C3) : Bool :=
+  solid.contains (MC3 c 0 (-1) 0) && !solid.contains c && !solid.contains (MC3 c 0 1 0)
+
+/-- A walk BFS over stances: bounded because every stance rests on a solid cell. Early-exits on
+reaching `to_`. -/
+partial def walkConnected (solid : Std.HashSet C3) (from_ to_ : C3) : Bool := Id.run do
+  if !canStand solid from_ then
+    return false
+  if from_ == to_ then
+    return true
+  let mut seen : Std.HashSet C3 := ∅
+  let mut queue : Array C3 := #[from_]
+  seen := seen.insert from_
+  let mut i := 0
+  while i < queue.size do
+    let a := queue[i]!
+    i := i + 1
+    for (dx, dz) in dirs do
+      for dy in [(-1 : Int), 0, 1] do
+        let b := MC3 a dx dy dz
+        if seen.contains b then
+          continue
+        if !canStand solid b then
+          continue
+        if dy == -1 && solid.contains (MC3 b 0 2 0) then
+          continue -- descending drops the head through an extra block: 3-tall destination
+        if dy == 1 && solid.contains (MC3 a 0 2 0) then
+          continue -- ascending needs the same extra clearance above the starting stance
+        if b == to_ then
+          return true
+        seen := seen.insert b
+        queue := queue.push b
+  return false
+
+/-- The flat two-row escape flood (`PlanValidator.openToTheOutside`): from `feet`,
+walking columns whose body rows (`feet.y`, `feet.y + 1`) are clear of SEALING blocks
+(terrain + schematic placements; scaffolds read as air), must leave the schematic's
+x/z bounds. -/
+partial def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (feet : C3) : Bool := Id.run do
+  let mut seen : Std.HashSet Col := ∅
+  let mut queue : Array Col := #[(feet.x, feet.z)]
+  seen := seen.insert (feet.x, feet.z)
+  let mut i := 0
+  while i < queue.size do
+    let (cx, cz) := queue[i]!
+    i := i + 1
+    if sealing.contains ⟨cx, feet.y, cz⟩ || sealing.contains ⟨cx, feet.y + 1, cz⟩ then
+      continue -- body blocked: not walkable through
+    if cx < minX || cx > maxX || cz < minZ || cz > maxZ then
+      return true -- escaped the schematic's bounds
+    for (dx, dz) in dirs do
+      let n : Col := (cx + dx, cz + dz)
+      if !seen.contains n then
+        seen := seen.insert n
+        queue := queue.push n
+  return false
+
+/-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
+def movementReplay (t : Trace) : Option String := Id.run do
+  let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
+  let mut sealing : Std.HashSet C3 := ∅ -- terrain + schematic only: what seals corridors
+  for c in t.terrain do
+    solid := solid.insert c
+    sealing := sealing.insert c
+  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
+  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
+  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
+  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+  let mut player := t.start
+  for step in t.steps do
+    match step with
+    | .walk c =>
+      if !canStand solid c then
+        return some s!"walk target {c.str} not standable"
+      if !walkConnected solid player c then
+        return some s!"walk target {c.str} not reachable from {player.str}"
+      player := c
+    | .place b _ =>
+      if solid.contains b then
+        return some s!"placing into solid {b.str}"
+      if !(player == b || (player.y == b.y + 1 && dirs.any fun d => player == MC3 b d.1 1 d.2)) then
+        return some s!"player at {player.str} is not a stance of {b.str}"
+      let faces := (dirs.map fun d => MC3 b d.1 0 d.2) ++ [MC3 b 0 1 0, MC3 b 0 (-1) 0]
+      if !(faces.any solid.contains) then
+        return some s!"no support face at {b.str}"
+      solid := solid.insert b
+      sealing := sealing.insert b
+      player := MC3 b 0 1 0
+      if !canStand solid player then
+        return some s!"player stranded unstandable atop {b.str}"
+      if !flatEscapes sealing minX maxX minZ maxZ player then
+        return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
+    | .scaffold b _ =>
+      if solid.contains b then
+        return some s!"scaffold into solid {b.str}"
+      if player != b then
+        return some s!"scaffold not at the player's own feet: {player.str} vs {b.str}"
+      solid := solid.insert b
+      player := MC3 b 0 1 0
+      if !canStand solid player then
+        return some s!"player stranded unstandable atop scaffold {b.str}"
+    | .ret c descend =>
+      if !canStand solid c then
+        return some s!"reunion cell {c.str} not standable"
+      if walkConnected solid player c then
+        return some s!"return to {c.str} is not a real return: still connected to {player.str}"
+      let corridor := if descend then MC3 c 0 1 0 else c
+      if corridor.y > player.y then
+        return some s!"return to {c.str} would be an ascent from {player.str}"
+      if !flatEscapes sealing minX maxX minZ maxZ player then
+        return some s!"launch {player.str} cannot walk flat out of the schematic bounds"
+      if !flatEscapes sealing minX maxX minZ maxZ corridor then
+        return some s!"reunion corridor {corridor.str} cannot walk flat out of the schematic bounds"
+      player := c
+  return none
 
 inductive Verdict where
   | pass (interleaved : Bool) (nslices : Nat)
   | skip (reason : String)
   | fail (detail : List String)
 
-/-- Replay a trace against the menu. -/
+/-- Replay a trace: the movement pass first (block-granular, raw coordinates, nothing positional
+trusted), then the
+order pass against the menu (slice spans, the feet hint as the superposition plane). -/
 def replay (t : Trace) : Verdict := Id.run do
   if t.blocks.isEmpty then
     return .skip "empty schematic"
+  if let some reason := movementReplay t then
+    return .fail [s!"MOVEMENT: {reason}"]
   let tmax : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
   let smin : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
   if !t.terrain.isEmpty && tmax ≥ smin then
@@ -473,7 +638,8 @@ def replay (t : Trace) : Verdict := Id.run do
   let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
   let w := mkWld (t.blocks.map sh)
   let D := mkData w
-  -- slice sequence from the placement order, each span-begin tagged with its feet hint (the Java superposition's
+  -- slice sequence from the placement order, each span-begin tagged with its feet hint (the Java
+  -- superposition's
   -- level at that serve, shifted like the blocks)
   let mut seq : Array (Nat × Int) := #[]
   for (p, f) in t.places do
