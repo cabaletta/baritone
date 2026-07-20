@@ -733,17 +733,65 @@ public class Navmesh {
     }
 
     /**
-     * Speculatively evaluate the player's reachable component maxY AFTER placing at {@code placeAt} (the player ends
-     * atop it), then roll back. This is the altitude the player could still launch a return from once that block is in;
-     * the preventive maxY guard uses it to notice a placement that would drop the launch height below an owed work.
+     * The descent invariant, judged exactly as the return maneuver will: the highest owed work anywhere is either
+     * connected to the player (walkable - no maneuver, so no landing owed; the placement that would disconnect it is
+     * exactly what {@link #imagineDescentThreatIfPlacedAt} judges) or must offer a landing whose plane sits at or
+     * below the escape - directly at its own stance, at the LOWEST work of its component (the reunion; the rest of
+     * the component rides on walk connectivity), or by the flat leap onto a jump-place exactly at the escape level.
+     * Landings are STANCE planes, not block levels: a down-beside work is approached one above its block, a
+     * descend-onto one above its stance. Returns the highest owed work when no landing exists - the work to service
+     * FIRST, while the altitude still covers it - or null when the invariant holds (including when there is no owed
+     * work at all).
      */
-    public int imagineReachMaxYIfPlacedAt(BetterBlockPos placeAt) {
+    public Work descentThreat(BetterBlockPos player, int escapeY) {
+        Work highest = highestImprintedWork();
+        if (highest == null) {
+            return null;
+        }
+        SubtreeSummary component = lookupRootNodeSummary(highest.playerStance);
+        if (component == null) {
+            // only reachable mid-speculation: the imagined placement destroys the highest work's own stance, which
+            // dies only within one cell of the placed block - the work sits beside the very perch being created,
+            // commit's repair re-imprints it there, and the loop-top check re-judges the real post-commit state
+            return null;
+        }
+        if (connGraph.connected(highest.playerStance.toLong(), player.toLong())) {
+            return null;
+        }
+        if (approachOf(highest) <= escapeY) {
+            return null;
+        }
+        int lowestWorkY = component.minWorkY;
+        Work low = nearestWork(highest.playerStance, summary -> summary.minWorkY == lowestWorkY);
+        if (approachOf(low) <= escapeY) {
+            return null;
+        }
+        if (highest.playerStance.equals(highest.blockPos) && escapeY == highest.blockPos.y) {
+            return null; // the flat leap
+        }
+        return highest;
+    }
+
+    private static int approachOf(Work work) {
+        return work.playerStance.equals(work.blockPos) ? work.playerStance.y + 1 : work.playerStance.y;
+    }
+
+    /**
+     * Speculatively place at {@code placeAt} (the player ends atop it) and judge {@link #descentThreat} against the
+     * escape guarantee that placement would leave behind: the guarantee raises to the new perch when the perch is at
+     * or above it, survives while it stays connected, and re-bases down to the perch when the placement severs it.
+     * Rolled back either way; the speculative place passes no probe callback, so there is nothing for the rollback
+     * to miss.
+     */
+    public Work imagineDescentThreatIfPlacedAt(BetterBlockPos placeAt, BetterBlockPos escapeStance, int escapeY) {
         requireAir(placeAt);
         List<RemovedWorks> removed = removeImprintedWorksAt(placeAt);
         try {
             setBlock(placeAt, true, null);
-            SubtreeSummary atop = lookupRootNodeSummary(placeAt.up());
-            return atop == null ? placeAt.up().y : atop.maxY;
+            BetterBlockPos perch = placeAt.up();
+            int escapeAfter = perch.y >= escapeY ? perch.y
+                    : connGraph.connected(escapeStance.toLong(), perch.toLong()) ? escapeY : perch.y;
+            return descentThreat(perch, escapeAfter);
         } finally {
             setBlock(placeAt, false, null);
             restoreImprintedWorks(removed);

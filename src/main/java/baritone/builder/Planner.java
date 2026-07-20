@@ -147,18 +147,15 @@ public class Planner {
             register(block);
         }
         while (true) {
-            // Global escape sanity: the reunion-form invariant, continuously. Whatever the schedule does next, the
-            // highest owed work anywhere must remain serviceable by descent: the LOWEST work of its component (the
-            // reunion landing; the rest of the component rides on walk connectivity) must sit at or below the
-            // guaranteed escape. Fail at the first state that breaks it, not at the return that trips over it.
-            Work highestOwed = navmesh.highestImprintedWork();
-            if (highestOwed != null) {
-                int lowestConnectedY = navmesh.lookupRootNodeSummary(highestOwed.playerStance).minWorkY;
-                if (escapeY < lowestConnectedY) {
-                    throw new IllegalStateException("guaranteed escape " + escapeStance + " (level " + escapeY
-                            + ") is below the lowest work (level " + lowestConnectedY + ") of the component holding"
-                            + " the highest owed work " + highestOwed.blockPos + " - the descent invariant broke");
-                }
+            // Global escape sanity: the descent invariant, continuously and judged exactly as the return maneuver
+            // will judge it ({@link Navmesh#descentThreat}). Whatever the schedule does next, the highest owed work
+            // anywhere must keep a landing plane at or below the guaranteed escape. Fail at the first state that
+            // breaks it, not at the return that trips over it.
+            Work broken = navmesh.descentThreat(playerSuperposition, escapeY);
+            if (broken != null) {
+                throw new IllegalStateException("guaranteed escape " + escapeStance + " (level " + escapeY
+                        + ") covers no landing for the highest owed work " + broken.blockPos + " (stance "
+                        + broken.playerStance + ") - the descent invariant broke");
             }
             Navmesh.SubtreeSummary area = navmesh.lookupRootNodeSummary(playerSuperposition);
             if (area == null || !area.hasWork()) {
@@ -225,32 +222,25 @@ public class Planner {
                 navmesh.propagateUpdatedAttachmentFrom(work);
                 continue;
             }
-            // PREVENTIVE maxY guard: an owed work that is severed from us but still returnable from where we stand
-            // (its approach height is at or below our current reachable maxY) must not be stranded by a placement that
-            // drops that maxY below it. Committing lower work is what descends past an owed high work (§8.5); if the
-            // hypothetical placement would drop our launch altitude under that work, return to it NOW - from the
-            // altitude we still have - instead. This is the abandonment invariant enforced at commit, not recovered
-            // after the fall, so it needs no ground-connected connector (contrast the return maneuver's fallback).
-            Work owed = navmesh.highestImprintedWork();
-            if (owed != null && owed != work) {
-                int owedApproachY = owed.playerStance.equals(owed.blockPos) ? owed.playerStance.y + 1 : owed.playerStance.y;
-                Navmesh.SubtreeSummary here = navmesh.lookupRootNodeSummary(playerSuperposition);
-                if (owedApproachY <= here.maxY && navmesh.imagineReachMaxYIfPlacedAt(work.blockPos) < owedApproachY) {
-                    if (navmesh.connected(owed.playerStance, playerSuperposition)) {
-                        // owed is reachable RIGHT NOW, but committing this lower work would descend past it and sever it
-                        // (the placement itself is what strands it - a same-level sibling like a comb prong never trips
-                        // this, since building it keeps maxY at the shared approachY). Place owed first. It may be a
-                        // parked splitter; committing that split now is safe - a split never seals the player, it only
-                        // costs a few extra returns - and it is the correct move over stranding owed above the roof.
-                        if (TRACE)
-                            System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below connected owed " + owed.blockPos + " approachY " + owedApproachY + ") -> place owed first");
-                        work = owed;
-                    } else {
-                        if (TRACE)
-                            System.err.println("  PREEMPT " + work.blockPos + " (would drop maxY below severed owed " + owed.blockPos + " approachY " + owedApproachY + ") -> return");
-                        returnToNextWork(here);
-                        continue;
-                    }
+            // THE DESCENT GUARD: the loop-top step invariant, enforced preventively. Imagine the placement - the
+            // escape guarantee raises to the new perch, survives while connected, or re-bases down to the perch when
+            // the placement severs it - and the highest owed work anywhere must keep its reunion landing (the lowest
+            // work of its component; the rest of the component rides on walk connectivity) at or below that escape. A
+            // placement that would break this services the threatened work FIRST instead: walk to it while it is
+            // still connected - it may be a parked splitter, and committing that split is safe (a split never seals
+            // the player, it only costs a few extra returns) and beats stranding it - or return to it NOW, from the
+            // altitude we still have.
+            Work threatened = navmesh.imagineDescentThreatIfPlacedAt(work.blockPos, escapeStance, escapeY);
+            if (threatened != null) {
+                if (navmesh.connected(threatened.playerStance, playerSuperposition)) {
+                    if (TRACE)
+                        System.err.println("  PREEMPT " + work.blockPos + " (would strand connected owed " + threatened.blockPos + ") -> place it first");
+                    work = threatened;
+                } else {
+                    if (TRACE)
+                        System.err.println("  PREEMPT " + work.blockPos + " (would strand severed owed " + threatened.blockPos + ") -> return");
+                    returnToNextWork(navmesh.lookupRootNodeSummary(playerSuperposition));
+                    continue;
                 }
             }
             if (TRACE)
@@ -674,7 +664,7 @@ public class Planner {
             }
             int approachY = descendOntoWork ? arrival.y + 1 : arrival.y; // a descend-onto approach travels one level up
             if (approachY > escapeY) {
-                // The target sits above the guarantee. The preventive maxY guard rules out one cause (descending PAST
+                // The target sits above the guarantee. The descent guard rules out one cause (descending PAST
                 // an owed work), but not the other: a PEEL-UNLOCK-born-above work - a ring whose slice unlocks above
                 // the player only after the interior it wraps drains (Rule G-4). The player is necessarily low then
                 // (it just drained the interior), so this is by design, reached by returning to the unsealed floor,
@@ -696,14 +686,16 @@ public class Planner {
                     arrival = target.playerStance;
                     descendOntoWork = false;
                 } else {
-                    // The target's component holds nothing at or below the guarantee, work stance or otherwise. A work
-                    // stance is guaranteed escapable (Type-B, the peel order); an arbitrary transit cell is NOT - no
-                    // reason to believe it is open to the exterior - so v0 refuses to land there. KNOWN GAP: this needs
-                    // a guaranteed-open low landing (§8.5's floor that owes the ring, kept open by the openness
-                    // invariant while the ring is unbuilt).
+                    // Unreachable under the descent invariant (the loop-top check plus the commit-time guard keep the
+                    // lowest work of every highest-owed component at or below the escape), EXCEPT one residual edge
+                    // the invariant's block-level comparison does not close: a jump-form lowest work sitting EXACTLY
+                    // at the escape level in a component whose highest work is above it - its descend-onto corridor
+                    // is one above the escape, and the flat leap covers only the target itself. No corpus witness
+                    // reaches it; if one ever does, the fix is generalizing the flat leap to the reunion landing, not
+                    // weakening this refusal: an arbitrary transit cell carries no openness guarantee to land on.
                     throw new IllegalStateException("work at " + target.blockPos + " sits above the escape guarantee "
-                            + escapeStance + " and its component offers no landing at or below it - v0 refuses to"
-                            + " land on an unverified transit cell without an openness guarantee");
+                            + escapeStance + " and its component offers no landing at or below it - the descent"
+                            + " invariant admits no such state except the jump-form-at-escape-level edge");
                 }
             }
             int corridorY = descendOntoWork ? arrival.y + 1 : arrival.y;
@@ -715,8 +707,8 @@ public class Planner {
         }
         plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival, descendOntoWork));
         playerSuperposition = arrival;
-        escapeStance = arrival; // the new residency's seed: the landing the validator's corridor flood just covers
-        escapeY = arrival.y;
+        escapeStance = arrival; // the new residency's seed: the landing whose corridor plane the maneuver just proved
+        escapeY = descendOntoWork ? arrival.y + 1 : arrival.y;
         return true;
     }
 
