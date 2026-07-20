@@ -2233,4 +2233,17 @@ public class PlannerTest {
                 new String[]{"          ", "          ", "          ", "          ", "     .R   ", "          ", "          ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "          ", "     X    ", "     X    ", "     X    ", "          ", "          ", "          ", "          "}));
     }
+
+    @Test
+    public void wavyTrident() {
+        AsciiWorld world = AsciiWorld.parse(
+                "     A     ",
+                "     X  A  ",
+                " B  XXX X  ",
+                " X XXXXXXX ",
+                "XXXXXXXXXX@",
+                "###########");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 23) + "A-A-B");
+    }
 }
