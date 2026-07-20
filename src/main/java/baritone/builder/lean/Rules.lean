@@ -24,11 +24,15 @@ strategy content — nothing in this file names an order, a rank, or a menu.
 * `WalkRun`: a `Run` whose every teleport is `Justified` by a `Walk` — the honest,
   on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
 
-Two deliberate differences from the Java. The plan validator replays block-by-block
-placements; `Step.place` places a slice atomically from one stance (the within-slice
-order will reuse `openCol_of_unbuilt` cell by cell). And the validator *asserts*
-openness to the outside at every return and rest, whereas here openness is never
-assumed: the escape walks are constructed, so a `WalkRun` carries its own witnesses.
+One deliberate difference from the Java: the validator *asserts* openness to the
+outside at every return and rest, whereas here openness is never assumed — the escape
+walks are constructed, so a `WalkRun` carries its own witnesses. Placement granularity
+is no longer a difference: `Step.placeBlock` is the validator's block-by-block form
+(one cell, jump or perch stance, feet ending atop the block), and
+`placed_against_solid` makes the placement physics explicit — every block lands
+against an existing solid face, the cell below or a cardinal neighbour, ground
+included. `Step.place` (a slice atomically from one stance) is the slice tower's
+transitional event; the block-granular lift (PLAN §13) refines it cell by cell.
 -/
 
 namespace Builder
@@ -39,6 +43,7 @@ inductive Event where
   | scaffoldSide (c : Pos)
   | unscaffold (c : Pos)
   | place (S : Finset Pos) (b : Pos)
+  | placeBlock (b : Pos)
 
 /-- The physics plus THE constraint. A teleport may only go to the same height or lower
 (the idealized descent-only return maneuver). A scaffold is jump-placed at the player's
@@ -49,9 +54,12 @@ beside a solid the player stands atop, feet unmoved — the level-entry mechanis
 turns any pending block into a jump place — under the same `addScaffold` gate. A slice
 is placed atomically from a jump stance (feet at a block of the slice) or a side stance
 (feet one above a cardinal neighbour of a block), with every schematic cell in every
-block's gate box already built — slice eligibility. A scaffold may be broken again at
-any time — climbing scaffolds are transient, unwanted, and removed behind the player;
-only side-placed scaffold Works are meant to persist as stances.
+block's gate box already built — slice eligibility. A single block is placed from the
+same two stances with its *own* gate box built, the player ending atop the fresh block —
+the movement replay's exact semantics, and the tower's final placement form. A scaffold
+may be broken again at any time — climbing scaffolds are transient, unwanted, and
+removed behind the player; only side-placed scaffold Works are meant to persist as
+stances.
 Dependencies are the plus shape and nothing else; no ordering between unrelated slices is
 imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
@@ -84,6 +92,30 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hhead : ¬ σ.solid σ.feet.up)
       (hgate : ∀ p ∈ S, ∀ q ∈ schematic, gateBox p q → q ∈ σ.built) :
       Step schematic σ (.place S b) ⟨σ.built ∪ S, σ.scaf, b.up⟩
+  | placeBlock {σ : State} {b : Pos}
+      (hb : b ∈ schematic)
+      (hair : ¬ σ.solid b)
+      (hstance : σ.feet = b ∨ ∃ d ∈ dirs, σ.feet = (b.side d).up)
+      (hstand : σ.solid σ.feet.down)
+      (hhead : ¬ σ.solid σ.feet.up)
+      (hgate : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built) :
+      Step schematic σ (.placeBlock b) ⟨insert b σ.built, σ.scaf, b.up⟩
+
+/-- **Every placed block lands against an existing solid face** — the placement physics
+made explicit. A `placeBlock` step stands the player either at the block's own cell
+(jump stance: the solid footing is the cell directly below) or one above a cardinal
+neighbour (perch stance: the solid footing is that same-level neighbour). Either way
+`b` has a solid cell below it or cardinally beside it in the pre-state. This is
+Minecraft's "a block cannot float"; the model derives it from the stance, not the other
+way round. -/
+theorem placed_against_solid {schematic : Finset Pos} {σ σ' : State} {b : Pos}
+    (h : Step schematic σ (.placeBlock b) σ') :
+    σ.solid b.down ∨ ∃ d ∈ dirs, σ.solid (b.side d) := by
+  cases h with
+  | placeBlock hb hair hstance hstand hhead hgate =>
+    rcases hstance with hf | ⟨d, hd, hf⟩
+    · exact Or.inl (by rw [hf] at hstand; exact hstand)
+    · exact Or.inr ⟨d, hd, by rw [hf, Pos.up_down] at hstand; exact hstand⟩
 
 /-- A run whose every state (including the endpoints) satisfies the invariant `I`. -/
 inductive Run (schematic : Finset Pos) (I : State → Prop) : State → List Event → State → Prop

@@ -7,18 +7,21 @@ An executable, computable mirror of `Strategy.lean`'s conforming menu, run over 
 dumped by the Java `PlanValidator` (PLAN §13, "The Lean⇄Java conformance harness",
 Tier 2). A trace is a validated plan: terrain, schematic, start, and the placement
 sequence. The checker maps it into the model (terrain top ↦ the ground plane at
-`y < 0`), derives each slice's placement *span* (first block to last block), and
-replays the runs in order. The full menu check runs at a slice's FIRST placement —
-the strategy's decision point, where the Java unlocked and picked it: gates complete,
-peel-eligible (no deeper pending charge), respecting the direct-support reservation,
-and entered by a fitting clean shape below the feet that preserves every other
-unlocked slice's reach (the preemption guard) with a live entry corridor (return,
-continuation, or the gap wake). A slice completes (its cells join `built`) at its
-LAST placement. Between the two, the slice must stay on the menu: gates and
-eligibility persist by `menu_mono` (the ledger menu never shrinks — proven, so they
-are asserted once), and the reservation — the one designed non-monotone rule,
-`Frozen` being exactly the hand-off of a ring's last direct supports to a begun
-slice — is rechecked for every open span after every completion.
+`y < 0`) and replays it **block by block**: the state is the set of placed cells, the
+finished slices are derived (a slice is finished when its last cell lands, pending
+while any cell is unbuilt), and every block is judged against the menu at the true
+built world of that instant. The full positional serve check runs at a slice's FIRST
+block — the strategy's decision point, where the Java unlocked and picked it: a fitting
+clean shape below the feet that preserves every other unlocked slice's reach (the
+preemption guard) with a live entry corridor (return, continuation, or the gap wake).
+The LEDGER menu — gates complete, peel-eligible (no deeper pending charge), respecting
+the direct-support reservation — is rechecked at EVERY block against the current
+built-set. Gates and eligibility persist by `menu_mono` (the ledger menu never shrinks —
+proven), so their per-block recheck is a formality; the reservation — the one designed
+non-monotone rule, `Frozen` being exactly the hand-off of a ring's last direct supports
+to a begun slice — is the substantive per-block guarantee (the span audit only rechecked
+it at completions). A slice's within-slice order is unconstrained; a trace whose slices
+interleave (blocks of different slices interspersed) is flagged `INTERLEAVED`.
 
 This file is the fast, UNVERIFIED twin of the trust-chain core: the ledger menu is
 decidable outright (`Progress.lean`'s final section — `Decidable (LedgerStep …)`,
@@ -30,9 +33,11 @@ positional diagnostics (shapes, guard, entry) the certificate deliberately omits
 menu itself.
 
 Trace mapping notes (the honest gaps, PLAN §13):
-* Slice-at-a-time vs block-by-block: the trace's placements are collapsed to per-slice
-  spans over completed-union states (a begun slice's partial cells are not in `built`
-  until it completes); a trace whose slices interleave is flagged `INTERLEAVED`.
+* Block-by-block: the built set carries partial slices exactly as they occur, and the
+  ledger is judged against them per block. The proof-side twin (`replayB_sound`) still
+  certifies a slice-atomic completion order; reconciling it to the block granularity is
+  the remaining Lean work (PLAN §13, the block-granular lift), of which the physics
+  (`Step.placeBlock`) and the within-slice refinement (`fill_slice`) are done.
 * Terrain: the model's ground is the infinite plane below `y = 0`. A trace maps iff
   every terrain cell lies strictly below every schematic cell (shift by terrain top
   + 1); anything else is `SKIP`ped with a reason. The infinite plane can only widen
@@ -695,58 +700,64 @@ def replay (t : Trace) : Verdict := Id.run do
   let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
   let w := mkWld (t.blocks.map sh)
   let D := mkData w
-  -- slice sequence from the placement order, each span-begin tagged with its feet hint (the Java
-  -- superposition's
-  -- level at that serve, shifted like the blocks)
-  let mut seq : Array (Nat × Int) := #[]
-  for (p, f) in t.places do
-    match w.sliceOf.get? (sh p) with
-    | some i =>
-      if seq.back?.map (·.1) != some i then
-        seq := seq.push (i, f - shift)
-    | none => return .fail [s!"placement {p.str} not in schematic"]
-  let interleaved := seq.size != w.slices.size
-  -- per-slice spans: first and last occurrence in seq
-  let mut firstAt : Std.HashMap Nat Nat := ∅
-  let mut lastAt : Std.HashMap Nat Nat := ∅
-  for k in [0:seq.size] do
-    let i := (seq[k]!).1
-    if !firstAt.contains i then
-      firstAt := firstAt.insert i k
-    lastAt := lastAt.insert i k
-  if firstAt.size != w.slices.size then
-    return .fail [s!"placed {firstAt.size} slices but schematic has {w.slices.size}"]
-  -- replay: full choice check at each span's begin; completion at its end; the
-  -- reservation (the one non-monotone rule, `menu_mono`) rechecked for every open
-  -- span after every completion
+  -- Block-granular replay. The state is the set of placed cells; the finished slices are
+  -- derived (a slice is finished when its last cell lands, pending while any cell is
+  -- unbuilt), and the slice-unlock rules are unchanged. Each block is checked against the
+  -- menu at the true built world of that instant: the LEDGER (gates, peel-eligibility,
+  -- reservation) at EVERY block - the reservation recheck per block is the strengthened
+  -- guarantee the span audit only rechecked at completions - and the full positional serve
+  -- check (a fitting shape below the feet, the guard, the entry corridor, at the feet hint)
+  -- at each slice's first block, the moment it is served.
   let mut built : Std.HashSet C3 := ∅
-  let mut pending : List Nat := (List.range w.slices.size)
+  let mut remCount : Array Nat := (Array.range w.slices.size).map fun i => (w.slices[i]!).size
+  let mut pending : List Nat := List.range w.slices.size
+  let mut begun : Std.HashSet Nat := ∅
   let mut last : Option Nat := none
-  for k in [0:seq.size] do
-    let (i, feetY) := seq[k]!
-    if firstAt.get? i == some k then
-      match D.checkStep built pending last feetY i with
-      | some reason =>
-        let head := s!"begin {k}: slice {i} (lvl {w.lvl[i]!}, {(w.slices[i]!).size} blocks)"
-        let mut lines := [s!"{head} OFF-MENU at first placement: {reason}"]
+  let mut switches : Nat := 0
+  let mut prevSlice : Option Nat := none
+  for (p, f) in t.places do
+    let c := sh p
+    match w.sliceOf.get? c with
+    | none => return .fail [s!"placement {p.str} not in schematic"]
+    | some i =>
+      let feetY := f - shift
+      if prevSlice != some i then
+        switches := switches + 1
+      prevSlice := some i
+      -- the positional serve check, once, when the slice is first served
+      if !begun.contains i then
+        match D.checkStep built pending last feetY i with
+        | some reason =>
+          let head := s!"serve {i} (lvl {w.lvl[i]!}, {(w.slices[i]!).size} blocks) at {p.str}"
+          let mut lines := [s!"{head} OFF-MENU at first block: {reason}"]
+          for j in pending do
+            lines := lines ++ [D.statusLine built pending j]
+          return .fail lines
+        | none => pure ()
+        begun := begun.insert i
+      -- the ledger menu, rechecked against the built world at EVERY block
+      if !gatesOk D.w built i then
+        return .fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"]
+      if !D.eligible i pending then
+        return .fail [s!"block {p.str} of slice {i}: not peel-eligible (deeper pending charge)"]
+      if !D.reserveOk built i pending then
+        let mut lines := [s!"block {p.str} of slice {i} (lvl {w.lvl[i]!}): reserve broken " ++
+          "mid-slice (a prior placement took the last direct support of a dangerous " ++
+          "unseeded ring)"]
         for j in pending do
           lines := lines ++ [D.statusLine built pending j]
         return .fail lines
-      | none => pure ()
-    if lastAt.get? i == some k then
-      for q in w.slices[i]! do
-        built := built.insert q
-      pending := pending.filter (· != i)
-      last := some i
-      for j in pending do
-        if firstAt.getD j seq.size < k && !D.reserveOk built j pending then
-          let mut lines := [s!"end {k}: completing slice {i} broke the reserve of " ++
-            s!"begun slice {j} (lvl {w.lvl[j]!}) mid-span " ++
-            "(last gates of a dangerous unseeded ring handed to it)"]
-          for j' in pending do
-            lines := lines ++ [D.statusLine built pending j']
-          return .fail lines
-  return .pass interleaved w.slices.size
+      -- place the block; a slice finishes when its last cell lands
+      built := built.insert c
+      remCount := remCount.set! i (remCount[i]! - 1)
+      if remCount[i]! == 0 then
+        pending := pending.filter (· != i)
+        last := some i
+  if !pending.isEmpty then
+    return .fail [s!"{pending.length} slices left unplaced"]
+  if begun.size != w.slices.size then
+    return .fail [s!"placed {begun.size} slices but schematic has {w.slices.size}"]
+  return .pass (switches > w.slices.size) w.slices.size
 
 end Conformance
 

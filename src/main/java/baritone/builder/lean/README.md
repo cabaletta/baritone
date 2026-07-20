@@ -26,7 +26,7 @@ Four files, mirroring the Java split:
 | File | Contents | Java counterpart |
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes, player state, columns, slices | the vocabulary shared by planner, slicer, and validator |
-| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics + the gate constraint), `Walk`/`Escape` (movement, openness to the exterior), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
+| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Escape` (movement, openness to the exterior), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | every theorem: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 
@@ -36,6 +36,19 @@ own gate box — ground or another schematic block ("no floating islands"); the
 start column is schematic-free. The slices, their structure, every band rank,
 and the exterior are computed and proven from the schematic itself. It concludes
 in a `WalkRun` ending with the schematic built.
+
+**Block granularity.** `Rules.lean`'s `Step.placeBlock` is the single-block
+placement (`placed_against_solid`: every block lands against a solid face below
+or beside it, ground included), and `Progress.lean`'s `fill_slice` /
+`ShapeFits.executeBlocks` prove any served slice fills cell by cell — each further
+cell placed from a perch atop an already-placed neighbour, the headroom supplied
+by the still-unbuilt target's own sky box — into a `blocky` run (no atomic
+placements). `block_menu_nonempty` is the block-granular reading of "the menu is
+never empty": at every reachable state with work left, a conforming choice's entry
+block is a placeable, unbuilt schematic cell of the block menu. Restating the whole
+completion induction over the block menu (state = the built set, finished slices
+derived) is the remaining lift; the physics, the within-slice refinement, and the
+per-block conformance checker are in place.
 
 Each file's module docstring is its own tour; the section prose in
 [`Progress.lean`](Progress.lean) narrates the proof tower layer by layer.
@@ -60,10 +73,15 @@ player-position axis PLAN §13 audits separately.
 [`Conformance.lean`](Conformance.lean) is the fast, unverified twin: the same
 ledger semantics over hash-set BFS, plus the positional diagnostics the
 certificate deliberately omits. It screens the trace corpora the Java
-`PlanValidator` dumps — every validated plan's per-slice placement spans, the
-full check at each slice's first placement, completion at its last, the
-reservation (the one non-monotone rule, by `menu_mono`) rechecked for every
-open span after every completion.
+`PlanValidator` dumps and replays them **block by block** — the state is the set
+of placed cells, the finished slices are derived, and every block is judged
+against the menu at the true built world of that instant. The full positional
+serve check runs at each slice's first block; the ledger (gates, eligibility,
+the direct-support reservation) is rechecked at *every* block against the
+current built-set. Gates and eligibility persist by `menu_mono`, so their
+per-block recheck is a formality; the reservation — the one non-monotone rule —
+is the substantive per-block guarantee, strictly stronger than the old span
+audit's recheck-at-completions.
 
 ```sh
 # Java side: dump every validated plan (PlannerTest + PlannerFuzzTest)

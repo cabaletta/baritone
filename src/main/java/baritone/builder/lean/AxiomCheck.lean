@@ -57,6 +57,14 @@ open Proof3Splitters
 #print axioms Builder.WalkRun.of_head_walk
 #print axioms Builder.ShapeFits.executeWalk
 
+-- The block-granular refinement: single-block physics, a slice filled cell by cell.
+#print axioms Builder.placed_against_solid
+#print axioms Builder.frontier_edge
+#print axioms Builder.slice_tops_air
+#print axioms Builder.fill_slice
+#print axioms Builder.ShapeFits.placeEntryBlock
+#print axioms Builder.ShapeFits.executeBlocks
+
 -- The mount and the full physically-executed scheduler step.
 #print axioms Builder.porch_exists
 #print axioms Builder.mount
@@ -165,6 +173,9 @@ open Proof3Splitters
 #print axioms Builder.theSlices_rkP
 #print axioms Builder.theSlices_rkL
 #print axioms Builder.buildable_on_foot
+
+-- The block menu is never empty while the build is incomplete (block-granular reading).
+#print axioms Builder.block_menu_nonempty
 
 -- §9.6 liveness-hint: order-independent wake, both grounded mechanisms.
 #print axioms Proof3Splitters.OriginalState.wake_downgraded_grounded
