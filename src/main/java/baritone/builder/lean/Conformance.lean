@@ -38,10 +38,12 @@ Trace mapping notes (the honest gaps, PLAN §13):
   + 1); anything else is `SKIP`ped with a reason. The infinite plane can only widen
   the menu relative to Java's finite slab — safe for a membership check.
 * Feet: each placement line carries the Java superposition's honest level - the max of
-  the escape guarantee and the highest owed work's approach, the plane the descent
-  invariant (Planner's loop-top check and commit-time guard) entitles the player to
-  claim at that moment. The checker judges its positional side-conditions at that
-  emitted plane rather than modeling feet itself.
+  the escape guarantee and the highest owed work's approach - TOGETHER WITH its escape
+  certificate, the witness chain (exit stance whose plane floods to the exterior,
+  landing corridor at or below it and itself open, climb by walk connectivity, at-feet
+  jump bonuses) that the movement pass verifies link by link against the built world
+  of that instant. The checker judges its positional side-conditions at that plane,
+  which is therefore a verified fact, not a declaration.
 * Movement: the trace also carries the full movement script (walks, returns), and a
   separate block-granular pass re-validates every step against the exact built set,
   partial slices included - walks by the navmesh's exact move repertoire, placements
@@ -422,15 +424,29 @@ def Data.statusLine (D : Data) (built : Std.HashSet C3) (pending : List Nat) (i 
 
 -- ---- traces ----
 
+/-- The escape certificate: the witness chain that makes a placement's feet hint a
+verified fact of the built world rather than Java's declaration. Every level claim is
+a (stance, bonus) pair with bonus ∈ {0, 1}: the level is the stance's plus the bonus,
+and the bonus is always physically available at a standable stance - jump and place a
+block at your own feet (the scaffold move, or the pending jump tip itself) and you
+stand exactly one higher. `direct`: the stance `w` is walk-reachable from the player
+right now, claiming `w.y + j`. `maneuver`: walk to the exit stance `b`, whose plane at
+`b.y + bj` must flood flat to the exterior; descend outside; enter at the landing
+`c`'s corridor (level `c.y + cf`, at or below the exit level, itself flat-open to the
+exterior); climb from `c` to `w` by walk connectivity; claim `w.y + j`. -/
+inductive Cert where
+  | direct (w : C3) (j : Bool)
+  | maneuver (b : C3) (bj : Bool) (c : C3) (cf : Bool) (w : C3) (j : Bool)
+
 /-- One plan step. `place`/`scaffold` carry the feet hint: the Java superposition's
 honest level at that placement, `max(escape guarantee, approach of the highest owed
 work)` - the plane the descent invariant entitles the player to claim (see
-`Planner.PlanStep.feetHint`). `walk` and `ret` are the movement script the movement
-pass validates block-by-block. -/
+`Planner.PlanStep.feetHint`) - together with its escape certificate. `walk` and `ret`
+are the movement script the movement pass validates block-by-block. -/
 inductive TStep where
   | walk (c : C3)
-  | place (c : C3) (feet : Int)
-  | scaffold (c : C3) (feet : Int)
+  | place (c : C3) (feet : Int) (cert : Cert)
+  | scaffold (c : C3) (feet : Int) (cert : Cert)
   | ret (c : C3) (descend : Bool)
 
 structure Trace where
@@ -443,8 +459,13 @@ structure Trace where
 /-- The schematic placements with their feet hints, in order - the order pass's view of the plan. -/
 def Trace.places (t : Trace) : Array (C3 × Int) :=
   t.steps.filterMap fun s => match s with
-    | .place c f => some (c, f)
+    | .place c f _ => some (c, f)
     | _ => none
+
+def parseInts (ss : List String) : Option (List Int) :=
+  ss.foldr (fun s acc => match s.toInt?, acc with
+    | some v, some vs => some (v :: vs)
+    | _, _ => none) (some [])
 
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
@@ -457,46 +478,43 @@ def parseTrace (text : String) : Except String Trace := Id.run do
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
-    | [tag, xs, ys, zs, fs] =>
-      match xs.toInt?, ys.toInt?, zs.toInt?, fs.toInt? with
-      | some x, some y, some z, some f =>
-        match tag with
-        | "P" => steps := steps.push (.place ⟨x, y, z⟩ f)
-        | "C" => steps := steps.push (.scaffold ⟨x, y, z⟩ f)
-        | "R" => steps := steps.push (.ret ⟨x, y, z⟩ (f == 1))
-        | _ => return .error s!"bad tag {tag}"
-      | _, _, _, _ => return .error s!"bad coords: {line}"
-    | [tag, xs, ys, zs] =>
-      match xs.toInt?, ys.toInt?, zs.toInt? with
-      | some x, some y, some z =>
-        let c : C3 := ⟨x, y, z⟩
-        match tag with
-        | "START" => start := some c
-        | "T" => terrain := terrain.push c
-        | "S" => blocks := blocks.push c
-        | "W" => steps := steps.push (.walk c)
-        | "P" | "C" => return .error "old trace format (no feet hint) - regenerate the dump"
-        | _ => return .error s!"bad tag {tag}"
-      | _, _, _ => return .error s!"bad coords: {line}"
-    | _ => return .error s!"bad line: {line}"
+    | tag :: rest =>
+      match parseInts rest with
+      | none => return .error s!"bad coords: {line}"
+      | some vals =>
+        if tag == "P" || tag == "C" then
+          let mk (c : C3) (f : Int) (cert : Cert) : TStep :=
+            if tag == "P" then .place c f cert else .scaffold c f cert
+          match vals with
+          | [x, y, z, f, 1, wx, wy, wz, j] =>
+            steps := steps.push (mk ⟨x, y, z⟩ f (.direct ⟨wx, wy, wz⟩ (j == 1)))
+          | [x, y, z, f, 2, bx, bY, bz, bj, cx, cy, cz, cf, wx, wy, wz, j] =>
+            steps := steps.push (mk ⟨x, y, z⟩ f
+              (.maneuver ⟨bx, bY, bz⟩ (bj == 1) ⟨cx, cy, cz⟩ (cf == 1) ⟨wx, wy, wz⟩ (j == 1)))
+          | _ => return .error s!"bad placement line (certificate malformed): {line}"
+        else
+          match tag, vals with
+          | "START", [x, y, z] => start := some ⟨x, y, z⟩
+          | "T", [x, y, z] => terrain := terrain.push ⟨x, y, z⟩
+          | "S", [x, y, z] => blocks := blocks.push ⟨x, y, z⟩
+          | "W", [x, y, z] => steps := steps.push (.walk ⟨x, y, z⟩)
+          | "R", [x, y, z, d] => steps := steps.push (.ret ⟨x, y, z⟩ (d == 1))
+          | _, _ => return .error s!"bad line: {line}"
   match start with
   | none => return .error "no START"
   | some s => return .ok ⟨name, s, terrain, blocks, steps⟩
 
 -- ---- the movement pass: PlanValidator's replay, re-derived ----
 -- Validates the plan's movement script block-by-block against the exact built set (partial slices
--- included), in raw
--- trace coordinates. Nothing positional is taken on Java's word here: walks are checked against the
--- navmesh's exact
--- move repertoire (four cardinals at dy ∈ {-1,0,+1}; descending needs the destination three tall,
--- ascending needs
--- the extra head clearance above the source), placements against the stance repertoire (jump at the
--- block's own
--- cell, or a cardinal perch one level up), and each return maneuver's two flat corridors (exit from
--- the actual
--- launch stance, entry at the arrival corridor) are flood-checked to the exterior of the
--- schematic's x/z bounds,
--- with scaffold cells see-through (temporary and ours to break) exactly as in the Java validator.
+-- included), in raw trace coordinates. Nothing positional is taken on Java's word here: walks are
+-- checked against the navmesh's exact move repertoire (four cardinals at dy ∈ {-1,0,+1}; descending
+-- needs the destination three tall, ascending needs the extra head clearance above the source),
+-- placements against the stance repertoire (jump at the block's own cell, or a cardinal perch one
+-- level up), each return maneuver's two flat corridors (exit from the actual launch stance, entry
+-- at the arrival corridor) are flood-checked to the exterior of the schematic's x/z bounds with
+-- scaffold cells see-through (temporary and ours to break) exactly as in the Java validator, and
+-- every placement's escape certificate is verified link by link, grounding its feet hint in the
+-- facts of this exact moment's world.
 
 def MC3 (c : C3) (dx dy dz : Int) : C3 := ⟨c.x + dx, c.y + dy, c.z + dz⟩
 
@@ -558,6 +576,41 @@ partial def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
         queue := queue.push n
   return false
 
+/-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
+reachability by the exact move rules, corridor openness by the exterior flood, the descent by level
+arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a pending
+schematic cell. -/
+def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (player : C3) (feet : Int) : Cert → Option String
+  | .direct w j => Id.run do
+    if !canStand solid w then
+      return some s!"cert: claimed stance {w.str} not standable"
+    if !walkConnected solid player w then
+      return some s!"cert: claimed stance {w.str} not reachable from {player.str}"
+    if feet != w.y + (if j then 1 else 0) then
+      return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
+    return none
+  | .maneuver b bj c cf w j => Id.run do
+    if !canStand solid b then
+      return some s!"cert: exit stance {b.str} not standable"
+    if !walkConnected solid player b then
+      return some s!"cert: exit stance {b.str} not reachable from {player.str}"
+    let exit := if bj then MC3 b 0 1 0 else b
+    if !flatEscapes sealing minX maxX minZ maxZ exit then
+      return some s!"cert: exit plane {exit.str} not flat-open to the exterior"
+    if !canStand solid c then
+      return some s!"cert: landing stance {c.str} not standable"
+    let corridor := if cf then MC3 c 0 1 0 else c
+    if corridor.y > exit.y then
+      return some s!"cert: landing corridor {corridor.str} above the exit {exit.str}"
+    if !flatEscapes sealing minX maxX minZ maxZ corridor then
+      return some s!"cert: landing corridor {corridor.str} not flat-open to the exterior"
+    if !walkConnected solid c w then
+      return some s!"cert: claimed stance {w.str} not reachable from the landing {c.str}"
+    if feet != w.y + (if j then 1 else 0) then
+      return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
+    return none
+
 /-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
 def movementReplay (t : Trace) : Option String := Id.run do
   let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
@@ -578,7 +631,9 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !walkConnected solid player c then
         return some s!"walk target {c.str} not reachable from {player.str}"
       player := c
-    | .place b _ =>
+    | .place b f cert =>
+      if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
+        return some e
       if solid.contains b then
         return some s!"placing into solid {b.str}"
       if !(player == b || (player.y == b.y + 1 && dirs.any fun d => player == MC3 b d.1 1 d.2)) then
@@ -593,7 +648,9 @@ def movementReplay (t : Trace) : Option String := Id.run do
         return some s!"player stranded unstandable atop {b.str}"
       if !flatEscapes sealing minX maxX minZ maxZ player then
         return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
-    | .scaffold b _ =>
+    | .scaffold b f cert =>
+      if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
+        return some e
       if solid.contains b then
         return some s!"scaffold into solid {b.str}"
       if player != b then

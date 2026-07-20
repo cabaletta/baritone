@@ -74,15 +74,18 @@ docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
-Each placement line carries the Java planner's superposition feet hint (the
-escape guarantee its descent invariant maintains), and the checker judges the
-positional side-conditions at that plane; a second, block-granular movement
-pass re-validates the plan's walks, placements, and return corridors against
-the exact built set (partial slices included), so nothing positional rides on
-Java's word. The corpus replays with zero failures and no waived classes.
-PLAN §13 has the history, including the one deliberate looseness: the
-checker's serve guard is the superposition-relaxed form of the proven
-model's, pending the same relaxation in the proof.
+Each placement line carries the Java planner's superposition feet hint and its
+escape certificate — the witness chain (reachable exit stance whose plane
+floods to the exterior, landing corridor at or below it, climb by walk
+connectivity) for the claimed plane — and a block-granular movement pass
+verifies every certificate link plus the plan's walks, placements, and return
+corridors against the exact built set (partial slices included). The
+positional side-conditions are therefore judged at a verified fact of the
+built world, and nothing positional rides on Java's word. The corpus replays
+with zero failures and no waived classes. PLAN §13 has the history, including
+the one deliberate looseness: the checker's serve guard is the
+superposition-relaxed form of the proven model's, pending the same relaxation
+in the proof.
 
 ## The 3-splitters proof
 

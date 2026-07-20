@@ -76,24 +76,35 @@ public class Planner {
         // the Lean checker judges its positional side-conditions at the superposition's level instead of modeling
         // feet as last-completed-slice + 1 (the player-Y delta axis, PLAN 13).
         public final int feetHint;
+        // PLACE_AT / PLACE_SCAFFOLD_AT only: the witness chain that makes feetHint a verified fact rather than a
+        // declaration - the Lean movement pass re-checks every link against the built world at this instant. Every
+        // level claim is a (stance, bonus) pair, bonus in {0,1}: jumping and placing a block at your own feet (the
+        // scaffold move, or the pending jump tip itself) stands you exactly one higher, so the bonus is always
+        // physically available at a standable stance. Mode 1 (direct): {1, wx, wy, wz, j} - the stance W is
+        // walk-reachable from the player right now, and feetHint = W.y + j. Mode 2 (maneuver):
+        // {2, bx, by, bz, bj, cx, cy, cz, cf, wx, wy, wz, j} - walk to the exit stance B, whose plane at B.y + bj is
+        // flat-open to the exterior; descend outside; enter at the landing C's corridor (level C.y + cf, at or below
+        // the exit level, flat-open to the exterior); climb from C to W by walk connectivity.
+        public final int[] escapeCert;
 
         PlanStep(Type type, BetterBlockPos pos) {
-            this(type, pos, false, 0);
+            this(type, pos, false, 0, null);
         }
 
         PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork) {
-            this(type, pos, descendOntoWork, 0);
+            this(type, pos, descendOntoWork, 0, null);
         }
 
-        PlanStep(Type type, BetterBlockPos pos, int feetHint) {
-            this(type, pos, false, feetHint);
+        PlanStep(Type type, BetterBlockPos pos, int feetHint, int[] escapeCert) {
+            this(type, pos, false, feetHint, escapeCert);
         }
 
-        private PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork, int feetHint) {
+        private PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork, int feetHint, int[] escapeCert) {
             this.type = type;
             this.pos = pos;
             this.descendOntoWork = descendOntoWork;
             this.feetHint = feetHint;
+            this.escapeCert = escapeCert;
         }
 
         @Override
@@ -300,10 +311,8 @@ public class Planner {
             }
             if (TRACE)
                 System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
-            Work owedTop = navmesh.highestImprintedWork();
-            int feetHint = Math.max(escapeY, owedTop == null ? Integer.MIN_VALUE : Navmesh.approachOf(owedTop));
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
-            plan.add(new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT, work.blockPos, feetHint));
+            plan.add(placementStep(work));
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
             navmesh.commit(work);
             navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
@@ -369,6 +378,46 @@ public class Planner {
             }
         }
         return plan;
+    }
+
+    /**
+     * The placement step with its feet hint and escape certificate ({@link PlanStep#escapeCert}): the claimed plane
+     * is max(the escape guarantee, the approach of the highest owed work), and the certificate is the witness chain
+     * the Lean movement pass verifies link by link. The chain mirrors what the return machinery would actually do:
+     * the highest owed work is walk-connected (mode 1), or reached by exiting at the escape stance, descending
+     * outside, entering at the lowest work of its component (mode 2), or - the exact-equality seam - flat-leaping
+     * onto its own jump stance at the escape level. The descent invariant (the loop-top check that just ran on this
+     * very state) guarantees one of these witnesses exists; failing to build one is an invariant break.
+     */
+    private PlanStep placementStep(Work work) {
+        PlanStep.Type type = work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT;
+        Work owedTop = navmesh.highestImprintedWork();
+        int bj = escapeY - escapeStance.y; // 1 right after a descend-onto arrival: the guaranteed plane is one above
+        if (owedTop == null || Navmesh.approachOf(owedTop) <= escapeY) {
+            return new PlanStep(type, work.blockPos, escapeY,
+                    new int[]{1, escapeStance.x, escapeStance.y, escapeStance.z, bj});
+        }
+        int feetHint = Navmesh.approachOf(owedTop);
+        BetterBlockPos w = owedTop.playerStance;
+        int j = w.equals(owedTop.blockPos) ? 1 : 0;
+        if (navmesh.connected(w, playerSuperposition)) {
+            return new PlanStep(type, work.blockPos, feetHint, new int[]{1, w.x, w.y, w.z, j});
+        }
+        Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(w);
+        int lowestWorkY = component.minWorkY;
+        Work low = navmesh.nearestWork(w, s -> s.minWorkY == lowestWorkY);
+        BetterBlockPos c = low.playerStance;
+        int cf = c.equals(low.blockPos) ? 1 : 0;
+        if (c.y + cf > escapeY) {
+            if (j != 1 || owedTop.blockPos.y != escapeY) {
+                throw new IllegalStateException("no escape certificate for owed " + owedTop.blockPos
+                        + " from escape " + escapeStance + " - the descent invariant broke");
+            }
+            c = w; // the flat leap: land flat on the jump tip's own stance, exactly at the escape level
+            cf = 0;
+        }
+        return new PlanStep(type, work.blockPos, feetHint, new int[]{2,
+                escapeStance.x, escapeStance.y, escapeStance.z, bj, c.x, c.y, c.z, cf, w.x, w.y, w.z, j});
     }
 
     private Work register(BetterBlockPos block) {

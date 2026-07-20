@@ -182,12 +182,14 @@ final class PlanValidator {
                             .append(' ').append(step.descendOntoWork ? 1 : 0).append('\n');
                     break;
                 case PLACE_AT:
-                    sb.append("P ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
-                            .append(' ').append(step.feetHint).append('\n');
-                    break;
                 case PLACE_SCAFFOLD_AT:
-                    sb.append("C ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
-                            .append(' ').append(step.feetHint).append('\n');
+                    sb.append(step.type == Planner.PlanStep.Type.PLACE_AT ? "P " : "C ")
+                            .append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
+                            .append(' ').append(step.feetHint);
+                    for (int v : step.escapeCert) {
+                        sb.append(' ').append(v);
+                    }
+                    sb.append('\n');
                     break;
             }
         }
