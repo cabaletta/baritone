@@ -100,6 +100,13 @@ public class Planner {
     // component serves; the nearest-X queries just need a from-vertex.
     private BetterBlockPos playerSuperposition;
     private final BetterBlockPos start; // the open ground-margin cell the player begins on - always a legal descent landing
+    // The residency escape guarantee: a stance whose flat (y,y+1) body plane is KNOWN open to the exterior, so a
+    // return maneuver may launch from it. Seeded by each return's arrival, raised to every perch at or above it (the
+    // ambient invariant just verified that perch's plane), and re-based to the current perch when a placement severs
+    // the old guarantee from the player. Placements strictly below the guarantee cannot seal its plane - a seal needs
+    // a block in the plane's own two rows, and placing one raises the guarantee to the even higher perch atop it.
+    private BetterBlockPos escapeStance;
+    private int escapeY;
     private final StringBuilder unlockAudit = UNLOCK_AUDIT == null ? null : new StringBuilder();
     private BetterBlockPos auditCurrentPlacement; // the placement whose completion transitively produced the unlocks being admitted
 
@@ -109,6 +116,8 @@ public class Planner {
         this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
         this.playerSuperposition = playerStart;
         this.start = playerStart;
+        this.escapeStance = playerStart; // the ground margin: open to the exterior by lim-margin
+        this.escapeY = playerStart.y;
         if (!navmesh.canStand(playerStart)) {
             throw new IllegalArgumentException("player start " + playerStart + " is not standable");
         }
@@ -238,6 +247,16 @@ public class Planner {
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
             navmesh.commit(work);
             navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
+            if (playerSuperposition.y >= escapeY) {
+                // the fresh perch refreshes the escape guarantee: its plane is open (the ambient invariant), and any
+                // later placement that could seal it must land in the plane's two rows, refreshing higher still
+                escapeStance = playerSuperposition;
+                escapeY = playerSuperposition.y;
+            } else if (!navmesh.connected(escapeStance, playerSuperposition)) {
+                // this placement severed us from the guarantee stance: re-base to the perch we actually stand on
+                escapeStance = playerSuperposition;
+                escapeY = playerSuperposition.y;
+            }
             if (!work.scaffold) {
                 placed.add(work.blockPos);
             }
@@ -524,9 +543,12 @@ public class Planner {
             }
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos beside = block.offset(face.toMC());
-                // face-lateral diagonal one below: a single scaffold beside the work, sneak-placed from atop it
+                // face-lateral diagonal one below: a single scaffold beside the work, sneak-placed from atop it. The
+                // MINT INVARIANT bounds it: this base mints as work at insertion (its gate box is already clear), so
+                // it may not sit above the player's feet - only a stale scaffold at the freed slice's level-1 could
+                // even offer such a rooting, and the gap/d2 shapes (bases strictly below the slice) cover it instead.
                 BetterBlockPos[] d1 = {beside};
-                if ((s = pillarScore(beside.down(), d1)) > bestScore) {
+                if (beside.y <= playerSuperposition.y && (s = pillarScore(beside.down(), d1)) > bestScore) {
                     bestScore = s;
                     bestPillar = d1;
                 }
@@ -593,15 +615,18 @@ public class Planner {
     /**
      * The return maneuver to the highest imprinted work left anywhere on the mesh (§9.5's schedule, read straight off
      * the navmesh's height-ordered work set - no promise marks to mint, repair, or invalidate, because the peel order
-     * already keeps every pending work's plane flat-open until it is placed). Walk to the roof of the dead area first,
-     * so the maneuver is always a descent (a fall), never an ascent (PLAN §8.5). When the target's own stance sits
-     * higher than the roof (Type B), reunite at the LOWEST work of its component instead and let ordinary walking climb
-     * the rest - a work stance is guaranteed escapable, so it is a safe reunion where an arbitrary transit cell is not.
-     * Only when even the lowest work sits above the roof (no work is a reachable landing) do we fall back to the nearest
-     * transit stance at or below the roof; a component with none of those either genuinely needs scaffold, which v0 does
-     * not have: refuse rather than emit an unexecutable plan. The roof walk and the reunion searches consume
-     * {@link Navmesh.SubtreeSummary#maxY}, {@link Navmesh.SubtreeSummary#minWorkY}, and {@link Navmesh.SubtreeSummary#minY},
-     * all existence-distributive, so nearestMatchingVertex can find them. Returns false when no work is owed anywhere.
+     * already keeps every pending work's plane flat-open until it is placed). Walk to the {@link #escapeStance escape
+     * guarantee} first and launch from there, so the maneuver is always a descent (a fall), never an ascent (PLAN
+     * §8.5), from a plane KNOWN open to the exterior - usually the same cell as the component's raw maxY roof, but
+     * carrying the openness guarantee that an arbitrary high stance (pre-existing structure welded into the component)
+     * does not. When the target's own stance sits higher than the guarantee (Type B), reunite at the LOWEST work of
+     * its component instead and let ordinary walking climb the rest - a work stance is guaranteed escapable, so it is
+     * a safe reunion where an arbitrary transit cell is not. Only when even the lowest work sits above the guarantee
+     * (no work is a reachable landing) do we fall back to the flat leap onto a jump-place exactly at the guarantee
+     * level; a component with nothing at or below either genuinely needs scaffold, which v0 does not have: refuse
+     * rather than emit an unexecutable plan. The reunion searches consume
+     * {@link Navmesh.SubtreeSummary#minWorkY}, existence-distributive so nearestMatchingVertex can find it. Returns
+     * false when no work is owed anywhere.
      */
     private boolean returnToNextWork(Navmesh.SubtreeSummary area) {
         Work target = navmesh.highestImprintedWork();
@@ -610,7 +635,7 @@ public class Planner {
         }
         if (TRACE) {
             System.err.println("RETURN player=" + playerSuperposition + " roof=" + (area == null ? "n/a" : area.maxY)
-                    + " target=" + target.blockPos + " stance=" + target.playerStance + " scaffold=" + target.scaffold);
+                    + " esc=" + escapeStance + " target=" + target.blockPos + " stance=" + target.playerStance + " scaffold=" + target.scaffold);
             for (Work w : navmesh.testOnlyImprintedWorks()) {
                 System.err.println("   owed " + (w.scaffold ? "scaffold " : "block    ") + w.blockPos + " stance=" + w.playerStance
                         + " connToTarget=" + navmesh.connected(w.playerStance, target.playerStance)
@@ -630,15 +655,17 @@ public class Planner {
                     + " is imprinted at " + arrival + " in the same component");
         }
         if (area != null) {
-            int roofY = area.maxY;
-            BetterBlockPos roof = navmesh.nearestStance(playerSuperposition, summary -> summary.maxY == roofY);
+            if (!escapeStance.equals(playerSuperposition) && !navmesh.connected(escapeStance, playerSuperposition)) {
+                throw new IllegalStateException("the escape guarantee stance " + escapeStance
+                        + " is unreachable from " + playerSuperposition + " at launch - the severance re-base missed a cut");
+            }
             int approachY = descendOntoWork ? arrival.y + 1 : arrival.y; // a descend-onto approach travels one level up
-            if (approachY > roof.y) {
-                // The target sits above the roof. The preventive maxY guard rules out one cause (descending PAST an
-                // owed work), but not the other: a PEEL-UNLOCK-born-above work - a ring whose slice unlocks above the
-                // player only after the interior it wraps drains (Rule G-4). The player is necessarily low then (it
-                // just drained the interior), so this is by design, reached by returning to the unsealed floor, not a
-                // stranding to prevent. Reunite at the LOWEST work of the target's component (a work stance is
+            if (approachY > escapeY) {
+                // The target sits above the guarantee. The preventive maxY guard rules out one cause (descending PAST
+                // an owed work), but not the other: a PEEL-UNLOCK-born-above work - a ring whose slice unlocks above
+                // the player only after the interior it wraps drains (Rule G-4). The player is necessarily low then
+                // (it just drained the interior), so this is by design, reached by returning to the unsealed floor,
+                // not a stranding to prevent. Reunite at the LOWEST work of the target's component (a work stance is
                 // guaranteed escapable - the peel order keeps its plane open); let ordinary walking climb to the top.
                 Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(target.playerStance);
                 int lowestWorkY = component.minWorkY;
@@ -647,29 +674,36 @@ public class Planner {
                 descendOntoWork = arrival.equals(low.blockPos);
                 approachY = descendOntoWork ? arrival.y + 1 : arrival.y;
             }
-            if (approachY > roof.y) {
-                // Even the lowest work is above the roof. The one benign reason for that: the highest work is a
-                // jump-place sitting EXACTLY at the roof level, and descend-onto's +1 is the ONLY thing that put its
-                // approach above the roof (a level leap from one pillar to the adjacent one). A plain FLAT return to
-                // its own stance lands at roof level - no altitude bump - and the peel order keeps that plane open.
-                if (target.playerStance.equals(target.blockPos) && roof.y == target.blockPos.y) {
+            if (approachY > escapeY) {
+                // Even the lowest work is above the guarantee. The one benign reason for that: the highest work is a
+                // jump-place sitting EXACTLY at the guarantee level, and descend-onto's +1 is the ONLY thing that put
+                // its approach above (a level leap from one pillar to the adjacent one). A plain FLAT return to its
+                // own stance lands at the guarantee level - no altitude bump - and the peel order keeps that plane open.
+                if (target.playerStance.equals(target.blockPos) && escapeY == target.blockPos.y) {
                     arrival = target.playerStance;
                     descendOntoWork = false;
                 } else {
-                    // The target's component reaches roof level only through a workless TRANSIT cell, not a work stance.
-                    // A work stance is guaranteed escapable (Type-B, the peel order); an arbitrary transit cell is NOT -
-                    // no reason to believe it is open to the exterior - so v0 refuses to land there (the old "tier-2"
-                    // fallback, removed as unsound). KNOWN GAP: this needs a guaranteed-open low landing (§8.5's floor
-                    // that owes the ring, kept open by the openness invariant while the ring is unbuilt).
-                    throw new IllegalStateException("work at " + target.blockPos + " sits above the reachable roof "
-                            + roof + " and its component reaches roof level only via an unverified transit cell - v0"
-                            + " refuses to land there without an openness guarantee");
+                    // The target's component holds nothing at or below the guarantee, work stance or otherwise. A work
+                    // stance is guaranteed escapable (Type-B, the peel order); an arbitrary transit cell is NOT - no
+                    // reason to believe it is open to the exterior - so v0 refuses to land there. KNOWN GAP: this needs
+                    // a guaranteed-open low landing (§8.5's floor that owes the ring, kept open by the openness
+                    // invariant while the ring is unbuilt).
+                    throw new IllegalStateException("work at " + target.blockPos + " sits above the escape guarantee "
+                            + escapeStance + " and its component offers no landing at or below it - v0 refuses to"
+                            + " land on an unverified transit cell without an openness guarantee");
                 }
             }
-            plan.add(new PlanStep(PlanStep.Type.WALK_TO, roof));
+            int corridorY = descendOntoWork ? arrival.y + 1 : arrival.y;
+            if (corridorY > escapeY) {
+                throw new IllegalStateException("return corridor " + arrival + " (level " + corridorY
+                        + ") is not covered by the escape guarantee " + escapeStance + " - the descent invariant broke");
+            }
+            plan.add(new PlanStep(PlanStep.Type.WALK_TO, escapeStance));
         }
         plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival, descendOntoWork));
         playerSuperposition = arrival;
+        escapeStance = arrival; // the new residency's seed: the landing the validator's corridor flood just covers
+        escapeY = arrival.y;
         return true;
     }
 
