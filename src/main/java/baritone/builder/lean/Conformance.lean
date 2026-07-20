@@ -37,8 +37,11 @@ Trace mapping notes (the honest gaps, PLAN §13):
   every terrain cell lies strictly below every schematic cell (shift by terrain top
   + 1); anything else is `SKIP`ped with a reason. The infinite plane can only widen
   the menu relative to Java's finite slab — safe for a membership check.
-* Feet: after serving a slice the model feet are `lvl + 1` regardless of entry block;
-  the initial feet are the Java start's (shifted) y.
+* Feet: each placement line carries the Java superposition's honest level - the max of
+  the escape guarantee and the highest owed work's approach, the plane the descent
+  invariant (Planner's loop-top check and commit-time guard) entitles the player to
+  claim at that moment. The checker judges its positional side-conditions at that
+  emitted plane rather than modeling feet itself.
 -/
 
 namespace Conformance
@@ -334,17 +337,20 @@ def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
     (D.unbuiltDirectGates built iR).any (fun q => !T.any (· == q)) ||
     D.gapSeeded iR
 
-/-- The preemption guard: every other unlocked, unsuspended pending slice must stay
-walk-reachable at the landing (`Conforming`'s guard). -/
+/-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended pending slice must stay
+walk-reachable at the superposition plane - the trace's feet hint, `max(escape guarantee, highest owed approach)`,
+which the Java descent invariant maintains as attainable at every step. Judging at the landing row instead would
+model a single-band player; the superposition legitimately serves below higher serviceable work because it is
+entitled to climb back. -/
 def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat)
-    (landY : Int) : Bool :=
+    (feetY : Int) : Bool :=
   pending.all fun j =>
     j == i ||
     !gatesOk D.w built j ||
     D.waiting built j ||
     !D.eligible j pending ||
     D.frozen built j pending ||
-    D.walkReach built j (landY + 1)
+    D.walkReach built j (feetY + 1)
 
 /-- The entry corridor (`hentry`): continuation off the just-placed slice, a live
 return walk at the approach band, or the gap wake one below the block. -/
@@ -391,7 +397,7 @@ def Data.checkStep (D : Data) (built : Std.HashSet C3) (pending : List Nat)
       if bestRank < 3 then
         bestRank := 3
         best := s!"shape {sh.name}@{b.str} admissible but preemption fails"
-      if !D.preemptOk built i pending b.y then
+      if !D.preemptOk built i pending feetY then
         continue
       if bestRank < 4 then
         bestRank := 4
@@ -413,19 +419,27 @@ structure Trace where
   start : C3
   terrain : Array C3
   blocks : Array C3
-  places : Array C3
+  /-- Each schematic placement with its feet hint: the Java superposition's honest level at that placement,
+  `max(escape guarantee, approach of the highest owed work)` - the plane the descent invariant entitles the player
+  to claim (see `Planner.PlanStep.feetHint`). -/
+  places : Array (C3 × Int)
 
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
   let mut terrain : Array C3 := #[]
   let mut blocks : Array C3 := #[]
-  let mut places : Array C3 := #[]
+  let mut places : Array (C3 × Int) := #[]
   for line in text.splitOn "\n" do
     let parts := (line.splitOn " ").filter (· ≠ "")
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
+    | ["P", xs, ys, zs, fs] =>
+      match xs.toInt?, ys.toInt?, zs.toInt?, fs.toInt? with
+      | some x, some y, some z, some f => places := places.push (⟨x, y, z⟩, f)
+      | _, _, _, _ => return .error s!"bad coords: {line}"
+    | ["C", _, _, _, _] => pure ()
     | [tag, xs, ys, zs] =>
       match xs.toInt?, ys.toInt?, zs.toInt? with
       | some x, some y, some z =>
@@ -434,8 +448,7 @@ def parseTrace (text : String) : Except String Trace := Id.run do
         | "START" => start := some c
         | "T" => terrain := terrain.push c
         | "S" => blocks := blocks.push c
-        | "P" => places := places.push c
-        | "C" => pure ()
+        | "P" | "C" => return .error "old trace format (no feet hint) - regenerate the dump"
         | _ => return .error s!"bad tag {tag}"
       | _, _, _ => return .error s!"bad coords: {line}"
     | _ => return .error s!"bad line: {line}"
@@ -460,20 +473,21 @@ def replay (t : Trace) : Verdict := Id.run do
   let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
   let w := mkWld (t.blocks.map sh)
   let D := mkData w
-  -- slice sequence from the placement order
-  let mut seq : Array Nat := #[]
-  for p in t.places do
+  -- slice sequence from the placement order, each span-begin tagged with its feet hint (the Java superposition's
+  -- level at that serve, shifted like the blocks)
+  let mut seq : Array (Nat × Int) := #[]
+  for (p, f) in t.places do
     match w.sliceOf.get? (sh p) with
     | some i =>
-      if seq.back? != some i then
-        seq := seq.push i
+      if seq.back?.map (·.1) != some i then
+        seq := seq.push (i, f - shift)
     | none => return .fail [s!"placement {p.str} not in schematic"]
   let interleaved := seq.size != w.slices.size
   -- per-slice spans: first and last occurrence in seq
   let mut firstAt : Std.HashMap Nat Nat := ∅
   let mut lastAt : Std.HashMap Nat Nat := ∅
   for k in [0:seq.size] do
-    let i := seq[k]!
+    let i := (seq[k]!).1
     if !firstAt.contains i then
       firstAt := firstAt.insert i k
     lastAt := lastAt.insert i k
@@ -485,9 +499,8 @@ def replay (t : Trace) : Verdict := Id.run do
   let mut built : Std.HashSet C3 := ∅
   let mut pending : List Nat := (List.range w.slices.size)
   let mut last : Option Nat := none
-  let mut feetY : Int := (sh t.start).y
   for k in [0:seq.size] do
-    let i := seq[k]!
+    let (i, feetY) := seq[k]!
     if firstAt.get? i == some k then
       match D.checkStep built pending last feetY i with
       | some reason =>
@@ -502,7 +515,6 @@ def replay (t : Trace) : Verdict := Id.run do
         built := built.insert q
       pending := pending.filter (· != i)
       last := some i
-      feetY := w.lvl[i]! + 1
       for j in pending do
         if firstAt.getD j seq.size < k && !D.reserveOk built j pending then
           let mut lines := [s!"end {k}: completing slice {i} broke the reserve of " ++

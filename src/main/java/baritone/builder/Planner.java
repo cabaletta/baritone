@@ -69,15 +69,31 @@ public class Planner {
         // the maneuver travels the work's guaranteed-open (y+1,y+2) plane instead and drops its last block one level
         // down onto pos - the player ends standing at pos, ready to place the work. False = the flat (y,y+1) return.
         public final boolean descendOntoWork;
+        // PLACE_AT / PLACE_SCAFFOLD_AT only: the superposition's honest feet level at this placement - the highest
+        // plane the player is entitled to claim, max(the escape guarantee, the approach of the highest owed work).
+        // The escape stance is walkable now; the highest owed work is attainable by the descent invariant (loop-top
+        // check): descend to its component's landing and climb by connectivity. The conformance trace carries this so
+        // the Lean checker judges its positional side-conditions at the superposition's level instead of modeling
+        // feet as last-completed-slice + 1 (the player-Y delta axis, PLAN 13).
+        public final int feetHint;
 
         PlanStep(Type type, BetterBlockPos pos) {
-            this(type, pos, false);
+            this(type, pos, false, 0);
         }
 
         PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork) {
+            this(type, pos, descendOntoWork, 0);
+        }
+
+        PlanStep(Type type, BetterBlockPos pos, int feetHint) {
+            this(type, pos, false, feetHint);
+        }
+
+        private PlanStep(Type type, BetterBlockPos pos, boolean descendOntoWork, int feetHint) {
             this.type = type;
             this.pos = pos;
             this.descendOntoWork = descendOntoWork;
+            this.feetHint = feetHint;
         }
 
         @Override
@@ -284,8 +300,10 @@ public class Planner {
             }
             if (TRACE)
                 System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
+            Work owedTop = navmesh.highestImprintedWork();
+            int feetHint = Math.max(escapeY, owedTop == null ? Integer.MIN_VALUE : Navmesh.approachOf(owedTop));
             plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
-            plan.add(new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT, work.blockPos));
+            plan.add(new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT, work.blockPos, feetHint));
             playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
             navmesh.commit(work);
             navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates

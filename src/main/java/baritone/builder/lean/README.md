@@ -74,8 +74,12 @@ docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
-Known deltas between the Java and the model — all of them on the
-player-position axis — are tracked in PLAN §13.
+Each placement line carries the Java planner's superposition feet hint (the
+escape guarantee its descent invariant maintains), and the checker judges the
+positional side-conditions at that plane; the corpus replays with zero
+failures and no waived classes. PLAN §13 has the history, including the one
+deliberate looseness: the checker's serve guard is the superposition-relaxed
+form of the proven model's, pending the same relaxation in the proof.
 
 ## The 3-splitters proof
 

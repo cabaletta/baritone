@@ -773,7 +773,7 @@ public class Navmesh {
         return highest;
     }
 
-    private static int approachOf(Work work) {
+    static int approachOf(Work work) {
         return work.playerStance.equals(work.blockPos) ? work.playerStance.y + 1 : work.playerStance.y;
     }
 
