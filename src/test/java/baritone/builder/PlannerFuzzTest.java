@@ -77,6 +77,11 @@ public class PlannerFuzzTest {
     }
 
     @Test
+    public void fuzzScatteredTowers() {
+        run("scattered towers", PlannerFuzzTest::generateTowers);
+    }
+
+    @Test
     public void fuzz3DCourtyards() {
         run("3D courtyard", PlannerFuzzTest::generate3DCourtyard);
     }
@@ -264,6 +269,57 @@ public class PlannerFuzzTest {
      * the plus-dilated footprint above an existing block (dy 1..2, dx -1..1), giving towers, overhangs and gaps. The
      * player starts on the first open ground column. Because it is one deep, most seeds force a 3-split decision.
      */
+    /**
+     * Scattered towers: the shape family hostile to the descent invariant's machinery specifically. A shared floor
+     * strip carries several thin towers of staggered heights - some with shoulder columns (down-beside stances,
+     * walkable ascents that a later tip placement can sever into a 2-step), some bare (jump-climbed, born-severed
+     * perches) - so plans are dominated by deferred splitter tips, forced-phase ordering, severance re-bases, and
+     * highest-first returns with reunion landings at exact-equality seams. Everything rests on the one floor slice.
+     */
+    private static AsciiWorld generateTowers(int seed) {
+        Random rng = new Random(seed * 6364136223846793005L + 1442695040888963407L);
+        int w = 8 + rng.nextInt(12);
+        Set<Long> s = new HashSet<>();
+        for (int x = 0; x < w - 1; x++) {
+            s.add(xy(x, 1)); // the shared floor strip; '@' takes the last column
+        }
+        int towers = 2 + rng.nextInt(5);
+        for (int t = 0; t < towers; t++) {
+            int x = rng.nextInt(w - 1);
+            int h = 2 + rng.nextInt(9);
+            for (int y = 2; y <= h; y++) {
+                s.add(xy(x, y));
+            }
+            if (rng.nextInt(3) > 0) { // shoulder: a neighbour column 1-2 short of the tower, when it fits
+                int sx = x + (rng.nextBoolean() ? 1 : -1);
+                if (sx >= 0 && sx < w - 1) {
+                    int sh = Math.max(2, h - 1 - rng.nextInt(2));
+                    for (int y = 2; y <= sh; y++) {
+                        s.add(xy(sx, y));
+                    }
+                }
+            }
+        }
+        int maxY = 1;
+        for (long cell : s) {
+            maxY = Math.max(maxY, uy(cell));
+        }
+        String[] rows = new String[maxY + 1];
+        for (int y = maxY; y >= 1; y--) {
+            StringBuilder row = new StringBuilder();
+            for (int x = 0; x < w; x++) {
+                row.append(y == 1 && x == w - 1 ? '@' : s.contains(xy(x, y)) ? 'X' : '.');
+            }
+            rows[maxY - y] = row.toString();
+        }
+        StringBuilder terrain = new StringBuilder();
+        for (int x = 0; x < w; x++) {
+            terrain.append('#');
+        }
+        rows[maxY] = terrain.toString();
+        return AsciiWorld.parse(rows);
+    }
+
     private static AsciiWorld generate2D(int seed) {
         Random rng = new Random(seed);
         int w = 3 + rng.nextInt(6);

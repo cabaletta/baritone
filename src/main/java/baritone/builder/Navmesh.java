@@ -739,9 +739,10 @@ public class Navmesh {
      * below the escape - directly at its own stance, at the LOWEST work of its component (the reunion; the rest of
      * the component rides on walk connectivity), or by the flat leap onto a jump-place exactly at the escape level.
      * Landings are STANCE planes, not block levels: a down-beside work is approached one above its block, a
-     * descend-onto one above its stance. Returns the highest owed work when no landing exists - the work to service
-     * FIRST, while the altitude still covers it - or null when the invariant holds (including when there is no owed
-     * work at all).
+     * descend-onto one above its stance. The flat-leap arm is load-bearing at the exact-equality seam
+     * (PlannerTest.flatLeapLandsOnAJumpTipExactlyAtTheEscape pins a world whose legality rests on it). Returns the
+     * highest owed work when no landing exists - the work to service FIRST, while the altitude still covers it - or
+     * null when the invariant holds (including when there is no owed work at all).
      */
     public Work descentThreat(BetterBlockPos player, int escapeY) {
         Work highest = highestImprintedWork();

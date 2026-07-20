@@ -134,6 +134,12 @@ test {
     if (System.getProperty('builder.unlockAudit') != null) {
         systemProperty 'builder.unlockAudit', System.getProperty('builder.unlockAudit') // Planner appends unlock-level census events here (experiment)
     }
+    if (System.getProperty('builder.tripwire') != null) {
+        systemProperty 'builder.tripwire', System.getProperty('builder.tripwire') // witness mining: throw at a named interesting state so the fuzzer minimizes an example
+    }
+    if (System.getProperty('fuzzFailureFile') != null) {
+        systemProperty 'fuzzFailureFile', System.getProperty('fuzzFailureFile') // PlannerFuzzTest writes its minimized failure report here
+    }
 }
 
 mixin {

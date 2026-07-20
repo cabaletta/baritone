@@ -88,6 +88,15 @@ public class Planner {
 
     static final boolean TRACE = Boolean.getBoolean("planTrace"); // debug: -DplanTrace=true dumps the placement/defer/return schedule
     static final String UNLOCK_AUDIT = System.getProperty("builder.unlockAudit"); // experiment: census of unlock levels vs the completing placement's level
+    // Witness mining: -Dbuilder.tripwire=<name> turns the named interesting-but-handled state into a throw, so
+    // PlannerFuzzTest finds AND MINIMIZES a world exhibiting it. Names: pen0-strand (the descent guard fires on a
+    // penalty-0 placement), guard-preempt (the guard's connected arm fires), guard-return (the guard's return arm
+    // fires), rebase (a placement severs the escape guarantee and re-bases it).
+    static final String TRIPWIRE = System.getProperty("builder.tripwire");
+
+    private static boolean tripwire(String name) {
+        return name.equals(TRIPWIRE);
+    }
 
     private final Navmesh navmesh;
     private final Set<BetterBlockPos> schematic;
@@ -229,14 +238,44 @@ public class Planner {
             // placement that would break this services the threatened work FIRST instead: walk to it while it is
             // still connected - it may be a parked splitter, and committing that split is safe (a split never seals
             // the player, it only costs a few extra returns) and beats stranding it - or return to it NOW, from the
-            // altitude we still have.
+            // altitude we still have. The guard is nearly pure backstop: a penalty-0 placement cannot split a
+            // work-bearing piece off the player's surface (that IS a 2/3-split, deferred by definition), and the
+            // forced phase abandons from the top, so the guard can fire only against work ABOVE the area's forced
+            // choice - a parked splitter (parkedHighThreeSplitterIsCommittedBeforeTheDescentThatWouldStrandIt) or a
+            // foreign-component work; fuzz witness-mining (-Dbuilder.tripwire) found no other firing shape.
             Work threatened = navmesh.imagineDescentThreatIfPlacedAt(work.blockPos, escapeStance, escapeY);
             if (threatened != null) {
+                if (tripwire("pen0-strand") && work.penalty == 0) {
+                    // conjecture: a penalty-0 placement can never strand owed work. It cannot split a work-bearing
+                    // piece off the player's surface (that is a 2/3-split, deferred by definition) - so it can only
+                    // fire this guard by severing a WORKLESS piece holding the escape stance (an uncounted fragment),
+                    // re-basing the escape below some foreign owed landing. A minimized witness would settle it.
+                    throw new IllegalStateException("TRIPWIRE pen0-strand: penalty-0 " + work.blockPos
+                            + " strands owed " + threatened.blockPos);
+                }
                 if (navmesh.connected(threatened.playerStance, playerSuperposition)) {
+                    if (tripwire("guard-preempt")) {
+                        throw new IllegalStateException("TRIPWIRE guard-preempt: " + work.blockPos
+                                + " would strand connected owed " + threatened.blockPos);
+                    }
                     if (TRACE)
                         System.err.println("  PREEMPT " + work.blockPos + " (would strand connected owed " + threatened.blockPos + ") -> place it first");
                     work = threatened;
+                    // Self-justification (never a tripwire - this is the invariant's own induction step): servicing
+                    // the highest owed work T ends atop it, at block(T)+1, and every other owed stance is at most
+                    // stance(T), so every landing is at most stance(T)+1 - within the flat leap's reach of the new
+                    // perch. If the preempting placement would ITSELF strand something, that argument is wrong: fail
+                    // loudly so the fuzzer can find and minimize the refutation.
+                    Work chained = navmesh.imagineDescentThreatIfPlacedAt(work.blockPos, escapeStance, escapeY);
+                    if (chained != null) {
+                        throw new IllegalStateException("preempting with the highest owed work " + work.blockPos
+                                + " would itself strand " + chained.blockPos + " - the self-justification argument broke");
+                    }
                 } else {
+                    if (tripwire("guard-return")) {
+                        throw new IllegalStateException("TRIPWIRE guard-return: " + work.blockPos
+                                + " would strand severed owed " + threatened.blockPos);
+                    }
                     if (TRACE)
                         System.err.println("  PREEMPT " + work.blockPos + " (would strand severed owed " + threatened.blockPos + ") -> return");
                     returnToNextWork(navmesh.lookupRootNodeSummary(playerSuperposition));
@@ -256,6 +295,10 @@ public class Planner {
                 escapeStance = playerSuperposition;
                 escapeY = playerSuperposition.y;
             } else if (!navmesh.connected(escapeStance, playerSuperposition)) {
+                if (tripwire("rebase")) {
+                    throw new IllegalStateException("TRIPWIRE rebase: placing " + work.blockPos + " severed the escape"
+                            + " guarantee " + escapeStance + " (level " + escapeY + "), re-basing to " + playerSuperposition);
+                }
                 // this placement severed us from the guarantee stance: re-base to the perch we actually stand on
                 escapeStance = playerSuperposition;
                 escapeY = playerSuperposition.y;

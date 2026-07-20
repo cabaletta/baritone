@@ -2246,4 +2246,68 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 23) + "A-A-B");
     }
+
+    @Test
+    public void severedEscapeGuaranteeRebasesToThePerch() {
+        // PlannerFuzzTest broad blob seed 6641, minimized to 9 blocks by the rebase tripwire
+        // (-Dbuilder.tripwire=rebase). The escape guarantee is not monotone within a residency: the player tops the
+        // west branch (perch atop (3,5,4) - the guarantee), then works the east branch, where a scaffold placement
+        // severs the walk link back to that perch. The guarantee must RE-BASE to the perch the player actually
+        // stands on - the freshly verified plane - rather than keep naming the now-unreachable stance; without the
+        // re-base, the next launch would walk toward a stance the player cannot reach (the launch asserts fail
+        // loudly). This is the one way the escape level ever moves DOWN between returns, and the descent guard
+        // imagines exactly this drop when judging each placement.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{"#####", "#####", "#####", "#####", "#####", "#####", "#####", "#####", "#####"},
+                new String[]{"@....", ".....", ".....", ".....", ".....", "...X.", "...X.", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", ".....", "..X..", ".....", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", "..X..", ".....", "...X.", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", ".X...", ".X...", ".....", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", "...X.", ".....", ".....", "...X.", "....."}));
+    }
+
+    @Test
+    public void flatLeapLandsOnAJumpTipExactlyAtTheEscape() {
+        // The descent invariant's exact-equality seam, exercised deliberately. Prong tops here go SHORTEST FIRST
+        // (B3, M4, then climbing to S5) - "shortest last" is not a law; the law is that every return's landing plane
+        // sits at or below the escape guarantee. After B the perch (and escape) is 4; the return targets M, a
+        // jump-place tip whose block is EXACTLY 4: its descend-onto approach (5) is one above the escape, and what
+        // makes the return legal is the flat leap - land flat on M's own stance at level 4, no altitude bump, the
+        // level leap from one pillar to the adjacent one. Navmesh.descentThreat crosses the same seam when it judges
+        // this state at the loop top: without the flat-leap arm, the invariant check would (wrongly) reject this
+        // world. The far tall prong needs no return at all: its body cells are climb-splitters serviced last,
+        // bottom-up, from the final residency.
+        AsciiWorld world = AsciiWorld.parse(
+                " S         ",
+                " X   M     ",
+                " X   X   B ",
+                " X  XXX  X ",
+                "XXXXXXXXXX@",
+                "###########");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 16) + "B-M-XXS");
+    }
+
+    @Test
+    public void reunionLandsAtTheLowestWorkAndClimbsToTheBornAboveTarget() {
+        // The reunion form of the descent invariant, end to end. B stands alone past a descend pad; a 1-per-column
+        // staircase climbs from B's landing to the interior S, which parks as a 3-splitter (both blades alive); M
+        // stands alone past a 2-drop on the right. The forced phase places M (the highest pen-1 splitter; S is
+        // parked), perch 6. The return then targets S (approach 8, born above the escape) - illegal to land on
+        // directly - so it reunites at the LOWEST work of S's component: B, whose corridor (4) the escape covers,
+        // and the climb from B's landing to S's cap is ordinary walking, pure navmesh connectivity. This is why no
+        // "build tallest first" rule is needed: doing M before S is safe exactly because S's component keeps a low
+        // door open, which is what Planner's descent guard checks before every placement.
+        AsciiWorld world = AsciiWorld.parse(
+                "       S      ",
+                "       X      ",
+                "      XXX  M  ",
+                "     XXXXX X  ",
+                " B  XXXXXXXX  ",
+                " X XXXXXXXXX  ",
+                "XXXXXXXXXXXXX@",
+                "##############");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, letters('X', 41) + "M-S-B");
+    }
 }
