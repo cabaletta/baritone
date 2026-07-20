@@ -87,6 +87,7 @@ public class Planner {
     }
 
     static final boolean TRACE = Boolean.getBoolean("planTrace"); // debug: -DplanTrace=true dumps the placement/defer/return schedule
+    static final String UNLOCK_AUDIT = System.getProperty("builder.unlockAudit"); // experiment: census of unlock levels vs the completing placement's level
 
     private final Navmesh navmesh;
     private final Set<BetterBlockPos> schematic;
@@ -99,6 +100,8 @@ public class Planner {
     // component serves; the nearest-X queries just need a from-vertex.
     private BetterBlockPos playerSuperposition;
     private final BetterBlockPos start; // the open ground-margin cell the player begins on - always a legal descent landing
+    private final StringBuilder unlockAudit = UNLOCK_AUDIT == null ? null : new StringBuilder();
+    private BetterBlockPos auditCurrentPlacement; // the placement whose completion transitively produced the unlocks being admitted
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
         this.navmesh = navmesh;
@@ -242,6 +245,7 @@ public class Planner {
             // scaffold cells are slices too (addScaffold), so this one uniform call drives blockPlaced for a scaffold
             // placement exactly as for a schematic one, and completing a schematic block here releases the scaffold
             // pillars gated on it (the open-sky protection - a pillar cannot climb through a pending block's airspace).
+            auditCurrentPlacement = work.blockPos;
             admitUnlocks(sliceManager.blockPlaced(work.blockPos), work.blockPos);
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
@@ -272,6 +276,14 @@ public class Planner {
             }
             throw new IllegalStateException("plan ended with " + remaining.size()
                     + " blocks unplaced (floating, or gated beyond v0's reach):" + diagnosis + sliceManager.describeBands());
+        }
+        if (unlockAudit != null) {
+            synchronized (Planner.class) {
+                try (java.io.FileWriter w = new java.io.FileWriter(UNLOCK_AUDIT, true)) {
+                    w.write(unlockAudit.toString());
+                } catch (java.io.IOException ignored) {
+                }
+            }
         }
         return plan;
     }
@@ -307,6 +319,23 @@ public class Planner {
      * from that slice.
      */
     private void admitUnlocks(List<SliceManager.Unlock> unlocks, BetterBlockPos justCompleted) {
+        if (unlockAudit != null && auditCurrentPlacement != null) {
+            for (SliceManager.Unlock freed : unlocks) {
+                int level = freed.blocks.get(0).y;
+                unlockAudit.append("UNLOCK kind=").append(freed.scaffold ? 'S' : freed.peelAdvanced ? 'P' : 'X')
+                        .append(" level=").append(level)
+                        .append(" placedY=").append(auditCurrentPlacement.y)
+                        .append(" delta=").append(level - auditCurrentPlacement.y)
+                        .append(" playerY=").append(playerSuperposition.y).append('\n');
+                if (!freed.scaffold && freed.peelAdvanced && level - auditCurrentPlacement.y >= 2) {
+                    unlockAudit.append("P2WORLD freed=").append(freed.blocks.get(0)).append(" placed=").append(auditCurrentPlacement);
+                    for (BetterBlockPos b : schematic) {
+                        unlockAudit.append(' ').append(b.x).append(',').append(b.y).append(',').append(b.z);
+                    }
+                    unlockAudit.append('\n');
+                }
+            }
+        }
         for (SliceManager.Unlock freed : unlocks) {
             if (freed.scaffold) {
                 for (BetterBlockPos cell : freed.blocks) {
@@ -445,14 +474,22 @@ public class Planner {
      * neighbour is above it, its unlock delayed past its gate's completion by a band that read its column as enclosed -
      * cannot be returned to; it is pillared up to and re-locked behind the pillar's top cell
      * ({@link #scaffoldOnto} / {@link SliceManager#dependSliceOnScaffold}).
+     * <p>
+     * The MINT INVARIANT: work is never minted above the player's feet. A slice released above them (its supports all
+     * sit two levels down - the gap/diagonal geometry, so no direct dependency existed for a danger hold to delay)
+     * never takes the register path, even if some block of it happens to touch something solid: it is always pillared
+     * and re-locked, so the work that actually mints is the pillar's base, at or below the feet. Every work is
+     * therefore born with its approach plane inside the escape plane the placement just verified.
      */
     private void handlePeelUnlock(SliceManager.Unlock freed) {
         boolean anyImprinted = false;
-        for (BetterBlockPos block : freed.blocks) {
-            if (supportable(navmesh, block)) {
-                Work work = register(block, true);
-                if (work != null && work.playerStance != null) {
-                    anyImprinted = true;
+        if (freed.blocks.get(0).y <= playerSuperposition.y) {
+            for (BetterBlockPos block : freed.blocks) {
+                if (supportable(navmesh, block)) {
+                    Work work = register(block, true);
+                    if (work != null && work.playerStance != null) {
+                        anyImprinted = true;
+                    }
                 }
             }
         }
