@@ -582,10 +582,12 @@ partial def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
         queue := queue.push n
   return false
 
-/-- Standability with the superposition's footing: the support may be an owed (pending,
-unlocked) work cell - the player is entitled to place owed work under their own feet on
-the way (the Java navmesh imprints stances on pending work cells; adjacent works imprint
-on each other). Obstacles are judged against the real solid world only. -/
+/-- Standability with the entitlement footing: the support may be an owed (pending,
+unlocked) work cell - the player may place owed work under their own feet on the way
+(build-as-you-climb, which the Java's highest-only guard trusts implicitly and its
+traces exercise for real) - or a viable delivery-pillar cell (`strandReason` computes
+them: the scaffold `scaffoldOnto`/`dependSliceOnScaffold` may erect beneath an owed
+work's stance). Obstacles are judged against the real solid world only. -/
 def canStandV (solid virtual_ : Std.HashSet C3) (c : C3) : Bool :=
   (solid.contains (MC3 c 0 (-1) 0) || virtual_.contains (MC3 c 0 (-1) 0)) &&
     !solid.contains c && !solid.contains (MC3 c 0 1 0)
@@ -678,15 +680,48 @@ the low door of the target's component). This is `Navmesh.descentThreat` /
 `imagineDescentThreatIfPlacedAt` in per-work form: the Java plans under exactly this
 invariant, so real placements pass; a placement that would strand the player below owed
 work (the low block of a reunion pair, say) is off the menu, the stranded work the
-reason. The caller filters the owed set to approaches at or below the instant's verified
-feet hint: works above that plane are - by the mint invariant, whose emitted witness the
-hint is - not yet minted in the Java (re-locked behind future scaffold pillars), and
-their access is owed later, when their deliverers land. -/
-def strandReason (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+reason. The reachability's footing carries the two entitlements of the planner's real
+repertoire, and only those: owed cells (build-as-you-climb - place owed work under your
+own feet on the way), and DELIVERY PILLARS - beneath each stance of each owed work, the
+vertical run of free, non-schematic, gate-clean cells grounding out on solid (or on
+another such pillar), exactly what `scaffoldOnto`/`dependSliceOnScaffold` may erect to
+serve that work. Gate-cleanliness forbids scaffolding over unbuilt work and stance
+attachment forbids free travel towers, which is what keeps the guard's bite (the demo's
+B stays off the menu). The caller filters the owed set to approaches at or below the
+instant's verified feet hint: works above that plane are - by the mint invariant, whose
+emitted witness the hint is - not yet minted in the Java (re-locked behind future
+scaffold pillars), and their access is owed later, when their deliverers land. -/
+def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     (perch : C3) (es : C3) (ey : Int) (owed : List C3) : Option C3 := Id.run do
   if owed.isEmpty then
     return none
-  let virt : Std.HashSet C3 := owed.foldl (·.insert ·) ∅
+  -- the entitlement footing: owed cells (the player may place owed work under their own
+  -- feet on the way - build-as-you-climb), plus DELIVERY PILLARS - beneath each stance of
+  -- each owed work, the vertical run of free, non-schematic, gate-clean cells grounding
+  -- out on solid: exactly the pillar `scaffoldOnto`/`dependSliceOnScaffold` may erect to
+  -- serve that work, and nothing more (gate-cleanliness forbids scaffolding over unbuilt
+  -- work; stance attachment forbids free travel towers)
+  let gateClean (c : C3) : Bool := c.gateCells.all fun q => !schem.contains q || solid.contains q
+  let mut pillars : Std.HashSet C3 := ∅
+  for w in owed do
+    for s in stancesOf w do
+      let mut c := MC3 s 0 (-1) 0
+      let mut run : List C3 := []
+      let mut grounded := false
+      while c.y ≥ -1 do
+        if solid.contains c || pillars.contains c then
+          grounded := true
+          break
+        if schem.contains c || !gateClean c then
+          break
+        run := c :: run
+        c := MC3 c 0 (-1) 0
+      if grounded then
+        for p in run do
+          pillars := pillars.insert p
+  let mut virt : Std.HashSet C3 := pillars
+  for w in owed do
+    virt := virt.insert w
   let R := climbSet solid virt perch
   -- the open regions at every plane in play, computed once each
   let mut planes : List Int := [ey]
@@ -848,8 +883,8 @@ inductive Verdict where
   | fail (detail : List String)
 
 /-- Replay a trace: the movement pass first (block-granular, raw coordinates, nothing positional
-trusted), then the
-order pass against the menu (slice spans, the feet hint as the superposition plane). -/
+trusted), then the order pass against the menu (slice spans, the feet hint as the superposition
+plane). -/
 def replay (t : Trace) : Verdict := Id.run do
   if t.blocks.isEmpty then
     return .skip "empty schematic"
@@ -975,7 +1010,7 @@ def replay (t : Trace) : Verdict := Id.run do
             for q in w.slices[j]! do
               if !built.contains q then
                 owed := q :: owed
-        match strandReason solidLive sealingLive minX maxX minZ maxZ (MC3 c 0 1 0)
+        match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ (MC3 c 0 1 0)
             (sh pes) (pey - shift) owed with
         | some ws =>
           let mut lines := [s!"block {p.str} of slice {i} STRANDS the player: owed block " ++
@@ -1077,7 +1112,7 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
             for q in w.slices[j']! do
               if q != bb && !built'.contains q then
                 owed := q :: owed
-        let verdict := match strandReason solid' sealing' minX maxX minZ maxZ
+        let verdict := match strandReason solid' sealing' w.schem minX maxX minZ maxZ
             (MC3 bb 0 1 0) esNow eyNow owed with
           | none => "no strand"
           | some ws => s!"STRANDS the player below owed {ws.str}"

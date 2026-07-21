@@ -175,13 +175,20 @@ unverified Java to the proven menu at all — its choices are checked against
 the menu, trace by trace; (2) interleaved per-block orders, which the proven
 per-slice chooser does not yet cover; (3) its own honesty — the guard judges
 at Java's emitted feet/escape data, so that emission is movement-verified.
-Known divergence, corpus-quantified: 30 of 90,999 fuzz traces fail the guard —
-works whose Java delivery rises through *future scaffold pillars* (pillar
-cells are fully-fledged works in the Java's navmesh; the guard's counterfactual
-BFS walks only existing solids plus owed schematic cells, so it cannot rise
-through a pillar not yet placed). Placed scaffold and the owed-cell
-superposition footing agree on both sides; the not-yet-placed pillar is the
-one visibility gap.
+The guard's routes run over the real solid world plus exactly two entitlement
+footings, both facts of the planner's real repertoire: **owed cells** (place
+owed work under your own feet on the way — build-as-you-climb, exercised by 8
+fuzz traces and nothing in `PlannerTest`) and **delivery pillars** (beneath
+each stance of each owed work, the vertical run of free, non-schematic,
+gate-clean cells grounding out on solid — what `scaffoldOnto`/
+`dependSliceOnScaffold` may erect to serve that work, and nothing more:
+gate-cleanliness forbids scaffolding over unbuilt work, stance attachment
+forbids free travel towers). Under these the full corpus is clean — 90,999
+traces, 0 skips, **0 fail** — while the demo's stranding placement stays off
+the menu. The honest model note: the delivery-pillar footing is the checker's
+rendering of the *scaffold-work axis* the proven tower does not yet model
+(its shapes carry only the 1–2-cell solid-support pillars); threading
+persistent scaffold works through the model is the scheduled port.
 
 ## The 3-splitters proof
 
