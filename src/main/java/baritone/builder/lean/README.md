@@ -18,9 +18,28 @@ docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 
 **The guarantee** (`Progress.lean`'s `buildable_on_foot`): any strategy that
 draws its next slice from the conforming menu completes any schematic, on foot,
-block by block, with a valid plan. The strategy is a black box — nothing anywhere
-names a build order — so the theorem covers every planner policy that respects
-the menu.
+block by block, with a valid plan — and is never stranded: the whole run is
+constructed, every maneuver carrying its own movement witness. The strategy is a
+black box — nothing anywhere names a build order — so the theorem covers every
+planner policy that respects the menu. Its precise shape, for orientation:
+
+- **Choice is per slice, execution per block.** The black box picks a slice;
+  the run places it cell by cell. A per-block black box — arbitrary
+  interleaving of open slices, which the Java planner does and the checker
+  validates — is the outstanding induction, and until it lands the checker is
+  the only coverage for interleaved orders.
+- **Nonemptiness is along conforming histories**: at any state reachable by
+  conforming choices from a legal start, the menu is nonempty (`progress`,
+  `block_menu_nonempty`). From arbitrary states it can be empty — a stranded
+  state *is* one with an empty menu.
+- **The no-strand condition is a menu rule, not a derived fact.** Placing a
+  block must leave every owed block accessible from the forced perch
+  (`AccessAll`, judged at the post-placement state). It provably cannot follow
+  from the ledger rules alone — a block can pass every ledger check and still
+  strand — so it filters the menu, exactly mirroring the Java planner's own
+  descent guard. The theorems with content around it: the filter never empties
+  the menu, every accessibility fact executes as real movement, and the
+  invariant persists through any choice.
 
 Four files, mirroring the Java split:
 
@@ -56,9 +75,9 @@ black box chooses per slice (execution is per block); a per-block black box —
 arbitrary interleaving of open spans, as the checker already validates — is the
 outstanding induction.
 
-**The reunion menu.** `Conforming`'s two positional guards each carry a proven
-wide arm (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the
-chosen slice may be entered *above* the feet when it is accessible from them by a
+**The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
+(`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
+slice may be entered *above* the feet when it is accessible from them by a
 navmesh climb or the full return maneuver, and every other unlocked, unsuspended
 slice must stay accessible from the perch the placement forces — the anchored
 no-strand guard, judged at the literal post-placement state, which is exactly the
@@ -67,8 +86,22 @@ guard, never transported — accessibility does not survive placements in genera
 The widened menu is executable movement end to end: `Step.climb` is the navmesh's
 single move as physics, and `climb_run`/`access_place`/`access_serve_slice`
 compile every arm of an `AccessibleFrom` route into the same walk-run form the
-shape entries produce. This is the menu form that contains the Java planner's own
-reunion-form choices — which the landing-row guard alone provably does not.
+shape entries produce. The wide arms are what make the menu contain the Java
+planner's reunion-form choices; the landing-row arm alone does not.
+
+**Scaffolding.** There is no scaffold menu: scaffold is never chosen by the
+strategy, only laid by the execution of a chosen slice — the delivery shapes'
+pillar cells (`gap`/`diag1`/`diag2`), jump-placed feet by feet on the way up and
+broken behind (every span ends scaffold-free), plus the one transient feet
+scaffold of the at-feet-jump exit. Scaffold physics (`Step.scaffold`/
+`scaffoldSide`/`unscaffold`): never in a schematic cell, never over an unbuilt
+work's gate box (the `addScaffold` gate), solid to stand on, **passable for
+corridors** (`openCol` reads the built set only — a scaffold never seals an
+escape). A shape whose pillar cell is gated on unbuilt schematic is `Waiting` —
+the suspension, not an error. The Java planner additionally mints *persistent*
+scaffold works (`addScaffold` slices scheduled through the same ledger as
+schematic blocks); the proven tower models only the transient pillars — the
+persistent-scaffold-work axis is the checker's territory today.
 
 Each file's module docstring is its own tour; the section prose in
 [`Progress.lean`](Progress.lean) narrates the proof tower layer by layer.
@@ -100,8 +133,7 @@ serve check runs at each slice's first block; the ledger (gates, eligibility,
 the direct-support reservation) is rechecked at *every* block against the
 current built-set. Gates and eligibility persist by `menu_mono`, so their
 per-block recheck is a formality; the reservation — the one non-monotone rule —
-is the substantive per-block guarantee, strictly stronger than the old span
-audit's recheck-at-completions.
+is the substantive per-block guarantee.
 
 ```sh
 # Java side: dump every validated plan (PlannerTest + PlannerFuzzTest)
@@ -120,7 +152,10 @@ connectivity) for the claimed plane — and the maintained escape guarantee
 exact built set (partial slices included), alongside the plan's walks,
 placements, and return corridors. The positional side-conditions are therefore
 judged at verified facts of the built world, and nothing positional rides on
-Java's word.
+Java's word. Scaffold lines are checked too: physics and escape emission in
+the movement pass, the `addScaffold` gate (never a schematic cell, gate box
+built) in the order pass; scaffolds then count as footing for the guard's
+climbs but never seal a corridor — the model's exact semantics.
 
 The menu also carries the **anchored no-strand guard** (`strandReason`): every
 placement must leave the player — atop the fresh block, by the placement's own
@@ -131,12 +166,22 @@ climb-reachable from the new perch. `conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent
-invariant, recognized from the world alone. The guard's proof-side twin is in
-the menu itself: `Conforming`'s reunion arms (`AccessAll`, judged at the forced
-perch) with their executors — the hpre lift, landed. PLAN §13 has the history
-and the one open edge: a small pillar-entry residual in the guard's corpus
-sweep (reunion landings on superposition footing, which the strict-solid model
-stance deliberately excludes).
+invariant, recognized from the world alone. This guard is the checker mirror
+of `Conforming`'s `AccessAll` arms.
+
+**What the checker carries vs. what the proofs carry.** The theorems never
+consult traces; the checker's load-bearing roles are exactly: (1) bridging the
+unverified Java to the proven menu at all — its choices are checked against
+the menu, trace by trace; (2) interleaved per-block orders, which the proven
+per-slice chooser does not yet cover; (3) its own honesty — the guard judges
+at Java's emitted feet/escape data, so that emission is movement-verified.
+Known divergence, corpus-quantified: 30 of 90,999 fuzz traces fail the guard —
+works whose Java delivery rises through *future scaffold pillars* (pillar
+cells are fully-fledged works in the Java's navmesh; the guard's counterfactual
+BFS walks only existing solids plus owed schematic cells, so it cannot rise
+through a pillar not yet placed). Placed scaffold and the owed-cell
+superposition footing agree on both sides; the not-yet-placed pillar is the
+one visibility gap.
 
 ## The 3-splitters proof
 

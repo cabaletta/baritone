@@ -28,12 +28,12 @@ strategy content — nothing in this file names an order, a rank, or a menu.
 One deliberate difference from the Java: the validator *asserts* openness to the
 outside at every return and rest, whereas here openness is never assumed — the escape
 walks are constructed, so a `WalkRun` carries its own witnesses. Placement granularity
-is no longer a difference: `Step.placeBlock` is the validator's block-by-block form
-(one cell, jump or perch stance, feet ending atop the block), and
-`placed_against_solid` makes the placement physics explicit — every block lands
-against an existing solid face, the cell below or a cardinal neighbour, ground
-included. `Step.place` (a slice atomically from one stance) is the slice tower's
-transitional event; the block-granular lift (PLAN §13) refines it cell by cell.
+matches the validator: `Step.placeBlock` is its block-by-block form (one cell, jump or
+perch stance, feet ending atop the block), and `placed_against_solid` makes the
+placement physics explicit — every block lands against an existing solid face, the
+cell below or a cardinal neighbour, ground included. `Step.place` (a slice atomically
+from one stance) is the slice tower's transitional event, refined cell by cell by the
+block-granular layer (PLAN §13).
 -/
 
 namespace Builder

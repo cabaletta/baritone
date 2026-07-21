@@ -910,7 +910,15 @@ def replay (t : Trace) : Verdict := Id.run do
     | .walk _ => pure ()
     | .ret _ _ => pure ()
     | .scaffold b _ _ _ _ =>
-      solidLive := solidLive.insert (sh b)
+      -- the addScaffold gate: never in a schematic cell, and every schematic cell in the
+      -- scaffold's own gate box already built (the model's `Step.scaffold` preconditions)
+      let c := sh b
+      if w.schem.contains c then
+        return .fail [s!"scaffold {b.str} placed in a schematic cell"]
+      if !(c.gateCells.all fun q => !w.schem.contains q || built.contains q) then
+        return .fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
+          "cell in its gate box is unbuilt)"]
+      solidLive := solidLive.insert c
     | .place p f pes pey _ =>
       let c := sh p
       match w.sliceOf.get? c with
