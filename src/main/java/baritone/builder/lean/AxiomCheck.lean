@@ -1,6 +1,7 @@
 import Proof3Splitters
 import Progress
 import Interleave
+import Braid
 
 open Proof3Splitters
 
@@ -237,3 +238,14 @@ open Proof3Splitters
 #print axioms Builder.BlockSched.progress
 #print axioms Builder.BlockSched.step
 #print axioms Builder.BlockSched.complete
+
+-- The level braid (Braid.lean): co-open slices at one level, blocks interleaved across
+-- them, the window-anchored invariant grounds at the exterior start, every begun
+-- slice's frontier is on the menu at once, any menu block re-establishes the invariant
+-- with the window stepped, and completion inducts on the unbuilt-cell count.
+#print axioms Builder.BraidSched.init
+#print axioms Builder.BraidSched.progress
+#print axioms Builder.BraidSched.step
+#print axioms Builder.BraidSched.complete
+#print axioms Builder.braid_frontier
+#print axioms Builder.braid_entry
