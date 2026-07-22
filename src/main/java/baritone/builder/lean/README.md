@@ -23,11 +23,21 @@ constructed, every maneuver carrying its own movement witness. The strategy is a
 black box — nothing anywhere names a build order — so the theorem covers every
 planner policy that respects the menu. Its precise shape, for orientation:
 
-- **Choice is per slice, execution per block.** The black box picks a slice;
-  the run places it cell by cell. A per-block black box — arbitrary
-  interleaving of open slices, which the Java planner does and the checker
-  validates — is the outstanding induction, and until it lands the checker is
-  the only coverage for interleaved orders.
+- **Choice is per block** ([`Interleave.lean`](Interleave.lean)'s `BlockSched`
+  tower: `init`/`progress`/`step`/`complete`). The black box picks any menu
+  block — any frontier cell of the open slice, in any order, or the entry of a
+  fresh conforming slice — and every step is one `placeBlock` reached by its
+  own walk-justified run, with the whole ledger (gates, eligibility, the
+  reservation) re-judged per block against the true built world, exactly the
+  checker's per-block recheck. The proven class keeps **one open span at a
+  time**: a begun slice finishes before another begins. Cross-slice mid-span
+  interleaving — several partially built slices at once, which the Java
+  planner does and the checker validates — is outside this class; its wall is
+  exactly the checker's superposition/delivery-pillar footing axis. Two
+  further scope bounds: the block-level progress and completion assume no
+  gap-seeded rings (the fortress-family wake window needs an invariant that
+  can park a finished run), and the escape certificate models the flat plane
+  only, not the raised at-feet jump.
 - **Nonemptiness is along conforming histories**: at any state reachable by
   conforming choices from a legal start, the menu is nonempty (`progress`,
   `block_menu_nonempty`). From arbitrary states it can be empty — a stranded
@@ -48,7 +58,8 @@ Four files, mirroring the Java split:
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes, player state, columns, slices | the vocabulary shared by planner, slicer, and validator |
 | [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Escape`/`Climb` (maneuver, openness to the exterior, the navmesh's 12-move repertoire), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
-| [`Progress.lean`](Progress.lean) | every theorem: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
+| [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
+| [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser | `Planner.java`'s per-block placement loop, as the checker replays it |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
 sits at `y ≥ 0` and below the start; every block has a potential support in its
@@ -70,10 +81,17 @@ conforming choice's entry block is always a placeable, unbuilt schematic cell),
 and `span_access` is the anchored accessibility: the player's position after every
 block is forced — atop the block just placed — and every other unlocked pending
 slice either keeps its reach guarantee through the span or keeps the anchored
-no-strand fact at the span's end. The one remaining generalization: the theorem's
-black box chooses per slice (execution is per block); a per-block black box —
-arbitrary interleaving of open spans, as the checker already validates — is the
-outstanding induction.
+no-strand fact at the span's end. On top of this sits
+[`Interleave.lean`](Interleave.lean): the *choice* itself at block granularity.
+`BlockSched` carries the class invariant at true mid-fill states — the ledger as
+the checker's per-block world (`PeelSoundBlk`, the begun-slice discipline that
+keeps every pending slice's static corridors provably open mid-build), the
+one-open-span discipline, the anchor atop the last placement, and the escape
+certificate (`EscapeCert`, the model twin of the Java planner's maintained
+`escapeStance`/`escapeY`). `BlockConforming` is the per-block menu — ledger
+recheck, anchored route, the per-block `preempt` guard, own-slice continuation,
+wake coverage, and the fresh escape, all judged at the placement's own
+post-state and re-established by identity, never transported.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
@@ -172,8 +190,9 @@ of `Conforming`'s `AccessAll` arms.
 **What the checker carries vs. what the proofs carry.** The theorems never
 consult traces; the checker's load-bearing roles are exactly: (1) bridging the
 unverified Java to the proven menu at all — its choices are checked against
-the menu, trace by trace; (2) interleaved per-block orders, which the proven
-per-slice chooser does not yet cover; (3) its own honesty — the guard judges
+the menu, trace by trace; (2) cross-slice mid-span interleavings and the
+superposition-footing routes, which the proven per-block chooser's
+single-open-span class does not cover; (3) its own honesty — the guard judges
 at Java's emitted feet/escape data, so that emission is movement-verified.
 The guard's routes run over the real solid world plus exactly two entitlement
 footings, both facts of the planner's real repertoire: **owed cells** (place

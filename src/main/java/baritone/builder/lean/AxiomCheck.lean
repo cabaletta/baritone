@@ -1,5 +1,6 @@
 import Proof3Splitters
 import Progress
+import Interleave
 
 open Proof3Splitters
 
@@ -227,3 +228,12 @@ open Proof3Splitters
 #print axioms Builder.reserveFor_iff
 #print axioms Builder.ledgerStep_iff
 #print axioms Builder.replayB_sound
+
+-- The per-block chooser (Interleave.lean): the block-level class invariant grounds at
+-- the exterior start, its menu is never empty, any menu block's placement run executes
+-- and re-establishes the invariant, and the completion inducts on the unbuilt-cell
+-- count — one walk-justified `placeBlock` per step.
+#print axioms Builder.BlockSched.init
+#print axioms Builder.BlockSched.progress
+#print axioms Builder.BlockSched.step
+#print axioms Builder.BlockSched.complete

@@ -1,7 +1,7 @@
 name = "builder_lean"
 version = "0.1.0"
 keywords = ["math"]
-defaultTargets = ["Proof3Splitters", "Definitions", "Rules", "Strategy", "Progress"]
+defaultTargets = ["Proof3Splitters", "Definitions", "Rules", "Strategy", "Progress", "Interleave"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -31,6 +31,9 @@ name = "Strategy"
 
 [[lean_lib]]
 name = "Progress"
+
+[[lean_lib]]
+name = "Interleave"
 
 [[lean_exe]]
 name = "conformance"
