@@ -72,13 +72,64 @@ def Delivered (schematic : Finset Pos) (σ : State) (h : ℤ) (P R : Finset Pos)
 
 /-- **The escape certificate** — the one piece of maintained history the built world
 cannot reconstruct, the model twin of the Java planner's `escapeStance`/`escapeY`. From
-the state's feet a climb reaches an exit stance whose corridor at its own plane is
-flood-open to the exterior, and the plane is at or above the feet. Every return
-maneuver a menu step needs departs through this exit. (The checker also accepts the
-raised at-feet-jump plane, `escapeY = stance.y + 1`; the model's certificate is the flat
-form — plans that only ever escape by the raised jump certify outside this class.) -/
-def EscapeCert (Ext : ℤ × ℤ → Prop) (_schematic : Finset Pos) (σ : State) : Prop :=
-  ∃ e, Climb σ σ.feet e ∧ σ.feet.y ≤ e.y ∧ Escape Ext σ e.y e.col
+the state's feet a climb reaches an exit stance whose corridor is flood-open to the
+exterior at the stance's own plane or one above — the raised at-feet jump, `escapeY =
+stance.y + 1`, carrying exactly what its execution by a transient feet scaffold
+requires (a non-schematic, gate-clean feet cell with jump headroom), mirroring
+`AccessibleFrom`'s raised arm. The corridor plane is at or above the feet; every return
+maneuver a menu step needs departs through this exit (`EscapeCert.exit_run`). -/
+def EscapeCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) : Prop :=
+  ∃ e ep, Climb σ σ.feet e ∧ σ.feet.y ≤ ep ∧
+    (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ schematic ∧ ¬ σ.solid e.up.up ∧
+      ∀ q ∈ schematic, gateBox e q → q ∈ σ.built)) ∧
+    Escape Ext σ ep e.col
+
+/-- **The certificate's exit, executed.** A certificate yields a blocky run to an exit
+whose feet plane carries the escape corridor: the climb alone for the flat form, and
+for the raised at-feet jump a transient scaffold hop — placed at the exit stance under
+the certificate's own side conditions and removed at once, feet retained, since the
+corridors are scaffold-blind (`openCol` reads the built set alone). The landing state
+keeps the built set and the scaffolds; only the feet move. -/
+theorem EscapeCert.exit_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
+    (hfeet : σ.solid σ.feet.down ∧ ¬ σ.solid σ.feet ∧ ¬ σ.solid σ.feet.up)
+    (hcert : EscapeCert Ext schematic σ) :
+    ∃ (es : List Event) (ex : Pos),
+      WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ex⟩ ∧ blocky es ∧
+      σ.feet.y ≤ ex.y ∧ Escape Ext σ ex.y ex.col := by
+  obtain ⟨e, ep, hclimb, hfe, hform, hesc⟩ := hcert
+  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hI hclimb
+  have hstance : σ.solid e.down ∧ ¬ σ.solid e ∧ ¬ σ.solid e.up := by
+    rcases hclimb.endpoint with rfl | hOK
+    · exact hfeet
+    · exact hOK
+  rcases hform with rfl | ⟨hep, hesch, hhead2, hgate⟩
+  · exact ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩
+  · subst hep
+    have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
+      ⟨hI.gateSound, hI.scafFree⟩
+    have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) .scaffold
+        ⟨σ.built, insert e σ.scaf, e.up⟩ :=
+      Step.scaffold hstance.2.1 hesch hstance.1 hstance.2.2 hhead2 hgate
+    have hIs : Inv schematic (⟨σ.built, insert e σ.scaf, e.up⟩ : State) := hIe.step hstep1
+    have herase : (insert e σ.scaf).erase e = σ.scaf := by
+      rw [hscaf]
+      exact Finset.erase_insert (Finset.notMem_empty e)
+    have hstep2 : Step schematic (⟨σ.built, insert e σ.scaf, e.up⟩ : State)
+        (.unscaffold e) ⟨σ.built, σ.scaf, e.up⟩ := by
+      have h := Step.unscaffold (schematic := schematic)
+        (σ := ⟨σ.built, insert e σ.scaf, e.up⟩) (Finset.mem_insert_self e σ.scaf)
+      rw [herase] at h
+      exact h
+    have hrun₂ : WalkRun Ext schematic (Inv schematic) (⟨σ.built, σ.scaf, e⟩ : State)
+        [.scaffold, .unscaffold e] ⟨σ.built, σ.scaf, e.up⟩ :=
+      .cons hIe hstep1 trivial (.cons hIs hstep2 trivial
+        (.nil ⟨hI.gateSound, hI.scafFree⟩))
+    refine ⟨es₁ ++ [.scaffold, .unscaffold e], e.up, hrun₁.append hrun₂,
+      blocky_append hbl₁ (blocky_cons (fun _ _ => by simp)
+        (blocky_cons (fun _ _ => by simp) blocky_nil)), ?_, hesc⟩
+    change σ.feet.y ≤ e.y + 1
+    omega
 
 /-- **The block-level class invariant.** The state is the true built set with the feet
 atop the last placement (`anchor`); `remaining` is the not-fully-built slices, with no
@@ -832,7 +883,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       .step hesc0 (by rw [hq₀c]; exact hadj) (hopen' q₀ hq₀X)
     have hescw : Escape Ext σ' (lvl X + 1) w.col :=
       escape_along_top hopen' (hconnX q₀ hq₀X w hwX) hescq₀
-    refine ⟨w.up, Climb.refl, le_refl _, ?_⟩
+    refine ⟨w.up, w.up.y, Climb.refl, le_refl _, Or.inl rfl, ?_⟩
     rw [Pos.up_col, show w.up.y = lvl X + 1 by simp only [Pos.up_y]; omega]
     exact hescw
   -- the reservation at the post-world, for any shrink of the pending list
@@ -1117,10 +1168,10 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           rw [approachY_eq_of_ground hground] at happ
           exact happ
         have hby : b.y = lvl T := hTlev b hbT
-        obtain ⟨e, hclimb, hfe, hesc⟩ := hW.escape
+        obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
+          hW.escape.exit_run hW.inv hW.scafEmpty hW.feetOK
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
-        obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hW.inv hclimb
         obtain ⟨dT, hpT⟩ := hrkP T hTs
         have hlow : ∀ S' ∈ slices, ∀ p' < dT,
             HasPeel Ext schematic slices (lvl T) S' p' → ∀ q ∈ S', q ∉ σ.built := by
@@ -1381,7 +1432,7 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hescw : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (lvl T + 1)
         b.col :=
       escape_along_top hopen' (hconnT q₀ hq₀X b hbT) hescq₀
-    refine ⟨b.up, Climb.refl, le_refl _, ?_⟩
+    refine ⟨b.up, b.up.y, Climb.refl, le_refl _, Or.inl rfl, ?_⟩
     rw [Pos.up_col, show b.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
     exact hescw
   -- the reservation at the post-world
@@ -1700,7 +1751,7 @@ theorem init_escape {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     .step hesc0 (by rw [hq₀c]; exact hadj) (hopen' q₀ hq₀X)
   have hescw : Escape Ext (⟨insert bT ∅, ∅, bT.up⟩ : State) (lvl T + 1) bT.col :=
     escape_along_top hopen' (hconnT q₀ hq₀X bT hbT) hescq₀
-  refine ⟨bT.up, Climb.refl, le_refl _, ?_⟩
+  refine ⟨bT.up, bT.up.y, Climb.refl, le_refl _, Or.inl rfl, ?_⟩
   rw [Pos.up_col, show bT.up.y = lvl T + 1 by
     simp only [Pos.up_y]
     rw [hTlev bT hbT]]

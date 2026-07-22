@@ -249,3 +249,7 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.complete
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
+
+-- The escape certificate in both planes: the flat exit and the raised at-feet jump,
+-- executed by a transient, immediately-removed feet scaffold.
+#print axioms Builder.EscapeCert.exit_run
