@@ -30,20 +30,23 @@ planner policy that respects the menu. Its precise shape, for orientation:
   the whole ledger (gates, eligibility, the reservation) re-judged per block
   against the true built world, exactly the checker's per-block recheck. Two
   proven classes: the **span class** keeps one open span at a time (a begun
-  slice finishes before another begins); the **level-braid class** keeps any
-  number of slices at one level open at once, their blocks genuinely
-  interleaved — every begun slice's frontier is on the menu simultaneously,
-  fresh same-level slices enter mid-window — and requires every begun slice
-  complete before a placement at a new level, plus the untouched reserve
-  (`sep`: a dangered ring's reserve stays in an untouched slice, which is how
-  Java's slice-atomic plans satisfy the reservation implicitly). Both classes
-  cover the full reservation machinery — frozen slices, thaws — up to
-  gap-seeded rings (`hnogap`), and both accept the escape certificate in both
-  of the checker's planes — the flat exit and the raised at-feet jump
-  (`EscapeCert.exit_run` executes the jump by a transient, immediately-removed
-  feet scaffold). The *vertical* braid — building over a still-open slice's
-  built prefix — is outside both; its wall is exactly the checker's
-  superposition/delivery-pillar footing axis.
+  slice finishes before another begins); the **stack-braid class** keeps any
+  number of slices open at once — blocks genuinely interleaved at the stack's
+  top plane, lower slices held open while towers rise over completed ground,
+  entries at any level at or above the stack — under three recorded
+  disciplines, each implicit in Java's slice-atomic plans: placements sit at
+  or above every begun slice (`braid`), a slice never begins while its
+  footprint overlaps a begun slice's columns (`entrySeal`), and a dangered
+  ring's reserve stays in an untouched slice (`sep`). Both classes cover the
+  full reservation machinery — frozen slices, thaws — up to gap-seeded rings
+  (`hnogap`); the stack additionally assumes `hnodeep` (depth-two gate
+  dependencies come with their depth-one cell — the born-above/mint class
+  braided against an open stack is the recorded residue). Both accept the
+  escape certificate in both of the checker's planes — the flat exit and the
+  raised at-feet jump (`EscapeCert.exit_run` executes the jump by a transient,
+  immediately-removed feet scaffold). Building over a still-open slice's built
+  prefix and re-entering through the seal is outside both classes; that wall
+  is exactly the checker's superposition/delivery-pillar footing axis.
 - **Nonemptiness is along conforming histories**: at any state reachable by
   conforming choices from a legal start, the menu is nonempty (`progress`,
   `block_menu_nonempty`). From arbitrary states it can be empty — a stranded
@@ -66,7 +69,7 @@ Four files, mirroring the Java split:
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 | [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser, one open span at a time | `Planner.java`'s per-block placement loop, as the checker replays it |
-| [`Braid.lean`](Braid.lean) | the level-braid tower: `BraidSched` re-anchors the span class on the **window** (the cells placed since the current level opened) so any number of same-level slices are co-open, `BraidConforming` puts blocks of all of them on the menu at once, riders carry their own corridors (`ContB`), the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete` close the class under `hnogap` | the checker's interleaved-trace validation, in the model's vocabulary |
+| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`), the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete` close the class under `hnogap` + `hnodeep` | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
 sits at `y ≥ 0` and below the start; every block has a potential support in its
@@ -100,19 +103,19 @@ recheck, anchored route, the per-block `preempt` guard, own-slice continuation,
 wake coverage, and the fresh escape, all judged at the placement's own
 post-state and re-established by identity, never transported. And on top of
 *that* sits [`Braid.lean`](Braid.lean): the same tower with the one-open-span
-discipline widened to **one open level** — the span prefix generalizes to the
-window `W` (the cells placed since the level opened, provably seal-free), any
-number of same-level slices are begun at once, `braid_frontier` puts every
-begun slice's frontier on the menu simultaneously with no delivery arm at all
-(the route is the slice's own leave corridor at the window plane), and fresh
-`+1`/`+2` unlocks ride window cells as `ContB` — the continuation shape
-bundled with its own escape corridor, carried because a completed seed slice's
-leave charge can no longer re-derive it. The reservation rides along the Java
-way: `ReserveUntouched` keeps every dangered ring's reserve inside an
-untouched slice — exactly what slice-atomic plans do implicitly — so a frozen
-slice is provably untouched (`begun_not_frozen`), thaws land in the span
-tower's own re-entry territory, and the braid's scope hypothesis is the span
-tower's `hnogap`, nothing more.
+discipline widened to the **open stack** — begun slices persist across levels
+(footprints pairwise non-overlapping, `stackSep`, so every begun top stays
+provably clear, `opensTops`), `braid_frontier` puts every top-plane begun
+slice's frontier on the menu simultaneously with no delivery arm at all (the
+route is the slice's own leave corridor at its frontier plane, reached by
+descent from any height), and fresh `+1`/`+2` unlocks ride window cells as
+`ContB` — the continuation shape bundled with its own escape corridor, carried
+because a completed seed slice's leave charge can no longer re-derive it. The
+reservation rides along the Java way: `ReserveUntouched` keeps every dangered
+ring's reserve inside an untouched slice — exactly what slice-atomic plans do
+implicitly — so a frozen slice is provably untouched (`begun_not_frozen`),
+thaws land in the span tower's own re-entry territory, and the braid's scope
+hypotheses are the span tower's `hnogap` plus `hnodeep`.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
@@ -211,9 +214,9 @@ of `Conforming`'s `AccessAll` arms.
 **What the checker carries vs. what the proofs carry.** The theorems never
 consult traces; the checker's load-bearing roles are exactly: (1) bridging the
 unverified Java to the proven menu at all — its choices are checked against
-the menu, trace by trace; (2) cross-*level* interleavings and the
-superposition-footing routes — what neither the span class nor the
-level-braid class covers; (3) its own
+the menu, trace by trace; (2) the superposition-footing routes and the
+born-above class braided against open work — what neither the span class nor
+the stack-braid class covers; (3) its own
 honesty — the guard judges
 at Java's emitted feet/escape data, so that emission is movement-verified.
 The guard's routes run over the real solid world plus exactly two entitlement
