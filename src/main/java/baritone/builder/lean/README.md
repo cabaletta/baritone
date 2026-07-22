@@ -44,9 +44,13 @@ planner policy that respects the menu. Its precise shape, for orientation:
   forced connection): depth-one dependents re-land directly, depth-two
   dependents are Java's pillar class (`Planner.diagonalPillar` /
   `dependSliceOnScaffold`), served as parked riders whose transient in-run
-  pillars never outlive a placement. Both classes cover the full reservation
-  machinery — frozen slices, thaws — up to gap-seeded rings (`hnogap`, the one
-  scope hypothesis). Both accept the escape certificate in both of the
+  pillars never outlive a placement. Gap-seeded rings — dangered rings with no
+  direct support anywhere, whose seed sits two below — wake the same way at
+  their last drain's completion, so the stack-braid class carries **no scope
+  hypothesis at all**: `braid_buildable_on_foot` runs on exactly
+  `buildable_on_foot`'s physical premises (the span-restricted block tower
+  keeps its v1 `hnogap`). Both classes cover the full reservation machinery —
+  frozen slices, thaws, wakes. Both accept the escape certificate in both of the
   checker's planes — the flat exit and the raised at-feet jump
   (`EscapeCert.exit_run` executes the jump by a transient, immediately-removed
   feet scaffold). The checker's superposition/delivery-pillar footing is the
@@ -74,7 +78,7 @@ Four files, mirroring the Java split:
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 | [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser, one open span at a time | `Planner.java`'s per-block placement loop, as the checker replays it |
-| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete` close the class under `hnogap` | the checker's interleaved-trace validation, in the model's vocabulary |
+| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete` compose into `braid_buildable_on_foot` — the braid headline on exactly `buildable_on_foot`'s premises | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
 sits at `y ≥ 0` and below the start; every block has a potential support in its
@@ -118,12 +122,18 @@ descent from any height), and fresh `+1`/`+2` unlocks ride window cells as
 because a completed seed slice's leave charge can no longer re-derive it. The
 reservation rides along the Java way: `ReserveUntouched` keeps every dangered
 ring's reserve inside an untouched slice — exactly what slice-atomic plans do
-implicitly — so a frozen slice is provably untouched (`begun_not_frozen`),
-thaws land in the span tower's own re-entry territory, and the braid's one
-scope hypothesis is the span tower's `hnogap`. Born-above dependents park as
-the sealed suspension (`SealedOn`) until their blocker completes, then re-land
-at the landing plane — directly at depth one, by Java's transient pillar at
-depth two (`unseals`, the parked rider pin in `ContB`'s anchor).
+implicitly — so a frozen slice is provably untouched (`begun_not_frozen`) and
+thaws land in the span tower's own re-entry territory. Born-above dependents
+park as the sealed suspension (`SealedOn`) until their blocker completes, then
+re-land at the landing plane — directly at depth one, by Java's transient
+pillar at depth two (`unseals`, the parked rider pin in `ContB`'s anchor). A
+gap-seeded ring (no direct support anywhere, the seed two below) rides the
+reserve's own wake arm while its drains pend and re-lands the same way at its
+last drain's completion — the seed shape pinned at the landing plane, its
+corridor the head-band flood of the ring's own rank, clean because the ring
+was not waiting. The braid carries no scope hypothesis beyond the physical
+premise: `braid_buildable_on_foot` is `buildable_on_foot`'s statement for the
+whole stack-braid menu.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen

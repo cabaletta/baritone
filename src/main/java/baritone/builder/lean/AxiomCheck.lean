@@ -239,16 +239,20 @@ open Proof3Splitters
 #print axioms Builder.BlockSched.step
 #print axioms Builder.BlockSched.complete
 
--- The level braid (Braid.lean): co-open slices at one level, blocks interleaved across
--- them, the window-anchored invariant grounds at the exterior start, every begun
--- slice's frontier is on the menu at once, any menu block re-establishes the invariant
--- with the window stepped, and completion inducts on the unbuilt-cell count.
+-- The stack braid (Braid.lean): co-open slices across levels, blocks interleaved
+-- among them, the window-anchored invariant grounds at the exterior start, every
+-- top-plane begun slice's frontier is on the menu at once, sealed and gap-seeded
+-- slices park and re-land as pinned riders at their blockers' completions, any menu
+-- block re-establishes the invariant with the window stepped, completion inducts on
+-- the unbuilt-cell count, and the composed headline runs on the bare schematic's
+-- physical premise — exactly `buildable_on_foot`'s inputs.
 #print axioms Builder.BraidSched.init
 #print axioms Builder.BraidSched.progress
 #print axioms Builder.BraidSched.step
 #print axioms Builder.BraidSched.complete
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
+#print axioms Builder.braid_buildable_on_foot
 
 -- The escape certificate in both planes: the flat exit and the raised at-feet jump,
 -- executed by a transient, immediately-removed feet scaffold.
