@@ -267,6 +267,11 @@ open Proof3Splitters
 -- The residency certificate (the §15 narrowing "Residency in the cert obligation"):
 -- Java's maintained escY as a cert conjunct — the exit plane covers every
 -- scaffold-suspended slice; flat cert when no scaffolds stand.
+#print axioms Builder.PillaredMint.toPillared
+#print axioms Builder.StandingDep.toPillared
+#print axioms Builder.Pillared.mint_or_standing
+#print axioms Builder.StandingDep.of_state_eq
+#print axioms Builder.mint_standing_bound
 #print axioms Builder.ResidentCert.toEscapeCert
 #print axioms Builder.ResidentCert.filter_completion
 #print axioms Builder.EscapeCert.resident_of_noscaf
@@ -294,6 +299,40 @@ open Proof3Splitters
 -- GateSound covers built and scaffold supports alike.
 #print axioms Builder.gateBox_down_of_downdown
 #print axioms Builder.born_support_gated
+
+-- The residency dispatch at block sites (the hres legs, closed from the state):
+-- suspensions transfer back across a placement (seals and freezes monotone, holds
+-- untouched), gates completing at the placement seed a fresh shape on it, a waiting
+-- fit whose last dirty box cell was the placement pins level with it, and the pin's
+-- corridor is the placement's own, stepped once through the fit's free column.
+#print axioms Builder.colAdj_of_side_col
+#print axioms Builder.colPos_self_of_lev
+#print axioms Builder.SealedOn.mono_insert
+#print axioms Builder.SealedOn.of_filter
+#print axioms Builder.born_pin_delivered
+#print axioms Builder.block_resident_dispatch
+
+-- The thaw machinery, self-contained: a gates-complete dangered ring's reservation
+-- lands on the gap-seeded arm (the reserve cell sits in a ring block's own gate box),
+-- and a reserve-suspended slice thawed by completing its last holder sits at most one
+-- above it — the deep leave charge is `Drains` verbatim, derived gap-seeded, refuted
+-- by the certificate's own premise.
+#print axioms Builder.gates_dangerhold_gapseeded
+#print axioms Builder.thaw_bound
+
+-- The raised exit at completions: the filtered residency certificate built from the
+-- completing item's feet-bounded dispatches with the exit covering what the completion
+-- unseals; the ordinary landing serving a standing dependent from a covering exit
+-- (walk in along the corridor, land in the stance, place — no climb, no launch); and
+-- the box-local mount, one protected ascent onto a pillar beside the fresh perch.
+#print axioms Builder.ResidentCert.filter_completion_raised
+#print axioms Builder.standing_landing
+#print axioms Builder.standing_local_mount
+
+-- The keystone, state form: at any braid state every pending, gates-complete,
+-- unsealed, unsuspended, non-pillared slice sits at most one plane over the anchor —
+-- the delivery arms are all anchor-local.
+#print axioms Builder.pending_near_anchor
 
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
