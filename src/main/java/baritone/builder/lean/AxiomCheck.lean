@@ -288,6 +288,13 @@ open Proof3Splitters
 #print axioms Builder.mint_born_delivered
 #print axioms Builder.braid_mint
 
+-- Births are foot-level, the vertical bound: a placement never completes the
+-- cleanliness of a fit whose block sits three or more planes above it — the dirty
+-- cell would put the placement inside the fit's own support's gate box, and
+-- GateSound covers built and scaffold supports alike.
+#print axioms Builder.gateBox_down_of_downdown
+#print axioms Builder.born_support_gated
+
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
 #print axioms Builder.EscapeCert.exit_run
