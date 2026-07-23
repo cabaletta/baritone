@@ -254,6 +254,16 @@ open Proof3Splitters
 #print axioms Builder.braid_entry
 #print axioms Builder.braid_buildable_on_foot
 
+-- The pillar port (in flight): the scaffold pin and its executor, the grounded
+-- discipline, the mint suspension, the fit conversions, and the pillar step.
+#print axioms Builder.scafpin_entry
+#print axioms Builder.ScafGrounded.mono
+#print axioms Builder.Pillared.mono_insert
+#print axioms Builder.cells_mem_candidates
+#print axioms Builder.ShapeFits.mono_scaf_insert
+#print axioms Builder.ShapeFits.convert_hit
+#print axioms Builder.BraidSched.stepPillar
+
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
 #print axioms Builder.EscapeCert.exit_run

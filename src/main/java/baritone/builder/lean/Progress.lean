@@ -2904,7 +2904,8 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
     (hSsub : ∀ p ∈ S, p ∈ schematic) (hconn : SliceConn S)
     (hSlev : ∀ p ∈ S, p.y = ℓ) (h0 : 0 ≤ ℓ) (hbS : b ∈ S) :
     ∀ n (σ : State), (S \ σ.built).card = n →
-    Inv schematic σ → σ.scaf = ∅ →
+    Inv schematic σ →
+    (∀ p ∈ S, p ∉ σ.scaf ∧ p.up ∉ σ.scaf ∧ p.up.up ∉ σ.scaf) →
     (∀ p ∈ S, ∀ r ∈ schematic, gateBox p r → r ∈ σ.built) →
     (∀ q ∈ S, q.up ∉ σ.built ∧ q.up.up ∉ σ.built) →
     b ∈ σ.built → (∃ c ∈ S, σ.feet = c.up ∧ c ∈ σ.built) →
@@ -2914,7 +2915,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
   intro n
   induction n with
   | zero =>
-    intro σ hcard hI hscaf _hgates htops hbσ hfeet
+    intro σ hcard hI hscafS _hgates htops hbσ hfeet
     -- S ⊆ built already: nothing to place, just walk atop back to b
     have hSsub' : S ⊆ σ.built := by
       have : S \ σ.built = ∅ := Finset.card_eq_zero.mp hcard
@@ -2937,18 +2938,18 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
       · rintro (h | h | h)
         · have := hSlev b hbS; simp only [Pos.up_y] at h; omega
         · exact (htops b hbS).1 h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS b hbS).2.1 h
       · rintro (h | h | h)
         · have := hSlev b hbS; simp only [Pos.up_y] at h; omega
         · exact (htops b hbS).2 h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS b hbS).2.2 h
       · exact Or.inr (Or.inl (by rw [Pos.up_down]; exact hbσ))
     refine ⟨[.teleport b.up], ⟨σ.built, σ.scaf, b.up⟩,
       .cons hI hstep (.walk hwalk) (.nil (hI.step hstep)), ?_, rfl, rfl, ?_⟩
     · rw [Finset.union_eq_left.mpr hSsub']
     · exact blocky_cons (fun _ _ => by simp) blocky_nil
   | succ n ih =>
-    intro σ hcard hI hscaf hgates htops hbσ hfeet
+    intro σ hcard hI hscafS hgates htops hbσ hfeet
     -- there is an unbuilt cell of S; find a frontier edge from the built prefix
     have hne : (S \ σ.built).Nonempty := by
       rw [← Finset.card_pos, hcard]; omega
@@ -2978,11 +2979,11 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
       · rintro (h | h | h)
         · have := hSlev q hqS; simp only [Pos.up_y] at h; omega
         · exact (htops q hqS).1 h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS q hqS).2.1 h
       · rintro (h | h | h)
         · have := hSlev q hqS; simp only [Pos.up_y] at h; omega
         · exact (htops q hqS).2 h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS q hqS).2.2 h
       · exact Or.inr (Or.inl (by rw [Pos.up_down]; exact hqb))
     set σ1 : State := ⟨σ.built, σ.scaf, q.up⟩ with hσ1
     have hI1 : Inv schematic σ1 := hI.step htel
@@ -2997,7 +2998,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
         rw [hσ1]; rintro (h | h | h)
         · have := hSlev r hrS; omega
         · exact hrnb h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS r hrS).1 h
       · show σ1.solid σ1.feet.down
         rw [hstance, Pos.up_down, hrq, hσ1]
         exact Or.inr (Or.inl hqb)
@@ -3007,7 +3008,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
         rw [hqu, hσ1]; rintro (h | h | h)
         · have := hSlev q hqS; simp only [Pos.up_y] at h; omega
         · exact (htops q hqS).2 h
-        · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
+        · exact (hscafS q hqS).2.2 h
       · intro rr hrr hgr
         exact hgates r hrS rr hrr hgr
     set σ2 : State := ⟨insert r σ1.built, σ1.scaf, r.up⟩ with hσ2
@@ -3022,7 +3023,8 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
         tauto
       rw [hb2, hsd, Finset.card_erase_of_mem hrsd]
       omega
-    have hscaf2 : σ2.scaf = ∅ := by rw [hσ2, hσ1]; exact hscaf
+    have hscafS2 : ∀ p ∈ S, p ∉ σ2.scaf ∧ p.up ∉ σ2.scaf ∧ p.up.up ∉ σ2.scaf :=
+      fun p hp => hscafS p hp
     have hgates2 : ∀ p ∈ S, ∀ rr ∈ schematic, gateBox p rr → rr ∈ σ2.built := by
       intro p hpS rr hrr hgr
       rw [hσ2, hσ1]; exact Finset.mem_insert_of_mem (hgates p hpS rr hrr hgr)
@@ -3042,7 +3044,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
     have hfeet2 : ∃ c ∈ S, σ2.feet = c.up ∧ c ∈ σ2.built :=
       ⟨r, hrS, by rw [hσ2], by rw [hσ2, hσ1]; exact Finset.mem_insert_self r σ.built⟩
     obtain ⟨es, σ', hrun, hb', hf', hs', hbl'⟩ :=
-      ih σ2 hcard2 hI2 hscaf2 hgates2 htops2 hbσ2 hfeet2
+      ih σ2 hcard2 hI2 hscafS2 hgates2 htops2 hbσ2 hfeet2
     -- assemble: teleport atop q, placeBlock r, then the recursive fill
     refine ⟨.teleport q.up :: .placeBlock r :: es, σ',
       .cons hI htel (.walk hwalkq)
@@ -3320,7 +3322,7 @@ theorem ShapeFits.executeBlocks {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     (hI : Inv schematic σ)
     (hdesc : (sh.support b).y < σ.feet.y)
     (hwalk : Maneuver Ext σ σ.feet ((sh.support b).up))
-    (hconn : SliceConn S) (hscaf : σ.scaf = ∅) :
+    (hconn : SliceConn S) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es := by
@@ -3335,7 +3337,14 @@ theorem ShapeFits.executeBlocks {Ext : ℤ × ℤ → Prop} {schematic : Finset 
   have hlevb : ∀ p ∈ S, p.y = b.y := fun p hp => (hlevel p hp).trans hbL.symm
   have h0 : 0 ≤ b.y := habove b (hS hb)
   have hSun : ∀ p ∈ S, p ∉ σ.built := fun p hp h => hair p hp (Or.inr (Or.inl h))
-  have hscaf1 : σ1.scaf = ∅ := by rw [hs1, hscaf]
+  have hscafS1 : ∀ p ∈ S, p ∉ σ1.scaf ∧ p.up ∉ σ1.scaf ∧ p.up.up ∉ σ1.scaf := by
+    intro p hp
+    have hpnb : p ∉ σ.built := fun h => hair p hp (Or.inr (Or.inl h))
+    have hsky := hI.openSky habove p (hS hp) hpnb
+    rw [hs1]
+    exact ⟨fun h => hair p hp (Or.inr (Or.inr h)),
+      fun h => hsky p.up ⟨p, Or.inl rfl, Or.inl rfl⟩ (Or.inr (Or.inr h)),
+      fun h => hsky p.up.up ⟨p, Or.inl rfl, Or.inr rfl⟩ (Or.inr (Or.inr h))⟩
   -- gates of the whole slice still hold: built only grew
   have hgates1 : ∀ p ∈ S, ∀ r ∈ schematic, gateBox p r → r ∈ σ1.built := by
     intro p hp r hr hgr
@@ -3355,7 +3364,7 @@ theorem ShapeFits.executeBlocks {Ext : ℤ × ℤ → Prop} {schematic : Finset 
   have hbσ1 : b ∈ σ1.built := by rw [hb1]; exact Finset.mem_insert_self b σ.built
   have hfeet1 : ∃ c ∈ S, σ1.feet = c.up ∧ c ∈ σ1.built := ⟨b, hb, hf1, hbσ1⟩
   obtain ⟨es2, σ', hrun2, hb', hf', hs', hbl2⟩ :=
-    fill_slice (Ext := Ext) hS hconn hlevb h0 hb (S \ σ1.built).card σ1 rfl hI1 hscaf1
+    fill_slice (Ext := Ext) hS hconn hlevb h0 hb (S \ σ1.built).card σ1 rfl hI1 hscafS1
       hgates1 htops1 hbσ1 hfeet1
   refine ⟨es1 ++ es2, σ', hW1.append hrun2, ?_, hf', ?_, blocky_append hbl1 hbl2⟩
   · rw [hb', hb1, Finset.insert_union]
@@ -3607,7 +3616,7 @@ theorem access_serve_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} 
     (hgates : ∀ p ∈ S, ∀ q ∈ schematic, gateBox p q → q ∈ σ.built)
     (hI : Inv schematic σ)
     (hacc : AccessibleFrom Ext schematic σ owed σ.feet b)
-    (hconn : SliceConn S) (hscaf : σ.scaf = ∅) :
+    (hconn : SliceConn S) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es := by
@@ -3617,7 +3626,14 @@ theorem access_serve_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} 
   have hlevb : ∀ p ∈ S, p.y = b.y := fun p hp => (hlevel p hp).trans hbL.symm
   have h0 : 0 ≤ b.y := habove b (hS hb)
   have hSun : ∀ p ∈ S, p ∉ σ.built := fun p hp h => hair p hp (Or.inr (Or.inl h))
-  have hscaf1 : σ1.scaf = ∅ := by rw [hs1, hscaf]
+  have hscafS1 : ∀ p ∈ S, p ∉ σ1.scaf ∧ p.up ∉ σ1.scaf ∧ p.up.up ∉ σ1.scaf := by
+    intro p hp
+    have hpnb : p ∉ σ.built := fun h => hair p hp (Or.inr (Or.inl h))
+    have hsky := hI.openSky habove p (hS hp) hpnb
+    rw [hs1]
+    exact ⟨fun h => hair p hp (Or.inr (Or.inr h)),
+      fun h => hsky p.up ⟨p, Or.inl rfl, Or.inl rfl⟩ (Or.inr (Or.inr h)),
+      fun h => hsky p.up.up ⟨p, Or.inl rfl, Or.inr rfl⟩ (Or.inr (Or.inr h))⟩
   have hgates1 : ∀ p ∈ S, ∀ r ∈ schematic, gateBox p r → r ∈ σ1.built := by
     intro p hp r hr hgr
     rw [hb1]
@@ -3638,7 +3654,7 @@ theorem access_serve_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} 
     exact Finset.mem_insert_self b σ.built
   have hfeet1 : ∃ c ∈ S, σ1.feet = c.up ∧ c ∈ σ1.built := ⟨b, hb, hf1, hbσ1⟩
   obtain ⟨es2, σ', hrun2, hb', hf', hs', hbl2⟩ :=
-    fill_slice (Ext := Ext) hS hconn hlevb h0 hb (S \ σ1.built).card σ1 rfl hI1 hscaf1
+    fill_slice (Ext := Ext) hS hconn hlevb h0 hb (S \ σ1.built).card σ1 rfl hI1 hscafS1
       hgates1 htops1 hbσ1 hfeet1
   refine ⟨es1 ++ es2, σ', hrun1.append hrun2, ?_, hf', ?_, blocky_append hbl1 hbl2⟩
   · rw [hb', hb1, Finset.insert_union]
@@ -3793,8 +3809,7 @@ theorem peel_service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hfit : ShapeFits schematic σ' bT sh) (hbT : bT ∈ T)
     (hground : (sh.support bT).y < bT.y)
     (hgatesT : ∀ p ∈ T, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built)
-    (hcgate : ∀ c ∈ sh.cells bT, ∀ q ∈ schematic, gateBox c q → q ∈ σ'.built)
-    (hscaf' : σ'.scaf = ∅) :
+    (hcgate : ∀ c ∈ sh.cells bT, ∀ q ∈ schematic, gateBox c q → q ∈ σ'.built) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
@@ -3849,7 +3864,7 @@ theorem peel_service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     simp only [Pos.up_y, h2]
     omega
   exact hfit.executeBlocks habove (fun q hq => hTsub q hq) hbT (hTlev bT hbT) hTlev hair'
-    hgatesT hcgate hI' hdesc hwalkS hconnT hscaf'
+    hgatesT hcgate hI' hdesc hwalkS hconnT
 
 /-! ## The stance-free approach: both bands are open for a pending slice
 
@@ -3992,8 +4007,7 @@ theorem peel_service_lateral {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hdT : HasLeaveRank Ext schematic slices (yT + 1) T dT)
     (he : yT + 1 ≤ ℓ + 1)
     (hfit : ShapeFits schematic σ' bT (.lateral d)) (hbT : bT ∈ T)
-    (hgatesT : ∀ p ∈ T, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built)
-    (hscaf' : σ'.scaf = ∅) :
+    (hgatesT : ∀ p ∈ T, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
@@ -4051,7 +4065,7 @@ theorem peel_service_lateral {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     simp only [Shape.support, Pos.side_y, Pos.up_y, h2]
     omega
   exact hfit.executeBlocks habove (fun q hq => hTsub q hq) hbT (hTlev bT hbT) hTlev hair'
-    hgatesT (fun c hc => by simp [Shape.cells] at hc) hI' hdesc (.walk hwalkS) hconnT hscaf'
+    hgatesT (fun c hc => by simp [Shape.cells] at hc) hI' hdesc (.walk hwalkS) hconnT
 
 /-- **The continuation service.** `X` just landed and completed `T`'s gates, with the
 seed `s ∈ X` in some block's gate box — the proximity unlock. The freshness shield is
@@ -4075,7 +4089,7 @@ theorem peel_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ �
     (hTclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ T)
     (hbT : bT ∈ T) (hgb : gateBox bT s)
     (hgatesT : ∀ p ∈ T, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built)
-    (hconnT : SliceConn T) (hscaf' : σ'.scaf = ∅) :
+    (hconnT : SliceConn T) :
     (∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ (∃ bP ∈ T, σ''.feet = bP.up) ∧
@@ -4130,7 +4144,7 @@ theorem peel_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ �
       omega
     obtain ⟨es, σ'', hrun, h1, h2, h3, hbl⟩ :=
       hfit₃.executeBlocks habove (fun q hq => hTsub q hq) hb₃ (hTlev b₃ hb₃) hTlev hair'
-        hgatesT hcl hI' hdesc (.walk hwalkS) hconnT hscaf'
+        hgatesT hcl hI' hdesc (.walk hwalkS) hconnT
     exact ⟨es, σ'', hrun, h1, ⟨b₃, hb₃, h2⟩, h3, hbl⟩
   · right
     push Not at hcl
@@ -4186,7 +4200,7 @@ theorem peel_reenter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ
     (hRun' : ∀ q ∈ R, q ∉ σ'.built)
     (hgatesR : ∀ p ∈ R, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built)
     (hcgate : ∀ c ∈ sh.cells bR, ∀ q ∈ schematic, gateBox c q → q ∈ σ'.built)
-    (hconnR : SliceConn R) (hscaf' : σ'.scaf = ∅) :
+    (hconnR : SliceConn R) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ R ∧ σ''.feet = bR.up ∧
@@ -4221,7 +4235,7 @@ theorem peel_reenter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ
     have := hXlev s hs
     omega
   exact hfit.executeBlocks habove (fun q hq => hRsub q hq) hbR (hRlev bR hbR) hRlev hair'
-    hgatesR hcgate hI' hdesc (.walk hwalkS) hconnR hscaf'
+    hgatesR hcgate hI' hdesc (.walk hwalkS) hconnR
 
 /-- **The wake service, seeded form.** `X` — the ring's last drain — just completed
 at level `ℓ` with the player atop it. Pending ring `R` two above is gates-complete,
@@ -4259,7 +4273,7 @@ theorem peel_wake {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hclean : ∀ cc ∈ sh.cells bR, ∀ q ∈ schematic, gateBox cc q → q ∈ σ'.built)
     (hgates : ∀ p ∈ R, ∀ q ∈ schematic, gateBox p q → q ∈ σ'.built)
     (hstance : (sh.support bR).up = colPos c.col (ℓ + 1))
-    (hconnR : SliceConn R) (hscaf' : σ'.scaf = ∅) :
+    (hconnR : SliceConn R) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ R ∧ σ''.feet = bR.up ∧
@@ -4307,7 +4321,7 @@ theorem peel_wake {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rw [hXlev b hb]
     omega
   refine hfit.executeBlocks habove (fun q hq => hRsub q hq) hbR (hRlev bR hbR) hRlev
-    hair' hgates hclean hI' hdesc ?_ hconnR hscaf'
+    hair' hgates hclean hI' hdesc ?_ hconnR
   rw [hfeet', hstance]
   exact .walk hwalk0
 
@@ -5029,8 +5043,7 @@ theorem Conforming.serve_low {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hconnT : SliceConn T)
     (hpT : HasPeel Ext schematic slices yT T dT)
     (hdT : HasLeaveRank Ext schematic slices (yT + 1) T dTL)
-    (happroach : approachY sh bT ≤ ℓ + 1)
-    (hscaf' : σ'.scaf = ∅) :
+    (happroach : approachY sh bT ≤ ℓ + 1) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
@@ -5052,11 +5065,11 @@ theorem Conforming.serve_low {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       omega
     exact peel_service_lateral hI hI' habove hbuilt hext hdisj hrs hPS hatomic hXs hXr
       heligX hXsub hXlev h0 hconn hb hσ' hfeet' hdX hsub hXnot hcov hc.mem hTsub hTlev
-      h0T hconnT hdT he hc.fit hc.block hc.gates hscaf'
+      h0T hconnT hdT he hc.fit hc.block hc.gates
   · have he : yT ≤ ℓ + 1 := by omega
     exact peel_service hI hI' habove hbuilt hext hdisj hrs hPS hatomic hXs hXr heligX
       hXsub hXlev h0 hconn hb hσ' hfeet' hdX hsub hXnot hcov hc.mem hTsub hTlev h0T
-      hconnT hpT he hc.fit hc.block hground hc.gates hc.clean hscaf'
+      hconnT hpT he hc.fit hc.block hground hc.gates hc.clean
 
 /-- **The walk realization of an arbitrary conforming choice.** The menu offers only
 stances the player can actually reach: an approach band at or below the feet — the
@@ -5090,8 +5103,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hpT : HasPeel Ext schematic slices yT T dT)
     (hdT : HasLeaveRank Ext schematic slices (yT + 1) T dTL)
     (hentry : approachY sh bT ≤ σ'.feet.y ∨
-      sh.support bT ∈ X ∨ ∃ x ∈ X, ∃ d ∈ dirs, sh.support bT = x.side d)
-    (hscaf' : σ'.scaf = ∅) :
+      sh.support bT ∈ X ∨ ∃ x ∈ X, ∃ d ∈ dirs, sh.support bT = x.side d) :
     ∃ (es : List Event) (σ'' : State),
       WalkRun Ext schematic (Inv schematic) σ' es σ'' ∧
       σ''.built = σ'.built ∪ T ∧ σ''.feet = bT.up ∧
@@ -5102,7 +5114,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   by_cases happ : approachY sh bT ≤ ℓ + 1
   · exact hc.serve_low hI hI' habove hbuilt hext hdisj hrs hPS hatomic hXs hXr heligX
       hXsub hXlev h0 hconn hb hσ' hfeet' hdX hsub hXnot hcov hTsub hTlev h0T hconnT
-      hpT hdT happ hscaf'
+      hpT hdT happ
   · -- the continuation entry: the stance is on or beside the fresh slice
     have hcont : sh.support bT ∈ X ∨ ∃ x ∈ X, ∃ d ∈ dirs, sh.support bT = x.side d := by
       rcases hentry with h | h
@@ -5193,7 +5205,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rw [hfeety, hsy]
       omega
     exact hc.fit.executeBlocks habove (fun q hq => hTsub q hq) hc.block (hTlev bT hc.block)
-      hTlev hair' hc.gates hc.clean hI' hdesc (.walk hwalkS) hconnT hscaf'
+      hTlev hair' hc.gates hc.clean hI' hdesc (.walk hwalkS) hconnT
 
 /-- **The class invariant.** The scheduler core (cover, atomicity, the run invariant),
 the peel ledger (`PeelSoundB`), the reservation, the band-form delivery — every
@@ -5279,7 +5291,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hserve := fun hent => hc.serve hI₀ hW.inv habove hbuilt₀ hext hdisj hrsX hPS₀
     hatomic₀ hXs List.mem_cons_self heligX hXsub hXlev h0 hXconn hbX hσ hfeet hdX
     (fun U hU => List.mem_cons_of_mem _ hU) hXnot (fun S hS => List.mem_cons.mp hS)
-    hTsub hTlev h0T hTconn hpT hdT hent hW.scafEmpty
+    hTsub hTlev h0T hTconn hpT hdT hent
   obtain ⟨es, σ', hrun, hbuilt', hfeet', hscafeq, hbl⟩ :
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) σ es σ' ∧
@@ -5547,7 +5559,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                         hc.block hbuilt' hfeet' hdT hgoodT'.sub
                         (fun q hq => by have := hT'lev q hq; omega) hT'un'
                         (by omega) hflood' hbS hfitS hcl hg' hstanceS
-                        (hconnS T' (hW.rsub T' hT'mem)) (hscafeq.trans hW.scafEmpty)
+                        (hconnS T' (hW.rsub T' hT'mem))
                   · -- the seed's pillar waits on its blocker
                     right; right; left
                     push Not at hcl
@@ -5960,7 +5972,7 @@ theorem WalkSched.available {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         access_serve_slice (Ext := Ext) habove hext (fun l hl => hl) hfs hfc hfh
           (fun q hq => hgoodT.sub q hq) hb (hgoodT.lvl_lev b hb) hgoodT.lvl_lev
           hairT hg hW.inv (haccT b hb (hTun b hb))
-          (hconnS T (hW.rsub T hT)) hW.scafEmpty
+          (hconnS T (hW.rsub T hT))
       exact ⟨b, hb, sh, hfit, hclean, Or.inr haccT,
         Or.inr (Or.inr (Or.inr ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hbl⟩))⟩
   have hbTy : bT.y = lvl T := hgoodT.lvl_lev bT hbT
@@ -6278,7 +6290,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (by change (sh.support bT).y < start.y
         have := hhigh T hTs
         omega)
-    hmountw (hconnS T hTs) rfl
+    hmountw (hconnS T hTs)
   have hI₁ : Inv schematic σ₁ := hrun.last_inv
   have hbuilt₁' : σ₁.built = T := by
     rw [hbuilt₁, hbuilt₀]
