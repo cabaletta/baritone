@@ -4857,11 +4857,44 @@ theorem Serviceable.mono {schematic : Finset Pos} {σ σ' : State} {T : Finset P
         · intro c hc q hq hgq
           exact hbuilt (hclean c hc q hq hgq)
 
-/-- **No side stances on pending work.** With no scaffolds standing between placements,
-a fitting lateral's support beside a pending block would be built schematic at the
-block's own level — a slice-mate by closure, pending, contradiction. Every fitting
-shape on a pending slice is a ground shape: support strictly below the block, approach
-level with the work. -/
+/-- **A fitting shape on pending work is ground or a lateral over a scaffold.** A
+fitting lateral's support beside a pending block cannot be ground (the block sits at or
+above the plane) and cannot be built schematic at the block's own level (a slice-mate
+by closure, pending) — only a standing scaffold remains. This is the port-ready form:
+in the persistent-pillar world the scaffold arm is real — Java's d1 mint places its
+pillar beside the dependent at the block's own level and serves it from the perch atop
+(the side-place whose floor is the pillar). -/
+theorem ShapeFits.ground_or_scaf_lateral {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos} {sh : Shape}
+    (hfit : ShapeFits schematic σ b sh)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbuiltSub : σ.built ⊆ schematic)
+    (hb : b ∈ T) (hTsub : ∀ q ∈ T, q ∈ schematic)
+    (hTun : ∀ q ∈ T, q ∉ σ.built)
+    (hclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ T) :
+    (sh.support b).y < b.y ∨ sh.support b ∈ σ.scaf := by
+  cases sh with
+  | lateral d =>
+    refine Or.inr ?_
+    have hsupp : σ.solid (b.side d) := hfit.hsupp
+    rcases hsupp with h | h | h
+    · exfalso
+      have h1 := habove b (hTsub b hb)
+      simp only [Pos.side_y] at h
+      omega
+    · exfalso
+      have h1 : b.side d ∈ T :=
+        hclosed b hb _ (hbuiltSub h) (by simp only [Pos.side_y]) ⟨d, hfit.hdir, rfl⟩
+      exact hTun _ h1 h
+    · exact h
+  | direct => exact Or.inl (by simp only [Shape.support, Pos.down_y]; omega)
+  | gap => exact Or.inl (by simp only [Shape.support, Pos.down_y]; omega)
+  | diag1 d => exact Or.inl (by simp only [Shape.support, Pos.down_y, Pos.side_y]; omega)
+  | diag2 d => exact Or.inl (by simp only [Shape.support, Pos.down_y, Pos.side_y]; omega)
+
+/-- **No side stances on pending work, scaffold-free form.** With no scaffolds standing
+between placements the lateral arm is empty: every fitting shape on a pending slice is
+a ground shape — support strictly below the block, approach level with the work. -/
 theorem ShapeFits.ground_of_pending {schematic : Finset Pos} {σ : State} {T : Finset Pos}
     {b : Pos} {sh : Shape}
     (hfit : ShapeFits schematic σ b sh)
@@ -4872,23 +4905,10 @@ theorem ShapeFits.ground_of_pending {schematic : Finset Pos} {σ : State} {T : F
     (hTun : ∀ q ∈ T, q ∉ σ.built)
     (hclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ T) :
     (sh.support b).y < b.y := by
-  cases sh with
-  | lateral d =>
-    exfalso
-    have hsupp : σ.solid (b.side d) := hfit.hsupp
-    rcases hsupp with h | h | h
-    · have h1 := habove b (hTsub b hb)
-      simp only [Pos.side_y] at h
-      omega
-    · have h1 : b.side d ∈ T :=
-        hclosed b hb _ (hbuiltSub h) (by simp only [Pos.side_y]) ⟨d, hfit.hdir, rfl⟩
-      exact hTun _ h1 h
-    · rw [hscafE] at h
-      exact Finset.notMem_empty _ h
-  | direct => simp only [Shape.support, Pos.down_y]; omega
-  | gap => simp only [Shape.support, Pos.down_y]; omega
-  | diag1 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
-  | diag2 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
+  rcases hfit.ground_or_scaf_lateral habove hbuiltSub hb hTsub hTun hclosed with h | h
+  · exact h
+  · rw [hscafE] at h
+    exact absurd h (Finset.notMem_empty _)
 
 /-- A ground shape's approach is the block's own band. -/
 theorem approachY_eq_of_ground {sh : Shape} {b : Pos} (h : (sh.support b).y < b.y) :

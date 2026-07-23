@@ -151,6 +151,7 @@ open Proof3Splitters
 #print axioms Builder.Held.mono
 #print axioms Builder.not_held_iff_elig
 #print axioms Builder.Serviceable.mono
+#print axioms Builder.ShapeFits.ground_or_scaf_lateral
 #print axioms Builder.ShapeFits.ground_of_pending
 #print axioms Builder.WalkSched.service
 
