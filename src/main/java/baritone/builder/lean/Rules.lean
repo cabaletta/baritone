@@ -9,20 +9,20 @@ strategy content — nothing in this file names an order, a rank, or a menu.
 * `Step`: the legal events. A teleport goes only level or down (the descent-only return
   maneuver); a climb is one navmesh move — cardinal, one down to one up, standable
   landing — the only ascent over existing terrain; a scaffold is jump-placed at the
-  feet — solid support below, two cells of headroom, never in a schematic cell — or
-  side-placed into a free cell beside a solid the player stands atop, both under the
-  `addScaffold` gate; a slice is placed atomically from a jump or side stance with every
-  schematic cell in every block's gate box already built — slice eligibility. These are
-  `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance, support, and headroom checks.
+  feet — solid support below, two cells of headroom, never in a schematic cell — under
+  the `addScaffold` gate; a slice is placed atomically from a jump or side stance with
+  every schematic cell in every block's gate box already built — slice eligibility.
+  These are `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance, support, and headroom checks.
 * `Run`: a step sequence whose every state satisfies a given invariant. `Inv` is the one
   the validator re-derives from physics — gate soundness (`GateSound`) plus scaffolds
   never sitting in schematic cells — and `OpenSky` is its transposed reading.
-* `Walk`: the player's legal movement between placements — cardinal steps, level or
-  descending, each landing column open two high, plus free travel between exterior
-  columns (the validator's `canStand`/`connected` checks).
+* `Walk`/`Maneuver`: the player's movement between placements — flat cardinal steps
+  through open columns, free descending travel between exterior columns, and at most
+  one final drop off the corridor onto the landing (the validator's `descendOntoWork`
+  arrival). Two flat floods joined outside, descent-only: the maneuver's exact shape.
 * `Escape`: a level walk between a column and the exterior — the validator's
   `assertOpenToTheOutside` flood, as a path witness rather than an assertion.
-* `WalkRun`: a `Run` whose every teleport is `Justified` by a `Walk` — the honest,
+* `WalkRun`: a `Run` whose every teleport is `Justified` by a `Maneuver` — the honest,
   on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
 
 One deliberate difference from the Java: the validator *asserts* openness to the
@@ -42,7 +42,6 @@ inductive Event where
   | teleport (target : Pos)
   | climb (target : Pos)
   | scaffold
-  | scaffoldSide (c : Pos)
   | unscaffold (c : Pos)
   | place (S : Finset Pos) (b : Pos)
   | placeBlock (b : Pos)
@@ -55,17 +54,13 @@ needs over the source. It is the single-step form of `Climb` below, and the only
 that raises the feet over existing terrain. A scaffold is jump-placed at the player's
 own feet: solid support below, two cells of headroom for the jump, never a schematic
 cell, and — the plus constraint, the Java `addScaffold` gate — every schematic cell in
-its own gate box already built. A scaffold may also be side-placed into a free cell
-beside a solid the player stands atop, feet unmoved — the level-entry mechanism that
-turns any pending block into a jump place — under the same `addScaffold` gate. A slice
-is placed atomically from a jump stance (feet at a block of the slice) or a side stance
-(feet one above a cardinal neighbour of a block), with every schematic cell in every
-block's gate box already built — slice eligibility. A single block is placed from the
-same two stances with its *own* gate box built, the player ending atop the fresh block —
-the movement replay's exact semantics, and the tower's final placement form. A scaffold
-may be broken again at any time — climbing scaffolds are transient, unwanted, and
-removed behind the player; only side-placed scaffold Works are meant to persist as
-stances.
+its own gate box already built. A slice is placed atomically from a jump stance (feet
+at a block of the slice) or a side stance (feet one above a cardinal neighbour of a
+block), with every schematic cell in every block's gate box already built — slice
+eligibility. A single block is placed from the same two stances with its *own* gate box
+built, the player ending atop the fresh block — the movement replay's exact semantics,
+and the tower's final placement form. A scaffold may be broken again at any time —
+climbing scaffolds are transient, unwanted, and removed behind the player.
 Dependencies are the plus shape and nothing else; no ordering between unrelated slices is
 imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
@@ -86,13 +81,6 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hhead1 : ¬ σ.solid σ.feet.up) (hhead2 : ¬ σ.solid σ.feet.up.up)
       (hgate : ∀ q ∈ schematic, gateBox σ.feet q → q ∈ σ.built) :
       Step schematic σ .scaffold ⟨σ.built, insert σ.feet σ.scaf, σ.feet.up⟩
-  | scaffoldSide {σ : State} {c : Pos} {d : ℤ × ℤ}
-      (hd : d ∈ dirs)
-      (hstance : σ.feet = (c.side d).up)
-      (hstand : σ.solid (c.side d))
-      (hcell : ¬ σ.solid c) (hschem : c ∉ schematic)
-      (hgate : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) :
-      Step schematic σ (.scaffoldSide c) ⟨σ.built, insert c σ.scaf, σ.feet⟩
   | unscaffold {σ : State} {c : Pos}
       (hc : c ∈ σ.scaf) :
       Step schematic σ (.unscaffold c) ⟨σ.built, σ.scaf.erase c, σ.feet⟩
@@ -164,24 +152,36 @@ inductive Escape (Ext : ℤ × ℤ → Prop) (σ : State) (y : ℤ) : (ℤ × �
   | step {c c' : ℤ × ℤ} (h : Escape Ext σ y c) (hadj : colAdj c c')
       (hopen : openCol σ y c') : Escape Ext σ y c'
 
-/-- The player's legal movement between placements: cardinal steps, level or descending
-(the landing column open two high — the scaffold fiat covers the footing and the
-descent), plus free travel between exterior columns, descending. The reflexive-transitive
-structure is the whole maneuver: leave, travel outside, return. -/
+/-- The corridor walk: flat cardinal steps through open columns (the two body cells free
+of built blocks — the scaffold fiat covers the footing, exactly the validator's flat
+body-flood), plus free travel between exterior columns, descending. Every interior step
+stays in its horizontal plane: the flood that justifies it is flat — what a band peel
+number ranks. -/
 inductive Walk (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Prop
   | refl {p : Pos} : Walk Ext σ p p
-  | step {p q r : Pos} (h : Walk Ext σ p q) (hadj : colAdj q.col r.col) (hy : r.y ≤ q.y)
+  | step {p q r : Pos} (h : Walk Ext σ p q) (hadj : colAdj q.col r.col) (hy : r.y = q.y)
       (hopen : openCol σ r.y r.col) : Walk Ext σ p r
   | free {p q r : Pos} (h : Walk Ext σ p q) (hq : Ext q.col) (hr : Ext r.col)
       (hy : r.y ≤ q.y) : Walk Ext σ p r
 
+/-- The return maneuver's movement: a corridor walk, optionally ending in one final
+descending step off the corridor into the landing stance — the validator's
+`descendOntoWork` arrival (travel the work's `(y + 1, y + 2)` plane, drop onto it). The
+drop is terminal by construction — no constructor extends a `Maneuver` — so a justified
+teleport can never staircase down through the interior: its descent happens outside
+(`Walk.free`) or in this one last step. -/
+inductive Maneuver (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Prop
+  | walk {p q : Pos} (h : Walk Ext σ p q) : Maneuver Ext σ p q
+  | drop {p q r : Pos} (h : Walk Ext σ p q) (hadj : colAdj q.col r.col)
+      (hy : r.y = q.y - 1) (hopen : openCol σ r.y r.col) : Maneuver Ext σ p r
+
 /-! ## Walk-justified runs -/
 
-/-- An event is justified when its movement is walkable: a teleport must be a legal walk
-from the current feet to its target. Scaffold jumps and placements move the feet by the
-step's own physics and need nothing more. -/
+/-- An event is justified when its movement is walkable: a teleport must be a legal
+maneuver from the current feet to its target. Scaffold jumps and placements move the
+feet by the step's own physics and need nothing more. -/
 def Justified (Ext : ℤ × ℤ → Prop) (σ : State) : Event → Prop
-  | .teleport t => Walk Ext σ σ.feet t
+  | .teleport t => Maneuver Ext σ σ.feet t
   | _ => True
 
 /-- A run in which every teleport is walk-justified in its pre-state — the honest,

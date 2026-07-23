@@ -50,10 +50,11 @@ planner policy that respects the menu. Its precise shape, for orientation:
   hypothesis at all**: `braid_buildable_on_foot` runs on exactly
   `buildable_on_foot`'s physical premises (the span-restricted block tower
   keeps its v1 `hnogap`). Both classes cover the full reservation machinery —
-  frozen slices, thaws, wakes. Both accept the escape certificate in both of the
-  checker's planes — the flat exit and the raised at-feet jump
-  (`EscapeCert.exit_run` executes the jump by a transient, immediately-removed
-  feet scaffold). The checker's superposition/delivery-pillar footing is the
+  frozen slices, thaws, wakes. The escape certificate is flat — the exit
+  corridor at the stance's own plane, the validator's ambient "never stuck"
+  assert carried as a class invariant (the recorded class-narrowing: no proof
+  ever constructed the raised plane, and Java's raised window closes at the
+  next placement; the at-feet jump survives only in `AccessibleFrom`'s exit). The checker's superposition/delivery-pillar footing is the
   persistent rendering of the same pillar axis — real plans keep the pillars
   standing across steps; the model's placement runs break them behind.
 - **Nonemptiness is along conforming histories**: at any state reachable by
@@ -74,7 +75,7 @@ Four files, mirroring the Java split:
 | File | Contents | Java counterpart |
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes, player state, columns, slices | the vocabulary shared by planner, slicer, and validator |
-| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Escape`/`Climb` (maneuver, openness to the exterior, the navmesh's 12-move repertoire), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every maneuver walk-justified) | `PlanValidator.java` |
+| [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (the flat corridor walk, the return maneuver with its one terminal descend-onto drop, openness to the exterior, the navmesh's 12-move repertoire), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every teleport maneuver-justified) | `PlanValidator.java` |
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 | [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser, one open span at a time | `Planner.java`'s per-block placement loop, as the checker replays it |
@@ -153,8 +154,8 @@ planner's reunion-form choices; the landing-row arm alone does not.
 strategy, only laid by the execution of a chosen slice — the delivery shapes'
 pillar cells (`gap`/`diag1`/`diag2`), jump-placed feet by feet on the way up and
 broken behind (every span ends scaffold-free), plus the one transient feet
-scaffold of the at-feet-jump exit. Scaffold physics (`Step.scaffold`/
-`scaffoldSide`/`unscaffold`): never in a schematic cell, never over an unbuilt
+scaffold of the at-feet-jump exit. Scaffold physics
+(`Step.scaffold`/`unscaffold`): never in a schematic cell, never over an unbuilt
 work's gate box (the `addScaffold` gate), solid to stand on, **passable for
 corridors** (`openCol` reads the built set only — a scaffold never seals an
 escape). A shape whose pillar cell is gated on unbuilt schematic is `Waiting` —

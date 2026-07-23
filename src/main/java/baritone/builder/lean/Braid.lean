@@ -286,7 +286,7 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   Wlev : ∀ q ∈ W, q.y + 1 = σ.feet.y
   braidLe : ∀ T ∈ remaining, Begun σ T → lvl T + 1 ≤ σ.feet.y
   feetOK : σ.solid σ.feet.down ∧ ¬ σ.solid σ.feet ∧ ¬ σ.solid σ.feet.up
-  escape : EscapeCert Ext schematic σ
+  escape : EscapeCert Ext σ
   deliv : ∀ T ∈ remaining, Gates schematic σ.built T →
     DeliveredB Ext schematic σ σ.feet.y W (T \ σ.built) ∨
     Waiting schematic σ (T \ σ.built) ∨
@@ -350,7 +350,7 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ¬ Waiting schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (b.y + 1)
       (windowStep W b) (T' \ σ.built)
-  esc : EscapeCert Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩
+  esc : EscapeCert Ext ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -933,7 +933,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     escape_along_top hopen (hconnT q₀ hq₀X q hqX) hescq₀
   -- the run: out through the certificate, in along the corridor, land on the support
   obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
-    hW.escape.exit_run hW.inv hW.scafEmpty hW.feetOK
+    hW.escape.exit_run hW.inv
   have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
     ⟨hW.inv.gateSound, hW.inv.scafFree⟩
   have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
@@ -994,7 +994,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   set σ' : State := ⟨insert w σ.built, σ.scaf, w.up⟩ with hσ'def
   have hrun : WalkRun Ext schematic (Inv schematic) σ
       (es₁ ++ [.teleport q.up, .placeBlock w]) σ' :=
-    hrun₁.append (.cons hIe htel hwalk (.cons hI1 hplace trivial (.nil (hI1.step hplace))))
+    hrun₁.append (.cons hIe htel (.walk hwalk) (.cons hI1 hplace trivial (.nil (hI1.step hplace))))
   have hbl : blocky (es₁ ++ [.teleport q.up, .placeBlock w]) :=
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))
@@ -1018,7 +1018,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exact (htops' p hp).1
     · rw [colPos_upup_of_lev (hlev p hp)]
       exact (htops' p hp).2
-  have hesc' : EscapeCert Ext schematic σ' := by
+  have hesc' : EscapeCert Ext σ' := by
     have hE : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dX, p ∉ σ'.built := by
       intro p hp hpb
       rcases Finset.mem_insert.mp hpb with rfl | hpb
@@ -1035,7 +1035,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       .step hesc0' (by rw [hq₀c]; exact hadj) (hopen' q₀ hq₀X)
     have hescw : Escape Ext σ' (lvl T + 1) w.col :=
       escape_along_top hopen' (hconnT q₀ hq₀X w hwX) hescq₀'
-    refine ⟨w.up, w.up.y, Climb.refl, le_refl _, Or.inl rfl, ?_⟩
+    refine ⟨w.up, Climb.refl, le_refl _, ?_⟩
     rw [Pos.up_col, show w.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
     exact hescw
   -- the ledger and the window bookkeeping
@@ -1653,7 +1653,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           exact happ
         have hby : b.y = lvl T := hTlev b hbT
         obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
-          hW.escape.exit_run hW.inv hW.scafEmpty hW.feetOK
+          hW.escape.exit_run hW.inv
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
         obtain ⟨dT, hpT⟩ := hrkP T hTs
@@ -1682,7 +1682,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hescn_e.walk_in hc₀ (by change lvl T ≤ e.y; omega)
         have hfit_e : ShapeFits schematic (⟨σ.built, σ.scaf, e⟩ : State) b sh :=
           ⟨hfit.hdir, hfit.hsupp, hfit.hcells⟩
-        have hmountw : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) :=
+        have hmountw : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) :=
           mount hIe habove hfit_e hbT hTsub hTlev hTun hground hadjn
             ((he_eq ▸ hwout).trans hwin)
         have hairb : ¬ (⟨σ.built, σ.scaf, e⟩ : State).solid b := by
@@ -1711,7 +1711,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             exact hW.Wlev x hx
           · exact hpin
         obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
-          hW.escape.exit_run hW.inv hW.scafEmpty hW.feetOK
+          hW.escape.exit_run hW.inv
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
         have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
@@ -1744,7 +1744,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (by change (sh.support b).y < e.y
                 omega)
         have hW₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ es₂ σ₂ :=
-          hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) hwalk hnone
+          hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone
         exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
           hb₂, hf₂, hs₂, blocky_append hbl₁ hbl₂⟩
     · exact absurd hWt hnwT
@@ -1778,7 +1778,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · rw [colPos_upup_of_lev (hTlev p hp)]
       exact (htops' p hp).2
   obtain ⟨dX', hdX'⟩ := hrkL T hTs
-  have hesc' : EscapeCert Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+  have hesc' : EscapeCert Ext ⟨insert b σ.built, σ.scaf, b.up⟩ := by
     obtain ⟨c, c', hfl, hadj, q₀, hq₀X, hq₀c⟩ := hdX'.1
     have hE : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dX',
         p ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built := by
@@ -1805,7 +1805,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hescw : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (lvl T + 1)
         b.col :=
       escape_along_top hopen' (hconnT q₀ hq₀X b hbT) hescq₀
-    refine ⟨b.up, b.up.y, Climb.refl, le_refl _, Or.inl rfl, ?_⟩
+    refine ⟨b.up, Climb.refl, le_refl _, ?_⟩
     rw [Pos.up_col, show b.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
     exact hescw
   have heligT : PeelEligibleB Ext schematic slices remaining T :=
@@ -2476,7 +2476,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (fun q _ => hun₀ q) hqT (hconnT qT hqT bT hbT) hescT
   have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
     hescn.walk_in hstart (by have := hhigh T hTs; omega)
-  have hmountw : Walk Ext σ₀ σ₀.feet ((sh.support bT).up) :=
+  have hmountw : Maneuver Ext σ₀ σ₀.feet ((sh.support bT).up) :=
     mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q) (by omega) hadjn hwalkin
   have hairT : ¬ σ₀.solid bT := by
     rintro (h | h | h)

@@ -151,18 +151,6 @@ theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
       rcases Finset.mem_insert.mp hp with rfl | hp
       · exact hschem
       · exact hI.scafFree p hp
-  | scaffoldSide hd hstance hstand hcell hschem hgate =>
-    constructor
-    · intro s hs q hq hgq
-      rcases hs with h | h
-      · exact hI.gateSound s (Or.inl h) q hq hgq
-      · rcases Finset.mem_insert.mp h with rfl | h
-        · exact hgate q hq hgq
-        · exact hI.gateSound s (Or.inr h) q hq hgq
-    · intro p hp
-      rcases Finset.mem_insert.mp hp with rfl | hp
-      · exact hschem
-      · exact hI.scafFree p hp
   | unscaffold hc =>
     constructor
     · intro s hs q hq hgq
@@ -1870,7 +1858,7 @@ theorem Escape.walk_out {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : 
   | step h hadj _ ih =>
     obtain ⟨c₀, hc₀, hw⟩ := ih
     exact ⟨c₀, hc₀,
-      Walk.trans (Walk.step (r := colPos _ y) .refl hadj.symm (le_refl _) h.openCol) hw⟩
+      Walk.trans (Walk.step (r := colPos _ y) .refl hadj.symm rfl h.openCol) hw⟩
 
 /-- An escape path, walked inward: from any exterior column at or above the path's
 height, the player descends outside and walks the path in to its endpoint. -/
@@ -1879,7 +1867,7 @@ theorem Escape.walk_in {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : �
     Walk Ext σ p (colPos c y) := by
   induction h with
   | ext hc _ => exact .free .refl hp hc hy
-  | step _ hadj hopen ih => exact .step ih hadj (le_refl _) hopen
+  | step _ hadj hopen ih => exact .step ih hadj rfl hopen
 
 theorem sliceAdj_mem {S : Finset Pos} {a b : Pos}
     (h : Relation.ReflTransGen (sliceAdj S) a b) (ha : a ∈ S) : b ∈ S := by
@@ -1902,7 +1890,6 @@ theorem walk_atop {Ext : ℤ × ℤ → Prop} {σ : State} {S : Finset Pos} {ℓ
     · rw [Pos.up_col, Pos.up_col]
       exact colAdj_side m hd
     · simp only [Pos.up_y, Pos.side_y]
-      omega
     · rw [Pos.up_col]
       rw [show (m.side d).up.y = ℓ + 1 by rw [Pos.up_y, Pos.side_y, hlev m hm]]
       exact hopen _ hc
@@ -1978,7 +1965,7 @@ theorem return_maneuver {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     refine .step (hqup ▸ hwalkTop) ?_ ?_ ?_
     · rw [col_colPos, col_colPos]
       exact hadj.symm
-    · exact le_refl _
+    · exact rfl
     · exact hesc.openCol
   obtain ⟨c₀, hc₀, hout⟩ := hesc.walk_out
   have hin : Walk Ext σ' (colPos c₀ (ℓ + 1)) (colPos cT e) :=
@@ -2027,7 +2014,7 @@ theorem leave_access {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨S', hS', hqS', p', hp', hpeel⟩ := mem_erasedUpTo_iff.mp hq
   exact hlow S' hS' p' hp' hpeel q hqS'
 
-/-- **Every gates-complete block is a jump place or side-scaffoldable beneath.** If the
+/-- **Every gates-complete block is a jump place or scaffoldable beneath.** If the
 cell below is solid — built schematic (forced by the block's own gate box), a scaffold,
 or ground — the direct shape fits and the block is a jump place. Otherwise the cell
 below is provably free and outside the schematic: a legal scaffold cell, to be minted as
@@ -2042,46 +2029,22 @@ theorem jump_place_or_scaffoldable {schematic : Finset Pos} {σ : State} {b : Po
   · refine Or.inr ⟨hsolid, fun hsch => ?_⟩
     exact hsolid (Or.inr (Or.inl (hgate b.down hsch (gateBox_down b))))
 
-/-- **The side-scaffold Work, executed** — "side scaffold, jump slice" instead of "jump
-scaffold, side slice": for a diagonal touch the pillar's top cell moves from beside the
-block to directly beneath it, placed sideways from a stance atop an *existing* solid
-(`hstand`), feet unmoved and level with the pending block. The block's own work is gated
-on this Work and is never a return target before it exists; once it lands, the direct
-shape fits — the slice placement is a jump place, entry `(y, y + 1)`. `built` is
-untouched, so peel soundness and every corridor are indifferent
-(`PeelSound.scaf_indifferent`, `Escape.scaf_indifferent`). -/
-theorem sidePlace_execute {schematic : Finset Pos} {σ : State} {b : Pos} {d : ℤ × ℤ}
-    (hI : Inv schematic σ)
-    (hcell : freeCell schematic σ b.down)
-    (hd : d ∈ dirs)
-    (hstance : σ.feet = (b.down.side d).up)
-    (hstand : σ.solid (b.down.side d))
-    (hgate : ∀ q ∈ schematic, gateBox b.down q → q ∈ σ.built) :
-    ∃ σ', Step schematic σ (.scaffoldSide b.down) σ' ∧ Inv schematic σ' ∧
-      σ'.built = σ.built ∧ σ'.feet = σ.feet ∧
-      ShapeFits schematic σ' b .direct := by
-  refine ⟨⟨σ.built, insert b.down σ.scaf, σ.feet⟩,
-    .scaffoldSide hd hstance hstand hcell.1 hcell.2 hgate,
-    hI.step (.scaffoldSide hd hstance hstand hcell.1 hcell.2 hgate), rfl, rfl,
-    ⟨trivial, ?_, fun c hc => by simp [Shape.cells] at hc⟩⟩
-  exact solid_insert_self σ.built σ.scaf b.down
-
 /-- **The dependency-role shield, at placement.** The `addScaffold` gate is exactly the
-transpose of the open-sky protection: a side-placed scaffold whose gate box is complete
+transpose of the open-sky protection: a scaffold cell whose gate box is complete
 sits in the sky box of no pending block. Placing it disturbs no stance below. -/
-theorem sidePlace_sky_safe {schematic : Finset Pos} {σ : State} {c : Pos}
+theorem scaffold_sky_safe {schematic : Finset Pos} {σ : State} {c : Pos}
     (hgate : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) :
     ∀ q ∈ schematic, q ∉ σ.built → ¬ skyBox q c :=
   fun q hq hqun hsky => hqun (hgate q hq (gateBox_of_skyBox hsky))
 
-/-- **No dependent of a side-scaffold is ever already built.** Everything whose gate box
-contains the cell beneath a pending block is itself unbuilt: at the block's own level it
-is the block or a same-level cardinal neighbour — a slice-mate, pending by closure — and
-one level up it has the pending block in its own gate box, so gate soundness forbids it.
-The scaffolding Work beneath an unlocked block is minted with every dependent strictly
-in its future: the proximity invariant holds for the new Work in the dependency role
-from birth. -/
-theorem sidePlace_no_built_dependent {schematic : Finset Pos} {σ : State} {b : Pos}
+/-- **No dependent of a minted scaffold is ever already built.** Everything whose gate
+box contains the cell beneath a pending block is itself unbuilt: at the block's own
+level it is the block or a same-level cardinal neighbour — a slice-mate, pending by
+closure — and one level up it has the pending block in its own gate box, so gate
+soundness forbids it. The scaffolding Work beneath an unlocked block is minted with
+every dependent strictly in its future: the proximity invariant holds for the new Work
+in the dependency role from birth. -/
+theorem mint_no_built_dependent {schematic : Finset Pos} {σ : State} {b : Pos}
     (hGS : GateSound schematic σ)
     (hbuiltSub : σ.built ⊆ schematic)
     (hb : b ∈ schematic) (hbun : b ∉ σ.built)
@@ -2837,16 +2800,15 @@ theorem WalkRun.of_run_no_teleport {Ext : ℤ × ℤ → Prop} {schematic : Fins
     | teleport t => exact absurd List.mem_cons_self (hnone t)
     | climb t => trivial
     | scaffold => trivial
-    | scaffoldSide c => trivial
     | unscaffold c => trivial
     | place S b => trivial
     | placeBlock b => trivial
 
-/-- Lift a run whose head is its only teleport, given a walk justifying it. -/
+/-- Lift a run whose head is its only teleport, given a maneuver justifying it. -/
 theorem WalkRun.of_head_walk {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {I : State → Prop} {σ σ'' : State} {t : Pos} {es : List Event}
     (hr : Run schematic I σ (.teleport t :: es) σ'')
-    (hw : Walk Ext σ σ.feet t)
+    (hw : Maneuver Ext σ σ.feet t)
     (hnone : ∀ t', Event.teleport t' ∉ es) :
     WalkRun Ext schematic I σ (.teleport t :: es) σ'' := by
   cases hr with
@@ -2865,7 +2827,7 @@ theorem ShapeFits.executeWalk {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
     (hI : Inv schematic σ)
     (hdesc : (sh.support b).y < σ.feet.y)
-    (hwalk : Walk Ext σ σ.feet ((sh.support b).up)) :
+    (hwalk : Maneuver Ext σ σ.feet ((sh.support b).up)) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧
@@ -2982,7 +2944,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
         · rw [hscaf] at h; exact absurd h (Finset.notMem_empty _)
       · exact Or.inr (Or.inl (by rw [Pos.up_down]; exact hbσ))
     refine ⟨[.teleport b.up], ⟨σ.built, σ.scaf, b.up⟩,
-      .cons hI hstep hwalk (.nil (hI.step hstep)), ?_, rfl, rfl, ?_⟩
+      .cons hI hstep (.walk hwalk) (.nil (hI.step hstep)), ?_, rfl, rfl, ?_⟩
     · rw [Finset.union_eq_left.mpr hSsub']
     · exact blocky_cons (fun _ _ => by simp) blocky_nil
   | succ n ih =>
@@ -3083,7 +3045,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
       ih σ2 hcard2 hI2 hscaf2 hgates2 htops2 hbσ2 hfeet2
     -- assemble: teleport atop q, placeBlock r, then the recursive fill
     refine ⟨.teleport q.up :: .placeBlock r :: es, σ',
-      .cons hI htel hwalkq
+      .cons hI htel (.walk hwalkq)
         (.cons hI1 hplace trivial hrun), ?_, hf', ?_, ?_⟩
     · rw [hb']
       have hb2 : σ2.built = insert r σ.built := by rw [hσ2, hσ1]
@@ -3357,7 +3319,7 @@ theorem ShapeFits.executeBlocks {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
     (hI : Inv schematic σ)
     (hdesc : (sh.support b).y < σ.feet.y)
-    (hwalk : Walk Ext σ σ.feet ((sh.support b).up))
+    (hwalk : Maneuver Ext σ σ.feet ((sh.support b).up))
     (hconn : SliceConn S) (hscaf : σ.scaf = ∅) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
@@ -3450,20 +3412,20 @@ theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ
     (hesc : Escape Ext σ ep ec) (hl1 : l.y + 1 ≤ ep)
     (hescl : Escape Ext σ (l.y + 1) l.col)
     (hwsl : workStance l sl) (hsOK : stanceOK σ sl) :
-    Walk Ext σ (colPos ec ep) sl := by
+    Maneuver Ext σ (colPos ec ep) sl := by
   obtain ⟨c₀, hc₀, hwout⟩ := hesc.walk_out
   rcases hwsl with rfl | ⟨d, hd, rfl⟩
-  · -- the jump stance: enter the block's own cell from the porch one above
+  · -- the jump stance: drop into the block's own cell from the porch one above
     cases hescl with
     | ext hc _ => exact absurd hlsch (hext sl.col hc sl.y)
     | @step c _ hprev hadj hopen =>
       have hwin := hprev.walk_in (p := colPos c₀ ep) hc₀ hl1
-      refine .step (hwout.trans hwin) hadj (by change sl.y ≤ sl.y + 1; omega) ?_
+      refine .drop (hwout.trans hwin) hadj (by change sl.y = sl.y + 1 - 1; omega) ?_
       exact ⟨h0, hlub, hopen.2.1⟩
   · -- the side perch: walk the corridor to the block's column, step level onto it
     have hwin := hescl.walk_in (p := colPos c₀ ep) hc₀ hl1
-    refine .step (hwout.trans hwin) (colAdj_side l hd)
-      (le_of_eq (by simp only [Pos.up_y, Pos.side_y])) ?_
+    refine .walk (.step (hwout.trans hwin) (colAdj_side l hd)
+      (by simp only [Pos.up_y, Pos.side_y]) ?_)
     refine ⟨by simp only [Pos.up_y, Pos.side_y]; omega, ?_, ?_⟩
     · exact fun hb => hsOK.2.1 (Or.inr (Or.inl hb))
     · exact fun hb => hsOK.2.2 (Or.inr (Or.inl hb))
@@ -3545,7 +3507,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       rcases hep with hepA | ⟨hepB, hens, hehr, hegate⟩
       · -- the corridor runs at the exit stance's own plane
         subst hepA
-        have hwalk : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl :=
+        have hwalk : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl :=
           walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl) hwsl hsOK
@@ -3586,7 +3548,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           · exact Or.inl h
           · exact Or.inr (Or.inl h)
           · exact Or.inr (Or.inr (Finset.mem_insert_of_mem h))
-        have hwalk : Walk Ext (⟨σ.built, insert e σ.scaf, e.up⟩ : State) e.up sl :=
+        have hwalk : Maneuver Ext (⟨σ.built, insert e σ.scaf, e.up⟩ : State) e.up sl :=
           walk_to_landing (σ := ⟨σ.built, insert e σ.scaf, e.up⟩) hext hlsch hlub h0l
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, insert e σ.scaf, e.up⟩) rfl hesc)
             hl1
@@ -3721,10 +3683,10 @@ theorem porch_exists {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
 
 /-- **The mount.** From a walk ending in a column beside the block, the player steps
 into the shape's entry stance: the block's own unbuilt cell and its sky box supply the
-level entries, the pillar's free cells supply the descending ones. Ground shapes only —
-the support strictly below the block. A lateral stance (support at the block's own
-level) is entered from the leave plane and belongs to the promotion machinery, not
-here. -/
+level entries, the pillar's free cells supply the one terminal drop (`Maneuver.drop` —
+the descend-onto arrival). Ground shapes only — the support strictly below the block. A
+lateral stance (support at the block's own level) is entered from the leave plane and
+belongs to the promotion machinery, not here. -/
 theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {T : Finset Pos} {yT : ℤ} {bT : Pos} {sh : Shape} {p₀ : Pos} {n : ℤ × ℤ}
     (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -3735,7 +3697,7 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     (hground : (sh.support bT).y < bT.y)
     (hadj : colAdj n bT.col)
     (hw : Walk Ext σ p₀ (colPos n yT)) :
-    Walk Ext σ p₀ ((sh.support bT).up) := by
+    Maneuver Ext σ p₀ ((sh.support bT).up) := by
   have hbsch : bT ∈ schematic := hTsub bT hbT
   have hbun : bT ∉ σ.built := hTun bT hbT
   have hby : bT.y = yT := hTlev bT hbT
@@ -3752,14 +3714,13 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
   | direct =>
     have hstance : (Shape.direct.support bT).up = bT := by simp [Shape.support]
     rw [hstance]
-    exact hwb
+    exact .walk hwb
   | gap =>
     have hcell : freeCell schematic σ bT.down := hfit.hcells _ (by simp [Shape.cells])
     have hstance : (Shape.gap.support bT).up = bT.down := by simp [Shape.support]
     rw [hstance]
-    refine .step hw hadj ?_ ⟨?_, ?_, ?_⟩
+    refine .drop hw hadj ?_ ⟨?_, ?_, ?_⟩
     · simp only [Pos.down_y, hby]
-      omega
     · by_contra h
       exact hcell.1 (Or.inl (by omega))
     · change bT.down ∉ σ.built
@@ -3772,7 +3733,7 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     have hcell : freeCell schematic σ (bT.side d) := hfit.hcells _ (by simp [Shape.cells])
     have hstance : ((Shape.diag1 d).support bT).up = bT.side d := by simp [Shape.support]
     rw [hstance]
-    refine .step hwb (colAdj_side bT hd) (by simp) ⟨?_, ?_, ?_⟩
+    refine .walk (.step hwb (colAdj_side bT hd) (by simp) ⟨?_, ?_, ?_⟩)
     · simp only [Pos.side_y]
       exact habove bT hbsch
     · change bT.side d ∉ σ.built
@@ -3787,11 +3748,10 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     have hstance : ((Shape.diag2 d).support bT).up = (bT.side d).down := by
       simp [Shape.support]
     rw [hstance]
-    refine .step hwb ?_ ?_ ⟨?_, ?_, ?_⟩
+    refine .drop hwb ?_ ?_ ⟨?_, ?_, ?_⟩
     · rw [Pos.down_col]
       exact colAdj_side bT hd
     · simp only [Pos.down_y, Pos.side_y]
-      omega
     · by_contra h
       exact hcell1.1 (Or.inl (by omega))
     · change (bT.side d).down ∉ σ.built
@@ -3872,7 +3832,7 @@ theorem peel_service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hwalk₀ : Walk Ext σ' b.up (colPos n yT) :=
     return_maneuver hI.gateSound hbuilt hext h0 hXsub hXlev hXun hconn hσ' hb
       hE hdX.1 hescn he
-  have hwalkS : Walk Ext σ' σ'.feet ((sh.support bT).up) := by
+  have hwalkS : Maneuver Ext σ' σ'.feet ((sh.support bT).up) := by
     rw [hfeet']
     exact mount hI' habove hfit hbT hTsub hTlev hTun' hground hadjn hwalk₀
   have hair' : ∀ p ∈ T, ¬ σ'.solid p := by
@@ -4091,7 +4051,7 @@ theorem peel_service_lateral {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     simp only [Shape.support, Pos.side_y, Pos.up_y, h2]
     omega
   exact hfit.executeBlocks habove (fun q hq => hTsub q hq) hbT (hTlev bT hbT) hTlev hair'
-    hgatesT (fun c hc => by simp [Shape.cells] at hc) hI' hdesc hwalkS hconnT hscaf'
+    hgatesT (fun c hc => by simp [Shape.cells] at hc) hI' hdesc (.walk hwalkS) hconnT hscaf'
 
 /-- **The continuation service.** `X` just landed and completed `T`'s gates, with the
 seed `s ∈ X` in some block's gate box — the proximity unlock. The freshness shield is
@@ -4170,7 +4130,7 @@ theorem peel_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ �
       omega
     obtain ⟨es, σ'', hrun, h1, h2, h3, hbl⟩ :=
       hfit₃.executeBlocks habove (fun q hq => hTsub q hq) hb₃ (hTlev b₃ hb₃) hTlev hair'
-        hgatesT hcl hI' hdesc hwalkS hconnT hscaf'
+        hgatesT hcl hI' hdesc (.walk hwalkS) hconnT hscaf'
     exact ⟨es, σ'', hrun, h1, ⟨b₃, hb₃, h2⟩, h3, hbl⟩
   · right
     push Not at hcl
@@ -4261,7 +4221,7 @@ theorem peel_reenter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ
     have := hXlev s hs
     omega
   exact hfit.executeBlocks habove (fun q hq => hRsub q hq) hbR (hRlev bR hbR) hRlev hair'
-    hgatesR hcgate hI' hdesc hwalkS hconnR hscaf'
+    hgatesR hcgate hI' hdesc (.walk hwalkS) hconnR hscaf'
 
 /-- **The wake service, seeded form.** `X` — the ring's last drain — just completed
 at level `ℓ` with the player atop it. Pending ring `R` two above is gates-complete,
@@ -4349,7 +4309,7 @@ theorem peel_wake {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   refine hfit.executeBlocks habove (fun q hq => hRsub q hq) hbR (hRlev bR hbR) hRlev
     hair' hgates hclean hI' hdesc ?_ hconnR hscaf'
   rw [hfeet', hstance]
-  exact hwalk0
+  exact .walk hwalk0
 
 /-! ## The conforming class: the strategy is a black box
 
@@ -5199,7 +5159,6 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           exact colAdj_side x hd'
         · have h1 := hXlev x hx
           simp only [Pos.up_y, hsy, h1]
-          omega
         · refine ⟨by simp only [Pos.up_y, hsy]; omega, ?_, ?_⟩
           · exact hstance2.1
           · exact hstance2.2
@@ -5214,7 +5173,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rw [hfeety, hsy]
       omega
     exact hc.fit.executeBlocks habove (fun q hq => hTsub q hq) hc.block (hTlev bT hc.block)
-      hTlev hair' hc.gates hc.clean hI' hdesc hwalkS hconnT hscaf'
+      hTlev hair' hc.gates hc.clean hI' hdesc (.walk hwalkS) hconnT hscaf'
 
 /-- **The class invariant.** The scheduler core (cover, atomicity, the run invariant),
 the peel ledger (`PeelSoundB`), the reservation, the band-form delivery — every
@@ -6284,7 +6243,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (fun q _ => hun₀ q) hqT (hconnS T hTs qT hqT bT hbT) hescT
   have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
     hescn.walk_in hstart (by have := hhigh T hTs; omega)
-  have hmountw : Walk Ext σ₀ σ₀.feet ((sh.support bT).up) :=
+  have hmountw : Maneuver Ext σ₀ σ₀.feet ((sh.support bT).up) :=
     mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q)
       (by omega) hadjn hwalkin
   obtain ⟨es, σ₁, hrun, hbuilt₁, hfeet₁, hscaf₁, hbl⟩ := hfit.executeBlocks habove hTsub

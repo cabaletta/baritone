@@ -95,13 +95,12 @@ open Proof3Splitters
 #print axioms Builder.PeelSound.scaf_indifferent
 #print axioms Builder.Escape.scaf_indifferent
 
--- The side-scaffold Work: every gates-complete block is a jump place or side-
--- scaffoldable beneath; the Work executes from an existing stance, keeps the proximity
--- invariant in both roles, and no dependent of it is ever already built.
+-- The minted scaffold Work: every gates-complete block is a jump place or scaffoldable
+-- beneath; a gate-clean scaffold cell keeps the proximity invariant in both roles, and
+-- no dependent of the minted Work is ever already built.
 #print axioms Builder.jump_place_or_scaffoldable
-#print axioms Builder.sidePlace_execute
-#print axioms Builder.sidePlace_sky_safe
-#print axioms Builder.sidePlace_no_built_dependent
+#print axioms Builder.scaffold_sky_safe
+#print axioms Builder.mint_no_built_dependent
 
 -- The uniform discipline: scaffolding Works are works — clear sky for every pending
 -- work of either kind, both roles, by the same transposition.
@@ -254,6 +253,6 @@ open Proof3Splitters
 #print axioms Builder.braid_entry
 #print axioms Builder.braid_buildable_on_foot
 
--- The escape certificate in both planes: the flat exit and the raised at-feet jump,
--- executed by a transient, immediately-removed feet scaffold.
+-- The escape certificate: the flat exit at the stance's own plane — the validator's
+-- ambient assert as a class invariant — executed by the climb alone.
 #print axioms Builder.EscapeCert.exit_run
