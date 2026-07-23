@@ -264,6 +264,19 @@ open Proof3Splitters
 #print axioms Builder.ShapeFits.convert_hit
 #print axioms Builder.BraidSched.stepPillar
 
+-- The residency certificate (the §15 narrowing "Residency in the cert obligation"):
+-- Java's maintained escY as a cert conjunct — the exit plane covers every
+-- scaffold-suspended slice; flat cert when no scaffolds stand.
+#print axioms Builder.ResidentCert.toEscapeCert
+#print axioms Builder.ResidentCert.mono_remaining
+#print axioms Builder.EscapeCert.resident_of_noscaf
+
+-- The parked follow-up executors: a one-low state's carried payload is a conforming
+-- item at the literal feet — the gap dependent as a block item (a single placement,
+-- no maneuver), the diag2 upper cell as a diag1 pillar item over the standing lower.
+#print axioms Builder.braid_followup_block
+#print axioms Builder.braid_followup_pillar
+
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
 #print axioms Builder.EscapeCert.exit_run
