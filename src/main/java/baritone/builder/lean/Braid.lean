@@ -458,41 +458,98 @@ theorem cells_mem_candidates {schematic : Finset Pos} {b c : Pos} {sh : Shape}
     · exact Or.inl (Or.inr ⟨d, hdir, rfl⟩)
 
 /-- **The residency certificate** — Java's maintained `escY` rendered as the cert
-obligation (the §15 narrowing "Residency in the cert obligation"): a flat escape
-certificate whose exit plane also covers every scaffold-suspended (`Pillared`) pending
-slice. This is the trace certs' `feetHint = max(escY, highest owed approach)` verbatim,
-and EscapeAudit's exact hypothesis; with no scaffolds standing it is the flat cert. -/
+obligation (the §15 narrowing "Residency in the cert obligation", v2 form): a flat
+escape certificate whose exit plane also covers every OWED scaffold suspension — a
+`Pillared` pending slice that is not otherwise delivered at the certificate's own
+window anchor. Delivered suspensions (the pillar steps' own intermediates, arms born
+by a placement completing a mint's cleanliness) are exempt by the left disjunct; a
+gate-incomplete suspension is a Java-locked work and owes nothing yet (the `Gates`
+premise — its residency is re-established by the step that completes its gates); what
+remains owed is covered at the mint approach `lvl T`, exactly the plane the service
+path (`walk_in` + `mount`) consumes. This is the trace certs'
+`feetHint = max(escY, highest owed approach)` verbatim, and EscapeAudit's exact
+hypothesis; with no scaffolds standing it is the flat cert. -/
 def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (remaining : List (Finset Pos)) (σ : State) : Prop :=
+    (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State) : Prop :=
   ∃ e, Climb σ σ.feet e ∧ σ.feet.y ≤ e.y ∧
-    (∀ T ∈ remaining, σ.scaf.Nonempty → Pillared schematic σ (T \ σ.built) →
-      lvl T + 1 ≤ e.y) ∧
+    (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
+      σ.scaf.Nonempty → Pillared schematic σ (T \ σ.built) →
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ e.y) ∧
     Escape Ext σ e.y e.col
 
 /-- The residency certificate is an escape certificate — the exit runs out as ever. -/
 theorem ResidentCert.toEscapeCert {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {remaining : List (Finset Pos)} {σ : State}
-    (h : ResidentCert Ext schematic remaining σ) : EscapeCert Ext σ :=
+    {remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
+    (h : ResidentCert Ext schematic remaining W atop σ) : EscapeCert Ext σ :=
   let ⟨e, hc, hf, _, he⟩ := h
   ⟨e, hc, hf, he⟩
 
-/-- Residency restricts along a sublist: fewer pending slices, fewer owed approaches. -/
-theorem ResidentCert.mono_remaining {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {remaining remaining' : List (Finset Pos)} {σ : State}
-    (hsub : ∀ T ∈ remaining', T ∈ remaining)
-    (h : ResidentCert Ext schematic remaining σ) :
-    ResidentCert Ext schematic remaining' σ := by
+/-- **Residency across a completion** — the certificate restricts to the filtered
+pending list. A slice unsealed exactly by this completion had the completed slice as
+its only blocker, so it sits one or two over it: the depth-1 case is covered by the
+exit plane outright (the feet stand at the completed slice's leave plane), and the
+depth-2 case — Java's `dependSliceOnScaffold` re-lock coming due — is the caller's
+`hdeep` delivery (the parked-rider construction at the completing surface). -/
+theorem ResidentCert.filter_completion {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {remaining : List (Finset Pos)} {T W : Finset Pos} {atop : ℤ} {σ : State}
+    (hlev : ∀ U ∈ remaining, ∀ p ∈ U, p.y = lvl U)
+    (hT : T ∈ remaining)
+    (hfey : lvl T + 1 ≤ σ.feet.y)
+    (hdeep : ∀ T'' ∈ remaining, T'' ≠ T → Gates schematic σ.built T'' →
+      SealedOn σ remaining T'' → ¬ SealedOn σ (remaining.filter (· ≠ T)) T'' →
+      σ.scaf.Nonempty → Pillared schematic σ (T'' \ σ.built) →
+      (∃ p ∈ T'', p.down.down ∈ T) →
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built))
+    (h : ResidentCert Ext schematic remaining W atop σ) :
+    ResidentCert Ext schematic (remaining.filter (· ≠ T)) W atop σ := by
   obtain ⟨e, hc, hf, hr, he⟩ := h
-  exact ⟨e, hc, hf, fun T hT => hr T (hsub T hT), he⟩
+  refine ⟨e, hc, hf, ?_, he⟩
+  intro T'' hT''f hg hnsl' hne hpil
+  have hT''r : T'' ∈ remaining := (List.mem_filter.mp hT''f).1
+  have hTne : T'' ≠ T := by simpa using (List.mem_filter.mp hT''f).2
+  by_cases hsl : SealedOn σ remaining T''
+  · obtain ⟨C, hC, hCne, hbegC, p, hp, hd⟩ := hsl
+    by_cases hCT : C = T
+    · rcases hd with hd1 | hd2
+      · right
+        have h1 : p.y = lvl T'' := hlev T'' hT''r p hp
+        have h2 : p.down.y = lvl T := hlev T hT p.down (hCT ▸ hd1)
+        simp only [Pos.down_y] at h2
+        omega
+      · exact Or.inl (hdeep T'' hT''r hTne hg
+          ⟨T, hT, fun h => hTne h.symm, hCT ▸ hbegC, p, hp, Or.inr (hCT ▸ hd2)⟩
+          hnsl' hne hpil ⟨p, hp, hCT ▸ hd2⟩)
+    · exact absurd ⟨C, List.mem_filter.mpr ⟨hC, by simpa using hCT⟩,
+        hCne, hbegC, p, hp, hd⟩ hnsl'
+  · exact hr T'' hT''r hg hsl hne hpil
 
 /-- With no scaffolds standing there are no owed approaches: the flat certificate is
 already resident. -/
 theorem EscapeCert.resident_of_noscaf {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {remaining : List (Finset Pos)} {σ : State} (hs : σ.scaf = ∅)
-    (h : EscapeCert Ext σ) : ResidentCert Ext schematic remaining σ := by
+    {remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
+    (hs : σ.scaf = ∅)
+    (h : EscapeCert Ext σ) : ResidentCert Ext schematic remaining W atop σ := by
   obtain ⟨e, hc, hf, he⟩ := h
-  exact ⟨e, hc, hf, fun T _ hne _ =>
+  exact ⟨e, hc, hf, fun T _ _ _ hne _ =>
     absurd (hs ▸ hne) Finset.not_nonempty_empty, he⟩
+
+/-- **The residency certificate's exit, executed** — the flat exit run with the exit
+witness still carrying the residency conjunct: what the mint tier consumes to reach
+an owed approach. -/
+theorem ResidentCert.exit_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
+    (hI : Inv schematic σ)
+    (hcert : ResidentCert Ext schematic remaining W atop σ) :
+    ∃ (es : List Event) (ex : Pos),
+      WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ex⟩ ∧ blocky es ∧
+      σ.feet.y ≤ ex.y ∧
+      (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
+        σ.scaf.Nonempty → Pillared schematic σ (T \ σ.built) →
+        DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ ex.y) ∧
+      Escape Ext σ ex.y ex.col := by
+  obtain ⟨e, hclimb, hfe, hres, hesc⟩ := hcert
+  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hI hclimb
+  exact ⟨es₁, e, hrun₁, hbl₁, hfe, hres, hesc⟩
 
 /-- **The parked follow-up** — what a one-low state owes: a deep pillar cell was just
 placed in the feet's own column, and one action at the LITERAL feet re-tops the anchor.
@@ -501,14 +558,16 @@ support) or the diag2 upper cell (scaffold-placeable at the feet — the lower c
 landed). Constructed by `stepPillar` from the mint's own data, consumed by the progress
 tier as the immediate offer. -/
 def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (atop : ℤ) (σ : State) : Prop :=
+    (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State) :
+    Prop :=
   (∃ T' ∈ remaining, ∃ b' ∈ T', b' ∉ σ.built ∧ σ.feet = b' ∧ b'.y + 1 = atop ∧
     ¬ Begun σ T' ∧ Gates schematic σ.built T' ∧
     PeelEligibleB Ext schematic slices remaining T' ∧
     ¬ Frozen Ext schematic slices remaining σ.built T' ∧
     (∀ C ∈ remaining, C ≠ T' → Begun σ C → ∀ p ∈ T', p.down ∉ C ∧ p.down.down ∉ C) ∧
     σ.solid b'.down ∧ (∀ q ∈ schematic, gateBox b' q → q ∈ σ.built) ∧
-    ResidentCert Ext schematic remaining ⟨insert b' σ.built, σ.scaf, b'.up⟩) ∨
+    ResidentCert Ext schematic remaining (windowStep W b') (b'.y + 1)
+      ⟨insert b' σ.built, σ.scaf, b'.up⟩) ∨
   (∃ T' ∈ remaining, ∃ b' ∈ T', b' ∉ σ.built ∧ b'.y + 1 = atop ∧ ¬ Begun σ T' ∧
     Gates schematic σ.built T' ∧ PeelEligibleB Ext schematic slices remaining T' ∧
     ¬ Frozen Ext schematic slices remaining σ.built T' ∧
@@ -517,7 +576,8 @@ def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       freeCell schematic σ (b'.side d) ∧
       (∀ q ∈ schematic, gateBox (b'.side d) q → q ∈ σ.built) ∧
       ¬ σ.solid (b'.side d).up ∧ ¬ σ.solid (b'.side d).up.up ∧
-      ResidentCert Ext schematic remaining ⟨σ.built, insert (b'.side d) σ.scaf, (b'.side d).up⟩)
+      ResidentCert Ext schematic remaining (W.filter (fun q => q.y = b'.y)) (b'.y + 1)
+        ⟨σ.built, insert (b'.side d) σ.scaf, (b'.side d).up⟩)
 
 /-- **The braid-level class invariant.** The state is the true built set with the feet
 atop the last placement; `W` is the window — the cells placed since the current level
@@ -552,7 +612,7 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   Wlev : ∀ q ∈ W, q.y + 1 = atop
   braidLe : ∀ T ∈ remaining, Begun σ T → lvl T + 1 ≤ atop
   feetOK : σ.solid σ.feet.down ∧ ¬ σ.solid σ.feet ∧ ¬ σ.solid σ.feet.up
-  escape : ResidentCert Ext schematic remaining σ
+  escape : ResidentCert Ext schematic remaining W atop σ
   deliv : ∀ T ∈ remaining, Gates schematic σ.built T →
     DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
     Waiting schematic σ (T \ σ.built) ∨
@@ -563,7 +623,7 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     -- ROUND-3: the pillar tier consumes this
     (σ.scaf.Nonempty ∧ Pillared schematic σ (T \ σ.built))
   parked : σ.feet.y = atop ∨
-    (σ.feet.y + 1 = atop ∧ PillarFollowUp Ext schematic slices remaining atop σ)
+    (σ.feet.y + 1 = atop ∧ PillarFollowUp Ext schematic slices remaining W atop σ)
 
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
 at the true state — the span menu (`BlockConforming`) with the one-open-span field
@@ -624,7 +684,8 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built)) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (b.y + 1)
       (windowStep W b) (T' \ σ.built)
-  esc : ResidentCert Ext schematic remaining' ⟨insert b σ.built, σ.scaf, b.up⟩
+  esc : ResidentCert Ext schematic remaining' (windowStep W b) (b.y + 1)
+    ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -1247,11 +1308,14 @@ structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ¬ (σ.scaf.Nonempty ∧ Pillared schematic σ (T' \ σ.built)) →
     DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
       (W.filter (fun q => q.y = b.y)) (T' \ σ.built)
-  esc : ResidentCert Ext schematic remaining ⟨σ.built, insert c σ.scaf, c.up⟩
+  esc : ResidentCert Ext schematic remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
+    ⟨σ.built, insert c σ.scaf, c.up⟩
   escUp : ∀ c' ∈ sh.cells b, c' ≠ c →
-    ResidentCert Ext schematic remaining ⟨σ.built, insert c' (insert c σ.scaf), c'.up⟩
+    ResidentCert Ext schematic remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
+      ⟨σ.built, insert c' (insert c σ.scaf), c'.up⟩
   escBlk : c.y + 1 = b.y → sh.cells b = [c] →
-    ResidentCert Ext schematic remaining ⟨insert b σ.built, insert c σ.scaf, b.up⟩
+    ResidentCert Ext schematic remaining (windowStep (W.filter (fun q => q.y = b.y)) b)
+      (b.y + 1) ⟨insert b σ.built, insert c σ.scaf, b.up⟩
 
 /-- **The pillar step.** Whichever pillar item the black-box strategy picks, its
 executed run inserts the one scaffold cell and parks the player atop it, and the whole
@@ -1557,7 +1621,11 @@ theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
             · exact absurd heq (Pos.ne_of_y
                 (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
             · exact hsky _ (skyBox_side_upUp b hp.fit.hdir) (Or.inr (Or.inr h))
-        · exact hp.escUp (b.side d) hup
+        · have hWW : (W.filter (fun q => q.y = b.y)).filter (fun q => q.y = b.y)
+              = W.filter (fun q => q.y = b.y) :=
+            Finset.filter_true_of_mem (fun x hx => (Finset.mem_filter.mp hx).2)
+          rw [hWW]
+          exact hp.escUp (b.side d) hup
             (Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega)).symm
       · exfalso
         have h2 := hp.cellLow ((b.side d).down) (by simp [Shape.cells])
@@ -1586,9 +1654,21 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     (hft : σ.feet.y = atop)
-    (hres : ∀ w ∈ T, ∀ T' ∈ remaining, σ.scaf.Nonempty →
+    (hres : ∀ w ∈ T, ∀ T' ∈ remaining, Gates schematic (insert w σ.built) T' →
+      ¬ SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ remaining T' →
+      σ.scaf.Nonempty →
       Pillared schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (T' \ insert w σ.built) →
-      lvl T' + 1 ≤ lvl T + 1)
+      DeliveredB Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (w.y + 1)
+        (windowStep W w) (T' \ insert w σ.built) ∨ lvl T' ≤ lvl T + 1)
+    (hdeep : ∀ w ∈ T, ∀ T' ∈ remaining, T' ≠ T →
+      Gates schematic (insert w σ.built) T' →
+      SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ remaining T' →
+      ¬ SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ (remaining.filter (· ≠ T)) T' →
+      σ.scaf.Nonempty →
+      Pillared schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (T' \ insert w σ.built) →
+      (∃ p ∈ T', p.down.down ∈ T) →
+      DeliveredB Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (w.y + 1)
+        (windowStep W w) (T' \ insert w σ.built))
     (hT : T ∈ remaining) (hbegT : Begun σ T)
     (hdisp : lvl T + 1 = σ.feet.y ∨
       ((∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C ≤ lvl T) ∧
@@ -1751,7 +1831,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exact (htops' p hp).1
     · rw [colPos_upup_of_lev (hlev p hp)]
       exact (htops' p hp).2
-  have hesc' : ResidentCert Ext schematic remaining σ' := by
+  have hesc' : ResidentCert Ext schematic remaining (windowStep W w) (w.y + 1) σ' := by
     have hE : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dX, p ∉ σ'.built := by
       intro p hp hpb
       rcases Finset.mem_insert.mp hpb with rfl | hpb
@@ -1769,10 +1849,12 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hescw : Escape Ext σ' (lvl T + 1) w.col :=
       escape_along_top hopen' (hconnT q₀ hq₀X w hwX) hescq₀'
     refine ⟨w.up, Climb.refl, le_refl _, ?_, ?_⟩
-    · intro T' hT'r hne hpil
-      have hb := hres w hwX T' hT'r hne hpil
-      simp only [Pos.up_y]
-      omega
+    · intro T' hT'r hg' hnsl' hne hpil
+      rcases hres w hwX T' hT'r hg' hnsl' hne hpil with hdel | hb
+      · exact Or.inl hdel
+      · right
+        simp only [Pos.up_y]
+        omega
     · rw [Pos.up_col, show w.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
       exact hescw
   -- the ledger and the window bookkeeping
@@ -2099,7 +2181,9 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       hsep' _ (fun U hU => (List.mem_filter.mp hU).1)
         (fun U hU hne => List.mem_filter.mpr ⟨hU, by simpa using hne⟩),
       hbraid, fun hnb => absurd hbegT hnb, hnfT, Or.inr hroute, hguard, hcont, ?_,
-      hunseal, hesc'.mono_remaining (fun U hU => (List.mem_filter.mp hU).1)⟩
+      hunseal, hesc'.filter_completion
+        (fun U hU => (hgood U (hW.rsub U hU)).lvl_lev) hT
+        (by simp only [Pos.up_y]; omega) (hdeep w hwX)⟩
     intro T' hT' hne' hg' hnw' hnsl' hHF hnh' hnf' hnp'
     have hT'un : ∀ p ∈ T', p ∉ σ.built := by
       intro p hp hpb
@@ -2394,9 +2478,21 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     (hft : σ.feet.y = atop)
-    (hres : ∀ w ∈ T, ∀ T' ∈ remaining, σ.scaf.Nonempty →
+    (hres : ∀ w ∈ T, ∀ T' ∈ remaining, Gates schematic (insert w σ.built) T' →
+      ¬ SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ remaining T' →
+      σ.scaf.Nonempty →
       Pillared schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (T' \ insert w σ.built) →
-      lvl T' + 1 ≤ lvl T + 1)
+      DeliveredB Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (w.y + 1)
+        (windowStep W w) (T' \ insert w σ.built) ∨ lvl T' ≤ lvl T + 1)
+    (hdeep : ∀ w ∈ T, ∀ T' ∈ remaining, T' ≠ T →
+      Gates schematic (insert w σ.built) T' →
+      SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ remaining T' →
+      ¬ SealedOn ⟨insert w σ.built, σ.scaf, w.up⟩ (remaining.filter (· ≠ T)) T' →
+      σ.scaf.Nonempty →
+      Pillared schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (T' \ insert w σ.built) →
+      (∃ p ∈ T', p.down.down ∈ T) →
+      DeliveredB Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (w.y + 1)
+        (windowStep W w) (T' \ insert w σ.built))
     (hT : T ∈ remaining)
     (hTun : ∀ p ∈ T, p ∉ σ.built)
     (hgT : Gates schematic σ.built T)
@@ -2666,7 +2762,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · rw [colPos_upup_of_lev (hTlev p hp)]
       exact (htops' p hp).2
   obtain ⟨dX', hdX'⟩ := hrkL T hTs
-  have hesc' : ResidentCert Ext schematic remaining ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+  have hesc' : ResidentCert Ext schematic remaining (windowStep W b) (b.y + 1)
+      ⟨insert b σ.built, σ.scaf, b.up⟩ := by
     obtain ⟨c, c', hfl, hadj, q₀, hq₀X, hq₀c⟩ := hdX'.1
     have hE : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dX',
         p ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built := by
@@ -2694,10 +2791,12 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         b.col :=
       escape_along_top hopen' (hconnT q₀ hq₀X b hbT) hescq₀
     refine ⟨b.up, Climb.refl, le_refl _, ?_, ?_⟩
-    · intro T' hT'r hne hpil
-      have hb := hres b hbT T' hT'r hne hpil
-      simp only [Pos.up_y]
-      omega
+    · intro T' hT'r hg' hnsl' hne hpil
+      rcases hres b hbT T' hT'r hg' hnsl' hne hpil with hdel | hb
+      · exact Or.inl hdel
+      · right
+        simp only [Pos.up_y]
+        omega
     · rw [Pos.up_col, show b.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
       exact hescw
   have heligT : PeelEligibleB Ext schematic slices remaining T :=
@@ -2937,7 +3036,9 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       hsep' _ (fun U hU => (List.mem_filter.mp hU).1)
         (fun U hU hne => List.mem_filter.mpr ⟨hU, by simpa using hne⟩),
       hbraid, hseal, hnfT, Or.inr hroute, hguard, hcont, ?_, hunseal,
-      hesc'.mono_remaining (fun U hU => (List.mem_filter.mp hU).1)⟩
+      hesc'.filter_completion
+        (fun U hU => (hgood U (hW.rsub U hU)).lvl_lev) hT
+        (by simp only [Pos.up_y]; omega) (hdeep b hbT)⟩
     intro T' hT' hne' hg' hnw' hnsl' hHF hnh' hnf' hnp'
     have hT'un : ∀ p ∈ T', p ∉ σ.built := by
       intro p hp hpb
@@ -3247,8 +3348,8 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     (hfreeC : freeCell schematic σ (b.side d))
     (hgatec : ∀ q ∈ schematic, gateBox (b.side d) q → q ∈ σ.built)
     (hup1 : ¬ σ.solid (b.side d).up) (hup2 : ¬ σ.solid (b.side d).up.up)
-    (hcert : ResidentCert Ext schematic remaining
-      ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) :
+    (hcert : ResidentCert Ext schematic remaining (W.filter (fun q => q.y = b.y))
+      (b.y + 1) ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) :
     PillarConforming Ext schematic slices remaining W σ T b (b.side d) (.diag1 d) := by
   classical
   have hsolidd : σ.solid ((b.side d).down) := Or.inr (Or.inr hscafd)
@@ -3386,7 +3487,16 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hnoseal : ∀ C ∈ remaining, C ≠ T → Begun σ C →
       ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C)
     (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
-    (hcert : ResidentCert Ext schematic remaining ⟨insert b σ.built, σ.scaf, b.up⟩)
+    (hcert : ResidentCert Ext schematic remaining (windowStep W b) (b.y + 1)
+      ⟨insert b σ.built, σ.scaf, b.up⟩)
+    (hdeep : ∀ T' ∈ remaining, T' ≠ T → Gates schematic (insert b σ.built) T' →
+      SealedOn ⟨insert b σ.built, σ.scaf, b.up⟩ remaining T' →
+      ¬ SealedOn ⟨insert b σ.built, σ.scaf, b.up⟩ (remaining.filter (· ≠ T)) T' →
+      σ.scaf.Nonempty →
+      Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built) →
+      (∃ p ∈ T', p.down.down ∈ T) →
+      DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (b.y + 1)
+        (windowStep W b) (T' \ insert b σ.built))
     (hsepT : ∀ R ∈ remaining, DangerHold Ext schematic slices remaining R →
       (∃ bR ∈ R, ∃ cP, inPlus bR cP ∧ cP.down ∈ schematic ∧ cP.down ∉ σ.built ∧
         ∃ E ∈ remaining, cP.down ∈ E ∧ ¬ Begun σ E ∧ E ≠ T) ∨
@@ -3570,7 +3680,9 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       hsep' _ (fun U hU => (List.mem_filter.mp hU).1)
         (fun U hU hne => List.mem_filter.mpr ⟨hU, by simpa using hne⟩),
       hbraid, hseal, hnfT, Or.inr hroute, hguard, hcont, ?_, hunseal,
-      hcert.mono_remaining (fun U hU => (List.mem_filter.mp hU).1)⟩
+      hcert.filter_completion
+        (fun U hU => (hgood U (hW.rsub U hU)).lvl_lev) hT
+        (by simp only [Pos.up_y]; omega) hdeep⟩
     intro T' hT' hne' hg' hnw' hnsl' hHF hnh' hnf' hnp'
     have hT'un : ∀ p ∈ T', p ∉ σ.built := by
       intro p hp hpb
@@ -3852,6 +3964,603 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       have h3 : cP.down.y = lvl T' := hgoodT'.lvl_lev cP.down hsT'
       exact harm1 (by omega)
 
+/-- A shape whose support is pinned bounds its approach: every shape's block sits at
+most two above its support, and only the lateral approaches one higher than its block. -/
+theorem approach_le_of_support {sh : Shape} {b c : Pos} (h : sh.support b = c) :
+    approachY sh b ≤ c.y + 2 := by
+  have hy := congrArg Pos.y h
+  cases sh <;>
+    simp only [Shape.support, Pos.down_y, Pos.side_y] at hy <;>
+    simp only [approachY] <;> omega
+
+/-- **The mint guard** — delivery re-established across a scaffold insertion at the
+mint plane: begun slices re-land at their own frontiers, and unsuspended untouched
+stances transport (a stance colliding with the fresh cell was already scaffold-work
+suspended, refuted by the guard's own premise — the round-3 dispatch). The premises are
+`braid_entry`'s below-arm: the mint tops the stack. -/
+theorem mint_guard {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W T : Finset Pos} {atop : ℤ} {σ : State}
+    {b c : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ)
+    (hne : σ.scaf.Nonempty)
+    (hby : b.y = lvl T)
+    (hbelow : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+    (hmax : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
+      ¬ Waiting schematic σ (T' \ σ.built) →
+      ¬ SealedOn σ remaining T' →
+      ¬ Held Ext schematic slices remaining T' →
+      ¬ Frozen Ext schematic slices remaining σ.built T' → lvl T' ≤ lvl T) :
+    ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
+      ¬ Waiting schematic σ (T' \ σ.built) →
+      ¬ SealedOn σ remaining T' →
+      ¬ Held Ext schematic slices remaining T' →
+      ¬ Frozen Ext schematic slices remaining σ.built T' →
+      ¬ (σ.scaf.Nonempty ∧ Pillared schematic σ (T' \ σ.built)) →
+      DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
+        (W.filter (fun q => q.y = b.y)) (T' \ σ.built) := by
+  intro T' hT' hne' hg' hnw' hnsl' hnh' hnf' hnp'
+  by_cases hbegT' : Begun σ T'
+  · left
+    obtain ⟨q₀, hq₀T', hq₀nb⟩ := hW.pend T' hT'
+    have hfr := frontier_reach (schematic := schematic)
+      (σ := ⟨σ.built, insert c σ.scaf, c.up⟩)
+      (hconnS T' (hW.rsub T' hT')) ((hgood T' (hW.rsub T' hT')).lvl_lev)
+      hbegT' hq₀T' hq₀nb
+    refine hfr.le ?_
+    have := hbelow T' hT' hne' hbegT'
+    omega
+  · have hservT' : Serviceable schematic σ (T' \ σ.built) := by
+      rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
+      · rcases hD with hR | hC
+        · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+        · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+      · exact absurd hWt' hnw'
+      · exact absurd hS hnsl'
+      · rcases hH.1 with h | h
+        · exact absurd h hnh'
+        · exact absurd h hnf'
+      · exact absurd hP hnp'
+    obtain ⟨b₀, hb₀, sh₀, hfit₀, hclean₀⟩ := hservT'
+    obtain ⟨hb₀T', hb₀nb⟩ := Finset.mem_sdiff.mp hb₀
+    have hT'un : ∀ p ∈ T', p ∉ σ.built := fun p hp h => hbegT' ⟨p, hp, h⟩
+    have hg₀ : (sh₀.support b₀).y < b₀.y := by
+      rcases hfit₀.ground_or_scaf_lateral habove hW.builtSub hb₀T'
+          (hgood T' (hW.rsub T' hT')).sub hT'un
+          (hgood T' (hW.rsub T' hT')).closed with hg | hsc
+      · exact hg
+      · exact absurd ⟨hne, b₀, hb₀, sh₀, hfit₀, hclean₀, Or.inr hsc⟩ hnp'
+    have hfit' : ShapeFits schematic ⟨σ.built, insert c σ.scaf, c.up⟩ b₀ sh₀ := by
+      refine ⟨hfit₀.hdir, ?_, ?_⟩
+      · rcases hfit₀.hsupp with h | h | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr (Finset.mem_insert_of_mem h))
+      · intro cc hcc
+        have hfree := hfit₀.hcells cc hcc
+        by_cases hccc : cc = c
+        · subst hccc
+          exact absurd ⟨hne, b₀, hb₀, sh₀, hfit₀, hclean₀,
+            Or.inl (fun h0 => by rw [h0] at hcc; exact List.not_mem_nil hcc)⟩ hnp'
+        · refine ⟨?_, hfree.2⟩
+          rintro (h | h | h)
+          · exact hfree.1 (Or.inl h)
+          · exact hfree.1 (Or.inr (Or.inl h))
+          · rcases Finset.mem_insert.mp h with h0 | h0
+            · exact hccc h0
+            · exact hfree.1 (Or.inr (Or.inr h0))
+    left
+    refine ⟨b₀, hb₀, sh₀, hfit', hclean₀, ?_⟩
+    rw [approachY_eq_of_ground hg₀]
+    have h1 := (hgood T' (hW.rsub T' hT')).lvl_lev b₀ hb₀T'
+    have h2 := hmax T' hT' hne' hg' hnw' hnsl' hnh' hnf'
+    omega
+
+/-- **The post-mint residency dispatch** — every slice pillared at the freshly minted
+cell resolves: a suspension that predates the mint is the caller's bound (`hcov2`, the
+topmost selection), and one born by the mint has the fresh cell as its support — served
+level with the pillar top (every shape's approach sits within two of its support,
+`approach_le_of_support`) or pinned on it at the window plane with the mint's own
+corridor (`hpin`). -/
+theorem mint_born_delivered {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {remaining : List (Finset Pos)} {W' : Finset Pos} {σ : State} {b c f : Pos}
+    (hcov2 : ∀ T'' ∈ remaining, Gates schematic σ.built T'' →
+      Pillared schematic σ (T'' \ σ.built) → lvl T'' ≤ c.y + 1)
+    (hpin : c.y + 1 = b.y ∨
+      (c.y = b.y ∧ Escape Ext ⟨σ.built, insert c σ.scaf, f⟩ (b.y + 1) c.col)) :
+    ∀ T'' ∈ remaining, Gates schematic σ.built T'' →
+      Pillared schematic ⟨σ.built, insert c σ.scaf, f⟩ (T'' \ σ.built) →
+      DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, f⟩ (b.y + 1) W'
+        (T'' \ σ.built) ∨ lvl T'' ≤ c.y + 1 := by
+  intro T'' hT'' hg'' hpil''
+  obtain ⟨b'', hb''m, sh'', hfit'', hclean'', hd''⟩ := hpil''
+  by_cases hpp : Pillared schematic σ (T'' \ σ.built)
+  · exact Or.inr (hcov2 T'' hT'' hg'' hpp)
+  · have hsupc : sh''.support b'' = c := by
+      by_contra hnec
+      apply hpp
+      have hfitσ : ShapeFits schematic σ b'' sh'' := by
+        refine ⟨hfit''.hdir, ?_, ?_⟩
+        · rcases hfit''.hsupp with h | h | h
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+          · rcases Finset.mem_insert.mp h with h0 | h0
+            · exact absurd h0 hnec
+            · exact Or.inr (Or.inr h0)
+        · intro cc hcc
+          have hfree := hfit''.hcells cc hcc
+          refine ⟨?_, hfree.2⟩
+          rintro (h | h | h)
+          · exact hfree.1 (Or.inl h)
+          · exact hfree.1 (Or.inr (Or.inl h))
+          · exact hfree.1 (Or.inr (Or.inr (Finset.mem_insert_of_mem h)))
+      refine ⟨b'', hb''m, sh'', hfitσ, hclean'', ?_⟩
+      rcases hd'' with h | h
+      · exact Or.inl h
+      · rcases Finset.mem_insert.mp h with h0 | h0
+        · exact absurd h0 hnec
+        · exact Or.inr h0
+    left
+    rcases hpin with hV1 | ⟨hV2, hcorr⟩
+    · left
+      refine ⟨b'', hb''m, sh'', hfit'', hclean'', ?_⟩
+      have := approach_le_of_support hsupc
+      omega
+    · right
+      refine ⟨b'', hb''m, sh'', hfit'', hclean'', Or.inr (Or.inr (Or.inl ?_)), ?_⟩
+      · rw [hsupc]
+        omega
+      · rw [hsupc]
+        exact hcorr
+
+/-- A shape whose support is pinned bounds its block: every shape's block sits at most
+two above its support. -/
+theorem block_le_of_support {sh : Shape} {b c : Pos} (h : sh.support b = c) :
+    b.y ≤ c.y + 2 := by
+  have hy := congrArg Pos.y h
+  cases sh <;>
+    simp only [Shape.support, Pos.down_y, Pos.side_y] at hy <;> omega
+
+/-- **The mint executor** — the pillar tier's offer for an owed scaffold suspension,
+the wall-5 kill. A fifth-armed slice is either delivered (the residency conjunct's
+left arm — served by the walk machinery) or covered: the exit stands at or above the
+mint approach, the walk-in runs the slice's own peel-rank corridor, `mount` descends
+onto the fit's bottom cell, and one jump-placed scaffold cell lands with the player
+atop it — `stepPillar`'s premises assembled in full. The dispatch premises are
+`braid_entry`'s below-arm (the mint tops the stack); `htop` is the topmost-owed
+selection; `hblk` is the gap dependent's follow-up certificate, the one residual the
+wiring round discharges at the site. -/
+theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W T : Finset Pos} {atop : ℤ} {σ : State}
+    {b : Pos} {sh : Shape}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ)
+    (hT : T ∈ remaining) (hbT : b ∈ T) (hbnb : b ∉ σ.built)
+    (hnbeg : ¬ Begun σ T)
+    (hgT : Gates schematic σ.built T)
+    (heligT : PeelEligibleB Ext schematic slices remaining T)
+    (hnfT : ¬ Frozen Ext schematic slices remaining σ.built T)
+    (hnoseal : ∀ C ∈ remaining, C ≠ T → Begun σ C →
+      ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C)
+    (hne : σ.scaf.Nonempty)
+    (hnsl : ¬ SealedOn σ remaining T)
+    (hfit : ShapeFits schematic σ b sh)
+    (hclean : ∀ cc ∈ sh.cells b, ∀ q ∈ schematic, gateBox cc q → q ∈ σ.built)
+    (hcells : sh.cells b ≠ [])
+    (hbelow : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+    (hmax : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
+      ¬ Waiting schematic σ (T' \ σ.built) →
+      ¬ SealedOn σ remaining T' →
+      ¬ Held Ext schematic slices remaining T' →
+      ¬ Frozen Ext schematic slices remaining σ.built T' → lvl T' ≤ lvl T)
+    (htop : ∀ T' ∈ remaining, Gates schematic σ.built T' →
+      Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T)
+    (hblk : sh = .gap → ResidentCert Ext schematic remaining
+      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1)
+      ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩) :
+    DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
+    ∃ c, PillarConforming Ext schematic slices remaining W σ T b c sh := by
+  classical
+  have hTs : T ∈ slices := hW.rsub T hT
+  have hgoodT := hgood T hTs
+  have hTlev : ∀ p ∈ T, p.y = lvl T := hgoodT.lvl_lev
+  have hTsub : ∀ p ∈ T, p ∈ schematic := hgoodT.sub
+  have hconnT : SliceConn T := hconnS T hTs
+  have hTun : ∀ p ∈ T, p ∉ σ.built := fun p hp hpb => hnbeg ⟨p, hp, hpb⟩
+  have hbs : b ∈ schematic := hTsub b hbT
+  have hby : b.y = lvl T := hTlev b hbT
+  have hb0 : 0 ≤ b.y := habove b hbs
+  have h0T : 0 ≤ lvl T := by omega
+  have hbair : ¬ σ.solid b := by
+    rintro (h | h | h)
+    · omega
+    · exact hbnb h
+    · exact hW.inv.scafFree b h hbs
+  have hsky : ∀ p, skyBox b p → ¬ σ.solid p := hW.inv.openSky habove b hbs hbnb
+  have htopsb : b.up ∉ σ.built ∧ b.up.up ∉ σ.built :=
+    tops_air_of_unbuilt hW.inv hbs hbnb
+  have htopsT : ∀ p ∈ T, p.up ∉ σ.built ∧ p.up.up ∉ σ.built :=
+    fun p hp => tops_air_of_unbuilt hW.inv (hTsub p hp) (hTun p hp)
+  have hopen : ∀ p ∈ T, openCol σ (lvl T + 1) p.col := by
+    intro p hp
+    refine ⟨by omega, ?_, ?_⟩
+    · rw [colPos_up_of_lev (hTlev p hp)]
+      exact (htopsT p hp).1
+    · rw [colPos_upup_of_lev (hTlev p hp)]
+      exact (htopsT p hp).2
+  -- the residency dispatch: delivered, or the exit covers the mint approach
+  obtain ⟨e, hclimbE, hfe, hresj, hescE⟩ := hW.escape
+  rcases hresj T hT hgT hnsl hne
+      ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbnb⟩, sh, hfit, hclean, Or.inl hcells⟩ with
+    hdel | hcov
+  · exact Or.inl hdel
+  right
+  have hground : (sh.support b).y < b.y := by
+    cases sh with
+    | direct => exact absurd hcells (by simp [Shape.cells])
+    | lateral d => exact absurd hcells (by simp [Shape.cells])
+    | gap => simp only [Shape.support, Pos.down_y]; omega
+    | diag1 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
+    | diag2 d => simp only [Shape.support, Pos.down_y, Pos.side_y]; omega
+  -- the exit run, and the peel-rank walk-in corridor
+  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hW.inv hclimbE
+  have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
+    ⟨hW.inv.gateSound, hW.inv.scafFree⟩
+  obtain ⟨dT, hpT⟩ := hrkP T hTs
+  have hlow : ∀ S' ∈ slices, ∀ p' < dT,
+      HasPeel Ext schematic slices (lvl T) S' p' → ∀ q ∈ S', q ∉ σ.built := by
+    intro S' hS' p' hp' hpeel' q hq hqb
+    by_cases hST : S' = T
+    · subst hST
+      have := HasPeel.unique hpeel' hpT
+      omega
+    · have := hW.psound S' hS' ⟨q, hq, hqb⟩ (lvl T) p' hpeel' T hT
+        (fun h => hST h.symm) dT (Or.inl ⟨hTlev, hpT⟩)
+      omega
+  obtain ⟨qT, hqT, hescT⟩ := peel_access hW.inv.gateSound hW.builtSub hext h0T
+    hTsub hTlev hTun hpT hlow
+  obtain ⟨n, hadjn, hescn⟩ := porch_exists hW.inv.gateSound hext h0T hTsub hTlev
+    hTun hqT (hconnT qT hqT b hbT) hescT
+  -- the leave-rank corridor at the block's own column (the diag arms' exit plane)
+  obtain ⟨dL, hdL⟩ := hrkL T hTs
+  have hEL : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dL, p ∉ σ.built := by
+    intro p hp hpb
+    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
+    have hSX : S' ≠ T := by
+      rintro rfl
+      exact hTun p hpS' hpb
+    have hch : Charges Ext schematic slices (lvl T + 1) T dL :=
+      Or.inr ⟨fun q₂ hq₂ => by have := hTlev q₂ hq₂; omega, hdL⟩
+    have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hT
+      (fun h => hSX h.symm) dL hch
+    omega
+  have hescbL : Escape Ext σ (lvl T + 1) b.col := by
+    obtain ⟨cL, cL', hflL, hadjL, q₀L, hq₀L, hq₀cL⟩ := hdL.1
+    have hesc0L : Escape Ext σ (lvl T + 1) cL :=
+      hflL.escape (by omega) hW.builtSub hEL hext
+    have hescq₀L : Escape Ext σ (lvl T + 1) q₀L.col :=
+      .step hesc0L (by rw [hq₀cL]; exact hadjL) (hopen q₀L hq₀L)
+    exact escape_along_top hopen (hconnT q₀L hq₀L b hbT) hescq₀L
+  -- out through the exit, down outside, in along the peel corridor, mount the stance
+  have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
+    Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescE
+  have hescn_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (lvl T) n :=
+    Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescn
+  obtain ⟨c₀, hc₀, hwout⟩ := hesc_e.walk_out
+  have he_eq : colPos e.col e.y = e := rfl
+  have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₀ e.y)
+      (colPos n (lvl T)) :=
+    hescn_e.walk_in hc₀ (by change lvl T ≤ e.y; omega)
+  have hfit_e : ShapeFits schematic (⟨σ.built, σ.scaf, e⟩ : State) b sh :=
+    ⟨hfit.hdir, hfit.hsupp, hfit.hcells⟩
+  have hmount : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) :=
+    mount hIe habove hfit_e hbT hTsub hTlev hTun hground hadjn
+      ((he_eq ▸ hwout).trans hwin)
+  cases sh with
+  | direct => exact absurd hcells (by simp [Shape.cells])
+  | lateral d => exact absurd hcells (by simp [Shape.cells])
+  | gap =>
+    have hcm : b.down ∈ Shape.gap.cells b := by simp [Shape.cells]
+    have hcfree : freeCell schematic σ b.down := hfit.hcells b.down hcm
+    have hstand : σ.solid b.down.down := hfit.hsupp
+    have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport b.down)
+        ⟨σ.built, σ.scaf, b.down⟩ := by
+      refine .teleport ?_ hcfree.1 ?_ hstand
+      · change b.down.y ≤ e.y
+        simp only [Pos.down_y]
+        omega
+      · rw [Pos.down_up]
+        exact hbair
+    have hI1 : Inv schematic (⟨σ.built, σ.scaf, b.down⟩ : State) := hIe.step hstep1
+    have hstep2 : Step schematic (⟨σ.built, σ.scaf, b.down⟩ : State) .scaffold
+        ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ := by
+      refine .scaffold hcfree.1 hcfree.2 hstand ?_ ?_ (hclean b.down hcm)
+      · rw [Pos.down_up]
+        exact hbair
+      · rw [Pos.down_up]
+        exact hsky b.up ⟨b, Or.inl rfl, Or.inl rfl⟩
+    have hcup : ((Shape.gap.support b).up) = b.down := by
+      rw [show Shape.gap.support b = b.down.down from rfl, Pos.down_up]
+    have hrun : WalkRun Ext schematic (Inv schematic) σ
+        (es₁ ++ [.teleport b.down, .scaffold])
+        ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ :=
+      hrun₁.append (.cons hIe hstep1 (hcup ▸ hmount)
+        (.cons hI1 hstep2 trivial (.nil (hI1.step hstep2))))
+    have hcorr : Escape Ext (⟨σ.built, insert b.down σ.scaf, b.down.up⟩ : State)
+        b.y b.col := by
+      refine Escape.scaf_indifferent (σ := σ)
+        (σ' := ⟨σ.built, insert b.down σ.scaf, b.down.up⟩) rfl ?_
+      have hescnb : Escape Ext σ b.y n := hby ▸ hescn
+      exact .step hescnb hadjn ⟨by omega, hbnb, htopsb.1⟩
+    refine ⟨b.down, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal, hfit, hclean,
+      hcm, ?_, ?_, ⟨_, _, hrun, rfl, rfl, rfl, ?_⟩,
+      mint_guard habove hgood hconnS hW hne hby hbelow hmax, ?_, ?_, fun _ _ => hblk rfl⟩
+    · intro c' hc'
+      simp only [Shape.cells, List.mem_singleton] at hc'
+      subst hc'
+      exact le_refl _
+    · intro C hC hne' hbeg
+      have := hbelow C hC hne' hbeg
+      omega
+    · exact blocky_append hbl₁ (blocky_cons (fun _ _ => by simp)
+        (blocky_cons (fun _ _ => by simp) blocky_nil))
+    · -- the fresh certificate: exit at the pillar top, the peel corridor at its plane
+      refine ⟨b.down.up, Climb.refl, le_refl _, ?_, ?_⟩
+      · intro T'' hT'' hg'' _ _ hpil''
+        rcases mint_born_delivered (σ := σ) (b := b) (c := b.down) (f := b.down.up)
+            (W' := W.filter (fun q => q.y = b.y))
+            (fun T₃ hT₃ hg₃ hpp => by
+              have := htop T₃ hT₃ hg₃ hpp
+              simp only [Pos.down_y]
+              omega)
+            (Or.inl (by simp only [Pos.down_y]; omega))
+            T'' hT'' hg'' hpil'' with h | h
+        · exact Or.inl h
+        · right
+          simp only [Pos.up_y, Pos.down_y] at h ⊢
+          omega
+      · rw [Pos.up_col, Pos.down_col,
+          show b.down.up.y = b.y from by simp only [Pos.up_y, Pos.down_y]; omega]
+        exact hcorr
+    · -- the second-cell certificate: vacuous for the singleton pillar
+      intro c' hc' hne'
+      simp only [Shape.cells, List.mem_singleton] at hc'
+      exact absurd hc' hne'
+  | diag1 d =>
+    have hd : d ∈ dirs := hfit.hdir
+    have hcm : b.side d ∈ (Shape.diag1 d).cells b := by simp [Shape.cells]
+    have hcfree : freeCell schematic σ (b.side d) := hfit.hcells (b.side d) hcm
+    have hstand : σ.solid (b.side d).down := hfit.hsupp
+    have hhead1 : ¬ σ.solid (b.side d).up := hsky _ (skyBox_side_up b hd)
+    have hhead2 : ¬ σ.solid (b.side d).up.up := hsky _ (skyBox_side_upUp b hd)
+    have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport (b.side d))
+        ⟨σ.built, σ.scaf, b.side d⟩ := by
+      refine .teleport ?_ hcfree.1 hhead1 hstand
+      change (b.side d).y ≤ e.y
+      simp only [Pos.side_y]
+      omega
+    have hI1 : Inv schematic (⟨σ.built, σ.scaf, b.side d⟩ : State) := hIe.step hstep1
+    have hstep2 : Step schematic (⟨σ.built, σ.scaf, b.side d⟩ : State) .scaffold
+        ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ :=
+      .scaffold hcfree.1 hcfree.2 hstand hhead1 hhead2 (hclean (b.side d) hcm)
+    have hcup : (((Shape.diag1 d).support b).up) = b.side d := by
+      rw [show (Shape.diag1 d).support b = (b.side d).down from rfl, Pos.down_up]
+    have hrun : WalkRun Ext schematic (Inv schematic) σ
+        (es₁ ++ [.teleport (b.side d), .scaffold])
+        ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ :=
+      hrun₁.append (.cons hIe hstep1 (hcup ▸ hmount)
+        (.cons hI1 hstep2 trivial (.nil (hI1.step hstep2))))
+    have hcorr : Escape Ext (⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ : State)
+        (b.y + 1) (b.side d).col := by
+      refine Escape.scaf_indifferent (σ := σ)
+        (σ' := ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) rfl ?_
+      have hescbL' : Escape Ext σ (b.y + 1) b.col := by
+        rw [show b.y + 1 = lvl T + 1 by omega]
+        exact hescbL
+      exact .step hescbL' (colAdj_side b hd)
+        ⟨by omega, fun h => hhead1 (Or.inr (Or.inl h)),
+          fun h => hhead2 (Or.inr (Or.inl h))⟩
+    refine ⟨b.side d, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal, hfit, hclean,
+      hcm, ?_, ?_, ⟨_, _, hrun, rfl, rfl, rfl, ?_⟩,
+      mint_guard habove hgood hconnS hW hne hby hbelow hmax, ?_, ?_, ?_⟩
+    · intro c' hc'
+      simp only [Shape.cells, List.mem_singleton] at hc'
+      subst hc'
+      exact le_refl _
+    · intro C hC hne' hbeg
+      have := hbelow C hC hne' hbeg
+      omega
+    · exact blocky_append hbl₁ (blocky_cons (fun _ _ => by simp)
+        (blocky_cons (fun _ _ => by simp) blocky_nil))
+    · -- the fresh certificate: exit atop the side pillar, the leave corridor beside it
+      refine ⟨(b.side d).up, Climb.refl, le_refl _, ?_, ?_⟩
+      · intro T'' hT'' hg'' _ _ hpil''
+        rcases mint_born_delivered (σ := σ) (b := b) (c := b.side d) (f := (b.side d).up)
+            (W' := W.filter (fun q => q.y = b.y))
+            (fun T₃ hT₃ hg₃ hpp => by
+              have := htop T₃ hT₃ hg₃ hpp
+              simp only [Pos.side_y]
+              omega)
+            (Or.inr ⟨by simp only [Pos.side_y], hcorr⟩)
+            T'' hT'' hg'' hpil'' with h | h
+        · exact Or.inl h
+        · right
+          simp only [Pos.up_y, Pos.side_y] at h ⊢
+          omega
+      · rw [Pos.up_col,
+          show (b.side d).up.y = b.y + 1 from by simp only [Pos.up_y, Pos.side_y]]
+        exact hcorr
+    · intro c' hc' hne'
+      simp only [Shape.cells, List.mem_singleton] at hc'
+      exact absurd hc' hne'
+    · intro h _
+      exfalso
+      simp only [Pos.side_y] at h
+      omega
+  | diag2 d =>
+    have hd : d ∈ dirs := hfit.hdir
+    have hcm : (b.side d).down ∈ (Shape.diag2 d).cells b := by simp [Shape.cells]
+    have hcm' : b.side d ∈ (Shape.diag2 d).cells b := by simp [Shape.cells]
+    have hcfree : freeCell schematic σ ((b.side d).down) := hfit.hcells _ hcm
+    have hcfree' : freeCell schematic σ (b.side d) := hfit.hcells _ hcm'
+    have hstand : σ.solid (b.side d).down.down := hfit.hsupp
+    have hheadU : ¬ σ.solid (b.side d).up := hsky _ (skyBox_side_up b hd)
+    have hheadUU : ¬ σ.solid (b.side d).up.up := hsky _ (skyBox_side_upUp b hd)
+    have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State)
+        (.teleport ((b.side d).down)) ⟨σ.built, σ.scaf, (b.side d).down⟩ := by
+      refine .teleport ?_ hcfree.1 ?_ hstand
+      · change (b.side d).down.y ≤ e.y
+        simp only [Pos.down_y, Pos.side_y]
+        omega
+      · rw [Pos.down_up]
+        exact hcfree'.1
+    have hI1 : Inv schematic (⟨σ.built, σ.scaf, (b.side d).down⟩ : State) :=
+      hIe.step hstep1
+    have hstep2 : Step schematic (⟨σ.built, σ.scaf, (b.side d).down⟩ : State) .scaffold
+        ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ := by
+      refine .scaffold hcfree.1 hcfree.2 hstand ?_ ?_ (hclean _ hcm)
+      · rw [Pos.down_up]
+        exact hcfree'.1
+      · rw [Pos.down_up]
+        exact hheadU
+    have hcup : (((Shape.diag2 d).support b).up) = (b.side d).down := by
+      rw [show (Shape.diag2 d).support b = (b.side d).down.down from rfl, Pos.down_up]
+    have hrun : WalkRun Ext schematic (Inv schematic) σ
+        (es₁ ++ [.teleport ((b.side d).down), .scaffold])
+        ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ :=
+      hrun₁.append (.cons hIe hstep1 (hcup ▸ hmount)
+        (.cons hI1 hstep2 trivial (.nil (hI1.step hstep2))))
+    have hsidenb : b.side d ∉ σ.built := fun h => hcfree'.1 (Or.inr (Or.inl h))
+    have hsideupnb : (b.side d).up ∉ σ.built := fun h => hheadU (Or.inr (Or.inl h))
+    have hcorr : Escape Ext
+        (⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ : State)
+        b.y (b.side d).col := by
+      refine Escape.scaf_indifferent (σ := σ)
+        (σ' := ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩) rfl ?_
+      have hescnb : Escape Ext σ b.y n := hby ▸ hescn
+      exact .step (.step hescnb hadjn ⟨by omega, hbnb, htopsb.1⟩)
+        (colAdj_side b hd) ⟨by omega, hsidenb, hsideupnb⟩
+    have hcorrUp : Escape Ext
+        (⟨σ.built, insert (b.side d) (insert ((b.side d).down) σ.scaf),
+          (b.side d).up⟩ : State) (b.y + 1) (b.side d).col := by
+      refine Escape.scaf_indifferent (σ := σ)
+        (σ' := ⟨σ.built, insert (b.side d) (insert ((b.side d).down) σ.scaf),
+          (b.side d).up⟩) rfl ?_
+      have hescbL' : Escape Ext σ (b.y + 1) b.col := by
+        rw [show b.y + 1 = lvl T + 1 by omega]
+        exact hescbL
+      exact .step hescbL' (colAdj_side b hd)
+        ⟨by omega, hsideupnb, fun h => hheadUU (Or.inr (Or.inl h))⟩
+    refine ⟨(b.side d).down, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal,
+      hfit, hclean, hcm, ?_, ?_, ⟨_, _, hrun, rfl, rfl, rfl, ?_⟩,
+      mint_guard habove hgood hconnS hW hne hby hbelow hmax, ?_, ?_, ?_⟩
+    · intro c' hc'
+      simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc'
+      rcases hc' with rfl | rfl
+      · exact le_refl _
+      · simp only [Pos.down_y, Pos.side_y]
+        omega
+    · intro C hC hne' hbeg
+      have := hbelow C hC hne' hbeg
+      omega
+    · exact blocky_append hbl₁ (blocky_cons (fun _ _ => by simp)
+        (blocky_cons (fun _ _ => by simp) blocky_nil))
+    · -- the fresh certificate at the lower cell: the peel corridor beside the block
+      refine ⟨(b.side d).down.up, Climb.refl, le_refl _, ?_, ?_⟩
+      · intro T'' hT'' hg'' _ _ hpil''
+        rcases mint_born_delivered (σ := σ) (b := b) (c := (b.side d).down)
+            (f := (b.side d).down.up) (W' := W.filter (fun q => q.y = b.y))
+            (fun T₃ hT₃ hg₃ hpp => by
+              have := htop T₃ hT₃ hg₃ hpp
+              simp only [Pos.down_y, Pos.side_y]
+              omega)
+            (Or.inl (by simp only [Pos.down_y, Pos.side_y]; omega))
+            T'' hT'' hg'' hpil'' with h | h
+        · exact Or.inl h
+        · right
+          simp only [Pos.up_y, Pos.down_y, Pos.side_y] at h ⊢
+          omega
+      · rw [Pos.up_col, Pos.down_col,
+          show (b.side d).down.up.y = b.y from by
+            simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega]
+        exact hcorr
+    · -- the second-cell certificate: the upper cell tops the pillar at the leave plane
+      intro c' hc' hne'
+      simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc'
+      rcases hc' with rfl | rfl
+      · exact absurd rfl hne'
+      · refine ⟨(b.side d).up, Climb.refl, le_refl _, ?_, ?_⟩
+        · intro T'' hT'' hg'' _ _ hpil''
+          -- dispatch at the double insertion: pre-suspensions by the selection, the
+          -- lower cell's dependents by their approach, the upper cell's by its pin
+          by_cases hppσ : Pillared schematic σ (T'' \ σ.built)
+          · right
+            have := htop T'' hT'' hg'' hppσ
+            simp only [Pos.up_y, Pos.side_y]
+            omega
+          · obtain ⟨b'', hb''m, sh'', hfit'', hclean'', hd''⟩ := hpil''
+            have hsupcc : sh''.support b'' = b.side d ∨
+                sh''.support b'' = (b.side d).down := by
+              by_contra hnec
+              push Not at hnec
+              apply hppσ
+              have hfitσ : ShapeFits schematic σ b'' sh'' := by
+                refine ⟨hfit''.hdir, ?_, ?_⟩
+                · rcases hfit''.hsupp with h | h | h
+                  · exact Or.inl h
+                  · exact Or.inr (Or.inl h)
+                  · rcases Finset.mem_insert.mp h with h0 | h0
+                    · exact absurd h0 hnec.1
+                    · rcases Finset.mem_insert.mp h0 with h1 | h1
+                      · exact absurd h1 hnec.2
+                      · exact Or.inr (Or.inr h1)
+                · intro cc hcc
+                  have hfree := hfit''.hcells cc hcc
+                  refine ⟨?_, hfree.2⟩
+                  rintro (h | h | h)
+                  · exact hfree.1 (Or.inl h)
+                  · exact hfree.1 (Or.inr (Or.inl h))
+                  · exact hfree.1 (Or.inr (Or.inr
+                      (Finset.mem_insert_of_mem (Finset.mem_insert_of_mem h))))
+              refine ⟨b'', hb''m, sh'', hfitσ, hclean'', ?_⟩
+              rcases hd'' with h | h
+              · exact Or.inl h
+              · rcases Finset.mem_insert.mp h with h0 | h0
+                · exact absurd h0 hnec.1
+                · rcases Finset.mem_insert.mp h0 with h1 | h1
+                  · exact absurd h1 hnec.2
+                  · exact Or.inr h1
+            left
+            rcases hsupcc with hsup | hsup
+            · -- pinned on the fresh upper cell, the leave corridor at hand
+              right
+              refine ⟨b'', hb''m, sh'', hfit'', hclean'',
+                Or.inr (Or.inr (Or.inl ?_)), ?_⟩
+              · rw [hsup]
+                simp only [Pos.side_y]
+              · rw [hsup]
+                exact hcorrUp
+            · -- supported on the lower cell: served level with the pillar
+              left
+              refine ⟨b'', hb''m, sh'', hfit'', hclean'', ?_⟩
+              have := approach_le_of_support hsup
+              simp only [Pos.down_y, Pos.side_y] at this
+              omega
+        · rw [Pos.up_col,
+            show (b.side d).up.y = b.y + 1 from by simp only [Pos.up_y, Pos.side_y]]
+          exact hcorrUp
+    · intro _ h
+      simp [Shape.cells] at h
+
 /-- **Progress: the braid menu is never empty.** The witness selection has three tiers:
 an unsealed unsuspended fresh slice above the stack enters (the tower rises — its
 fellow reserve-holders are level-mates, hence untouched, so the untouched reserve is
@@ -3910,7 +4619,9 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           (fun S => (lvl S - lvl Tb).toNat) remaining ⟨E₀, hE₀, hE₀A⟩
       obtain ⟨b, remaining', hc⟩ := braid_entry habove hext hgood hconnS hdisj
         hrkP hrkL hW hft
-        (fun w _ T' _ hne _ =>
+        (fun w _ T' _ _ _ hne _ =>
+          absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
+        (fun w _ T' _ _ _ _ _ hne _ _ =>
           absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
         hE (fun p hp hpb => hEun ⟨p, hp, hpb⟩) hgE hnwE hnhE hnfE
         (fun hP => absurd hP.1 (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty)) hEseal
@@ -3948,13 +4659,17 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       by_cases htop : lvl Tb + 1 = σ.feet.y
       · obtain ⟨b, remaining', hc⟩ := braid_frontier habove hext hgood hconnS hdisj
           hrkL hW hft
-          (fun w _ T' _ hne _ =>
+          (fun w _ T' _ _ _ hne _ =>
+            absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
+          (fun w _ T' _ _ _ _ _ hne _ _ =>
             absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
           hTb hbegTb (Or.inl htop)
         exact ⟨Tb, b, remaining', hc⟩
       · obtain ⟨b, remaining', hc⟩ := braid_frontier habove hext hgood hconnS hdisj
           hrkL hW hft
-          (fun w _ T' _ hne _ =>
+          (fun w _ T' _ _ _ hne _ =>
+            absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
+          (fun w _ T' _ _ _ _ _ hne _ _ =>
             absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
           hTb hbegTb
           (Or.inr ⟨fun C hC _ hbC => hTbmax C hC hbC, hmaxU⟩)
@@ -3977,7 +4692,9 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     obtain ⟨hgT, hnwT, hnhT, hnfT⟩ := hTA
     obtain ⟨b, remaining', hc⟩ := braid_entry habove hext hgood hconnS hdisj
       hrkP hrkL hW hft
-      (fun w _ T' _ hne _ =>
+      (fun w _ T' _ _ _ hne _ =>
+        absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
+      (fun w _ T' _ _ _ _ _ hne _ _ =>
         absurd hne (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
       hTr (fun p hp hpb => hbeg T hTr ⟨p, hp, hpb⟩) hgT hnwT hnhT hnfT
       (fun hP => absurd hP.1 (by rw [htmp_noscaf]; exact Finset.not_nonempty_empty))
