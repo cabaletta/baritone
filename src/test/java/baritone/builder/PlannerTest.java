@@ -2343,15 +2343,17 @@ public class PlannerTest {
 
     @Test
     public void bridgingSandwich() {
-        // TDD RED (2026-07-24): the one known in-class world the planner cannot yet solve. Superflat terrain,
-        // schematic entirely above it, fully gate-connected (the y6 slice carries 8 gates - construction and
-        // ordering are fine). This is the served "sandwich" world minus one cell: (5,4,2), the mid-column support
-        // two below the top slice's (5,6,2). That deletion kills every pillar shape for the 9-cell y6 slice - no
-        // vertical gap (nothing standable two below any of its cells) and no d1/d2 lateral (every candidate base
-        // is capped by the towers above it) - so the mint generator throws its "needs transient (bridging)
-        // scaffolding" TODO instead of producing a plan. The demand here is the guarantee itself: any schematic
-        // above level superflat terrain solves and validates. Going green means implementing the missing serve
-        // (transient bridging / unscaffold), never weakening the world.
+        // The plain reproducer of the same state-bound reservation as reserveEscapeCounterexample, on a compact
+        // in-class world: superflat terrain, schematic entirely above it, fully gate-connected (the y6 slice carries
+        // 8 gates). This is the served "sandwich" world minus one cell: (5,4,2), the mid-column support two below
+        // the top slice's (5,6,2). Its deletion leaves the 9-cell y6 slice with no pillar of its own - no vertical
+        // gap (nothing standable two below any cell) and no d1/d2 lateral (every candidate base is capped by the
+        // towers above it) - so the slice can only be served by PROXIMITY off one of its own direct supports. Those
+        // supports would otherwise all place early and let the slice come gates-complete above the player's feet
+        // with nothing to serve it from; the reservation binds by state (SliceManager.reserveFrozen re-locked at the
+        // unstartedDirectGates -> 1 transition - here the (4,5,2) support, re-locked as (5,5,1) starts), holds one
+        // support as the proximity surface, and the slice rides in off it after the drain. Any schematic above level
+        // superflat terrain solves and validates; this pins that guarantee for the sandwich.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         "#############",
@@ -2400,17 +2402,16 @@ public class PlannerTest {
 
     @Test
     public void reserveEscapeCounterexample() {
-        // TDD RED (2026-07-24): the narrativized replacement for bridgingSandwich. It exhibits the ONE hole left
-        // in the direct-support reservation (SliceManager.reserveFrozen, the horriblePeelAscendCounterexample fix):
-        // the freeze is consulted only at UNLOCK time, and an already-unlocked candidate short-circuits before
-        // reserveFrozen is ever asked again (SliceManager's settle: "candidate.unlocked || ... || reserveFrozen").
-        // So if EVERY direct support of a dangerously held, UNSEEDED ring unlocks in the SAME settle while two or
-        // more are still unstarted, the freeze precondition (unstartedDirectGates == 1) is only reached AFTER every
-        // support is beyond the freeze's reach: the ring comes gates-complete while dangerous, peel-releases far
-        // from the player ABOVE its feet, and the mint generator has nothing to serve it from - scaffoldOnto throws
-        // Planner.java's "needs transient (bridging) scaffolding" TODO. multiProngHorribleCounterexample's second
-        // world reaches the same naughty state but is SEEDED, so it self-heals (its ".": the wake serve); this world
-        // is built to be unseeded, so the hole is exposed as a hard throw.
+        // The direct-support reservation binding by STATE, not by unlock timing (SliceManager.reserveFrozen, the
+        // horriblePeelAscendCounterexample fix): reserveFrozen is asked only at UNLOCK time and never re-asked of an
+        // already-unlocked candidate. So when EVERY direct support of a dangerously held, UNSEEDED ring comes free in
+        // the SAME settle while two or more are still unstarted, the freeze precondition (unstartedDirectGates == 1)
+        // is only reached with the last support already unlocked, beyond the unlock test's reach. blockPlaced closes
+        // that gap: at the unstartedDirectGates -> 1 transition it re-locks the last still-unstarted direct gate,
+        // binding the freeze exactly as if the gate had been tested here still locked, so the ring never comes
+        // gates-complete while its drain pends. multiProngHorribleCounterexample's second world reaches the same
+        // state but is SEEDED and re-enters on its own (its ".": the wake serve); this world is unseeded, so the
+        // reserve is the only surface the ring can be served from.
         //
         // The world, phase by phase (all superflat: terrain '#' at y0 only, schematic y>=1, player @ on the floor):
         //  - X: the FLOOR slab at y1, the single bottommost slice; the player @ steps east onto it.
@@ -2424,9 +2425,10 @@ public class PlannerTest {
         //  - F: the parapet at y5, one cell east of each cap (7,5,9/11/13). It caps the only E-teeth cells that DO
         //    lie under the ring's plus (the wall-adjacent x=7 column), erasing the last would-be seed columns. Each
         //    F cell is cardinally beside its cap, so it MERGES into that cap's slice - three caps still, never fewer.
-        //    (Covering the seeds by MERGING all supports into one slice would make unstartedDirectGates==1, the
-        //    freeze would bind at the single gate's unlock, and the ring would be served correctly - not RED. The
-        //    comb + local parapet is exactly what dodges that self-healing merge while still killing every seed.)
+        //    (Covering the seeds by MERGING all supports into one slice would make unstartedDirectGates==1 and the
+        //    freeze would bind at that single gate's own unlock test. The comb + local parapet dodges that merge
+        //    while still killing every seed, keeping three separate direct gates so the count runs down past the
+        //    unlock tests - which is what makes the state binding, not the unlock binding, the thing under test.)
         //  - C: the ring at y6, whose north and south walls are TWO cells thick. The exposed outer course reads
         //    onion-peel 0; the caps, under the inner course, read peel 1 - one layer deeper than the ring wall.
         //    That gap is the trick: band 4's floor (held at peel 1 by the caps' reach + E's leave + B's leave) sits
@@ -2437,32 +2439,30 @@ public class PlannerTest {
         //    ENCLOSES the cap-pillars, so G is peel-locked behind them; the greedy builds the pillars and climbs UP
         //    through E to the caps first, descending to G -> B only afterwards. B is therefore the LAST band-4 drain.
         //
-        // The naughty settle: E completes; all three caps become gates-complete together and unlock in ONE sweep.
-        // At that instant the ring still has unstartedDirectGates == 3 (no cap placed yet), so reserveFrozen - which
-        // fires only at == 1 - never triggers for ANY of them. All three place immediately at foot level as ordinary
-        // register works (the naughty DDD). The count then slides 3 -> 2 -> 1 -> 0, but each cap is already unlocked,
-        // so the freeze is never re-consulted at the == 1 transition it was designed for. The ring is now
-        // gates-complete yet still peel-locked behind band 4's floor, which B alone holds.
+        // The binding: E completes and all three caps become gates-complete together, unlocking in ONE sweep with
+        // the ring still at unstartedDirectGates == 3. Two caps place at foot level; as the second starts, the count
+        // transitions 3 -> 2 -> 1 and blockPlaced re-locks the last still-unstarted cap (excluding the one starting
+        // now, whose blocksRemaining has not yet decremented). The re-locked cap sheds what it inherited - a slice
+        // frozen at unlock never inherits - so it holds only its own reach/leave charges and claims no altitude down
+        // the pillar column beneath it: band 1 stays free for the girdle, so B can drain. The ring stays
+        // peel-locked behind band 4's floor, which B alone now holds.
         //
-        // The peel release: when B's top (10,4,11) is placed the player stands atop it at feet y5, deep in the
-        // interior, and band 4's floor drops - the ring peel-releases at y6, ABOVE the feet. Every serve shape is
-        // dead, one clause each:
+        // Why the reserve is load-bearing: were the ring allowed gates-complete while B pends, placing B's top
+        // (10,4,11) drops band 4's floor and the ring peel-releases at y6 with the player at feet y5, ABOVE it, where
+        // every serve shape is dead, one clause each:
         //   - register: the freed slice's first block is at y6 > player feet y5 (the ring is above the feet).
         //   - seed:     the ring is unseeded - no plus-column is free at y5 over schematic at y4 walked early (F
         //               caps the wall-adjacent E, the spine is out of the plus, the caps fill their own columns) -
-        //               so the reservation is NOT waived by design and NO gap base roots.
+        //               so the reservation is not waived by design and no gap base roots.
         //   - gap:      under every ring block the support two-straight-below is absent, or (over E, at x=6) the gap
         //               cell at y5 is a cap - a pillar never rises through schematic.
         //   - d1:       beside-at-ring-level is dead by the mint invariant gate beside.y <= player feet (y6 > y5).
         //   - d2:       for every ring block and cardinal beside, the y4 support is absent or the y5 mid is
         //               schematic (a cap or the parapet F).
-        // scaffoldOnto finds nothing -> THROW.
-        //
-        // The fix expectation: bind the reservation by STATE, not unlock timing - re-lock the last unstarted direct
-        // support at the unstartedDirectGates -> 1 transition (in blockPlaced), not only when it is first eligible.
-        // Then the third cap re-freezes as its siblings start, the ring never comes gates-complete while B pends,
-        // and when B drains the ring unlocks by PROXIMITY off the frozen cap the player is standing on - served with
-        // zero new move shapes. The demand here is that guarantee: this world must solve and validate.
+        // Holding the last cap frozen keeps it as the ring's proximity surface. When B drains, dangerousBeyond(ring)
+        // goes false, the reserve thaws (a peel unlock, its gates long complete, registering at the drain's landing
+        // plane - its own level - so y <= feet passes), and the ring unlocks by PROXIMITY off the frozen cap the
+        // player stands on, served with zero new move shapes: two caps early, the reserve after the drain, ring last.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y0  bedrock: superflat terrain, one solid layer
                         "###############",
@@ -2604,19 +2604,15 @@ public class PlannerTest {
                         ".....CCCCCCCCC.",
                         ".....CCCCCCCCC.",
                         "..............."});
-        // Today this THROWS the mint generator's bridging TODO on the ring's peel-release (RED); the fix
-        // must make it return a validated plan.
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        // Preregistered intended order once the reservation binds by STATE (this line is NOT reached today - the
-        // world throws inside solve() before a plan is returned; it fails RED at solveAndValidate above). It is a
-        // hand-sketch, mirroring the WORKING first world of multiProngHorribleCounterexample (X..LLL AAD-AAD-AA-
-        // B..-D-C..): the load-bearing claim is the RESERVE SPLIT - after the comb E unlocks all three caps, TWO
-        // build early at foot level (DFDF) while the third is held reserved; the danger tower B then drains; only
-        // then does the thawed third cap (DF) build by proximity, and the ring C builds last. The exact
-        // interleaving of the floor X, the girdle G, the pillars A and the connector E - and the precise returns -
-        // is the fixed planner's to pin down; expect to adjust the surrounding runs, never the split, when green.
+        // The RESERVE SPLIT, read straight off the order: the comb E unlocks all three caps, two build early at foot
+        // level (DFFD), then the girdle G rises and the danger tower B drains; only then does the thawed reserve cap
+        // (FD) ride in by proximity, and the ring C builds last. The '-' after DFFD and the return in front of FD
+        // bracket the drain - the held cap is served AFTER B, which is the whole point. (D and F are the cap and its
+        // abutting parapet, distinct letters so the order pins which of the pair builds first; the returns thread the
+        // pillars, the cap phase, and the descent to the girdle.)
         assertPlacementOrder(world, plan,
-                letters('X', 221) + letters('A', 6) + letters('G', 28) + letters('E', 11)
-                        + "DFDF-" + letters('B', 2) + "-DF-" + letters('C', 76));
+                letters('X', 221) + "AAAA-A-A" + letters('E', 11) + "DFFD-" + letters('G', 28)
+                        + letters('B', 2) + "-FD" + letters('C', 76));
     }
 }

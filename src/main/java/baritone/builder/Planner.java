@@ -348,7 +348,17 @@ public class Planner {
             // placement exactly as for a schematic one, and completing a schematic block here releases the scaffold
             // pillars gated on it (the open-sky protection - a pillar cannot climb through a pending block's airspace).
             auditCurrentPlacement = work.blockPos;
-            admitUnlocks(sliceManager.blockPlaced(work.blockPos), work.blockPos);
+            SliceManager.Placement placement = sliceManager.blockPlaced(work.blockPos);
+            for (BetterBlockPos block : placement.retracted) {
+                // the state-bound direct-support freeze re-locked a reserve gate that had already unlocked and
+                // minted its work: withdraw that imprint now (the planner is synchronous - safe at this placement
+                // boundary) so it is not selected or returned to, and so the thaw mints a fresh work at the drain.
+                Work stale = registered.remove(block);
+                if (stale != null) {
+                    navmesh.retractWork(stale);
+                }
+            }
+            admitUnlocks(placement.unlocks, work.blockPos);
             for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
                 BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
                 if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {

@@ -515,6 +515,29 @@ public class Navmesh {
     }
 
     /**
+     * Withdraw a work without placing its block: the direct-support reservation ({@link SliceManager#reserveFrozen})
+     * re-locked its slice by state, so the imprint its unlock minted must be undone until the ring's drain thaws it and
+     * a fresh work is minted. Clears every trace - the deadness subscription, the imprint (height set and stance list),
+     * or the pending-stance parkings - so nothing selects it or returns to it in the meantime.
+     */
+    public void retractWork(Work work) {
+        unsubscribeDeadness(work);
+        if (work.playerStance != null) {
+            consume(work);
+            return;
+        }
+        for (BetterBlockPos stance : work.potentialStances()) {
+            List<Work> parked = pendingByStance.get(stance.toLong());
+            if (parked != null) {
+                parked.remove(work);
+                if (parked.isEmpty()) {
+                    pendingByStance.remove(stance.toLong());
+                }
+            }
+        }
+    }
+
+    /**
      * A block was just placed and the cell atop it ({@code stance}) became standable. Two things happen there: any
      * pending (unimprinted) work whose stance this is gets imprinted, and - the bottom-to-side upgrade - any same-level
      * neighbour still imprinted on its own jump-place stance is moved to this side-place atop the block we just laid.

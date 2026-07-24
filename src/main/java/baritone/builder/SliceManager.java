@@ -186,6 +186,21 @@ public class SliceManager {
         }
     }
 
+    /**
+     * The consequences of one placement ({@link #blockPlaced}): the newly unlocked slices, plus the blocks of any
+     * reserve gate the state-bound direct-support freeze re-locked in the same stroke ({@link #reserveFrozen}), whose
+     * already-minted works the planner must un-imprint - they re-emit their {@link Unlock} at the drain's thaw.
+     */
+    public static final class Placement {
+        public final List<Unlock> unlocks;
+        public final List<BetterBlockPos> retracted;
+
+        Placement(List<Unlock> unlocks, List<BetterBlockPos> retracted) {
+            this.unlocks = unlocks;
+            this.retracted = retracted;
+        }
+    }
+
     private final Map<Long, Slice> sliceByBlock = new HashMap<>();
     private final List<Slice> allSlices = new ArrayList<>();
     private final Map<Integer, Band> bands = new HashMap<>();
@@ -545,7 +560,7 @@ public class SliceManager {
      * below it. Returns one {@link Unlock} per newly unlocked slice, tagged proximity vs peel (a floor drop freed it) -
      * the two need opposite handling by the caller.
      */
-    public List<Unlock> blockPlaced(BetterBlockPos block) {
+    public Placement blockPlaced(BetterBlockPos block) {
         Slice slice = sliceByBlock.get(block.toLong());
         if (slice == null) {
             throw new IllegalStateException("placed " + block + " which is in no slice");
@@ -553,23 +568,49 @@ public class SliceManager {
         if (!slice.unlocked) {
             throw new IllegalStateException("placed " + block + " while its slice is still locked");
         }
+        List<BetterBlockPos> retracted = new ArrayList<>();
+        List<Unlock> unlocks = new ArrayList<>();
         if (slice.blocksRemaining == slice.blocks.size() && !slice.scaffold) {
             // the slice's first block: no longer an unstarted direct gate, so each dependent one level up sees its
-            // reserve count drop - a dependent down to ONE unstarted direct gate holds that gate frozen while
-            // dangerously held (reserveFrozen)
+            // reserve count drop. The reservation binds by STATE, not by unlock timing: a dependent down to ONE
+            // unstarted direct gate while dangerously held must hold that last gate frozen (reserveFrozen). That
+            // predicate is asked only at unlock and never re-asked of an already-unlocked candidate, so when every
+            // direct support came free in one settle the count reaches 1 with the last gate already unlocked, beyond
+            // the freeze's reach - so re-lock it HERE, at the transition. A gate still locked binds at its own unlock
+            // test as before (nothing to do); a seeded ring re-enters on its own (no reserve). The re-locked gate
+            // sheds what it inherited (a slice frozen at unlock never inherits), claiming no altitude down the column
+            // beneath it, and re-emits its Unlock at the drain's thaw, when reserveFrozen stops holding.
+            Map<Integer, Integer> floorsBefore = null;
             for (Slice dependent : slice.dependents) {
-                if (dependent.level == slice.level + 1) {
-                    dependent.unstartedDirectGates--;
+                if (dependent.level != slice.level + 1 || --dependent.unstartedDirectGates != 1
+                        || dependent.complete || dependent.scaffold || dependent.seeded || !dangerousBeyond(dependent)) {
+                    continue;
                 }
+                for (Slice gate : dependent.gates) {
+                    // gate != slice: the slice being placed is the one starting NOW, so it is not the reserve - and it
+                    // still reads wholly-unstarted here (its blocksRemaining is decremented below), so it must be
+                    // excluded explicitly or it would be re-locked alongside the true last gate.
+                    if (gate != slice && gate.level == dependent.level - 1 && !gate.scaffold && gate.unlocked
+                            && gate.blocksRemaining == gate.blocks.size()) {
+                        if (floorsBefore == null) {
+                            floorsBefore = snapshotFloors();
+                        }
+                        gate.unlocked = false;
+                        shedInherited(gate);
+                        retracted.addAll(gate.blocks);
+                    }
+                }
+            }
+            if (floorsBefore != null) {
+                // the shed moves floors with no completion behind it, so settle at the event (cf. dependSliceOnScaffold):
+                // what it frees is a slice the reserve was merely sitting above, never the reserve itself (reserveFrozen).
+                unlocks.addAll(settle(floorsBefore, Collections.emptySet()));
             }
         }
         if (--slice.blocksRemaining > 0) {
-            return Collections.emptyList();
+            return new Placement(unlocks, retracted);
         }
-        Map<Integer, Integer> floorsBefore = new HashMap<>();
-        for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
-            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
-        }
+        Map<Integer, Integer> floorsBefore = snapshotFloors();
         slice.complete = true;
         drainCharges(slice);
         Integer leave = slice.peelByBand.get(slice.level);
@@ -585,7 +626,16 @@ public class SliceManager {
                 gateJustCompleted.add(dependent);
             }
         }
-        return settle(floorsBefore, gateJustCompleted);
+        unlocks.addAll(settle(floorsBefore, gateJustCompleted));
+        return new Placement(unlocks, retracted);
+    }
+
+    private Map<Integer, Integer> snapshotFloors() {
+        Map<Integer, Integer> floors = new HashMap<>();
+        for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
+            floors.put(entry.getKey(), entry.getValue().releasedFloor);
+        }
+        return floors;
     }
 
     /**
@@ -680,6 +730,33 @@ public class SliceManager {
         }
     }
 
+    /**
+     * Undo a re-locked reserve's inheritance. A slice that unlocked took on its gates' ledger entries
+     * ({@link #inheritCharges}) to keep the whole column's charge alive up to it; a slice the state-bound freeze
+     * re-locks must instead hold exactly what it would have held had the freeze bound at its own unlock - only its
+     * construction-time reach and leave charges, claiming no altitude down the column beneath it. Drop every
+     * inherited entry (so a deep drain the reserve merely sits above is not held behind it), and let the caller
+     * settle the floors this frees. The thaw re-runs {@link #inheritCharges} from scratch.
+     */
+    private void shedInherited(Slice slice) {
+        Set<Long> own = new HashSet<>();
+        for (Map.Entry<Integer, Integer> entry : slice.peelByBand.entrySet()) {
+            if (entry.getKey() != slice.level - 2) { // level-2 is rank-only - never charged, so never a construction entry
+                own.add(chargeKey(entry.getKey(), entry.getValue()));
+            }
+        }
+        for (java.util.Iterator<Long> it = slice.charges.iterator(); it.hasNext(); ) {
+            long key = it.next();
+            if (own.contains(key)) {
+                continue;
+            }
+            it.remove();
+            Band band = bands.get(baselineOf(key));
+            band.outstanding.merge(peelOf(key), -1, Integer::sum);
+            band.recomputeFloor();
+        }
+    }
+
     private static long chargeKey(int baseline, int peel) {
         return ((long) baseline << 32) | (peel & 0xffffffffL);
     }
@@ -696,7 +773,11 @@ public class SliceManager {
      * The direct-support reservation (the {@code horriblePeelAscendCounterexample} fix, sharpened by
      * {@code multiProngHorribleCounterexample}): {@code candidate} must stay locked while it is the last UNSTARTED
      * direct gate - a schematic support at the ring's own level minus one, the surface the ring is served from - of
-     * a dangerously held ring that cannot serve itself. A started slice is committed, its blocks will complete, so
+     * a dangerously held ring that cannot serve itself. The reservation binds by STATE: this predicate is asked only
+     * at unlock and never re-asked of an already-unlocked candidate, so when every direct support comes free in one
+     * settle the count reaches 1 with the last gate already unlocked; {@link #blockPlaced} therefore re-locks that
+     * gate at the {@code unstartedDirectGates}-to-1 transition, binding the freeze the same as if the gate had been
+     * tested here still locked. A started slice is committed, its blocks will complete, so
      * only a wholly-unstarted gate can carry a ring's reserve; and only a DIRECT gate may: a drain lives exactly two
      * below its ring, so a direct reserve is never anyone's drain, freezes cannot chain into a cycle, and the bottom
      * always thaws (lean/Progress.lean {@code bottom_thaw}). The ring's other direct supports complete freely - of a
@@ -896,10 +977,7 @@ public class SliceManager {
         if (slice == null || scaffold == null) {
             throw new IllegalStateException("dependSliceOnScaffold on unknown slice " + sliceBlock + " or scaffold " + scaffoldCell);
         }
-        Map<Integer, Integer> floorsBefore = new HashMap<>();
-        for (Map.Entry<Integer, Band> entry : bands.entrySet()) {
-            floorsBefore.put(entry.getKey(), entry.getValue().releasedFloor);
-        }
+        Map<Integer, Integer> floorsBefore = snapshotFloors();
         slice.gates.add(scaffold);
         slice.gatesRemaining++;
         slice.unlocked = false;
