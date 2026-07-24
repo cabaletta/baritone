@@ -2310,4 +2310,61 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 41) + "M-S-B");
     }
+
+    @Test
+    public void bridgingSandwich() {
+        // TDD RED (2026-07-24): the one known in-class world the planner cannot yet solve. Superflat terrain,
+        // schematic entirely above it, fully gate-connected (the y6 slice carries 8 gates - construction and
+        // ordering are fine). This is the served "sandwich" world minus one cell: (5,4,2), the mid-column support
+        // two below the top slice's (5,6,2). That deletion kills every pillar shape for the 9-cell y6 slice - no
+        // vertical gap (nothing standable two below any of its cells) and no d1/d2 lateral (every candidate base
+        // is capped by the towers above it) - so the mint generator throws its "needs transient (bridging)
+        // scaffolding" TODO instead of producing a plan. The demand here is the guarantee itself: any schematic
+        // above level superflat terrain solves and validates. Going green means implementing the missing serve
+        // (transient bridging / unscaffold), never weakening the world.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "#############",
+                        "#############",
+                        "#############",
+                        "#############",
+                        "#############"},
+                new String[]{
+                        ".SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS.",
+                        "@SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS."},
+                new String[]{ // y=2: wall towers + gap towers + U tower + x5 z1/z3 towers
+                        ".............",
+                        ".....S.......",
+                        "..S.SSS.S.S..",
+                        "..S..S..S....",
+                        "..SSSSSSS...."},
+                new String[]{ // y=3
+                        ".............",
+                        ".....S.......",
+                        "..S.SSS.S.S..",
+                        "..S..S..S....",
+                        "..SSSSSSS...."},
+                new String[]{ // y=4: tops - with (5,4,2) REMOVED (the sandwich's mid-column cell; present -> solves)
+                        ".............",
+                        ".....S.......",
+                        "..S.S.S.S.S..",
+                        "..S..S..S....",
+                        "..SSSSSSS...."},
+                new String[]{ // y=5: U-wall + lateral gates
+                        ".............",
+                        ".....S.......",
+                        "..S.S.S.S....",
+                        "..S..S..S....",
+                        "..SSS.SSS...."},
+                new String[]{ // y=6: the 9-cell top slice + ring + seal cell
+                        ".....S.......",
+                        "...SSSSS..S..",
+                        "....SSS..S.S.",
+                        "..........S..",
+                        ".....S......."});
+        solveAndValidate(world);
+    }
 }
