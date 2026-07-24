@@ -260,6 +260,7 @@ open Proof3Splitters
 #print axioms Builder.ScafGrounded.mono
 #print axioms Builder.Pillared.mono_insert
 #print axioms Builder.cells_mem_candidates
+#print axioms Builder.cells_y_ge
 #print axioms Builder.ShapeFits.mono_scaf_insert
 #print axioms Builder.ShapeFits.convert_hit
 #print axioms Builder.BraidSched.stepPillar
@@ -319,6 +320,18 @@ open Proof3Splitters
 -- by the certificate's own premise.
 #print axioms Builder.gates_dangerhold_gapseeded
 #print axioms Builder.thaw_bound
+
+-- The anchor-local hardening's establishment facts: gate-birth and freeze-flip pin a
+-- slice to the placement's planes, standing witnesses back-transport and bound their
+-- slice by their plane, the wide thaw bound admits the deep leave charge at equality,
+-- and the suspended-standing dispatch closes S2 at every block placement.
+#print axioms Builder.gates_insert_level
+#print axioms Builder.Frozen.insert_of_notMem
+#print axioms Builder.frozen_flip_level
+#print axioms Builder.StandingDep.of_insert_built
+#print axioms Builder.StandingDep.lvl_le_plane
+#print axioms Builder.thaw_bound_wide
+#print axioms Builder.standing_resident_dispatch
 
 -- The raised exit at completions: the filtered residency certificate built from the
 -- completing item's feet-bounded dispatches with the exit covering what the completion
