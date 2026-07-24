@@ -1092,7 +1092,7 @@ public class PlannerTest {
 
     @Test
     public void multiProngHorribleCounterexample() {
-        AsciiWorld world = AsciiWorld.parseLevels(
+        String[][] strWorld = new String[][]{
                 new String[]{
                         "###########",
                         "###########",
@@ -1202,14 +1202,44 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "...........",
-                        "..........."});
-
+                        "..........."}};
+        AsciiWorld world = AsciiWorld.parseLevels(strWorld);
         assertPlacementOrder(world, solveAndValidate(world),
                 letters('X', 108) +
                         "LLL" + // begin with bottom block of the three pillars
                         "AAD-AAD-" + // the first two of the three pillars are allowed to build the "D"angerous block D
                         "AA-" + // but the third one cannot be permitted to place D, as that would fulfill the last direct support of C too early
                         letters('B', 26) + "-D" + // it can only be built now after B's completion allows us to build C and therefore the last D before it
+                        letters('C', 40) + "-" + letters('Z', 40)
+        );
+
+        // now let's connect the three A pillars, right beneath D (D is at y=5, so connect at y=4).
+        // rename from A to E to avoid pinning nondetermined behavior
+        strWorld[4] = new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....E.....",
+                        ".....E.....",
+                        ".....E.B...",
+                        ".....E.....",
+                        ".....E.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."};
+
+        world = AsciiWorld.parseLevels(strWorld);
+        assertPlacementOrder(world, solveAndValidate(world),
+                letters('X', 108) +
+                        "LLL" + // begin with bottom block of the three pillars
+                        "A-A-A" + // because there is a roof here now, we only build the bottom two blocks of each (LA)
+                        "EEEEE" + // the E bar can now be built in full
+                        "DDD-" + // we built ALL THREE "D"angerous blocks D... naughty? it ends up OK on the next line, but was that guaranteed or just chance?
+                        letters('B', 26) + "-." + // "." scaffold from E bar up to C ring
                         letters('C', 40) + "-" + letters('Z', 40)
         );
     }
