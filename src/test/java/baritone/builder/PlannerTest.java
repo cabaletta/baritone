@@ -2397,4 +2397,226 @@ public class PlannerTest {
                         ".....S......."});
         solveAndValidate(world);
     }
+
+    @Test
+    public void reserveEscapeCounterexample() {
+        // TDD RED (2026-07-24): the narrativized replacement for bridgingSandwich. It exhibits the ONE hole left
+        // in the direct-support reservation (SliceManager.reserveFrozen, the horriblePeelAscendCounterexample fix):
+        // the freeze is consulted only at UNLOCK time, and an already-unlocked candidate short-circuits before
+        // reserveFrozen is ever asked again (SliceManager's settle: "candidate.unlocked || ... || reserveFrozen").
+        // So if EVERY direct support of a dangerously held, UNSEEDED ring unlocks in the SAME settle while two or
+        // more are still unstarted, the freeze precondition (unstartedDirectGates == 1) is only reached AFTER every
+        // support is beyond the freeze's reach: the ring comes gates-complete while dangerous, peel-releases far
+        // from the player ABOVE its feet, and the mint generator has nothing to serve it from - scaffoldOnto throws
+        // Planner.java's "needs transient (bridging) scaffolding" TODO. multiProngHorribleCounterexample's second
+        // world reaches the same naughty state but is SEEDED, so it self-heals (its ".": the wake serve); this world
+        // is built to be unseeded, so the hole is exposed as a hard throw.
+        //
+        // The world, phase by phase (all superflat: terrain '#' at y0 only, schematic y>=1, player @ on the floor):
+        //  - X: the FLOOR slab at y1, the single bottommost slice; the player @ steps east onto it.
+        //  - A: three pillars (prongs) at x=6, z=9/11/13, rising y2..y3, each carrying one cap.
+        //  - E: the connector at y4 - a COMB. From each pillar-top (6,4,z) a tooth reaches east (7,4,z),(8,4,z) to a
+        //    shared spine at x=8, z9..13. It is ONE slice, so its single completion is the LAST gate of all three
+        //    caps at once. Crucially the teeth cross into the DEEP interior (x=8, two cells off the ring's inner
+        //    wall at x=6), OUT of the ring's plus-dilated footprint - which is what keeps the ring UNSEEDED.
+        //  - D: three caps at y5 on the pillar-tops (6,5,9/11/13) - the ring's three direct supports. They are two
+        //    z apart, hence three SEPARATE slices, all gating on E.
+        //  - F: the parapet at y5, one cell east of each cap (7,5,9/11/13). It caps the only E-teeth cells that DO
+        //    lie under the ring's plus (the wall-adjacent x=7 column), erasing the last would-be seed columns. Each
+        //    F cell is cardinally beside its cap, so it MERGES into that cap's slice - three caps still, never fewer.
+        //    (Covering the seeds by MERGING all supports into one slice would make unstartedDirectGates==1, the
+        //    freeze would bind at the single gate's unlock, and the ring would be served correctly - not RED. The
+        //    comb + local parapet is exactly what dodges that self-healing merge while still killing every seed.)
+        //  - C: the ring at y6, whose north and south walls are TWO cells thick. The exposed outer course reads
+        //    onion-peel 0; the caps, under the inner course, read peel 1 - one layer deeper than the ring wall.
+        //    That gap is the trick: band 4's floor (held at peel 1 by the caps' reach + E's leave + B's leave) sits
+        //    BELOW the caps but ABOVE the ring, so the caps are peel-eligible while the ring stays peel-locked.
+        //  - B: the danger. A tower topping at y4 (10,4,11), deep in the interior, owing a leave across the ring's
+        //    underside plane (y4) ranked deeper than the ring's own rank there - so dangerousBeyond(ring) holds and
+        //    the ring must not come gates-complete while B pends. B rises from a box - the girdle G at y2 - that
+        //    ENCLOSES the cap-pillars, so G is peel-locked behind them; the greedy builds the pillars and climbs UP
+        //    through E to the caps first, descending to G -> B only afterwards. B is therefore the LAST band-4 drain.
+        //
+        // The naughty settle: E completes; all three caps become gates-complete together and unlock in ONE sweep.
+        // At that instant the ring still has unstartedDirectGates == 3 (no cap placed yet), so reserveFrozen - which
+        // fires only at == 1 - never triggers for ANY of them. All three place immediately at foot level as ordinary
+        // register works (the naughty DDD). The count then slides 3 -> 2 -> 1 -> 0, but each cap is already unlocked,
+        // so the freeze is never re-consulted at the == 1 transition it was designed for. The ring is now
+        // gates-complete yet still peel-locked behind band 4's floor, which B alone holds.
+        //
+        // The peel release: when B's top (10,4,11) is placed the player stands atop it at feet y5, deep in the
+        // interior, and band 4's floor drops - the ring peel-releases at y6, ABOVE the feet. Every serve shape is
+        // dead, one clause each:
+        //   - register: the freed slice's first block is at y6 > player feet y5 (the ring is above the feet).
+        //   - seed:     the ring is unseeded - no plus-column is free at y5 over schematic at y4 walked early (F
+        //               caps the wall-adjacent E, the spine is out of the plus, the caps fill their own columns) -
+        //               so the reservation is NOT waived by design and NO gap base roots.
+        //   - gap:      under every ring block the support two-straight-below is absent, or (over E, at x=6) the gap
+        //               cell at y5 is a cap - a pillar never rises through schematic.
+        //   - d1:       beside-at-ring-level is dead by the mint invariant gate beside.y <= player feet (y6 > y5).
+        //   - d2:       for every ring block and cardinal beside, the y4 support is absent or the y5 mid is
+        //               schematic (a cap or the parapet F).
+        // scaffoldOnto finds nothing -> THROW.
+        //
+        // The fix expectation: bind the reservation by STATE, not unlock timing - re-lock the last unstarted direct
+        // support at the unstartedDirectGates -> 1 transition (in blockPlaced), not only when it is first eligible.
+        // Then the third cap re-freezes as its siblings start, the ring never comes gates-complete while B pends,
+        // and when B drains the ring unlocks by PROXIMITY off the frozen cap the player is standing on - served with
+        // zero new move shapes. The demand here is that guarantee: this world must solve and validate.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{ // y0  bedrock: superflat terrain, one solid layer
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############",
+                        "###############"},
+                new String[]{ // y1  the FLOOR slab X (one slice, the sole bottom); the player @ steps east onto it
+                        "...............",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        "@XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        "..............."},
+                new String[]{ // y2  the three cap-pillars A, wrapped by the danger girdle G (encloses them -> peel-locked)
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "....GGGGGGG....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....GGGGGGG....",
+                        "...............",
+                        "...............",
+                        "..............."},
+                new String[]{ // y3  the pillars continue; the danger tower B rises from the girdle's east wall
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "......A........",
+                        "...............",
+                        "......A...B....",
+                        "...............",
+                        "......A........",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "..............."},
+                new String[]{ // y4  E, the comb connector: teeth from each pillar-top out to a spine in the DEEP interior; B's top
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "......EEE......",
+                        "........E......",
+                        "......EEE.B....",
+                        "........E......",
+                        "......EEE......",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "..............."},
+                new String[]{ // y5  the three caps D on the pillar-tops; the parapet F fills the two wall-adjacent gaps over E
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "......DF.......",
+                        "...............",
+                        "......DF.......",
+                        "...............",
+                        "......DF.......",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "..............."},
+                new String[]{ // y6  the ring C: 2-thick north/south walls sink the caps one onion-layer below the exposed wall
+                        "...............",
+                        "...............",
+                        "...............",
+                        "...............",
+                        ".....CCCCCCCCC.",
+                        ".....CCCCCCCCC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CCCCCCCCC.",
+                        ".....CCCCCCCCC.",
+                        "..............."});
+        // Today this THROWS the mint generator's bridging TODO on the ring's peel-release (RED); the fix
+        // must make it return a validated plan.
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        // Preregistered intended order once the reservation binds by STATE (this line is NOT reached today - the
+        // world throws inside solve() before a plan is returned; it fails RED at solveAndValidate above). It is a
+        // hand-sketch, mirroring the WORKING first world of multiProngHorribleCounterexample (X..LLL AAD-AAD-AA-
+        // B..-D-C..): the load-bearing claim is the RESERVE SPLIT - after the comb E unlocks all three caps, TWO
+        // build early at foot level (DFDF) while the third is held reserved; the danger tower B then drains; only
+        // then does the thawed third cap (DF) build by proximity, and the ring C builds last. The exact
+        // interleaving of the floor X, the girdle G, the pillars A and the connector E - and the precise returns -
+        // is the fixed planner's to pin down; expect to adjust the surrounding runs, never the split, when green.
+        assertPlacementOrder(world, plan,
+                letters('X', 221) + letters('A', 6) + letters('G', 28) + letters('E', 11)
+                        + "DFDF-" + letters('B', 2) + "-DF-" + letters('C', 76));
+    }
 }
