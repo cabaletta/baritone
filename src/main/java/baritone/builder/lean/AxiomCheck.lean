@@ -324,14 +324,15 @@ open Proof3Splitters
 -- The anchor-local hardening's establishment facts: gate-birth and freeze-flip pin a
 -- slice to the placement's planes, standing witnesses back-transport and bound their
 -- slice by their plane, the wide thaw bound admits the deep leave charge at equality,
--- and the suspended-standing dispatch closes S2 at every block placement.
+-- and holds and freezes witnessed over a filtered pending list hold over the full one.
 #print axioms Builder.gates_insert_level
 #print axioms Builder.Frozen.insert_of_notMem
 #print axioms Builder.frozen_flip_level
 #print axioms Builder.StandingDep.of_insert_built
 #print axioms Builder.StandingDep.lvl_le_plane
 #print axioms Builder.thaw_bound_wide
-#print axioms Builder.standing_resident_dispatch
+#print axioms Builder.Held.of_filter
+#print axioms Builder.Frozen.of_filter
 
 -- The raised exit at completions: the filtered residency certificate built from the
 -- completing item's feet-bounded dispatches with the exit covering what the completion
