@@ -331,6 +331,7 @@ open Proof3Splitters
 #print axioms Builder.StandingDep.of_insert_built
 #print axioms Builder.StandingDep.lvl_le_plane
 #print axioms Builder.thaw_bound_wide
+#print axioms Builder.frozen_thaw_sharp
 #print axioms Builder.Held.of_filter
 #print axioms Builder.Frozen.of_filter
 
@@ -367,6 +368,9 @@ open Proof3Splitters
 #print axioms Builder.erased_unbuilt_of_charge
 #print axioms Builder.held_deep_band
 #print axioms Builder.mint_touch_of_held_deep
+#print axioms Builder.held_thaw_mint
+#print axioms Builder.GateSound.insert_block
+#print axioms Builder.PeelSoundBlk.insert_block
 #print axioms Builder.mint_touch_serve
 #print axioms Builder.mint_touch_serve_raised
 
