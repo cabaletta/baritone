@@ -368,6 +368,7 @@ open Proof3Splitters
 #print axioms Builder.held_deep_band
 #print axioms Builder.mint_touch_of_held_deep
 #print axioms Builder.mint_touch_serve
+#print axioms Builder.mint_touch_serve_raised
 
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.

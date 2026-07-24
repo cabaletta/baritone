@@ -231,11 +231,96 @@ def ContB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) (h :
         (ScafPin Ext σ h (sh.support b) ∧ sh.cells b = []))) ∧
     Escape Ext σ h (sh.support b).col
 
+/-- **The mint-touch arm** — the far-deep thaw's delivery form, narrowed to the fit:
+the serve Java's return schedule was observed taking. The pending remainder sits one
+above the corridor plane and holds a clean mint fit whose bottom pillar cell — the
+footed entry, its underside the fit's own support and the per-shape entry stance
+(`(sh.support b).up = c₀` for every pillar form) — grounds AT the corridor plane with
+a live corridor cardinally adjacent to its column: the walk teleports in level and the
+entry jump-places (`mint_touch_serve`, `ShapeFits.placeEntryBlock`). A `diag1` fit
+never carries this arm (its cell sits one above the plane); it is served raised
+(`MintTouchRaised`). Everything else the service needs — ascent and descent
+clearances, stance footing — is re-derivable from `Inv`/`Gates`/pendency alone.
+Like `Ripe`'s wake form, the arm has no transport life: below-plane placements carry
+its corridor by `escape_mono_built_below`, any placement at or above the plane
+supersedes it through its own certificate's exit arithmetic, and serving or beginning
+the slice ends it — its lifetime is bounded by the very next step's certificate. -/
+def MintTouch (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) (h : ℤ)
+    (R : Finset Pos) : Prop :=
+  (∀ q ∈ R, q.y = h + 1) ∧
+  ∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧
+    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
+    ∃ c₀ rest, sh.cells b = c₀ :: rest ∧ c₀.y = h ∧
+      ∃ ct, Escape Ext σ h ct ∧ colAdj ct c₀.col
+
+/-- The mint-touch arm survives a schematic placement strictly below its plane and off
+its slice: the corridor by `escape_mono_built_below`, the fit because mint cells are
+non-schematic and the support only accretes, the footprint by disjointness. -/
+theorem MintTouch.mono_insert {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {h : ℤ} {T : Finset Pos} {w : Pos}
+    (hw : w ∈ schematic) (hwy : w.y < h) (hwT : w ∉ T)
+    (hm : MintTouch Ext schematic σ h (T \ σ.built)) :
+    MintTouch Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ h
+      (T \ insert w σ.built) := by
+  obtain ⟨hlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, hcy, ct, hesc, hadj⟩ := hm
+  have hR : T \ insert w σ.built = T \ σ.built := by
+    ext p
+    simp only [Finset.mem_sdiff, Finset.mem_insert]
+    constructor
+    · rintro ⟨hpT, hpn⟩
+      exact ⟨hpT, fun hb' => hpn (Or.inr hb')⟩
+    · rintro ⟨hpT, hpn⟩
+      refine ⟨hpT, ?_⟩
+      rintro (rfl | hb')
+      · exact hwT hpT
+      · exact hpn hb'
+  rw [hR]
+  have hmono : ∀ p ∈ (⟨insert w σ.built, σ.scaf, w.up⟩ : State).built, p ∉ σ.built →
+      p.y < h := by
+    intro p hp hnp
+    rcases Finset.mem_insert.mp hp with rfl | h0
+    · exact hwy
+    · exact absurd h0 hnp
+  refine ⟨hlev, b, hb, sh, ⟨hfit.hdir, ?_, ?_⟩, ?_, c₀, rest, hcells, hcy,
+    ct, escape_mono_built_below hmono hesc, hadj⟩
+  · exact State.solid_mono (σ := σ) (σ' := ⟨insert w σ.built, σ.scaf, w.up⟩)
+      (Finset.subset_insert _ _) Finset.Subset.rfl hfit.hsupp
+  · intro c hc
+    have hfree := hfit.hcells c hc
+    refine ⟨?_, hfree.2⟩
+    rintro (h0 | h0 | h0)
+    · exact hfree.1 (Or.inl h0)
+    · rcases Finset.mem_insert.mp h0 with rfl | h0
+      · exact hfree.2 hw
+      · exact hfree.1 (Or.inr (Or.inl h0))
+    · exact hfree.1 (Or.inr (Or.inr h0))
+  · exact fun c hc q' hq' hg => Finset.mem_insert_of_mem (hclean c hc q' hq' hg)
+
+/-- **The raised serve bundle** — case B's establishment verdict: the fit with the
+live raised corridor beside its bottom cell, `mint_touch_serve_raised`'s exact
+premises (the entry a terminal drop for a plane-`h` cell, level for a `diag1` cell).
+Deliberately NOT a delivery arm: serving it needs an exit at or above the RAISED
+plane, which only the deep tier's residency residual (`lvl T ≤ e.y`) supplies — and
+the corridor re-derives statically wherever consumed (`TiePaved` plus the erased-set
+charge), so the tier re-establishes it at service rather than carrying it across
+steps. -/
+def MintTouchRaised (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) (h : ℤ)
+    (R : Finset Pos) : Prop :=
+  (∀ q ∈ R, q.y = h + 1) ∧
+  ∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧
+    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
+    ∃ c₀ rest, sh.cells b = c₀ :: rest ∧
+      ∃ ct, Escape Ext σ (h + 1) ct ∧ colAdj ct c₀.col
+
 /-- Braid delivery of a remainder at plane `h`, anchored at window `P`: a clean fitting
-stance at or below `h`, or a window rider with its corridor. -/
+stance at or below `h`, or a window rider with its corridor, or an anchor-near
+mint-touch fit — the remainder one above the plane with a live corridor beside its
+fit's bottom cell (`MintTouch`, the far-deep thaw's landing form rendered at the
+window plane). -/
 def DeliveredB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) (h : ℤ)
     (P R : Finset Pos) : Prop :=
-  WalkReach schematic σ R h ∨ ContB Ext schematic σ h P R
+  WalkReach schematic σ R h ∨ ContB Ext schematic σ h P R ∨
+    MintTouch Ext schematic σ h R
 
 /-- A rider survives a same-window placement: the shape's pillar cells are
 non-schematic (never placed), the support stays solid, the window only grows, and the
@@ -303,66 +388,6 @@ theorem ContB.mono_level {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     rcases hbuilt p hp with h1 | h1
     · exact absurd h1 hnp
     · exact h1.2
-
-/-- **The mint-touch arm** — the two-plane composite's state payload: the far-deep
-thaw's delivery form, the serve Java's return schedule was observed taking. The
-pending remainder sits one above the corridor plane, holds a clean mint fit, and the
-live band corridor reaches a column cardinally adjacent to its footprint. Everything
-else the service needs — the protected footprint traversal, the ascent and descent
-clearances, the stance footing — is re-derivable from `Inv`/`Gates`/pendency alone:
-nothing built or scaffolded may sit over a pending cell's head row, so no chokepoint,
-crowding, or stale ladder can exist over or beside a pending slice's own footprint.
-Like `Ripe`'s wake form, the arm has no transport life: below-plane placements carry
-its corridor by `escape_mono_built_below`, any placement at or above the plane
-supersedes it through its own certificate's exit arithmetic, and serving or beginning
-the slice ends it — its lifetime is bounded by the very next step's certificate. -/
-def MintTouch (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) (h : ℤ)
-    (R : Finset Pos) : Prop :=
-  (∀ q ∈ R, q.y = h + 1) ∧
-  (∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
-    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)) ∧
-  (∃ ct ce, Escape Ext σ h ct ∧ colAdj ct ce ∧ ∃ q ∈ R, q.col = ce)
-
-/-- The mint-touch arm survives a schematic placement strictly below its plane and off
-its slice: the corridor by `escape_mono_built_below`, the fit because mint cells are
-non-schematic and the support only accretes, the footprint by disjointness. -/
-theorem MintTouch.mono_insert {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
-    {h : ℤ} {T : Finset Pos} {w : Pos}
-    (hw : w ∈ schematic) (hwy : w.y < h) (hwT : w ∉ T)
-    (hm : MintTouch Ext schematic σ h (T \ σ.built)) :
-    MintTouch Ext schematic ⟨insert w σ.built, σ.scaf, w.up⟩ h
-      (T \ insert w σ.built) := by
-  obtain ⟨hlev, ⟨b, hb, sh, hfit, hne, hclean⟩, ct, ce, hesc, hadj, q, hq, hqc⟩ := hm
-  have hR : T \ insert w σ.built = T \ σ.built := by
-    ext p
-    simp only [Finset.mem_sdiff, Finset.mem_insert]
-    constructor
-    · rintro ⟨hpT, hpn⟩
-      exact ⟨hpT, fun hb' => hpn (Or.inr hb')⟩
-    · rintro ⟨hpT, hpn⟩
-      refine ⟨hpT, ?_⟩
-      rintro (rfl | hb')
-      · exact hwT hpT
-      · exact hpn hb'
-  rw [hR]
-  refine ⟨hlev, ⟨b, hb, sh, ⟨hfit.hdir, ?_, ?_⟩, hne, ?_⟩, ct, ce, ?_, hadj, q, hq, hqc⟩
-  · exact State.solid_mono (σ := σ) (σ' := ⟨insert w σ.built, σ.scaf, w.up⟩)
-      (Finset.subset_insert _ _) Finset.Subset.rfl hfit.hsupp
-  · intro c hc
-    have hfree := hfit.hcells c hc
-    refine ⟨?_, hfree.2⟩
-    rintro (h0 | h0 | h0)
-    · exact hfree.1 (Or.inl h0)
-    · rcases Finset.mem_insert.mp h0 with rfl | h0
-      · exact hfree.2 hw
-      · exact hfree.1 (Or.inr (Or.inl h0))
-    · exact hfree.1 (Or.inr (Or.inr h0))
-  · exact fun c hc q' hq' hg => Finset.mem_insert_of_mem (hclean c hc q' hq' hg)
-  · refine escape_mono_built_below ?_ hesc
-    intro p hp hnp
-    rcases Finset.mem_insert.mp hp with rfl | h0
-    · exact hwy
-    · exact absurd h0 hnp
 
 /-- **The holder protects the corridor** — round 51's floor-pinning as ledger
 arithmetic: while a deep charge is outstanding, every strictly shallower slice of its
@@ -813,15 +838,48 @@ theorem mint_standing_bound {schematic : Finset Pos} {σ : State} {c f : Pos}
       rw [hcells] at hcc
       exact absurd hcc (by simp)
 
-/-- **`MintTouch` at the far-deep thaw** — the establishment: a held pure-mint slice's
-own band peel converts to the live corridor at its mint plane, the erased shallower
-slices kept unbuilt by the holder's outstanding charge and the slice itself never
-begun for the same reason — round 71's observed serve, from the invariant alone. -/
+/-- **The paved tie** — case B's honest hypothesis, the round-81 dossier. At a far-deep
+thaw whose mint fit is corridor-blocked at its own plane (the erasure-`d` band flood
+stops short of the fit — the permanent ties: built subs whose peel meets the holder's
+depth exactly, "ties never bind"), the serve rides the PAVEMENT: the blocking subs are
+built cells whose tops sit at the stance plane, and the raised band — one above the
+fit plane, with the held slice and its sky-gated direct dependents erased — floods
+from the exterior to the fit's side. Static, schematic-only, decidable. Java serves
+this class in bare physics (the round-81 probe: the full sandwich compound, 282 steps,
+the decisive walk pure navmesh — no entitlement footing), and the model's repertoire
+executes the entry (`mint_touch_serve_raised`: the raised walk is floorless over the
+pavement, the entry one terminal drop, or level for a `diag1` cell); what the
+invariant cannot supply is ROUTE-EXISTENCE at the raised plane — this hypothesis
+asserts exactly that route, NOT a Java gap. Quantified over every candidate pillar
+cell of the slice so the establishment may instantiate it at whichever fit
+`PillaredMint` carries. -/
+def TiePaved (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List (Finset Pos))
+    (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
+  ∀ c₀ : Pos, c₀ ∉ schematic →
+    (∃ b ∈ X, ∃ sh : Shape, sh.dirOK ∧ c₀ ∈ sh.cells b) →
+    ¬ (∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d) ct ∧
+        colAdj ct c₀.col ∧ c₀.y = y) →
+    ∃ ct, FloodReach Ext schematic (y + 1) (↑X ∪ {q : Pos | q.down ∈ X}) ct ∧
+      colAdj ct c₀.col
+
+/-- **The far-deep thaw's two-case establishment**: a held pure-mint slice's fit
+acquires its live corridor at the thaw, at one of two planes. Case A (`MintTouch`):
+the erasure-`d` static band flood reaches the fit's bottom cell at the fit plane, and
+every erased slice is kept unbuilt by the holder's outstanding charge
+(`erased_unbuilt_of_charge` at `d` — the static-`d`-open ⟹ live-open conversion), so
+the flood IS the corridor. Case B (`MintTouchRaised` — the flood stops short at the
+permanent ties, or the fit is a `diag1` with no plane cell): the paved-tie hypothesis
+supplies the raised static flood, whose erased set — the slice itself and its
+sky-gated direct dependents — is unbuilt from the same charge plus gate soundness,
+converting identically one plane up. The slice itself is never begun while held, for
+the same charge. -/
 theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {σ : State} {X U : Finset Pos} {y : ℤ}
     {r d : ℕ}
     (h0 : 0 ≤ y)
     (hbuilt : σ.built ⊆ schematic)
+    (hGS : GateSound schematic σ)
+    (hXsub : ∀ q ∈ X, q ∈ schematic)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hps : PeelSoundBlk Ext schematic slices remaining σ)
     (hX : X ∈ slices)
@@ -829,19 +887,41 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     (hU : U ∈ remaining)
     (hch : Charges Ext schematic slices y U d) (hrd : r < d)
     (hXlev : ∀ q ∈ X, q.y = y + 1)
-    (hpm : PillaredMint schematic σ (X \ σ.built)) :
-    MintTouch Ext schematic σ y (X \ σ.built) := by
+    (hpm : PillaredMint schematic σ (X \ σ.built))
+    (hpav : TiePaved Ext schematic slices y X d) :
+    MintTouch Ext schematic σ y (X \ σ.built) ∨
+      MintTouchRaised Ext schematic σ y (X \ σ.built) := by
+  classical
   have hXun : ∀ q ∈ X, q ∉ σ.built :=
     erased_unbuilt_of_charge hps hU hch hX hpeel hrd
-  refine ⟨fun q hq => hXlev q (Finset.mem_sdiff.mp hq).1, ?_, ?_⟩
-  · obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := hpm
-    exact ⟨b, hb, sh, hfit, hne, hclean⟩
-  · obtain ⟨c, c', hfr, hadj, q', hq', hcol, -⟩ := hpeel.1
-    refine ⟨c, c', ?_, hadj, q', Finset.mem_sdiff.mpr ⟨hq', hXun q' hq'⟩, hcol⟩
+  have hRlev : ∀ q ∈ X \ σ.built, q.y = y + 1 :=
+    fun q hq => hXlev q (Finset.mem_sdiff.mp hq).1
+  obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := hpm
+  obtain ⟨c₀, rest, hcells⟩ : ∃ c₀ rest, sh.cells b = c₀ :: rest := by
+    cases hc : sh.cells b with
+    | nil => exact absurd hc hne
+    | cons a l => exact ⟨a, l, rfl⟩
+  have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+  have hc₀ns : c₀ ∉ schematic := (hfit.hcells c₀ hc₀mem).2
+  by_cases hA : ∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d)
+      ct ∧ colAdj ct c₀.col ∧ c₀.y = y
+  · obtain ⟨ct, hfr, hadj, hc₀y⟩ := hA
+    refine Or.inl ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, hc₀y,
+      ct, ?_, hadj⟩
     refine FloodReach.escape h0 hbuilt ?_ hext hfr
     intro p hp
     obtain ⟨S, hS, hpS, s, hs, hSpeel⟩ := mem_erasedUpTo_iff.mp hp
-    exact erased_unbuilt_of_charge hps hU hch hS hSpeel (by omega) p hpS
+    exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs p hpS
+  · obtain ⟨ct, hfr, hadj⟩ := hpav c₀ hc₀ns
+      ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, hc₀mem⟩ hA
+    refine Or.inr ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, ct, ?_, hadj⟩
+    refine FloodReach.escape (by omega) hbuilt ?_ hext hfr
+    rintro p (hp | hp)
+    · exact hXun p (Finset.mem_coe.mp hp)
+    · intro hpb
+      have hdown : p.down ∈ σ.built :=
+        hGS p (Or.inl hpb) p.down (hXsub p.down hp) (gateBox_down p)
+      exact hXun p.down hp hdown
 
 /-- **The residency certificate** — Java's maintained `escY` rendered as the cert
 obligation (the §15 narrowing "Residency in the cert obligation": the imprint gate,
@@ -1630,6 +1710,121 @@ theorem mint_touch_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))⟩
 
+/-- **The raised mint-touch serve** — case B's service run, the round-81 pavement
+mechanics. From an exit at or above the RAISED plane, the run descends outside and
+walks the raised corridor in at plane `h + 1` — floorless over the built ties' tops —
+then enters the fit's bottom cell: one terminal drop for a plane-`h` cell (a gap or
+diag2 pillar base, the teleport landing on the fit's own support) or one level step
+for a `diag1` cell (whose support is already solid at the plane), and jump-places the
+scaffold. No climb: the raised walk is the ascent-free route the constructors admit,
+and the bottom cell is the footed one — its underside is the shape's own support for
+every pillar form. -/
+theorem mint_touch_serve_raised {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {σ : State} {b c₀ : Pos} {rest : List Pos} {sh : Shape} {h : ℤ} {ct : ℤ × ℤ}
+    (hI : Inv schematic σ)
+    (h0 : 0 ≤ h)
+    (hbschem : b ∈ schematic) (hbnb : b ∉ σ.built) (hby : b.y = h + 1)
+    (hfit : ShapeFits schematic σ b sh)
+    (hclean : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hcells : sh.cells b = c₀ :: rest) (hadj : colAdj ct c₀.col)
+    (hsky : ∀ p, skyBox b p → ¬ σ.solid p)
+    {e : Pos} (hcl : Climb σ σ.feet e) (hey : h + 1 ≤ e.y)
+    (hEe : Escape Ext σ e.y e.col)
+    (hEc : Escape Ext σ (h + 1) ct) :
+    ∃ es, WalkRun Ext schematic (Inv schematic) σ es
+      ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ ∧ blocky es := by
+  have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+  have hairb : ¬ σ.solid b := by
+    rintro (hx | hx | hx)
+    · omega
+    · exact hbnb hx
+    · exact hI.scafFree b hx hbschem
+  have hcell₀ : ¬ σ.solid c₀ := (hfit.hcells c₀ hc₀mem).1
+  have hschem₀ : c₀ ∉ schematic := (hfit.hcells c₀ hc₀mem).2
+  have hkey : σ.solid c₀.down ∧ ¬ σ.solid c₀.up ∧ ¬ σ.solid c₀.up.up ∧
+      (c₀.y = h ∨ c₀.y = h + 1) := by
+    cases sh with
+    | direct => simp [Shape.cells] at hcells
+    | lateral d => simp [Shape.cells] at hcells
+    | gap =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, -⟩ := hcells
+      refine ⟨hfit.hsupp, ?_, ?_, ?_⟩
+      · rw [Pos.down_up]
+        exact hairb
+      · rw [Pos.down_up]
+        exact hsky _ ⟨b, Or.inl rfl, Or.inl rfl⟩
+      · simp only [Pos.down_y]
+        omega
+    | diag1 d =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, -⟩ := hcells
+      refine ⟨hfit.hsupp, ?_, ?_, ?_⟩
+      · exact hsky _ (skyBox_side_up b hfit.hdir)
+      · exact hsky _ (skyBox_side_upUp b hfit.hdir)
+      · simp only [Pos.side_y]
+        omega
+    | diag2 d =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, -⟩ := hcells
+      refine ⟨hfit.hsupp, ?_, ?_, ?_⟩
+      · rw [Pos.down_up]
+        exact (hfit.hcells (b.side d) (by simp [Shape.cells])).1
+      · rw [Pos.down_up]
+        exact hsky _ (skyBox_side_up b hfit.hdir)
+      · simp only [Pos.down_y, Pos.side_y]
+        omega
+  obtain ⟨hstand₀, hup₀, hupup₀, hcy⟩ := hkey
+  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) (schematic := schematic) hI hcl
+  have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
+    ⟨hI.gateSound, hI.scafFree⟩
+  have hEe' : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
+    Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hEe
+  have hEc' : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (h + 1) ct :=
+    Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hEc
+  obtain ⟨c₁, hc₁, hwout⟩ := hEe'.walk_out
+  have he_eq : colPos e.col e.y = e := rfl
+  have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₁ e.y)
+      (colPos ct (h + 1)) :=
+    hEc'.walk_in hc₁ hey
+  have hwalkTo : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e (colPos ct (h + 1)) :=
+    (he_eq ▸ hwout).trans hwin
+  have hc₀nb : colPos c₀.col c₀.y ∉ σ.built := by
+    have hc₀eq : colPos c₀.col c₀.y = c₀ := rfl
+    rw [hc₀eq]
+    exact fun hm => hcell₀ (Or.inr (Or.inl hm))
+  have hc₀unb : colPos c₀.col (c₀.y + 1) ∉ σ.built := by
+    have hupeq : colPos c₀.col (c₀.y + 1) = c₀.up := rfl
+    rw [hupeq]
+    exact fun hm => hup₀ (Or.inr (Or.inl hm))
+  have hopen₀ : openCol (⟨σ.built, σ.scaf, e⟩ : State) c₀.y c₀.col :=
+    ⟨by omega, hc₀nb, hc₀unb⟩
+  have hadj' : colAdj (colPos ct (h + 1)).col c₀.col := hadj
+  have hman : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e c₀ := by
+    rcases hcy with hcy | hcy
+    · refine .drop hwalkTo hadj' ?_ hopen₀
+      change c₀.y = h + 1 - 1
+      omega
+    · refine .walk (Walk.step hwalkTo hadj' ?_ hopen₀)
+      change c₀.y = h + 1
+      exact hcy
+  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport c₀)
+      ⟨σ.built, σ.scaf, c₀⟩ := by
+    refine .teleport ?_ hcell₀ hup₀ hstand₀
+    change c₀.y ≤ e.y
+    rcases hcy with hcy | hcy <;> omega
+  have hI1 : Inv schematic (⟨σ.built, σ.scaf, c₀⟩ : State) := hIe.step htel
+  have hscaf : Step schematic (⟨σ.built, σ.scaf, c₀⟩ : State) .scaffold
+      ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
+    .scaffold hcell₀ hschem₀ hstand₀ hup₀ hupup₀ (hclean c₀ hc₀mem)
+  have hrun : WalkRun Ext schematic (Inv schematic) σ
+      (es₁ ++ [.teleport c₀, .scaffold]) ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
+    hrun₁.append (.cons hIe htel hman
+      (.cons hI1 hscaf trivial (.nil (hI1.step hscaf))))
+  exact ⟨es₁ ++ [.teleport c₀, .scaffold], hrun,
+    blocky_append hbl₁
+      (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))⟩
+
 /-- **The parked follow-up** — what a one-low state owes: a deep pillar cell was just
 placed in the feet's own column, and one action at the LITERAL feet re-tops the anchor.
 Either the gap dependent (jump-placeable at the feet cell — the fresh pillar is its
@@ -2132,7 +2327,7 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           rw [hset]
           rcases hev with h | h | h
           · exact Or.inl (Or.inl (by simpa using h))
-          · refine Or.inl (Or.inr ?_)
+          · refine Or.inl (Or.inr (Or.inl ?_))
             obtain ⟨b', hb', sh, hfit, hclean, hsupp⟩ := h
             refine ⟨b', hb', sh, hfit, hclean, ?_, ?_⟩
             · rcases hsupp with h1 | ⟨x, hx, d, hd, heq⟩
@@ -2169,10 +2364,12 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                 · right; right; right; left
                   have hserv : Serviceable schematic
                       (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (T'' \ σ.built) := by
-                    rcases hD with hR | hC
+                    rcases hD with hR | hC | hM
                     · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
                       exact ⟨b', hb', sh', hfit', hclean'⟩
                     · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+                      exact ⟨b', hb', sh', hfit', hclean'⟩
+                    · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
                       exact ⟨b', hb', sh', hfit', hclean'⟩
                   have hset : T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built
                       = T'' \ σ.built := hR''
@@ -2191,10 +2388,12 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               · -- still suspended: the clean shape rides along
                 have hserv : Serviceable schematic σ (T'' \ σ.built) := by
                   rcases hW.deliv T'' hT''mem hgOld with hD | hWt' | hS | hH | hP
-                  · rcases hD with hR | hC
+                  · rcases hD with hR | hC | hM
                     · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
                       exact ⟨b', hb', sh', hfit', hclean'⟩
                     · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+                      exact ⟨b', hb', sh', hfit', hclean'⟩
+                    · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
                       exact ⟨b', hb', sh', hfit', hclean'⟩
                   · exact absurd hWt' hWt
                   · exact absurd hS hSeal
@@ -2272,8 +2471,8 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · exact huntouched ⟨b₃, hb₃, h⟩
         by_cases hcl : ∀ c ∈ sh₃.cells b₃, ∀ q' ∈ schematic, gateBox c q' →
             q' ∈ insert q σ.built
-        · refine Or.inl (Or.inr ⟨b₃, Finset.mem_sdiff.mpr ⟨hb₃, hb₃nb⟩, sh₃,
-            hfit₃, hcl, Or.inl ?_, ?_⟩)
+        · refine Or.inl (Or.inr (Or.inl ⟨b₃, Finset.mem_sdiff.mpr ⟨hb₃, hb₃nb⟩, sh₃,
+            hfit₃, hcl, Or.inl ?_, ?_⟩))
           · rw [hsupp₃]
             exact mem_windowStep_self
           · rw [hsupp₃]
@@ -2627,10 +2826,12 @@ theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
             Frozen Ext schematic slices remaining σ.built T'
         · have hserv : Serviceable schematic σ (T' \ σ.built) := by
             rcases hW.deliv T' hT' hg with hD | hWt' | hS' | hH | hP
-            · rcases hD with hR | hC'
+            · rcases hD with hR | hC' | hM
               · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
                 exact ⟨b', hb', sh', hfit', hclean'⟩
               · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC'
+                exact ⟨b', hb', sh', hfit', hclean'⟩
+              · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
                 exact ⟨b', hb', sh', hfit', hclean'⟩
             · exact absurd hWt' hWt
             · exact absurd hS' hSeal
@@ -3131,8 +3332,8 @@ theorem block_resident_dispatch {Ext : ℤ × ℤ → Prop} {schematic : Finset 
         rcases Finset.mem_insert.mp h with rfl | h
         · omega
         · exact (Finset.mem_sdiff.mp hbw).2 h
-      exact Or.inl (Or.inr (born_pin_delivered hgs hws hwnb hwscaf h0 hbw hbnb hfitw'
-        hcleanw' hfitw.hsupp hcww hgbw2 hby hcorr))
+      exact Or.inl (Or.inr (Or.inl (born_pin_delivered hgs hws hwnb hwscaf h0 hbw hbnb
+        hfitw' hcleanw' hfitw.hsupp hcww hgbw2 hby hcorr)))
     · -- not waiting before: the selection bound refutes the height (the conclusion's
       -- own exemptions transfer back), or the witness was born at the placement
       by_cases hpp : PillaredMint schematic σ (T' \ σ.built)
@@ -3164,8 +3365,8 @@ theorem block_resident_dispatch {Ext : ℤ × ℤ → Prop} {schematic : Finset 
           · exact (Finset.mem_sdiff.mp hb'').2 h
         by_cases hsw : sh''.support b'' = w
         · -- the fresh support: the rider arm on the placement itself
-          refine Or.inl (Or.inr ⟨b'', hb'', sh'', hfit'', hclean'',
-            Or.inl (hsw ▸ hwin), ?_⟩)
+          refine Or.inl (Or.inr (Or.inl ⟨b'', hb'', sh'', hfit'', hclean'',
+            Or.inl (hsw ▸ hwin), ?_⟩))
           rw [hsw]
           exact hcorr
         · have hsolidpre : σ.solid (sh''.support b'') := by
@@ -3192,8 +3393,8 @@ theorem block_resident_dispatch {Ext : ℤ × ℤ → Prop} {schematic : Finset 
               · exact absurd hgq (hnc c hc)
               · exact h
           obtain ⟨cw, hcw, hgbw⟩ := hex
-          exact Or.inl (Or.inr (born_pin_delivered hgs hws hwnb hwscaf h0 hb'' hb''nb
-            hfit'' hclean'' hsolidpre hcw hgbw hby hcorr))
+          exact Or.inl (Or.inr (Or.inl (born_pin_delivered hgs hws hwnb hwscaf h0 hb''
+            hb''nb hfit'' hclean'' hsolidpre hcw hgbw hby hcorr)))
   · -- gates completed at the placement: the fresh seed serves, or waits — refuted
     have huntouched : ¬ Begun σ T' := fun h => hgOld (hbegGates T' hT' h)
     have hex : ∃ b₂ ∈ T', ∃ q ∈ schematic, gateBox b₂ q ∧ q ∉ σ.built := by
@@ -3226,8 +3427,8 @@ theorem block_resident_dispatch {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     have hb₃nb : b₃ ∉ σ.built := fun h => huntouched ⟨b₃, hb₃, h⟩
     by_cases hcl : ∀ c ∈ sh₃.cells b₃, ∀ q' ∈ schematic, gateBox c q' →
         q' ∈ insert w σ.built
-    · refine Or.inl (Or.inr ⟨b₃, Finset.mem_sdiff.mpr ⟨hb₃, hb₃nb⟩, sh₃, hfit₃, hcl,
-        Or.inl (hsupp₃ ▸ hwin), ?_⟩)
+    · refine Or.inl (Or.inr (Or.inl ⟨b₃, Finset.mem_sdiff.mpr ⟨hb₃, hb₃nb⟩, sh₃, hfit₃,
+        hcl, Or.inl (hsupp₃ ▸ hwin), ?_⟩))
       rw [hsupp₃]
       exact hcorr
     · push Not at hcl
@@ -3721,14 +3922,14 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hwy : w.y = lvl T := hlev w hwX
     have hfq := hft
     rw [← hft] at hD
-    rcases hD with hR | hC
+    rcases hD with hR | hC | hM
     · left
       refine WalkReach.mono (σ := σ) (σ' := σ') (L := w.y)
         (Finset.subset_insert _ _)
         (fun p hp => hp) hbSub' (fun p hp hnp => absurd hp hnp) ?_ ?_ hR
       · omega
       · omega
-    · right
+    · right; left
       rw [show w.y + 1 = σ.feet.y by omega]
       refine ContB.mono_level (σ := σ) (σ' := σ') ?_ (Finset.subset_insert _ _)
         rfl ?_ hC
@@ -3739,6 +3940,15 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · intro q' hq'
         have := hW.Wlev q' hq'
         exact Finset.mem_insert_of_mem (Finset.mem_filter.mpr ⟨hq', by omega⟩)
+    · right; right
+      rw [show w.y + 1 = σ.feet.y by omega]
+      have hwT' : w ∉ T' := by
+        intro hmem
+        have := hM.1 w (Finset.mem_sdiff.mpr ⟨hmem, hwnb⟩)
+        omega
+      have hmt : MintTouch Ext schematic σ' σ.feet.y (T' \ insert w σ.built) :=
+        hM.mono_insert hwschem (by omega) hwT'
+      rwa [sdiff_insert_of_notMem hwT'] at hmt
   have hgsCov : ∀ T' ∈ remaining, Gates schematic σ.built T' →
       ¬ Waiting schematic σ (T' \ σ.built) → ¬ SealedOn σ remaining T' →
       ¬ Held Ext schematic slices remaining T' →
@@ -3876,14 +4086,14 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · have hdel := hW.deliv T' hT' hg'
       rw [← hft] at hdel
       rcases hdel with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · left
           refine WalkReach.mono (σ := σ) (σ' := σ') (L := w.y)
             (Finset.subset_insert _ _)
             (fun p hp => hp) hbSub' (fun p hp hnp => absurd hp hnp) ?_ ?_ hR
           · omega
           · omega
-        · right
+        · right; left
           rw [show w.y + 1 = σ.feet.y by omega]
           refine ContB.mono_level (σ := σ) (σ' := σ') ?_ (Finset.subset_insert _ _)
             rfl ?_ hC
@@ -3895,6 +4105,17 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             have := hW.Wlev q' hq'
             have hfq := hft
             exact Finset.mem_insert_of_mem (Finset.mem_filter.mpr ⟨hq', by omega⟩)
+        · right; right
+          have hfq := hft
+          have hwyT : w.y = lvl T := hlev w hwX
+          rw [show w.y + 1 = σ.feet.y by omega]
+          have hwT' : w ∉ T' := by
+            intro hmem
+            have := hM.1 w (Finset.mem_sdiff.mpr ⟨hmem, hwnb⟩)
+            omega
+          have hmt : MintTouch Ext schematic σ' σ.feet.y (T' \ insert w σ.built) :=
+            hM.mono_insert hwschem (by omega) hwT'
+          rwa [sdiff_insert_of_notMem hwT'] at hmt
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
       · rcases hH.1 with h | h
@@ -3924,10 +4145,12 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · -- untouched: the ground stance under the landing, by maximality
         have hservT' : Serviceable schematic σ (T' \ σ.built) := by
           rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-          · rcases hD with hR | hC
+          · rcases hD with hR | hC | hM
             · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
               exact ⟨b', hb', sh', hfit', hclean'⟩
             · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+              exact ⟨b', hb', sh', hfit', hclean'⟩
+            · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
               exact ⟨b', hb', sh', hfit', hclean'⟩
           · exact absurd hWt' hnw'
           · exact absurd hS hnsl'
@@ -4207,7 +4430,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           by_cases hcl : ∀ q' ∈ schematic, gateBox p.down q' → q' ∈ insert w σ.built
           · -- clean pillar: the parked rider, pinned at the landing plane, its
             -- corridor the completed blocker's fresh leave corridor
-            right
+            right; left
             have hesc0p : Escape Ext σ' (lvl T + 1) c :=
               hfl.escape (by omega) hbSub' hEw hext
             have hescq₀p : Escape Ext σ' (lvl T + 1) q₀.col :=
@@ -4255,10 +4478,12 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
       rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
         · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+        · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
           exact ⟨b', hb', sh', hfit', hclean'⟩
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
@@ -4482,7 +4707,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             by_contra hq'nb
             exact hnw' ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ,
               cc, hcc, q', hq', hgq', hq'nb⟩
-          right
+          right; left
           refine ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ',
             fun cc hcc q' hq' hgq' =>
               Finset.mem_insert_of_mem (hcleanσ cc hcc q' hq' hgq'),
@@ -4777,7 +5002,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         ∃ b, b ∈ T ∧ b ∉ σ.built ∧ PlacedRun Ext schematic σ b := by
       intro hdel
       rw [← hft] at hdel
-      rcases hdel with hR | hC
+      rcases hdel with hR | hC | hM
       · -- reachable: the full return maneuver, then the per-shape entry
         obtain ⟨b, hb, sh, hfit, hclean, happ⟩ := hR
         obtain ⟨hbT, hbnb⟩ := Finset.mem_sdiff.mp hb
@@ -4946,6 +5171,82 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone
         exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
           hb₂, hf₂, hs₂, blocky_append hbl₁ hbl₂⟩
+      · -- the mint-touch arm: the carried corridor walks in at the fit plane, one
+        -- step onto the fit's bottom cell — the per-shape entry stance — and the
+        -- transient-pillar entry places the block over it
+        obtain ⟨hMlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, hc₀y, ct, hEc,
+          hadjc⟩ := hM
+        obtain ⟨hbT, hbnb⟩ := Finset.mem_sdiff.mp hb
+        have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+        have hkey : (sh.support b).up = c₀ ∧ c₀.up ∉ σ.built := by
+          cases sh with
+          | direct => simp [Shape.cells] at hcells
+          | lateral d => simp [Shape.cells] at hcells
+          | gap =>
+            simp only [Shape.cells, List.cons.injEq] at hcells
+            obtain ⟨rfl, -⟩ := hcells
+            exact ⟨Pos.down_up b.down, by rw [Pos.down_up]; exact hbnb⟩
+          | diag1 d =>
+            simp only [Shape.cells, List.cons.injEq] at hcells
+            obtain ⟨rfl, -⟩ := hcells
+            have hby' : b.y = σ.feet.y + 1 :=
+              hMlev b (Finset.mem_sdiff.mpr ⟨hbT, hbnb⟩)
+            simp only [Pos.side_y] at hc₀y
+            omega
+          | diag2 d =>
+            simp only [Shape.cells, List.cons.injEq] at hcells
+            obtain ⟨rfl, -⟩ := hcells
+            refine ⟨Pos.down_up ((b.side d).down), ?_⟩
+            rw [Pos.down_up]
+            exact fun hm => (hfit.hcells (b.side d) (by simp [Shape.cells])).1
+              (Or.inr (Or.inl hm))
+        obtain ⟨hsup_eq, hc₀up⟩ := hkey
+        have h0f : 0 ≤ σ.feet.y := hEc.openCol.1
+        obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
+          hW.escape.toEscapeCert.exit_run hW.inv
+        have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
+          ⟨hW.inv.gateSound, hW.inv.scafFree⟩
+        have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
+          Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc
+        have hEc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) σ.feet.y ct :=
+          Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hEc
+        obtain ⟨c₁, hc₁, hwout⟩ := hesc_e.walk_out
+        have he_eq : colPos e.col e.y = e := rfl
+        have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₁ e.y)
+            (colPos ct σ.feet.y) :=
+          hEc_e.walk_in hc₁ hfe
+        have hc₀eq : colPos c₀.col σ.feet.y = c₀ := by rw [← hc₀y]
+        have hopen₀ : openCol (⟨σ.built, σ.scaf, e⟩ : State) σ.feet.y c₀.col := by
+          refine ⟨h0f, ?_, ?_⟩
+          · rw [hc₀eq]
+            exact fun hm => (hfit.hcells c₀ hc₀mem).1 (Or.inr (Or.inl hm))
+          · rw [colPos_up_of_lev hc₀y]
+            exact hc₀up
+        have hadjc' : colAdj (colPos ct σ.feet.y).col c₀.col := hadjc
+        have hwalk : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) := by
+          rw [hsup_eq]
+          refine Walk.step ((he_eq ▸ hwout).trans hwin) hadjc' hc₀y ?_
+          rw [hc₀y]
+          exact hopen₀
+        have hairb : ¬ (⟨σ.built, σ.scaf, e⟩ : State).solid b := by
+          rintro (h | h | h)
+          · have := habove b (hTsub b hbT)
+            omega
+          · exact hbnb h
+          · exact hW.inv.scafFree b h (hTsub b hbT)
+        have hfit_e : ShapeFits schematic (⟨σ.built, σ.scaf, e⟩ : State) b sh :=
+          ⟨hfit.hdir, hfit.hsupp, hfit.hcells⟩
+        obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hbl₂, es₀, hes, hnone⟩ :=
+          hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
+            (fun r hr hgr => hgT b hbT r hr hgr) hclean hIe
+            (by change (sh.support b).y < e.y
+                have h1 : (sh.support b).up.y = c₀.y := by rw [hsup_eq]
+                simp only [Pos.up_y] at h1
+                omega)
+        have hW₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ es₂ σ₂ :=
+          hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone
+        exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
+          hb₂, hf₂, hs₂, blocky_append hbl₁ hbl₂⟩
     rcases hW.deliv T hT hgT with hD | hWt | hS | hH | hP
     · exact hserveDel hD
     · exact absurd hWt hnwT
@@ -5082,14 +5383,14 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hwy : b.y = lvl T := hTlev b hbT
     have hfq := hft
     rw [← hft] at hD
-    rcases hD with hR | hC
+    rcases hD with hR | hC | hM
     · left
       refine WalkReach.mono (σ := σ) (σ' := (⟨insert b σ.built, σ.scaf, b.up⟩ : State)) (L := b.y)
         (Finset.subset_insert _ _)
         (fun p hp => hp) hbSub' (fun p hp hnp => absurd hp hnp) ?_ ?_ hR
       · omega
       · omega
-    · right
+    · right; left
       rw [show b.y + 1 = σ.feet.y by omega]
       refine ContB.mono_level (σ := σ) (σ' := (⟨insert b σ.built, σ.scaf, b.up⟩ : State)) ?_
         (Finset.subset_insert _ _) rfl ?_ hC
@@ -5100,6 +5401,16 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · intro q' hq'
         have := hW.Wlev q' hq'
         exact Finset.mem_insert_of_mem (Finset.mem_filter.mpr ⟨hq', by omega⟩)
+    · right; right
+      rw [show b.y + 1 = σ.feet.y by omega]
+      have hbT' : b ∉ T' := by
+        intro hmem
+        have := hM.1 b (Finset.mem_sdiff.mpr ⟨hmem, hbnb⟩)
+        omega
+      have hmt : MintTouch Ext schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+          σ.feet.y (T' \ insert b σ.built) :=
+        hM.mono_insert (hTsub b hbT) (by omega) hbT'
+      rwa [sdiff_insert_of_notMem hbT'] at hmt
   have hgsCov : ∀ T' ∈ remaining, Gates schematic σ.built T' →
       ¬ Waiting schematic σ (T' \ σ.built) → ¬ SealedOn σ remaining T' →
       ¬ Held Ext schematic slices remaining T' →
@@ -5227,7 +5538,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · have hdel := hW.deliv T' hT' hg'
       rw [← hft] at hdel
       rcases hdel with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · left
           refine WalkReach.mono (σ := σ)
             (σ' := ⟨insert b σ.built, σ.scaf, b.up⟩) (L := b.y)
@@ -5235,7 +5546,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (fun p hp hnp => absurd hp hnp) ?_ ?_ hR
           · omega
           · omega
-        · right
+        · right; left
           rw [show b.y + 1 = σ.feet.y by omega]
           refine ContB.mono_level (σ := σ)
             (σ' := ⟨insert b σ.built, σ.scaf, b.up⟩) ?_ (Finset.subset_insert _ _)
@@ -5248,6 +5559,19 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             have := hW.Wlev q' hq'
             have hfq := hft
             exact Finset.mem_insert_of_mem (Finset.mem_filter.mpr ⟨hq', by omega⟩)
+        · right; right
+          have hfq := hft
+          have hwyT : b.y = lvl T := hTlev b hbT
+          rw [show b.y + 1 = σ.feet.y by omega]
+          have hbT' : b ∉ T' := by
+            intro hmem
+            have := hM.1 b (Finset.mem_sdiff.mpr ⟨hmem, hbnb⟩)
+            omega
+          have hmt : MintTouch Ext schematic
+              (⟨insert b σ.built, σ.scaf, b.up⟩ : State) σ.feet.y
+              (T' \ insert b σ.built) :=
+            hM.mono_insert hbschem (by omega) hbT'
+          rwa [sdiff_insert_of_notMem hbT'] at hmt
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
       · rcases hH.1 with h | h
@@ -5276,10 +5600,12 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
       · have hservT' : Serviceable schematic σ (T' \ σ.built) := by
           rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-          · rcases hD with hR | hC
+          · rcases hD with hR | hC | hM
             · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
               exact ⟨b', hb', sh', hfit', hclean'⟩
             · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+              exact ⟨b', hb', sh', hfit', hclean'⟩
+            · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
               exact ⟨b', hb', sh', hfit', hclean'⟩
           · exact absurd hWt' hnw'
           · exact absurd hS hnsl'
@@ -5460,10 +5786,12 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
       rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
         · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+        · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
           exact ⟨b', hb', sh', hfit', hclean'⟩
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
@@ -5700,7 +6028,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             by_contra hq'nb
             exact hnw' ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ,
               cc, hcc, q', hq', hgq', hq'nb⟩
-          right
+          right; left
           refine ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ',
             fun cc hcc q' hq' hgq' =>
               Finset.mem_insert_of_mem (hcleanσ cc hcc q' hq' hgq'),
@@ -5802,7 +6130,7 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     have hdel := hW.deliv T' hT' hg'
     rw [← hby] at hdel
     rcases hdel with hD | hWt' | hS | hH | hP
-    · rcases hD with hR | hC
+    · rcases hD with hR | hC | hM
       · left
         refine WalkReach.mono (σ := σ)
           (σ' := ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) (L := b.y)
@@ -5815,7 +6143,7 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
         · omega
       · obtain ⟨b₀, hb₀, sh₀, hfit₀, hclean₀, hanchor, hesc₀⟩ := hC
         by_cases hcells : sh₀.cells b₀ = []
-        · right
+        · right; left
           refine ⟨b₀, hb₀, sh₀, ⟨hfit₀.hdir,
             State.solid_mono (σ := σ)
               (σ' := ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩)
@@ -5853,6 +6181,9 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
                     (by simp only [Pos.up_y, Pos.side_y]; omega))
                 · exact hu3' (Or.inr (Or.inr h))
         · exact absurd ⟨hne, b₀, hb₀, sh₀, hfit₀, hclean₀, Or.inl hcells⟩ hnp'
+      · obtain ⟨-, b₀, hb₀, sh₀, hfit₀, hclean₀, c₀', rest', hcells', -⟩ := hM
+        exact absurd ⟨hne, b₀, hb₀, sh₀, hfit₀, hclean₀,
+          Or.inl (by rw [hcells']; exact List.cons_ne_nil _ _)⟩ hnp'
     · exact absurd hWt' hnw'
     · exact absurd hS hnsl'
     · rcases hH.1 with h | h
@@ -6023,7 +6354,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     have hdel := hW.deliv T' hT' hg'
     rw [← hby] at hdel
     rcases hdel with hD | hWt' | hS | hH | hP
-    · rcases hD with hR | hC
+    · rcases hD with hR | hC | hM
       · left
         refine WalkReach.mono (σ := σ)
           (σ' := ⟨insert b σ.built, σ.scaf, b.up⟩) (L := b.y)
@@ -6031,7 +6362,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           (fun p hp hnp => absurd hp hnp) ?_ ?_ hR
         · omega
         · omega
-      · right
+      · right; left
         refine ContB.mono_level (σ := σ)
           (σ' := ⟨insert b σ.built, σ.scaf, b.up⟩) ?_ (Finset.subset_insert _ _)
           rfl ?_ hC
@@ -6042,6 +6373,16 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
         · intro q' hq'
           have := hW.Wlev q' hq'
           exact Finset.mem_insert_of_mem (Finset.mem_filter.mpr ⟨hq', by omega⟩)
+      · right; right
+        have hbT' : b ∉ T' := by
+          intro hmem
+          have := hM.1 b (Finset.mem_sdiff.mpr ⟨hmem, hbnb⟩)
+          omega
+        have hmt : MintTouch Ext schematic
+            (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (b.y + 1)
+            (T' \ insert b σ.built) :=
+          hM.mono_insert hbschem (by omega) hbT'
+        rwa [sdiff_insert_of_notMem hbT'] at hmt
     · exact absurd hWt' hnw'
     · exact absurd hS hnsl'
     · rcases hH.1 with h | h
@@ -6143,10 +6484,12 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
       rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
         · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+        · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
           exact ⟨b', hb', sh', hfit', hclean'⟩
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
@@ -6379,7 +6722,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
             by_contra hq'nb
             exact hnw' ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ,
               cc₂, hcc₂, q', hq', hgq', hq'nb⟩
-          right
+          right; left
           refine ⟨bR, Finset.mem_sdiff.mpr ⟨hbRT', hT'un bR hbRT'⟩, sh, hfitσ',
             fun cc₂ hcc₂ q' hq' hgq' =>
               Finset.mem_insert_of_mem (hcleanσ cc₂ hcc₂ q' hq' hgq'),
@@ -6457,10 +6800,12 @@ theorem mint_guard {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     omega
   · have hservT' : Serviceable schematic σ (T' \ σ.built) := by
       rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
-      · rcases hD with hR | hC
+      · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
         · obtain ⟨b', hb', sh', hfit', hclean', -, -⟩ := hC
+          exact ⟨b', hb', sh', hfit', hclean'⟩
+        · obtain ⟨-, b', hb', sh', hfit', hclean', -⟩ := hM
           exact ⟨b', hb', sh', hfit', hclean'⟩
       · exact absurd hWt' hnw'
       · exact absurd hS hnsl'
@@ -6576,7 +6921,7 @@ theorem mint_born_delivered {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         refine ⟨b'', hb''m, sh'', hfit'', hclean'', ?_⟩
         have := approach_le_of_support hsupc
         omega
-      · right
+      · right; left
         refine ⟨b'', hb''m, sh'', hfit'', hclean'', Or.inr (Or.inr (Or.inl ?_)), ?_⟩
         · rw [hsupc]
           omega
@@ -7172,7 +7517,7 @@ theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               left
               rcases hsupcc with hsup | hsup
               · -- pinned on the fresh upper cell, the leave corridor at hand
-                right
+                right; left
                 refine ⟨b'', hb''m, sh'', hfit'', hclean'',
                   Or.inr (Or.inr (Or.inl ?_)), ?_⟩
                 · rw [hsup]
@@ -7256,7 +7601,7 @@ theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               left
               rcases hsupcc with hsup | hsup
               · -- pinned on the fresh upper cell, the leave corridor at hand
-                right
+                right; left
                 refine ⟨b'', hb''m, sh'', hfit'', hclean'',
                   Or.inr (Or.inr (Or.inl ?_)), ?_⟩
                 · rw [hsup]
@@ -7299,7 +7644,12 @@ theorem pending_near_anchor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     lvl T ≤ atop + 1 := by
   have hlev := (hgood T (hW.rsub T hT)).lvl_lev
   rcases hW.deliv T hT hg with hdel | hw | hsl | ⟨hhf, -⟩ | hp
-  · rcases hdel with ⟨b, hb, sh, -, -, happ⟩ | ⟨b, hb, sh, -, -, hanchor, -⟩
+  · rcases hdel with ⟨b, hb, sh, -, -, happ⟩ | ⟨b, hb, sh, -, -, hanchor, -⟩ | hM
+    case inr.inr =>
+      obtain ⟨q, hqT, hqnb⟩ := hW.pend T hT
+      have h1 := hM.1 q (Finset.mem_sdiff.mpr ⟨hqT, hqnb⟩)
+      have h2 := hlev q hqT
+      omega
     · have hby : b.y = lvl T := hlev b (Finset.mem_sdiff.mp hb).1
       cases sh <;> simp only [approachY] at happ <;> omega
     · have hby : b.y = lvl T := hlev b (Finset.mem_sdiff.mp hb).1
@@ -7927,7 +8277,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · rcases h with hR | hC
       · exact Or.inl (Or.inl hR)
       · obtain ⟨b₃, hb₃, sh₃, hfit₃, hclean₃, hsupp₃⟩ := hC
-        refine Or.inl (Or.inr ⟨b₃, hb₃, sh₃, hfit₃, hclean₃, ?_, ?_⟩)
+        refine Or.inl (Or.inr (Or.inl ⟨b₃, hb₃, sh₃, hfit₃, hclean₃, ?_, ?_⟩))
         · rcases hsupp₃ with h1 | ⟨x, hx, d, hd, heq⟩
           · have hx1 : sh₃.support b₃ = bT := by
               have h2 := (Finset.mem_inter.mp h1).2
