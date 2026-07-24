@@ -247,6 +247,7 @@ open Proof3Splitters
 -- the unbuilt-cell count, and the composed headline runs on the bare schematic's
 -- physical premise — exactly `buildable_on_foot`'s inputs.
 #print axioms Builder.BraidSched.init
+#print axioms Builder.BraidSched.progress_topped
 #print axioms Builder.BraidSched.progress
 #print axioms Builder.BraidSched.step
 #print axioms Builder.BraidSched.complete
@@ -319,7 +320,6 @@ open Proof3Splitters
 -- above it — the deep leave charge is `Drains` verbatim, derived gap-seeded, refuted
 -- by the certificate's own premise.
 #print axioms Builder.gates_dangerhold_gapseeded
-#print axioms Builder.thaw_bound
 
 -- The anchor-local hardening's establishment facts: gate-birth and freeze-flip pin a
 -- slice to the placement's planes, standing witnesses back-transport and bound their
@@ -334,6 +334,17 @@ open Proof3Splitters
 #print axioms Builder.Held.of_filter
 #print axioms Builder.Frozen.of_filter
 
+-- The arm enumeration: a gates-complete untouched slice at a solid gate-box cell
+-- always offers a mint fit or a walk-reach at its plane or one above — the box
+-- geometry closing every blocking pattern; what survives above a low window is
+-- exactly the corner the executors carry as their one interim dispatch.
+#print axioms Builder.box_arm_enum
+
+-- The tier supply: the de-raised standing package discharged from the tier's own
+-- level-max selection — no raise, no corridor, no route data; the residue with every
+-- arm dead is the carried corner (`CornerServed`, the dossier).
+#print axioms Builder.cov_supply
+
 -- The raised exit at completions: the filtered residency certificate built from the
 -- completing item's feet-bounded dispatches with the exit covering what the completion
 -- unseals; the ordinary landing serving a standing dependent from a covering exit
@@ -347,6 +358,16 @@ open Proof3Splitters
 -- unsealed, unsuspended, non-pillared slice sits at most one plane over the anchor —
 -- the delivery arms are all anchor-local.
 #print axioms Builder.pending_near_anchor
+
+-- The mint-touch arm (the two-plane composite's payload): the def's transport under
+-- below-plane placements, the floor-pinning protection (an outstanding deep charge
+-- keeps every shallower band slice unbuilt), the deep holder's band pin, and the
+-- far-deep-thaw establishment of the arm from the invariant alone.
+#print axioms Builder.MintTouch.mono_insert
+#print axioms Builder.erased_unbuilt_of_charge
+#print axioms Builder.held_deep_band
+#print axioms Builder.mint_touch_of_held_deep
+#print axioms Builder.mint_touch_serve
 
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
