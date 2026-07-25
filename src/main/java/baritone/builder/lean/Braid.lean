@@ -2057,21 +2057,7 @@ def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∀ C ∈ remaining, C ≠ T' → Begun σ C → lvl C < lvl T') ∧
     σ.solid b'.down ∧ (∀ q ∈ schematic, gateBox b' q → q ∈ σ.built) ∧
     ResidentCert Ext schematic slices remaining (windowStep W b') (b'.y + 1)
-      ⟨insert b' σ.built, σ.scaf, b'.up⟩ ∧
-    (∀ T'' ∈ remaining, Gates schematic (insert b' σ.built) T'' →
-      ¬ SealedOn ⟨insert b' σ.built, σ.scaf, b'.up⟩ (remaining.filter (· ≠ T')) T'' →
-      ¬ Waiting schematic ⟨insert b' σ.built, σ.scaf, b'.up⟩
-        (T'' \ insert b' σ.built) →
-      ¬ Held Ext schematic slices (remaining.filter (· ≠ T')) T'' →
-      ¬ Frozen Ext schematic slices (remaining.filter (· ≠ T'))
-        (insert b' σ.built) T'' →
-      ∀ h, StandingDep schematic ⟨insert b' σ.built, σ.scaf, b'.up⟩
-        (T'' \ insert b' σ.built) h →
-      DeliveredB Ext schematic ⟨insert b' σ.built, σ.scaf, b'.up⟩ (b'.y + 1)
-        (windowStep W b') (T'' \ insert b' σ.built) ∨ h ≤ b'.y + 1 ∨
-      (lvl T'' ≤ b'.y + 2 ∧
-        PillaredMint schematic ⟨insert b' σ.built, σ.scaf, b'.up⟩
-          (T'' \ insert b' σ.built)))) ∨
+      ⟨insert b' σ.built, σ.scaf, b'.up⟩) ∨
   (∃ T' ∈ remaining, ∃ b' ∈ T', b' ∉ σ.built ∧ b'.y + 1 = atop ∧ ¬ Begun σ T' ∧
     Gates schematic σ.built T' ∧ PeelEligibleB Ext schematic slices remaining T' ∧
     ¬ Frozen Ext schematic slices remaining σ.built T' ∧
@@ -2878,24 +2864,7 @@ theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     (hp : PillarConforming Ext schematic slices remaining W σ T b c sh)
-    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
-    (hraisedF : sh = .gap →
-      ∀ T'' ∈ remaining, Gates schematic (insert b σ.built) T'' →
-        ¬ SealedOn ⟨insert b σ.built, insert c σ.scaf, b.up⟩
-          (remaining.filter (· ≠ T)) T'' →
-        ¬ Waiting schematic ⟨insert b σ.built, insert c σ.scaf, b.up⟩
-          (T'' \ insert b σ.built) →
-        ¬ Held Ext schematic slices (remaining.filter (· ≠ T)) T'' →
-        ¬ Frozen Ext schematic slices (remaining.filter (· ≠ T))
-          (insert b σ.built) T'' →
-        ∀ h, StandingDep schematic ⟨insert b σ.built, insert c σ.scaf, b.up⟩
-          (T'' \ insert b σ.built) h →
-        DeliveredB Ext schematic ⟨insert b σ.built, insert c σ.scaf, b.up⟩ (b.y + 1)
-          (windowStep (W.filter (fun q => q.y = b.y)) b)
-          (T'' \ insert b σ.built) ∨ h ≤ b.y + 1 ∨
-        (lvl T'' ≤ b.y + 2 ∧
-          PillaredMint schematic ⟨insert b σ.built, insert c σ.scaf, b.up⟩
-            (T'' \ insert b σ.built))) :
+    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧
@@ -3139,9 +3108,8 @@ theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
         ⟨T, hp.mem, b, hp.block, hp.unbuilt, by rw [Pos.down_up], rfl, hp.unbeg,
           hp.gates, hp.elig, hp.nf, hp.noseal, hbelow_strict,
           Or.inr (Or.inr (Finset.mem_insert_self _ _)),
-          fun q hq hgq => hp.gates b hp.block q hq hgq, ?_, ?_⟩⟩)
+          fun q hq hgq => hp.gates b hp.block q hq hgq, ?_⟩⟩)
       · exact hp.escBlk (by simp only [Pos.down_y]; omega) rfl
-      · exact hraisedF rfl
     | diag1 d =>
       have h1 := hp.cellMem
       simp only [Shape.cells, List.mem_singleton] at h1
@@ -8838,7 +8806,7 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       hCS hAbove hStand hne
   · rcases hfu with
       ⟨T', hT', b', hb'T', hb'nb, hfeet, hby, hnbeg, hgT, heligT, hnfT, hnoseal,
-        hbelowS, hsolid, hgateb, hcert, hraised⟩ |
+        hbelowS, hsolid, hgateb, hcert⟩ |
       ⟨T', hT', b', hb'T', hb'nb, hby, hnbeg, hgT, heligT, hnfT, hnoseal, hbelowS,
         d, hd, hfeet, hscafd, hfreeC, hgatec, hup1, hup2, hcert⟩
     · -- the gap follow-up: the dependent is a block item from the literal feet
@@ -8945,31 +8913,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         ¬ Waiting schematic st (T' \ st.built) →
         ¬ Held Ext schematic slices rem T' →
         ¬ Frozen Ext schematic slices rem st.built T' →
-        ∀ h, StandingDep schematic st (T' \ st.built) h → h ≤ bd.y)
-    -- ROUND-95 STAGED HYPOTHESIS (`hRaise`, the gap follow-up delivery): after a gap
-    -- pillar+block placement, the raised follow-up owes each unsuspended slice a delivery
-    -- at the post-block plane. This is `PillarFollowUp`/`stepPillar`'s carried menu fact
-    -- (Java's forced connection), judged over the filtered list at the post-block state —
-    -- not derivable from the item's own certificate (the cert speaks over the full list
-    -- at the pre-state). The round-95 producer supplies it, like `braid_above_pillar`'s
-    -- carried guard.
-    (hRaise : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos) (bd cd : Pos),
-        BraidSched Ext schematic slices rem Wd top st →
-        Td ∈ rem → bd ∈ Td → bd ∉ st.built → ¬ Begun st Td → cd = bd.down →
-        ∀ T'' ∈ rem, Gates schematic (insert bd st.built) T'' →
-          ¬ SealedOn ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (rem.filter (· ≠ Td)) T'' →
-          ¬ Waiting schematic ⟨insert bd st.built, insert cd st.scaf, bd.up⟩
-            (T'' \ insert bd st.built) →
-          ¬ Held Ext schematic slices (rem.filter (· ≠ Td)) T'' →
-          ¬ Frozen Ext schematic slices (rem.filter (· ≠ Td)) (insert bd st.built) T'' →
-          ∀ h, StandingDep schematic ⟨insert bd st.built, insert cd st.scaf, bd.up⟩
-            (T'' \ insert bd st.built) h →
-          DeliveredB Ext schematic ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (bd.y + 1)
-            (windowStep (Wd.filter (fun q => q.y = bd.y)) bd) (T'' \ insert bd st.built) ∨
-          h ≤ bd.y + 1 ∨
-          (lvl T'' ≤ bd.y + 2 ∧ PillaredMint schematic
-            ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (T'' \ insert bd st.built))) :
+        ∀ h, StandingDep schematic st (T' \ st.built) h → h ≤ bd.y) :
     ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State),
       (schematic \ σ.built).card + ((pillarCandidates schematic) \ σ.scaf).card ≤ n →
       BraidSched Ext schematic slices remaining W atop σ →
@@ -9010,11 +8954,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         have hcns : c ∉ σ.scaf :=
           fun h => (hpc.fit.hcells c hpc.cellMem).1 (Or.inr (Or.inr h))
         obtain ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, -, hW₁⟩ :=
-          BraidSched.stepPillar habove hgood hW hpc hbelowSt (fun hgap => by
-            have hcd : c = b.down := by
-              have h := hpc.cellMem; rw [hgap] at h; simpa [Shape.cells] using h
-            exact hRaise remaining W atop σ T b c hW hpc.mem hpc.block hpc.unbuilt
-              hpc.unbeg hcd)
+          BraidSched.stepPillar habove hgood hW hpc hbelowSt
         have hlenP : (schematic \ σ₁.built).card +
             ((pillarCandidates schematic) \ σ₁.scaf).card ≤ n := by
           have hcmem2 : c ∈ (pillarCandidates schematic) \ σ.scaf :=
@@ -9610,29 +9550,7 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
         ¬ Waiting schematic st (T' \ st.built) →
         ¬ Held (extOf schematic) schematic (theSlices schematic) rem T' →
         ¬ Frozen (extOf schematic) schematic (theSlices schematic) rem st.built T' →
-        ∀ h, StandingDep schematic st (T' \ st.built) h → h ≤ bd.y)
-    -- ROUND-95 STAGED HYPOTHESIS (`hRaise`, FLAGGED): the THIRD addition to the headline
-    -- beyond the physical premises — the gap follow-up's carried post-block delivery
-    -- obligation (`stepPillar`/`PillarFollowUp`), supplied by the round-95 producer.
-    (hRaise : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos) (bd cd : Pos),
-        BraidSched (extOf schematic) schematic (theSlices schematic) rem Wd top st →
-        Td ∈ rem → bd ∈ Td → bd ∉ st.built → ¬ Begun st Td → cd = bd.down →
-        ∀ T'' ∈ rem, Gates schematic (insert bd st.built) T'' →
-          ¬ SealedOn ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (rem.filter (· ≠ Td)) T'' →
-          ¬ Waiting schematic ⟨insert bd st.built, insert cd st.scaf, bd.up⟩
-            (T'' \ insert bd st.built) →
-          ¬ Held (extOf schematic) schematic (theSlices schematic) (rem.filter (· ≠ Td)) T'' →
-          ¬ Frozen (extOf schematic) schematic (theSlices schematic)
-            (rem.filter (· ≠ Td)) (insert bd st.built) T'' →
-          ∀ h, StandingDep schematic ⟨insert bd st.built, insert cd st.scaf, bd.up⟩
-            (T'' \ insert bd st.built) h →
-          DeliveredB (extOf schematic) schematic
-            ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (bd.y + 1)
-            (windowStep (Wd.filter (fun q => q.y = bd.y)) bd) (T'' \ insert bd st.built) ∨
-          h ≤ bd.y + 1 ∨
-          (lvl T'' ≤ bd.y + 2 ∧ PillaredMint schematic
-            ⟨insert bd st.built, insert cd st.scaf, bd.up⟩ (T'' \ insert bd st.built))) :
+        ∀ h, StandingDep schematic st (T' \ st.built) h → h ≤ bd.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
   have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
@@ -9657,7 +9575,7 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
       theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := BraidSched.complete habove hext
       (theSlices_good hseed) theSlices_conn theSlices_disj
-      theSlices_rkP theSlices_rkL htie hcorner hAbove hStand hRaise
+      theSlices_rkP theSlices_rkL htie hcorner hAbove hStand
       ((schematic \ σ₁.built).card + ((pillarCandidates schematic) \ σ₁.scaf).card)
       remaining' W atop₁ σ₁ le_rfl hW₁
     exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
