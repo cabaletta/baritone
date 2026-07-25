@@ -56,6 +56,16 @@ column — is pinned at the landing plane, its corridor the head-band flood of t
 ring's own rank, clean because the ring was not waiting. The braid therefore carries
 no scope hypothesis at all beyond the schematic's physical premise:
 `braid_buildable_on_foot` runs on exactly `buildable_on_foot`'s inputs.
+
+Its driver is the **scaffold-free** induction (`complete_flat`). Scaffold-freeness is
+self-sustaining here — a block step keeps the scaffold set verbatim and the pillar tier is
+only ever offered where a scaffold already stands — and it is exactly what settles the
+anchor-born pillared mint: with nothing standing, `deliv`'s pillar arm is dead and the
+class invariant's own delivery disjunction covers a mint at the anchor plane. The
+scaffold-bearing driver (`complete`) carries that one question as an explicit hypothesis:
+the menu's pillared exemption frees a mint from the guard while a scaffold stands, and the
+delivery arms want an exterior corridor at the anchor plane that neither the ledger nor the
+certificate supplies for a slice born one above it.
 -/
 
 namespace Builder
@@ -360,6 +370,34 @@ theorem contB_bornAbove_deliverable {Ext : ℤ × ℤ → Prop} {schematic : Fin
     rw [show (Shape.gap.support b).col = b.col from by
       simp only [Shape.support, Pos.down_col]]
     exact hesc
+
+/-- **The born-above delivery gate, exclusion side.** Every arm of `DeliveredB` at plane
+`atop` asks the same thing of a remainder born one above it: an EXTERIOR corridor at plane
+`atop`, at a fitting stance's own column (`WalkReach` is dead outright — every fit's
+approach band is at or above `b.y = atop + 1`) or beside a fit's plane-`atop` bottom cell.
+So a born-above remainder whose fitting stances and plane-`atop` pillar bases all sit in
+columns the plane-`atop` flood cannot lap is not delivered at the anchor, however servable
+it is in fact: the serve may be a local flat walk from the feet, or the raised walk over the
+built gates with one terminal drop (`mint_touch_serve_raised`) — neither is an `Escape` at
+`atop`, and the sealed shaft (walls of the mint's own built gate cells) is ledger-legal
+because a slice's cells in the HEAD row of a band raise no charge in it. With
+`contB_bornAbove_deliverable` this pins the born-above question exactly: delivery at the
+anchor is equivalent to that corridor, so it is a fact about the openness discipline, never
+about the local shape data. -/
+theorem bornAbove_undelivered {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {atop : ℤ} {P R : Finset Pos}
+    (hlev : ∀ q ∈ R, q.y = atop + 1)
+    (hsup : ∀ b ∈ R, ∀ sh, ShapeFits schematic σ b sh →
+      ¬ Escape Ext σ atop (sh.support b).col)
+    (hbot : ∀ b ∈ R, ∀ sh, ShapeFits schematic σ b sh → ∀ c₀ ∈ sh.cells b, c₀.y = atop →
+      ∀ ct, colAdj ct c₀.col → ¬ Escape Ext σ atop ct) :
+    ¬ DeliveredB Ext schematic σ atop P R := by
+  rintro (⟨b, hb, sh, hfit, -, happ⟩ | ⟨b, hb, sh, hfit, -, -, hesc⟩ |
+    ⟨-, b, hb, sh, hfit, -, c₀, rest, hcells, hc₀y, ct, hesc, hadj⟩)
+  · have hby := hlev b hb
+    cases sh <;> simp only [approachY] at happ <;> omega
+  · exact hsup b hb sh hfit hesc
+  · exact hbot b hb sh hfit c₀ (by rw [hcells]; exact List.mem_cons_self) hc₀y ct hadj hesc
 
 /-- A rider survives a same-window placement: the shape's pillar cells are
 non-schematic (never placed), the support stays solid, the window only grows, and the
@@ -8523,23 +8561,25 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     (hft : σ.feet.y = atop)
     (hCS : CornerServed Ext schematic slices)
-    -- ROUND-95 STAGED HYPOTHESIS (`hAbove`, the `AboveFollowUp`-producer residue): an
-    -- entered born-above pillared mint (feet at `atop`, `lvl T = atop + 1`) is delivered
-    -- at the anchor plane. `contB_bornAbove_deliverable` shows this is NOT a local
-    -- consequence of `{scaf = ∅, PillaredMint, lvl T = atop + 1}` — it sources from the
-    -- peel/openness invariant — so it is carried as a global menu-supplied fact until
-    -- round 95 discharges it. This is the narrowest form the anchor-born sub-case needs,
-    -- and strictly narrower than the old blanket `σ.scaf = ∅`.
-    (hAbove : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos),
-        BraidSched Ext schematic slices rem Wd top st → st.feet.y = top →
-        Td ∈ rem → ¬ Begun st Td → Gates schematic st.built Td →
-        ¬ Waiting schematic st (Td \ st.built) →
-        ¬ Held Ext schematic slices rem Td →
-        ¬ Frozen Ext schematic slices rem st.built Td →
-        ¬ SealedOn st rem Td →
-        PillaredMint schematic st (Td \ st.built) → lvl Td = top + 1 →
-        DeliveredB Ext schematic st top Wd (Td \ st.built))
+    -- THE PILLAR-WORLD RESIDUE (`hAbove`): at a scaffold-BEARING state, an entered
+    -- born-above pillared mint (feet at `atop`, `lvl Td = atop + 1`) is delivered at the
+    -- anchor plane. What leaves this open is the menu's own pillared exemption — while a
+    -- scaffold stands, a pillared mint owes the guard nothing — and the corridor the
+    -- delivery arms ask for is not a consequence of the physical premises
+    -- (`contB_bornAbove_deliverable`): a sealed shaft can wall plane `atop` (the walls are
+    -- the mint's own built gates) while the mint's peel corridor runs one plane higher, and
+    -- the raised serve (`mint_touch_serve_raised`) wants an exit above the anchor that the
+    -- certificate does not carry. At `σ.scaf = ∅` the class invariant settles it outright
+    -- (`deliv`'s pillar arm dies), which is why the scaffold-free driver
+    -- (`complete_flat`) — the headline's own driver — carries nothing of the sort.
+    (hAbove : σ.feet.y = atop → σ.scaf.Nonempty →
+      ∀ Td ∈ remaining, ¬ Begun σ Td → Gates schematic σ.built Td →
+        ¬ Waiting schematic σ (Td \ σ.built) →
+        ¬ Held Ext schematic slices remaining Td →
+        ¬ Frozen Ext schematic slices remaining σ.built Td →
+        ¬ SealedOn σ remaining Td →
+        PillaredMint schematic σ (Td \ σ.built) → lvl Td = atop + 1 →
+        DeliveredB Ext schematic σ atop W (Td \ σ.built))
     (hne : remaining ≠ []) :
     (∃ T b remaining',
       BraidConforming Ext schematic slices remaining remaining' W σ T b) ∨
@@ -8645,7 +8685,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
               · exact Or.inr hdel
               · by_cases hac : lvl E ≤ atop
                 · exact Or.inl hac
-                · exact Or.inr (hAbove remaining W atop σ E hW hft hE hEun hgE hnwE hnhE
+                · exact Or.inr (hAbove hft hne' E hE hEun hgE hnwE hnhE
                     hnfE (not_sealedOn_iff.mpr hEseal) hpm (by omega)))
             exact Or.inl ⟨E, b, remaining', hc⟩
           · -- the mint tier: dispatch `braid_mint` over the exit route
@@ -8688,8 +8728,8 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
               · obtain ⟨b, remaining', hc⟩ := hentry (fun _ _ => Or.inl hac)
                 exact Or.inl ⟨E, b, remaining', hc⟩
               · have hEeq : lvl E = atop + 1 := by omega
-                obtain ⟨b, remaining', hc⟩ := hentry (fun _ hpm => Or.inr
-                  (hAbove remaining W atop σ E hW hft hE hEun hgE hnwE hnhE hnfE
+                obtain ⟨b, remaining', hc⟩ := hentry (fun hne' hpm => Or.inr
+                  (hAbove hft hne' E hE hEun hgE hnwE hnhE hnfE
                     (not_sealedOn_iff.mpr hEseal) hpm hEeq))
                 exact Or.inl ⟨E, b, remaining', hc⟩
         · obtain ⟨b, remaining', hc⟩ := hentry (fun _ hpm => absurd hpm hpmE)
@@ -8830,7 +8870,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
             · exact Or.inr hdel
             · by_cases hac : lvl T ≤ atop
               · exact Or.inl hac
-              · exact Or.inr (hAbove remaining W atop σ T hW hft hTr (hbeg T hTr) hgT hnwT
+              · exact Or.inr (hAbove hft hne' T hTr (hbeg T hTr) hgT hnwT
                   hnhT hnfT (not_sealedOn_iff.mpr (fun C hC _ hb => absurd hb (hbeg C hC)))
                   hpm (by omega)))
           exact Or.inl ⟨T, b, remaining', hc⟩
@@ -8876,8 +8916,8 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
             · obtain ⟨b, remaining', hc⟩ := hentry (fun _ _ => Or.inl hac)
               exact Or.inl ⟨T, b, remaining', hc⟩
             · have hTeq : lvl T = atop + 1 := by omega
-              obtain ⟨b, remaining', hc⟩ := hentry (fun _ hpm => Or.inr
-                (hAbove remaining W atop σ T hW hft hTr (hbeg T hTr) hgT hnwT hnhT hnfT
+              obtain ⟨b, remaining', hc⟩ := hentry (fun hne' hpm => Or.inr
+                (hAbove hft hne' T hTr (hbeg T hTr) hgT hnwT hnhT hnfT
                   (not_sealedOn_iff.mpr (fun C hC _ hb => absurd hb (hbeg C hC)))
                   hpm hTeq))
               exact Or.inl ⟨T, b, remaining', hc⟩
@@ -8905,18 +8945,16 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       Charges Ext schematic slices y U d → r < d → TiePaved Ext schematic slices y X d)
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     (hCS : CornerServed Ext schematic slices)
-    -- ROUND-95 STAGED HYPOTHESIS (`hAbove`): threaded to `progress_topped`, the
-    -- anchor-born-mint delivery residue (see `progress_topped`'s note).
-    (hAbove : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos),
-        BraidSched Ext schematic slices rem Wd top st → st.feet.y = top →
-        Td ∈ rem → ¬ Begun st Td → Gates schematic st.built Td →
-        ¬ Waiting schematic st (Td \ st.built) →
-        ¬ Held Ext schematic slices rem Td →
-        ¬ Frozen Ext schematic slices rem st.built Td →
-        ¬ SealedOn st rem Td →
-        PillaredMint schematic st (Td \ st.built) → lvl Td = top + 1 →
-        DeliveredB Ext schematic st top Wd (Td \ st.built))
+    -- THE PILLAR-WORLD RESIDUE (`hAbove`): threaded to `progress_topped`, the
+    -- scaffold-bearing anchor-born-mint delivery residue (see `progress_topped`'s note).
+    (hAbove : σ.feet.y = atop → σ.scaf.Nonempty →
+      ∀ Td ∈ remaining, ¬ Begun σ Td → Gates schematic σ.built Td →
+        ¬ Waiting schematic σ (Td \ σ.built) →
+        ¬ Held Ext schematic slices remaining Td →
+        ¬ Frozen Ext schematic slices remaining σ.built Td →
+        ¬ SealedOn σ remaining Td →
+        PillaredMint schematic σ (Td \ σ.built) → lvl Td = atop + 1 →
+        DeliveredB Ext schematic σ atop W (Td \ σ.built))
     (hne : remaining ≠ []) :
     (∃ T b remaining',
       BraidConforming Ext schematic slices remaining remaining' W σ T b) ∨
@@ -9001,7 +9039,9 @@ scaf).card`: a block step (`step`) decrements the first summand (the placed bloc
 schematic and new), a pillar step (`stepPillar`) the second (the fresh scaffold cell is a
 pillar candidate, not previously standing). Both disjuncts of `progress` are executed —
 blocks by `step`, pillars by `stepPillar` re-based to the dependent's plane — so the run
-holds any reachable braid state, scaffold-bearing or not. -/
+holds any braid state, scaffold-bearing or not, at the price of the pillar-world residue
+`hAbove` below. The scaffold-free half of the class needs nothing of the sort and is the
+headline's driver: `complete_flat`. -/
 theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -9014,18 +9054,20 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (htie : ∀ X y r U d, X ∈ slices → HasPeel Ext schematic slices y X r →
       Charges Ext schematic slices y U d → r < d → TiePaved Ext schematic slices y X d)
     (hCS : CornerServed Ext schematic slices)
-    -- ROUND-95 STAGED HYPOTHESIS (`hAbove`): threaded to `progress`, the anchor-born-mint
-    -- delivery residue (see `progress_topped`'s note).
-    (hAbove : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos),
+    -- THE PILLAR-WORLD RESIDUE (`hAbove`): threaded to `progress` at every visited state,
+    -- the scaffold-bearing anchor-born-mint delivery residue (see `progress_topped`'s
+    -- note). A scaffold-free run never needs it: `complete_flat` is the same induction with
+    -- `σ.scaf = ∅` carried, and it is the headline's driver.
+    (hAbove : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State),
         BraidSched Ext schematic slices rem Wd top st → st.feet.y = top →
-        Td ∈ rem → ¬ Begun st Td → Gates schematic st.built Td →
-        ¬ Waiting schematic st (Td \ st.built) →
-        ¬ Held Ext schematic slices rem Td →
-        ¬ Frozen Ext schematic slices rem st.built Td →
-        ¬ SealedOn st rem Td →
-        PillaredMint schematic st (Td \ st.built) → lvl Td = top + 1 →
-        DeliveredB Ext schematic st top Wd (Td \ st.built)) :
+        st.scaf.Nonempty →
+        ∀ Td ∈ rem, ¬ Begun st Td → Gates schematic st.built Td →
+          ¬ Waiting schematic st (Td \ st.built) →
+          ¬ Held Ext schematic slices rem Td →
+          ¬ Frozen Ext schematic slices rem st.built Td →
+          ¬ SealedOn st rem Td →
+          PillaredMint schematic st (Td \ st.built) → lvl Td = top + 1 →
+          DeliveredB Ext schematic st top Wd (Td \ st.built)) :
     ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State),
       (schematic \ σ.built).card + ((pillarCandidates schematic) \ σ.scaf).card ≤ n →
       BraidSched Ext schematic slices remaining W atop σ →
@@ -9052,7 +9094,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         cases hU
       exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
     · rcases BraidSched.progress habove hext hgood hconnS
-        hdisj hrkP hrkL htie hW hCS hAbove hne with
+        hdisj hrkP hrkL htie hW hCS (hAbove remaining W atop σ hW) hne with
         ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hpc, hscafNE, hbelowSt⟩
       case inr =>
         -- the pillar tier: one `stepPillar` places the fresh scaffold cell `c`, the
@@ -9099,6 +9141,90 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
       obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
         ih remaining' (windowStep W b) (b.y + 1) σ₁ hlen₁ hW₁
+      exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
+
+/-- **Completion for the scaffold-free driver** — the headline's own driver, carrying no
+delivery hypothesis at all. Scaffold-freeness is self-sustaining in this class: a block
+step keeps the scaffold set verbatim (`step`), and the pillar tier is only ever *offered*
+at a scaffold-bearing state (`progress`'s second disjunct carries `σ.scaf.Nonempty`, and
+both parked follow-ups stand on a scaffold cell), so from a scaffold-free state the menu
+is always a block item and the next state is scaffold-free again. Two consequences: the
+measure is the unbuilt count alone, and the anchor-born pillared mint settles itself — with
+no scaffold standing, `deliv`'s pillar arm is dead and the class invariant's own delivery
+disjunction covers the mint at the anchor plane, so `progress`'s pillar-world residue is
+discharged on the spot.
+
+Scaffold-freeness is a statement about the *persistent* scaffold set, never about placing no
+pillars. A served fit's pillar cells are jump-placed and broken inside the placement's own
+run — `ShapeFits.placeEntryBlock` emits `.teleport … .scaffold … .placeBlock b …
+.unscaffold …` for `gap`/`diag1`/`diag2` and concludes `σ'.scaf = σ.scaf`, which is exactly
+what `PlacedRun` (and `step`) demand — so a schematic whose blocks admit only pillar shapes
+(a cap over a hollow column, reachable solely from a neighbouring wall top: its unique fit
+is `diag1`, approach `b.y`, hence a `WalkReach` at any anchor at or above its level) is
+built here with real scaffold placements and an empty scaffold set between steps. What
+`σ.scaf ≠ ∅` models is a pillar left STANDING across placements — Java's persistent
+scaffold works, the `ScafPin`/`stepPillar` world — and that is the tier this driver never
+enters. -/
+theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (htie : ∀ X y r U d, X ∈ slices → HasPeel Ext schematic slices y X r →
+      Charges Ext schematic slices y U d → r < d → TiePaved Ext schematic slices y X d)
+    (hCS : CornerServed Ext schematic slices) :
+    ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State),
+      (schematic \ σ.built).card ≤ n → σ.scaf = ∅ →
+      BraidSched Ext schematic slices remaining W atop σ →
+      ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+        σ'.built = schematic ∧ blocky es := by
+  intro n
+  induction n with
+  | zero =>
+    intro remaining W atop σ hlen hscaf hW
+    have hall : schematic ⊆ σ.built := by
+      intro q hq
+      by_contra hqb
+      have h1 := Finset.card_pos.mpr ⟨q, Finset.mem_sdiff.mpr ⟨hq, hqb⟩⟩
+      omega
+    exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
+  | succ n ih =>
+    intro remaining W atop σ hlen hscaf hW
+    have hflat : ¬ σ.scaf.Nonempty := by
+      rw [hscaf]
+      exact fun h => absurd rfl (Finset.nonempty_iff_ne_empty.mp h)
+    by_cases hne : remaining = []
+    · subst hne
+      have hall : schematic ⊆ σ.built := by
+        intro q hq
+        by_contra hqb
+        obtain ⟨U, hU, -⟩ := hW.cover q hq hqb
+        cases hU
+      exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
+    · rcases BraidSched.progress habove hext hgood hconnS
+        hdisj hrkP hrkL htie hW hCS
+        (fun _ hscafNE => absurd hscafNE hflat) hne with
+        ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hpc, hscafNE, hbelowSt⟩
+      case inr => exact absurd hscafNE hflat
+      obtain ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, -, hW₁⟩ :=
+        BraidSched.step habove hext hgood hconnS hdisj hrkL hW hc
+      have hbs : b ∈ schematic := (hgood T (hW.rsub T hc.mem)).sub b hc.block
+      have hlen₁ : (schematic \ σ₁.built).card ≤ n := by
+        have hmem : b ∈ schematic \ σ.built := Finset.mem_sdiff.mpr ⟨hbs, hc.unbuilt⟩
+        have hsd : schematic \ σ₁.built = (schematic \ σ.built).erase b := by
+          rw [hbuilt₁]
+          ext x
+          simp only [Finset.mem_sdiff, Finset.mem_erase, Finset.mem_insert, not_or]
+          tauto
+        rw [hsd, Finset.card_erase_of_mem hmem]
+        have := Finset.card_pos.mpr ⟨b, hmem⟩
+        omega
+      obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+        ih remaining' (windowStep W b) (b.y + 1) σ₁ hlen₁ (by rw [hscaf₁, hscaf]) hW₁
       exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
 
 /-- **The first block, from the exterior start.** The pristine minimal-level witness of
@@ -9617,8 +9743,10 @@ frontiers, fresh entries at or above the stack, parked and gap-seeded slices
 re-landed at their blockers' completions — the physically executed walk run finishes
 the build, block by block. `hcorner` is the carried corner — see `CornerServed`
 (round 56's dossier): the port's one non-physical hypothesis, Java-shared
-(Planner.java:686's throw family) and corpus-absent; every other premise is
-schematic-only. -/
+(Planner.java:686's throw family) and corpus-absent; `htie` is the paved tie; every other
+premise is schematic-only. The driver is `complete_flat`: the start is scaffold-free and
+the class keeps it so, which is exactly what retires the anchor-born mint's delivery
+question here (see `complete`'s pillar-world residue). -/
 theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
@@ -9630,24 +9758,7 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (htie : ∀ X y r U d, X ∈ theSlices schematic →
       HasPeel (extOf schematic) schematic (theSlices schematic) y X r →
       Charges (extOf schematic) schematic (theSlices schematic) y U d → r < d →
-      TiePaved (extOf schematic) schematic (theSlices schematic) y X d)
-    -- ROUND-95 STAGED HYPOTHESIS (`hAbove`, FLAGGED): the entered born-above pillared
-    -- mint delivery residue. `contB_bornAbove_deliverable` proves this is NOT a local
-    -- consequence of the physical premises — it sources from the peel/openness invariant
-    -- — so until the round-95 `AboveFollowUp`-producer discharges it, the braid headline
-    -- carries it as an explicit assumption. This is the ONE addition to the headline's
-    -- hypothesis list beyond `buildable_on_foot`'s physical premises.
-    (hAbove : ∀ (rem : List (Finset Pos)) (Wd : Finset Pos) (top : ℤ) (st : State)
-        (Td : Finset Pos),
-        BraidSched (extOf schematic) schematic (theSlices schematic) rem Wd top st →
-        st.feet.y = top →
-        Td ∈ rem → ¬ Begun st Td → Gates schematic st.built Td →
-        ¬ Waiting schematic st (Td \ st.built) →
-        ¬ Held (extOf schematic) schematic (theSlices schematic) rem Td →
-        ¬ Frozen (extOf schematic) schematic (theSlices schematic) rem st.built Td →
-        ¬ SealedOn st rem Td →
-        PillaredMint schematic st (Td \ st.built) → lvl Td = top + 1 →
-        DeliveredB (extOf schematic) schematic st top Wd (Td \ st.built)) :
+      TiePaved (extOf schematic) schematic (theSlices schematic) y X d) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
   have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
@@ -9666,15 +9777,15 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
       have h1 := ((theSlices_good hseed) S hS).lvl_lev w hw
       have h2 := hhigh w (((theSlices_good hseed) S hS).sub w hw)
       omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+    obtain ⟨remaining', W, atop₁, es₁, σ₁, hrun₁, hbl₁, hscaf₁, -, hW₁⟩ :=
       BraidSched.init habove hext
       (theSlices_good hseed) theSlices_conn theSlices_disj
       theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
-    obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := BraidSched.complete habove hext
+    obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := BraidSched.complete_flat habove hext
       (theSlices_good hseed) theSlices_conn theSlices_disj
-      theSlices_rkP theSlices_rkL htie hcorner hAbove
-      ((schematic \ σ₁.built).card + ((pillarCandidates schematic) \ σ₁.scaf).card)
-      remaining' W atop₁ σ₁ le_rfl hW₁
+      theSlices_rkP theSlices_rkL htie hcorner
+      (schematic \ σ₁.built).card
+      remaining' W atop₁ σ₁ le_rfl hscaf₁ hW₁
     exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
 
 end Builder

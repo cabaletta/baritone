@@ -79,7 +79,7 @@ Four files, mirroring the Java split:
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 | [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser, one open span at a time | `Planner.java`'s per-block placement loop, as the checker replays it |
-| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete` compose into `braid_buildable_on_foot` — the braid headline on exactly `buildable_on_foot`'s premises | the checker's interleaved-trace validation, in the model's vocabulary |
+| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete_flat` compose into `braid_buildable_on_foot` — the braid headline on exactly `buildable_on_foot`'s premises | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
 sits at `y ≥ 0` and below the start; every block has a potential support in its
@@ -134,7 +134,24 @@ last drain's completion — the seed shape pinned at the landing plane, its
 corridor the head-band flood of the ring's own rank, clean because the ring
 was not waiting. The braid carries no scope hypothesis beyond the physical
 premise: `braid_buildable_on_foot` is `buildable_on_foot`'s statement for the
-whole stack-braid menu.
+whole stack-braid menu. Its driver is the **scaffold-free** induction
+(`complete_flat`), which is the whole class from an exterior start: block steps
+keep the scaffold set verbatim and the pillar tier is only ever offered where a
+scaffold already stands. That is about *persistent* scaffold, not about placing
+none: the pillar cells of a `gap`/`diag1`/`diag2` fit are jump-placed and broken
+inside the placement's own run (`placeEntryBlock`, which is why `PlacedRun`
+demands `σ'.scaf = σ.scaf`), so pillar-only schematics — a cap over a hollow
+column, served from a wall top by its unique `diag1` fit — are built by this
+driver with real scaffold placements and an empty scaffold set between steps. That is also what settles the anchor-born pillared
+mint — with nothing standing, the menu's pillared exemption is void and the
+invariant's own delivery disjunction covers the mint at the anchor plane. The
+scaffold-bearing driver (`complete`) carries that one question as an explicit
+hypothesis, and `bornAbove_undelivered` records why it is not a local fact: at a
+scaffold-bearing state a mint born one above the anchor can sit in a shaft
+sealed by its own built gate cells — ledger-legal, since a slice's cells in a
+band's head row raise no charge in it — where every delivery arm's exterior
+corridor at the anchor plane is gone even though the serve itself (a local flat
+walk, or the raised walk over the gates with one terminal drop) is there.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen

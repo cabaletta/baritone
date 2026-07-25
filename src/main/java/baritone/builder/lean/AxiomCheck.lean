@@ -245,18 +245,23 @@ open Proof3Splitters
 -- slices park and re-land as pinned riders at their blockers' completions, any menu
 -- block re-establishes the invariant with the window stepped, and completion inducts
 -- on the compound (unbuilt-cell + pillar-candidate) measure — a block step decrements
--- the first summand, a pillar step (`stepPillar`) the second. The composed headline
--- runs on `buildable_on_foot`'s physical premise PLUS one round-95 carried-fact
--- hypothesis (`hAbove` born-above mint delivery) that the `AboveFollowUp`-producer will
--- discharge, in the mould of `braid_above_pillar`'s carried guard. The entry-mint
--- standing-dep bound is gone: the co-level lateral bearer delivers through `ContB`'s pin
--- from its own leave rank (`contB_colevel_standing`), the raised sites feed it or bound
--- it by the level discipline, and a fresh-gated standing dep serves as a seed shape.
+-- the first summand, a pillar step (`stepPillar`) the second. The composed headline runs
+-- on `buildable_on_foot`'s physical premises and nothing else beyond the carried corner
+-- and the paved tie: its driver is `complete_flat`, the scaffold-free induction, and
+-- scaffold-freeness is self-sustaining (block steps keep the scaffold set, the pillar tier
+-- is only offered at a scaffold-bearing state), so the anchor-born mint settles through
+-- the class invariant's own delivery disjunction. The scaffold-bearing driver
+-- (`complete`) keeps the pillar-world residue `hAbove` as an explicit hypothesis. The
+-- entry-mint standing-dep bound is gone: the co-level lateral bearer delivers through
+-- `ContB`'s pin from its own leave rank (`contB_colevel_standing`), the raised sites feed
+-- it or bound it by the level discipline, and a fresh-gated standing dep serves as a seed
+-- shape.
 #print axioms Builder.BraidSched.init
 #print axioms Builder.BraidSched.progress_topped
 #print axioms Builder.BraidSched.progress
 #print axioms Builder.BraidSched.step
 #print axioms Builder.BraidSched.complete
+#print axioms Builder.BraidSched.complete_flat
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
 #print axioms Builder.braid_buildable_on_foot
@@ -405,6 +410,13 @@ open Proof3Splitters
 -- a born-above mint at `scaf = ∅`. The corridor's closedness is a peel-invariant fact,
 -- not local; the exclusion must be sourced there (rounds 90-92), not proved standalone.
 #print axioms Builder.contB_bornAbove_deliverable
+
+-- The same gate, exclusion side: every `DeliveredB` arm at plane `atop` needs an exterior
+-- corridor at that plane near a born-above remainder's own columns, so a sealed shaft
+-- (walls of the mint's own built gates, ledger-legal because head-row cells raise no band
+-- charge) leaves it undelivered at the anchor however servable it is in fact. Delivery at
+-- the anchor is therefore EQUIVALENT to that corridor — a fact of the openness discipline.
+#print axioms Builder.bornAbove_undelivered
 
 -- Open sky above the anchor (round-87 δ): at the endgame nothing solid survives one
 -- plane above the anchor — the head clearance a raised climb needs, from the top bounds
