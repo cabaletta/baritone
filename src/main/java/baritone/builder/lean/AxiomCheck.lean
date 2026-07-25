@@ -283,6 +283,7 @@ open Proof3Splitters
 -- no maneuver), the diag2 upper cell as a diag1 pillar item over the standing lower.
 #print axioms Builder.braid_followup_block
 #print axioms Builder.braid_followup_pillar
+#print axioms Builder.braid_above_pillar
 
 -- The mint executor and its residency machinery (wall 5's kill): the resident exit
 -- run, the owed-vs-delivered dispatch at a freshly minted cell, the mint guard's
@@ -293,6 +294,11 @@ open Proof3Splitters
 #print axioms Builder.block_le_of_support
 #print axioms Builder.mint_guard
 #print axioms Builder.mint_born_delivered
+-- Round-89: the killed-block re-fit (`box_arm_enum` at the post-scaffold state) — a
+-- `Waiting` fit killed by a scaffold-only placement re-fits low on the fresh cell as a
+-- `StandingDep`/`PillaredMint`; the mint executor's `htopS` now carries the pre-state
+-- suspension premises, its four standing-conjunct sites supplying `¬Waiting` by the flip.
+#print axioms Builder.killed_refit
 #print axioms Builder.braid_mint
 
 -- Births are foot-level, the vertical bound: a placement never completes the
@@ -312,6 +318,7 @@ open Proof3Splitters
 #print axioms Builder.SealedOn.mono_insert
 #print axioms Builder.SealedOn.of_filter
 #print axioms Builder.born_pin_delivered
+#print axioms Builder.gap_seed_endgame_serve
 #print axioms Builder.block_resident_dispatch
 
 -- The thaw machinery, self-contained: a gates-complete dangered ring's reservation
@@ -373,6 +380,18 @@ open Proof3Splitters
 #print axioms Builder.PeelSoundBlk.insert_block
 #print axioms Builder.mint_touch_serve
 #print axioms Builder.mint_touch_serve_raised
+
+-- Round-89 ContB/Ω gate: the born-above delivery exclusion is FALSE at the local
+-- hypotheses — a gap fit's support geometry satisfies ContB's parked-pillar-pin arm
+-- with no scaffold, so a built support plus any exterior corridor at the plane delivers
+-- a born-above mint at `scaf = ∅`. The corridor's closedness is a peel-invariant fact,
+-- not local; the exclusion must be sourced there (rounds 90-92), not proved standalone.
+#print axioms Builder.contB_bornAbove_deliverable
+
+-- Open sky above the anchor (round-87 δ): at the endgame nothing solid survives one
+-- plane above the anchor — the head clearance a raised climb needs, from the top bounds
+-- alone (the ground below, built under the anchor, scaffold at or below it).
+#print axioms Builder.endgame_climb_open
 
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
