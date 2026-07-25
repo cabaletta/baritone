@@ -299,6 +299,9 @@ open Proof3Splitters
 -- `StandingDep`/`PillaredMint`; the mint executor's `htopS` now carries the pre-state
 -- suspension premises, its four standing-conjunct sites supplying `¬Waiting` by the flip.
 #print axioms Builder.killed_refit
+-- The shared leave-corridor escape at a chosen slice cell: `braid_mint`'s exit run and
+-- `filter_completion_blk`'s `hescbcol` both consume it (one derivation, both sites).
+#print axioms Builder.slice_leave_escape
 #print axioms Builder.braid_mint
 
 -- Births are foot-level, the vertical bound: a placement never completes the

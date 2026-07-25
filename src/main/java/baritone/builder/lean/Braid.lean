@@ -7499,6 +7499,63 @@ theorem ResidentCert.filter_completion_blk {Ext : ℤ × ℤ → Prop} {schemati
     · exact Or.inl hD
     · exact Or.inr (by omega)
 
+/-- **The leave corridor of an unentered slice, at a chosen cell.** For any cell `w` of a
+still-unentered pending slice `T`, the exterior floods to `T`'s own leave-rank column
+(`hrkL` supplies the rank; `psound` keeps every earlier-ranked slice unbuilt, so the
+static flood is live) and walks the slice's open top to `w`'s column at plane `lvl T + 1`.
+This is the corridor `braid_mint`'s exit run and the gap dependent's follow-up certificate
+(`filter_completion_blk`'s `hescbcol`) both consume — one derivation, both sites. -/
+theorem slice_leave_escape {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
+    {T : Finset Pos} {w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ)
+    (hT : T ∈ remaining) (hwT : w ∈ T) (hnbeg : ¬ Begun σ T) :
+    Escape Ext σ (lvl T + 1) w.col := by
+  classical
+  have hTs : T ∈ slices := hW.rsub T hT
+  have hgoodT := hgood T hTs
+  have hTlev : ∀ p ∈ T, p.y = lvl T := hgoodT.lvl_lev
+  have hTsub : ∀ p ∈ T, p ∈ schematic := hgoodT.sub
+  have hconnT : SliceConn T := hconnS T hTs
+  have hTun : ∀ p ∈ T, p ∉ σ.built := fun p hp hpb => hnbeg ⟨p, hp, hpb⟩
+  have h0T : 0 ≤ lvl T := by
+    obtain ⟨p, hp⟩ := hgoodT.nonempty
+    have := habove p (hTsub p hp)
+    have := hTlev p hp
+    omega
+  have htopsT : ∀ p ∈ T, p.up ∉ σ.built ∧ p.up.up ∉ σ.built :=
+    fun p hp => tops_air_of_unbuilt hW.inv (hTsub p hp) (hTun p hp)
+  have hopen : ∀ p ∈ T, openCol σ (lvl T + 1) p.col := by
+    intro p hp
+    refine ⟨by omega, ?_, ?_⟩
+    · rw [colPos_up_of_lev (hTlev p hp)]
+      exact (htopsT p hp).1
+    · rw [colPos_upup_of_lev (hTlev p hp)]
+      exact (htopsT p hp).2
+  obtain ⟨dL, hdL⟩ := hrkL T hTs
+  have hEL : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dL, p ∉ σ.built := by
+    intro p hp hpb
+    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
+    have hSX : S' ≠ T := by
+      rintro rfl
+      exact hTun p hpS' hpb
+    have hch : Charges Ext schematic slices (lvl T + 1) T dL :=
+      Or.inr ⟨fun q₂ hq₂ => by have := hTlev q₂ hq₂; omega, hdL⟩
+    have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hT
+      (fun h => hSX h.symm) dL hch
+    omega
+  obtain ⟨cL, cL', hflL, hadjL, q₀L, hq₀L, hq₀cL⟩ := hdL.1
+  have hesc0L : Escape Ext σ (lvl T + 1) cL :=
+    hflL.escape (by omega) hW.builtSub hEL hext
+  have hescq₀L : Escape Ext σ (lvl T + 1) q₀L.col :=
+    .step hesc0L (by rw [hq₀cL]; exact hadjL) (hopen q₀L hq₀L)
+  exact escape_along_top hopen (hconnT q₀L hq₀L w hwT) hescq₀L
+
 /-- **The mint executor** — the pillar tier's offer for an owed scaffold suspension,
 the wall-5 kill. A fifth-armed slice is either delivered (the residency conjunct's
 left arm — served by the walk machinery) or covered: the exit stands at or above the
@@ -7590,15 +7647,6 @@ theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p := hW.inv.openSky habove b hbs hbnb
   have htopsb : b.up ∉ σ.built ∧ b.up.up ∉ σ.built :=
     tops_air_of_unbuilt hW.inv hbs hbnb
-  have htopsT : ∀ p ∈ T, p.up ∉ σ.built ∧ p.up.up ∉ σ.built :=
-    fun p hp => tops_air_of_unbuilt hW.inv (hTsub p hp) (hTun p hp)
-  have hopen : ∀ p ∈ T, openCol σ (lvl T + 1) p.col := by
-    intro p hp
-    refine ⟨by omega, ?_, ?_⟩
-    · rw [colPos_up_of_lev (hTlev p hp)]
-      exact (htopsT p hp).1
-    · rw [colPos_upup_of_lev (hTlev p hp)]
-      exact (htopsT p hp).2
   -- the residency dispatch: delivered, or the exit covers the mint approach
   obtain ⟨e, hclimbE, hfe, -, hresj, -, hescE⟩ := hW.escape
   rcases hresj T hT hgT hnsl hnwT (not_held_iff_elig.mpr heligT) hnfT hngsT hne
@@ -7635,25 +7683,8 @@ theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨n, hadjn, hescn⟩ := porch_exists hW.inv.gateSound hext h0T hTsub hTlev
     hTun hqT (hconnT qT hqT b hbT) hescT
   -- the leave-rank corridor at the block's own column (the diag arms' exit plane)
-  obtain ⟨dL, hdL⟩ := hrkL T hTs
-  have hEL : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dL, p ∉ σ.built := by
-    intro p hp hpb
-    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
-    have hSX : S' ≠ T := by
-      rintro rfl
-      exact hTun p hpS' hpb
-    have hch : Charges Ext schematic slices (lvl T + 1) T dL :=
-      Or.inr ⟨fun q₂ hq₂ => by have := hTlev q₂ hq₂; omega, hdL⟩
-    have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hT
-      (fun h => hSX h.symm) dL hch
-    omega
-  have hescbL : Escape Ext σ (lvl T + 1) b.col := by
-    obtain ⟨cL, cL', hflL, hadjL, q₀L, hq₀L, hq₀cL⟩ := hdL.1
-    have hesc0L : Escape Ext σ (lvl T + 1) cL :=
-      hflL.escape (by omega) hW.builtSub hEL hext
-    have hescq₀L : Escape Ext σ (lvl T + 1) q₀L.col :=
-      .step hesc0L (by rw [hq₀cL]; exact hadjL) (hopen q₀L hq₀L)
-    exact escape_along_top hopen (hconnT q₀L hq₀L b hbT) hescq₀L
+  have hescbL : Escape Ext σ (lvl T + 1) b.col :=
+    slice_leave_escape habove hext hgood hconnS hrkL hW hT hbT hnbeg
   -- out through the exit, down outside, in along the peel corridor, mount the stance
   have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
     Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescE
