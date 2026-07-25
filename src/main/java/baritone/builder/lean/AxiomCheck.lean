@@ -246,10 +246,12 @@ open Proof3Splitters
 -- block re-establishes the invariant with the window stepped, and completion inducts
 -- on the compound (unbuilt-cell + pillar-candidate) measure — a block step decrements
 -- the first summand, a pillar step (`stepPillar`) the second. The composed headline
--- runs on `buildable_on_foot`'s physical premise PLUS two round-95 carried-fact
--- hypotheses (`hAbove` born-above mint delivery, `hStand` the entry-mint standing-dep
--- bound) that the `AboveFollowUp`-producer will discharge, in the mould of
--- `braid_above_pillar`'s carried guard.
+-- runs on `buildable_on_foot`'s physical premise PLUS one round-95 carried-fact
+-- hypothesis (`hAbove` born-above mint delivery) that the `AboveFollowUp`-producer will
+-- discharge, in the mould of `braid_above_pillar`'s carried guard. The entry-mint
+-- standing-dep bound is gone: the co-level lateral bearer delivers through `ContB`'s pin
+-- from its own leave rank (`contB_colevel_standing`), the raised sites feed it or bound
+-- it by the level discipline, and a fresh-gated standing dep serves as a seed shape.
 #print axioms Builder.BraidSched.init
 #print axioms Builder.BraidSched.progress_topped
 #print axioms Builder.BraidSched.progress
@@ -300,12 +302,14 @@ open Proof3Splitters
 #print axioms Builder.mint_born_delivered
 -- Round-89: the killed-block re-fit (`box_arm_enum` at the post-scaffold state) — a
 -- `Waiting` fit killed by a scaffold-only placement re-fits low on the fresh cell as a
--- `StandingDep`/`PillaredMint`; the mint executor's `htopS` now carries the pre-state
--- suspension premises, its four standing-conjunct sites supplying `¬Waiting` by the flip.
+-- `StandingDep`/`PillaredMint`; the standing-conjunct sites split it off at the flip.
 #print axioms Builder.killed_refit
 -- The shared leave-corridor escape at a chosen slice cell: `braid_mint`'s exit run and
--- `filter_completion_blk`'s `hescbcol` both consume it (one derivation, both sites).
+-- `filter_completion_blk`'s `hescbcol` both consume it (one derivation, both sites). Its
+-- co-level lateral consumer is `contB_colevel_standing`: a standing dependent one plane
+-- above its level pins as a `ContB` rider off the bearer's own leave rank.
 #print axioms Builder.slice_leave_escape
+#print axioms Builder.contB_colevel_standing
 #print axioms Builder.braid_mint
 
 -- Births are foot-level, the vertical bound: a placement never completes the
@@ -344,6 +348,7 @@ open Proof3Splitters
 #print axioms Builder.frozen_flip_level
 #print axioms Builder.StandingDep.of_insert_built
 #print axioms Builder.StandingDep.lvl_le_plane
+#print axioms Builder.StandingDep.plane_le
 #print axioms Builder.thaw_bound_wide
 #print axioms Builder.frozen_thaw_sharp
 #print axioms Builder.Held.of_filter
