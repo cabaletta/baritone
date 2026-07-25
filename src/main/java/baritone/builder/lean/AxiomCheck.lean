@@ -362,6 +362,12 @@ open Proof3Splitters
 #print axioms Builder.standing_landing
 #print axioms Builder.standing_local_mount
 
+-- The gap dependent's follow-up residency certificate (`braid_mint`'s `hblk`), built at
+-- the composite double-transition state (block `b` placed AND gap scaffold `b.down` laid),
+-- and the double-transition kill that discharges its `Waiting` flip.
+#print axioms Builder.killed_refit_blk
+#print axioms Builder.ResidentCert.filter_completion_blk
+
 -- The keystone, state form: at any braid state every pending, gates-complete,
 -- unsealed, unsuspended, non-pillared slice sits at most one plane over the anchor —
 -- the delivery arms are all anchor-local.
