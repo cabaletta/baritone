@@ -269,6 +269,12 @@ open Proof3Splitters
 -- The pillar port (in flight): the scaffold pin and its executor, the grounded
 -- discipline, the mint suspension, the fit conversions, and the pillar step.
 #print axioms Builder.scafpin_entry
+#print axioms Builder.slice_cardinal_neighbour
+#print axioms Builder.scafpin_source_column
+#print axioms Builder.scafpin_pin_off_fresh
+#print axioms Builder.scafpin_pin_col_off_fresh
+#print axioms Builder.scafpin_source_witness_shallow
+#print axioms Builder.standingPin_undeliverable
 #print axioms Builder.ScafGrounded.mono
 #print axioms Builder.Pillared.mono_insert
 #print axioms Builder.cells_mem_candidates
@@ -389,6 +395,15 @@ open Proof3Splitters
 -- unsealed, unsuspended, non-pillared slice sits at most one plane over the anchor —
 -- the delivery arms are all anchor-local.
 #print axioms Builder.pending_near_anchor
+
+-- The altitude invariant: Java's imprint gate as one predicate (`Minted`), the plane-keyed
+-- scaffold re-lock (`Relocked`), and the sharp bound — a minted pending slice sits at or
+-- below the anchor unless it is scaffold-suspended, either re-locked over owed pillar cells
+-- or resting on a standing pillar. The two suspended arms are exclusive: `¬ PillaredMint`
+-- on the standing arm is what keeps a re-locked slice from escaping through it.
+#print axioms Builder.Minted
+#print axioms Builder.Relocked
+#print axioms Builder.menu_altitude
 
 -- The mint-touch arm (the two-plane composite's payload): the def's transport under
 -- below-plane placements, the floor-pinning protection (an outstanding deep charge

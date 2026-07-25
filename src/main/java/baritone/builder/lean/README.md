@@ -152,6 +152,15 @@ sealed by its own built gate cells — ledger-legal, since a slice's cells in a
 band's head row raise no charge in it — where every delivery arm's exterior
 corridor at the anchor plane is gone even though the serve itself (a local flat
 walk, or the raised walk over the gates with one terminal drop) is there.
+`standingPin_undeliverable` sharpens the same question for the *standing* pin: at
+a well-formed anchor state whose parked ring rests on a standing scaffold with a
+second pillar on the one built column beside it, corridors are live at BOTH the
+anchor and the raised plane and still no delivery arm holds — the serve climbs
+the pillar wall onto the block's own cell, a raised approach no arm records — so
+the pillared exemption cannot be repaired by bounding it with the feet plane, and
+the pin's climb source (`ScafPin`'s `nb`) is column-forced but not
+clearance-forced (`scafpin_source_column` against `scafpin_pin_off_fresh` and
+`scafpin_source_witness_shallow`).
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
