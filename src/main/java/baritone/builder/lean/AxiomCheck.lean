@@ -243,9 +243,13 @@ open Proof3Splitters
 -- among them, the window-anchored invariant grounds at the exterior start, every
 -- top-plane begun slice's frontier is on the menu at once, sealed and gap-seeded
 -- slices park and re-land as pinned riders at their blockers' completions, any menu
--- block re-establishes the invariant with the window stepped, completion inducts on
--- the unbuilt-cell count, and the composed headline runs on the bare schematic's
--- physical premise — exactly `buildable_on_foot`'s inputs.
+-- block re-establishes the invariant with the window stepped, and completion inducts
+-- on the compound (unbuilt-cell + pillar-candidate) measure — a block step decrements
+-- the first summand, a pillar step (`stepPillar`) the second. The composed headline
+-- runs on `buildable_on_foot`'s physical premise PLUS three round-95 carried-fact
+-- hypotheses (`hAbove` born-above mint delivery, `hStand` the entry-mint standing-dep
+-- bound, `hRaise` the gap follow-up delivery) that the `AboveFollowUp`-producer will
+-- discharge, in the mould of `braid_above_pillar`'s carried guard.
 #print axioms Builder.BraidSched.init
 #print axioms Builder.BraidSched.progress_topped
 #print axioms Builder.BraidSched.progress
