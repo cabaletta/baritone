@@ -251,7 +251,10 @@ open Proof3Splitters
 -- scaffold-freeness is self-sustaining (block steps keep the scaffold set, the pillar tier
 -- is only offered at a scaffold-bearing state), so the anchor-born mint settles through
 -- the class invariant's own delivery disjunction. The scaffold-bearing driver
--- (`complete`) keeps the pillar-world residue `hAbove` as an explicit hypothesis. The
+-- (`complete`) keeps the pillar-world residue `hbase` as an explicit hypothesis — the
+-- born-above mint's PILLAR BASE has its certified route (`BaseRoute`: a navmesh climb to an
+-- exit stance no lower than the base, then one non-ascending travel leg onto it), which the
+-- pillar tier consumes in place of a delivery. The
 -- entry-mint standing-dep bound is gone: the co-level lateral bearer delivers through
 -- `ContB`'s pin from its own leave rank (`contB_colevel_standing`), the raised sites feed
 -- it or bound it by the level discipline, and a fresh-gated standing dep serves as a seed
@@ -300,7 +303,6 @@ open Proof3Splitters
 -- no maneuver), the diag2 upper cell as a diag1 pillar item over the standing lower.
 #print axioms Builder.braid_followup_block
 #print axioms Builder.braid_followup_pillar
-#print axioms Builder.braid_above_pillar
 
 -- The mint executor and its residency machinery (wall 5's kill): the resident exit
 -- run, the owed-vs-delivered dispatch at a freshly minted cell, the mint guard's
@@ -321,7 +323,20 @@ open Proof3Splitters
 -- above its level pins as a `ContB` rider off the bearer's own leave rank.
 #print axioms Builder.slice_leave_escape
 #print axioms Builder.contB_colevel_standing
+-- The mint item and its two routes in. The base cell's own data (`lowCell_data`: its
+-- underside IS the fit's support, both head cells clear) makes the record assembly
+-- route-blind (`braid_mint_item`), so the exit walk-in (`braid_mint`, needing an exit at
+-- the block's plane) and the base route (`braid_mint_based`, `BaseRoute` — the corpus's
+-- universal fact about `scaffoldOnto`'s chosen base, its reach and its deferral alike)
+-- share it.
+#print axioms Builder.lowCell_data
+#print axioms Builder.placedPillarRun_of_mount
+#print axioms Builder.BaseRoute
+#print axioms Builder.placedPillarRun_of_base
+#print axioms Builder.mint_porch
+#print axioms Builder.braid_mint_item
 #print axioms Builder.braid_mint
+#print axioms Builder.braid_mint_based
 
 -- Births are foot-level, the vertical bound: a placement never completes the
 -- cleanliness of a fit whose block sits three or more planes above it — the dirty
@@ -340,6 +355,7 @@ open Proof3Splitters
 #print axioms Builder.SealedOn.mono_insert
 #print axioms Builder.SealedOn.of_filter
 #print axioms Builder.born_pin_delivered
+#print axioms Builder.gap_seed_mint
 #print axioms Builder.gap_seed_endgame_serve
 #print axioms Builder.block_resident_dispatch
 
@@ -403,7 +419,14 @@ open Proof3Splitters
 -- on the standing arm is what keeps a re-locked slice from escaping through it.
 #print axioms Builder.Minted
 #print axioms Builder.Relocked
+#print axioms Builder.relocked_flat
 #print axioms Builder.menu_altitude
+
+-- The re-lock's subject population, pinned at the gap-seed wake: the woken `+2` ring IS
+-- `Relocked` (Java's refused register plus `dependSliceOnScaffold`), and the same site is
+-- provably SCAFFOLD-FREE — so suspending the population would strand it, the pillar tier
+-- being offered only where a pillar already stands.
+#print axioms Builder.gap_seed_relocked
 
 -- The mint-touch arm (the two-plane composite's payload): the def's transport under
 -- below-plane placements, the floor-pinning protection (an outstanding deep charge

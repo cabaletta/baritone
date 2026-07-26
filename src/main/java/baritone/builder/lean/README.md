@@ -136,8 +136,12 @@ was not waiting. The braid carries no scope hypothesis beyond the physical
 premise: `braid_buildable_on_foot` is `buildable_on_foot`'s statement for the
 whole stack-braid menu. Its driver is the **scaffold-free** induction
 (`complete_flat`), which is the whole class from an exterior start: block steps
-keep the scaffold set verbatim and the pillar tier is only ever offered where a
-scaffold already stands. That is about *persistent* scaffold, not about placing
+keep the scaffold set verbatim, and while nothing stands the invariant's pillar
+arm is void, so every unsuspended slice is delivered and the selection lands on a
+block item — the pillar tier is *dispatchable* at `σ.scaf = ∅` (`braid_mint` and
+`mint_guard` place the first pillar themselves, exactly as Java's `scaffoldOnto`
+does, its guard read at the item's own post-state) but is never the offer while
+the class delivers. That is about *persistent* scaffold, not about placing
 none: the pillar cells of a `gap`/`diag1`/`diag2` fit are jump-placed and broken
 inside the placement's own run (`placeEntryBlock`, which is why `PlacedRun`
 demands `σ'.scaf = σ.scaf`), so pillar-only schematics — a cap over a hollow
@@ -146,8 +150,25 @@ driver with real scaffold placements and an empty scaffold set between steps. Th
 mint — with nothing standing, the menu's pillared exemption is void and the
 invariant's own delivery disjunction covers the mint at the anchor plane. The
 scaffold-bearing driver (`complete`) carries that one question as an explicit
-hypothesis, and `bornAbove_undelivered` records why it is not a local fact: at a
-scaffold-bearing state a mint born one above the anchor can sit in a shaft
+hypothesis — but no longer as a *delivery*. The born-above mint is served by its
+pillar's **base cell**: the fit's lowest cell, whose underside IS the fit's own
+support and whose two head cells are clear (`lowCell_data`), reached by the base's
+certified two-leg route and placed by one `Step.scaffold` (`BaseRoute`,
+`placedPillarRun_of_base`, `braid_mint_based`) — Java's `scaffoldOnto`
+jump-placing bottom-up, each cell raising the perch until the block is
+side-placed off the pillar's top. Only that route is assumed (`progress`'s
+`hbase`): a navmesh `Climb` to an exit stance no lower than the base, then one
+non-ascending `Maneuver` onto it. That composite is the corpus-universal fact
+(1,062,378 pillar decisions, no exception: the chosen base never above the feet,
+`escY` never below them, a non-ascending floorless route from the escape stance
+always present), and it is deliberately NOT `stanceReach == 2`
+(`navmesh.connected(base, playerSuperposition)`, 97.97%) — that is
+`pillarScore`'s best branch, and the fallbacks defer the base to the return
+schedule, which is the same maneuver. Every certificate the item
+carries is route-blind and shared with the exit route (`braid_mint_item`), its
+corridors being the slice's own peel porch (`mint_porch`) and leave rank.
+`bornAbove_undelivered` records why the *delivery* route was not a local fact: at
+a scaffold-bearing state a mint born one above the anchor can sit in a shaft
 sealed by its own built gate cells — ledger-legal, since a slice's cells in a
 band's head row raise no charge in it — where every delivery arm's exterior
 corridor at the anchor plane is gone even though the serve itself (a local flat
@@ -160,7 +181,15 @@ the pillar wall onto the block's own cell, a raised approach no arm records — 
 the pillared exemption cannot be repaired by bounding it with the feet plane, and
 the pin's climb source (`ScafPin`'s `nb`) is column-forced but not
 clearance-forced (`scafpin_source_column` against `scafpin_pin_off_fresh` and
-`scafpin_source_witness_shallow`).
+`scafpin_source_witness_shallow`). Nor can it be *replaced* by Java's re-lock:
+`Relocked` names that state exactly (`gap_seed_relocked` exhibits it at the
+gap-seed wake, Java's refused register), and `relocked_flat` shows the re-lock and
+the exemption are disjoint away from `σ.scaf = ∅`, so a suspension taken there is
+taken at a scaffold-free state — which the pillar tier now reaches. The state the
+widened invariant admits — nothing begun, the feet at the anchor, every remaining
+slice a re-locked mint one plane above it — is served by that same base route, so
+what still blocks the promotion is bookkeeping: `deliv`'s new arm has to be
+threaded through the guard family and the `+2` doors, in lockstep.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
