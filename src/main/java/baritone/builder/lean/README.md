@@ -74,7 +74,7 @@ Four files, mirroring the Java split:
 
 | File | Contents | Java counterpart |
 |---|---|---|
-| [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes, player state, columns, slices | the vocabulary shared by planner, slicer, and validator |
+| [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes and the pillar box, player state, columns, slices with their two-population gates | the vocabulary shared by planner, slicer, and validator |
 | [`Rules.lean`](Rules.lean) | what a valid plan is: `Step` (placement physics — atomic slice or single block — plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (the flat corridor walk, the return maneuver with its one terminal descend-onto drop, openness to the exterior, the navmesh's 12-move repertoire), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every teleport maneuver-justified) | `PlanValidator.java` |
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
@@ -189,14 +189,36 @@ direct-face-contact geometry at `:527-544`, its `d1` pillar arm feet-guard-free 
 and 760,315 of the corpus's 1,062,378 re-locks sit exactly AT the feet. It
 transports across any placement off its slice (`Relocked.mono_insert`), and its
 at-or-below-the-anchor bucket is delivered by the re-lock's own fit
-(`relocked_low_delivered`). Two BUG REPORTS keep it a name rather than a `deliv`
-suspension, both carried in full at their sites. First, in `Relocked`'s docstring:
-Java's re-lock is an ordinary outstanding gate onto a scaffold cell
-(`SliceManager.dependSliceOnScaffold`, `:974-982`), which `Gates`
-(`Definitions.lean:92-93`) cannot express because it quantifies over schematic
-cells only while scaffold cells are non-schematic by `freeCell`
-(`Strategy.lean:54-55`) — the fix is scaffold-gate edges as `State` data plus one
-conjunct on `Gates`. Second, in `relocked_flat`'s: the born-above half's serve is
+(`relocked_low_delivered`). **The re-lock is now an ordinary gate.** `Gates` carries
+Java's second gate population outright: the pillar cells `addScaffold` mints as
+one-block slices (`SliceManager.java:909-950`) and `dependSliceOnScaffold` enters as
+gates of the slice they were pillared for (`:981-983`), owed until SCAFFOLDED exactly
+as a schematic cell is owed until BUILT. The pillar population's box is `pillarBox` —
+the cells `scaffoldOnto` inserts (`Planner.java:672-693`), which reach the block's own
+level because a lateral pillar stands *beside* its block — and `cells_mem_pillarBox`
+bridges it to the five delivery shapes. `Committed` names the one scored candidate
+(`pillarScore`, `Planner.java:711-747`) whose cells are owed, and
+`gates_locked_of_committed` proves the criterion: a slice whose committed pillar cell
+is owed-but-unplaced fails the ORDINARY `Gates` predicate — no plane test, no
+`Pillared` conjunct, no exemption arm. Consumers still instantiate the population
+empty (`owed = ∅`, the default), so the exemption arms are unchanged; what remains is
+threading the class's own owed set, and the threading must be KEYED ON THE ANCHOR.
+`begun_relocked_uncommittable` refutes the unkeyed field `∀ T ∈ remaining, Relocked →
+Committed owed T`: at the state `init` leaves for a two-block ground slice it contradicts
+`begunGates`, because `Relocked` is an existential over fits and holds through a wholly
+redundant `diag1` candidate beside a block that already rests on ground, where Java
+registers the resting contact and never pillars (`Planner.java:527-544`). The keyed field
+`atop < lvl T → Relocked → Committed owed T` — `handlePeelUnlock`'s plane test
+(`Planner.java:640`) — survives it, since `braidLe` puts every begun slice a plane under
+the anchor, and `mint_arm_of_gates` proves it still kills the exemption's mint half:
+above the anchor a re-locked slice fails `Gates` outright, at or below it its own fit
+delivers (`pillared_split_low`). `pillarBox_bornAbove_disjoint` is why ONE global owed set
+suffices — a born-above fit's cells sit at or above the anchor, a begun slice's pillar box
+at most one under it — and `standingDep_of_scaf_fit` is why the surviving half is standing
+only: the scaffold arm of `ShapeFits.ground_or_scaf_lateral` is reachable through
+`lateral` alone, so its cells are empty. One BUG REPORT still keeps `Relocked` a name
+rather than a `deliv` suspension, carried in full at its site — in `relocked_flat`'s
+docstring: the born-above half's serve is
 `scaffoldOnto`'s travel to the pillar base (`Planner.java:657-699`), which the
 model assumes as `progress`'s `hbase`/`BaseRoute` under a `σ.scaf.Nonempty`
 premise, while `relocked_flat` shows the suspension is only ever taken at

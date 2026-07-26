@@ -888,6 +888,49 @@ public class SliceManager {
     }
 
     /**
+     * The two legal slice-to-pillar-top edge shapes ({@link #dependSliceOnScaffold}): {@code "vertical"} - the top cell
+     * is directly beneath a block of the slice (the gap shape) - or {@code "sideways"} - it sits at the slice's own
+     * level, cardinally beside a block of it (the one- and two-tall diagonal shapes, whose top cell is level with the
+     * work). The anchor block is any block of the slice, not necessarily the representative passed in: the planner
+     * ranks a pillar per block ({@link Planner#scaffoldOnto}) and re-locks the whole slice behind the winner. Null for
+     * any other geometry - notably a cell diagonally BENEATH the slice, which no pillar shape can produce.
+     */
+    private static String pillarTopRelation(Slice slice, BetterBlockPos top) {
+        for (BetterBlockPos block : slice.blocks) {
+            if (top.equals(block.down())) {
+                return "vertical";
+            }
+            if (top.y == block.y && Math.abs(top.x - block.x) + Math.abs(top.z - block.z) == 1) {
+                return "sideways";
+            }
+        }
+        return null;
+    }
+
+    /** The block of {@code slice} nearest {@code cell}, so a broken-geometry throw can name the relation it found. */
+    private static BetterBlockPos nearest(Slice slice, BetterBlockPos cell) {
+        BetterBlockPos best = null;
+        int bestDist = Integer.MAX_VALUE;
+        for (BetterBlockPos block : slice.blocks) {
+            int dist = Math.abs(cell.x - block.x) + Math.abs(cell.y - block.y) + Math.abs(cell.z - block.z);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = block;
+            }
+        }
+        return best;
+    }
+
+    /** Where {@code cell} sits relative to {@code block}, in the vocabulary the pillar shapes are described in. */
+    private static String relationTo(BetterBlockPos cell, BetterBlockPos block) {
+        int dy = block.y - cell.y;
+        int horizontal = Math.abs(cell.x - block.x) + Math.abs(cell.z - block.z);
+        return (dy == 0 ? "at its level" : dy > 0 ? dy + " level(s) beneath it" : (-dy) + " level(s) above it")
+                + ", " + horizontal + " cardinal step(s) away"
+                + " (dx=" + (cell.x - block.x) + " dy=" + (cell.y - block.y) + " dz=" + (cell.z - block.z) + ")";
+    }
+
+    /**
      * Insert a transient scaffold cell as its own one-block slice, gated by every incomplete SCHEMATIC slice in its
      * G-1 gate box, plus the one scaffold directly beneath it. The schematic gates are the open-sky protection: a
      * scaffold cell in the plus box above a block still to be placed becomes that block's dependent and cannot be
@@ -938,6 +981,16 @@ public class SliceManager {
             gates.add(beneath);
         }
         for (Slice gate : gates) {
+            // The S2-on-S1 stacking edge is the ONLY scaffold-to-scaffold dependency this graph ever carries, and it is
+            // exactly the cell DIRECTLY BENEATH: a pillar builds bottom-up and orders nothing sideways or diagonal (the
+            // skip above). Asserted, because the argument that two unrelated transient columns never order each other
+            // rests on it - every OTHER gate a pillar cell takes is onto a pending SCHEMATIC slice in its plus box,
+            // which is open-sky protection, not an ordering between pillars.
+            if (gate.scaffold && !(gate.blocks.size() == 1 && gate.blocks.get(0).equals(cell.down()))) {
+                throw new IllegalStateException("scaffold " + cell + " gated on the scaffold " + gate.blocks
+                        + " which is not the single cell directly beneath it (" + cell.down() + "): "
+                        + relationTo(gate.blocks.get(0), cell));
+            }
             gate.dependents.add(slice);
         }
         slice.gates.addAll(gates);
@@ -976,6 +1029,22 @@ public class SliceManager {
         Slice scaffold = sliceByBlock.get(scaffoldCell.toLong());
         if (slice == null || scaffold == null) {
             throw new IllegalStateException("dependSliceOnScaffold on unknown slice " + sliceBlock + " or scaffold " + scaffoldCell);
+        }
+        if (slice.scaffold || !scaffold.scaffold) {
+            throw new IllegalStateException("dependSliceOnScaffold edge from " + slice.blocks + (slice.scaffold ? " (itself a scaffold)" : "")
+                    + " onto " + scaffoldCell + (scaffold.scaffold ? "" : " (not a scaffold)")
+                    + " - this edge re-locks a SCHEMATIC slice behind a PILLAR cell, nothing else");
+        }
+        // The pillar geometry, asserted: the top cell we re-lock behind is either DIRECTLY BENEATH a block of the slice
+        // (the gap shape - one scaffold in the gap, the work jump-placed from atop it) or at the slice's OWN LEVEL,
+        // cardinally beside a block of it (the diagonal shapes, one or two tall - the pillar tops out level with the
+        // work, which is sneak-placed from atop it). Never diagonally beneath, and never further away: the slice's own
+        // edge onto its pillar is vertical or sideways, i.e. pure proximity - the plus-box (clear-sky) edges all live on
+        // the pillar cells themselves ({@link #addScaffold}), never on this one.
+        if (pillarTopRelation(slice, scaffoldCell) == null) {
+            throw new IllegalStateException("slice " + slice.blocks + " (level " + slice.level + ") re-locked behind the pillar top "
+                    + scaffoldCell + " which is neither directly beneath nor cardinally beside at its own level any of its"
+                    + " blocks: nearest is " + nearest(slice, scaffoldCell) + ", " + relationTo(scaffoldCell, nearest(slice, scaffoldCell)));
         }
         Map<Integer, Integer> floorsBefore = snapshotFloors();
         slice.gates.add(scaffold);

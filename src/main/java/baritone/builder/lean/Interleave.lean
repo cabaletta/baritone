@@ -232,7 +232,7 @@ theorem sdiff_insert_of_notMem {t s : Finset Pos} {b : Pos} (hb : b ∉ t) :
 /-- Gates are monotone in the built set. -/
 theorem Gates.mono {schematic built built' T : Finset Pos}
     (h : built ⊆ built') (hg : Gates schematic built T) : Gates schematic built' T :=
-  fun b hb q hq hgq => h (hg b hb q hq hgq)
+  ⟨fun b hb q hq hgq => h (hg.1 b hb q hq hgq), hg.2⟩
 
 /-- The two cells above an unbuilt schematic block are unbuilt: a built cell there would
 carry the block in its own gate box. The per-block reading of `slice_tops_air`. -/
@@ -276,7 +276,7 @@ theorem BlockSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · rw [hW.scafEmpty] at h
       exact absurd h (Finset.notMem_empty _)
   have hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built :=
-    fun q hq hgq => hc.gates b hc.block q hq hgq
+    fun q hq hgq => hc.gates.1 b hc.block q hq hgq
   -- the run: one placement, reached by the route
   obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hbl⟩ :
       ∃ (es : List Event) (σ' : State),
@@ -536,12 +536,10 @@ theorem BlockSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · -- freshly unlocked: its last gate is `b` itself — the seed shape rests on it
         have huntouched : ¬ Begun σ T'' := fun h => hgOld (hW.begunGates T'' hT''mem h)
         have hex : ∃ b₂ ∈ T'', ∃ q ∈ schematic, gateBox b₂ q ∧ q ∉ σ.built := by
-          simp only [Gates] at hgOld
-          push Not at hgOld
-          exact hgOld
+          exact not_gates_box hgOld
         obtain ⟨b₂, hb₂, q, hq, hgb, hqnb⟩ := hex
         have hqb : q = b := by
-          have h1 := hg'' b₂ hb₂ q hq hgb
+          have h1 := hg''.1 b₂ hb₂ q hq hgb
           rcases Finset.mem_insert.mp h1 with h | h
           · exact h
           · exact absurd h hqnb
@@ -559,7 +557,7 @@ theorem BlockSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             exact absurd h (Finset.notMem_empty _)
         have hgatesolid : ∀ b' ∈ T'', ∀ q' ∈ schematic, gateBox b' q' →
             (⟨insert q σ.built, σ.scaf, q.up⟩ : State).solid q' :=
-          fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg'' b' hb' q' hq' hgq'))
+          fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg''.1 b' hb' q' hq' hgq'))
         have hqsolid : (⟨insert q σ.built, σ.scaf, q.up⟩ : State).solid q :=
           Or.inr (Or.inl (Finset.mem_insert_self _ _))
         obtain ⟨b₃, hb₃, sh₃, hfit₃, hsupp₃⟩ :=
@@ -799,7 +797,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact (htopsX q hqX).2 h
       · rw [hW.scafEmpty] at h
         exact absurd h (Finset.notMem_empty _)
-    · exact fun r hr hgr => hgatesX w hwX r hr hgr
+    · exact fun r hr hgr => hgatesX.1 w hwX r hr hgr
   set σ' : State := ⟨insert w σ.built, σ.scaf, w.up⟩ with hσ'def
   have hrun : WalkRun Ext schematic (Inv schematic) σ [.teleport q.up, .placeBlock w] σ' :=
     .cons hW.inv htel (.walk hwalkq) (.cons hI1 hplace trivial (.nil (hI1.step hplace)))
@@ -1042,7 +1040,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               exact hlr
           rcases hW.reserved T' hT' hdangerT' with
             ⟨bR, hbR, cP, hplus, hcs, hsnb⟩ | hseed
-          · exact hsnb (hg' bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
+          · exact hsnb (hg'.1 bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
           · exact hnogap T' (hW.rsub T' hT') hseed
     · -- thawed: the span was the ring's last foreign drain, landing at its underside
       obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
@@ -1053,7 +1051,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · have hRX : R ≠ X := by
             rintro rfl
             obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, -⟩ := hgex
-            exact hsnb (hgatesX bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
+            exact hsnb (hgatesX.1 bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
           exact List.mem_filter.mpr ⟨hRr, by simpa using hRX⟩
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' cP.down hsT', hsT'⟩
@@ -1176,7 +1174,7 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             exact absurd h (Finset.notMem_empty _)
         obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hbl₂, es₀, hes, hnone⟩ :=
           hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
-            (fun r hr hgr => hgT b hbT r hr hgr) hclean hIe
+            (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean hIe
             (by change (sh.support b).y < e.y
                 omega)
         have hW₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ es₂ σ₂ :=
@@ -1273,7 +1271,7 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               · exact fun h => hstance_clear.2 (Or.inr (Or.inl h))
         obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hbl₂, es₀, hes, hnone⟩ :=
           hfit.placeEntryBlock habove (hTsub b hbT) hbair
-            (fun r hr hgr => hgT b hbT r hr hgr) hclean hW.inv (by omega)
+            (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean hW.inv (by omega)
         exact ⟨b, hbT, hbnb, sh, hfit, hclean, es₂, σ₂,
           hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone, hb₂, hf₂, hs₂, hbl₂⟩
     · exact absurd hWt hnwT
@@ -1528,7 +1526,7 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               exact hlr
           rcases hW.reserved T' hT' hdangerT' with
             ⟨bR, hbR, cP, hplus, hcs, hsnb⟩ | hseed
-          · exact hsnb (hg' bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
+          · exact hsnb (hg'.1 bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
           · exact hnogap T' (hW.rsub T' hT') hseed
     · -- thawed: the served slice was the ring's last foreign drain
       obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
@@ -1539,7 +1537,7 @@ theorem entry_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · have hRX : R ≠ T := by
             rintro rfl
             obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, -⟩ := hgex
-            exact hsnb (hgT bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
+            exact hsnb (hgT.1 bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
           exact List.mem_filter.mpr ⟨hRr, by simpa using hRX⟩
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' T' hT' hne' cP.down hsT', hsT'⟩
@@ -1765,7 +1763,7 @@ theorem init_deliv {schematic : Finset Pos}
     push Not at hgOld
     obtain ⟨b₂, hb₂, q, hq, hgb⟩ := hgOld
     have hqb : q = bT := by
-      have h1 := hg'' b₂ hb₂ q hq hgb
+      have h1 := hg''.1 b₂ hb₂ q hq hgb
       rcases Finset.mem_insert.mp h1 with h | h
       · exact h
       · exact absurd h (Finset.notMem_empty _)
@@ -1782,7 +1780,7 @@ theorem init_deliv {schematic : Finset Pos}
       · exact absurd h (Finset.notMem_empty _)
     have hgatesolid : ∀ b' ∈ T', ∀ q' ∈ schematic, gateBox b' q' →
         (⟨insert q ∅, ∅, q.up⟩ : State).solid q' :=
-      fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg'' b' hb' q' hq' hgq'))
+      fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg''.1 b' hb' q' hq' hgq'))
     have hqsolid : (⟨insert q ∅, ∅, q.up⟩ : State).solid q :=
       Or.inr (Or.inl (Finset.mem_insert_self _ _))
     obtain ⟨b₃, hb₃, sh₃, hfit₃, hsupp₃⟩ :=
@@ -1848,7 +1846,7 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have h2 := hTlev w hw
     omega
   have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
-    absurd (hgT b hb q hq hgb) (Finset.notMem_empty _)
+    absurd (hgT.1 b hb q hq hgb) (Finset.notMem_empty _)
   obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
     ground_shape habove hbsub₀ rfl hgoodT hnogateT
   have hbTy : bT.y = lvl T := hTlev bT hbT
@@ -1870,7 +1868,7 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · exact absurd h (Finset.notMem_empty _)
   obtain ⟨es₂, σ₁, hrun₂, hb₁, hf₁, hs₁, hbl₂, es₀, hes, hnone⟩ :=
     hfit.placeEntryBlock habove (hTsub bT hbT) hairT
-      (fun r hr hgr => hgT bT hbT r hr hgr) hclean hI₀
+      (fun r hr hgr => hgT.1 bT hbT r hr hgr) hclean hI₀
       (by change (sh.support bT).y < start.y
           have := hhigh T hTs
           omega)

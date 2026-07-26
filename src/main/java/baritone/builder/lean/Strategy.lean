@@ -119,12 +119,50 @@ theorem support_y_le {sh : Shape} (b : Pos) : (sh.support b).y ≤ b.y := by
 
 end Shape
 
+/-- **Every pillar cell of every shape lies in the block's pillar box.** The five shapes'
+cell sets exhaust `pillarBox` and nothing else: `gap` takes the cell beneath, `diag1` the
+cardinal neighbour at the block's own level, `diag2` that neighbour and the cell under it.
+This is what makes `Gates`'s pillar population a *gate* rather than a side condition — an
+owed cell of any fit is a cell of the box the predicate quantifies over. -/
+theorem cells_mem_pillarBox {b c : Pos} {sh : Shape} (hdir : sh.dirOK)
+    (hc : c ∈ sh.cells b) : pillarBox b c := by
+  cases sh with
+  | direct => simp [Shape.cells] at hc
+  | lateral d => simp [Shape.cells] at hc
+  | gap =>
+    simp only [Shape.cells, List.mem_singleton] at hc
+    exact Or.inl hc
+  | diag1 d =>
+    simp only [Shape.cells, List.mem_singleton] at hc
+    exact Or.inr ⟨d, hdir, Or.inl hc⟩
+  | diag2 d =>
+    simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl
+    · exact Or.inr ⟨d, hdir, Or.inr rfl⟩
+    · exact Or.inr ⟨d, hdir, Or.inl rfl⟩
+
 /-- The shape is available at `b` in state `σ`: its support is solid and its pillar cells
 are genuinely free. -/
 structure ShapeFits (schematic : Finset Pos) (σ : State) (b : Pos) (sh : Shape) : Prop where
   hdir : sh.dirOK
   hsupp : σ.solid (sh.support b)
   hcells : ∀ c ∈ sh.cells b, freeCell schematic σ c
+
+/-- **The re-lock, as ordinary lockedness — the whole content of `dependSliceOnScaffold`.**
+A slice with a fitting shape one of whose pillar cells is owed and not standing FAILS the
+ordinary `Gates` predicate. No plane test, no `Pillared` conjunct, no exemption arm: the
+cell is in the block's pillar box, it is owed, and a fitting shape's cells are free
+(`ShapeFits.hcells`, `freeCell`) hence not scaffolded — so the second gate population is
+violated exactly as an unbuilt schematic gate violates the first. Java:
+`slice.gates.add(scaffold); slice.gatesRemaining++; slice.unlocked = false`
+(`SliceManager.java:981-983`) behind the cell `scaffoldOnto` chose
+(`Planner.java:667-710`). -/
+theorem gates_locked_of_owed_cell {schematic : Finset Pos} {σ : State}
+    {T owed : Finset Pos} {b c : Pos} {sh : Shape}
+    (hb : b ∈ T) (hfit : ShapeFits schematic σ b sh) (hc : c ∈ sh.cells b)
+    (hco : c ∈ owed) : ¬ Gates schematic σ.built T owed σ.scaf :=
+  Gates.not_of_owed hb hco (cells_mem_pillarBox hfit.hdir hc)
+    (fun h => (hfit.hcells c hc).1 (Or.inr (Or.inr h)))
 
 /-- Slice `T` is *reachable* at height `h`: some block admits a clean shape — the pillar
 cells' own gate boxes all built — whose support top sits at or below `h`, so the entry

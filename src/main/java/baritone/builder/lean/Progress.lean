@@ -927,7 +927,7 @@ theorem SchedInv.init (schematic : Finset Pos)
   have hq0 : q.y < 0 := by
     rcases hor with h | h
     · exact h
-    · exact absurd (hg b₀ hb₀ q h hgq) (Finset.notMem_empty q)
+    · exact absurd (hg.1 b₀ hb₀ q h hgq) (Finset.notMem_empty q)
   have hL0 : 0 ≤ b₀.y := habove b₀ (hgT.sub b₀ hb₀)
   have hqy := gateBox_y hgq
   -- the seed is ground, so the slice sits at level 0 or 1: use the central ground column,
@@ -955,7 +955,7 @@ theorem SchedInv.init (schematic : Finset Pos)
         · exact absurd h (Finset.notMem_empty _)
         · exact absurd h (Finset.notMem_empty _)
       · intro hmem
-        exact absurd (hg b₀ hb₀ _ hmem (gateBox_down b₀)) (Finset.notMem_empty _)
+        exact absurd (hg.1 b₀ hb₀ _ hmem (gateBox_down b₀)) (Finset.notMem_empty _)
     · intro c hc q' hq' hgq'
       simp [Shape.cells] at hc
       subst hc
@@ -1007,7 +1007,7 @@ theorem SchedInv.service {schematic : Finset Pos} {pre post : List (Finset Pos)}
     · exact hs.unbuilt T hTmem p hp h
     · exact hs.inv.scafFree p h hps
   obtain ⟨es, σ', run₁, hbuilt₁, hfeet₁, hscafeq₁, -⟩ :=
-    hfit.execute habove (fun _ hp => hgT'.sub _ hp) hbT rfl hlevel hair hgT hcgate
+    hfit.execute habove (fun _ hp => hgT'.sub _ hp) hbT rfl hlevel hair hgT.1 hcgate
       hs.inv hdesc
   have hscafsub₁ : σ.scaf ⊆ σ'.scaf := fun p hp => hscafeq₁.symm ▸ hp
   have hscaf₁ : ∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ b.y) :=
@@ -1074,12 +1074,10 @@ theorem SchedInv.service {schematic : Finset Pos} {pre post : List (Finset Pos)}
           hscafsub₁ hscaf₁ hWt
     · -- freshly unlocked: its last gate is T itself; the seed shape rests on it
       have hex : ∃ b₂ ∈ T'', ∃ q ∈ schematic, gateBox b₂ q ∧ q ∉ σ.built := by
-        simp only [Gates] at hgOld
-        push Not at hgOld
-        exact hgOld
+        exact not_gates_box hgOld
       obtain ⟨b₂, hb₂, q, hq, hgb, hqnb⟩ := hex
       have hqT : q ∈ T := by
-        have := hg'' b₂ hb₂ q hq hgb
+        have := hg''.1 b₂ hb₂ q hq hgb
         rw [hbuilt₁] at this
         rcases Finset.mem_union.mp this with h | h
         · exact absurd h hqnb
@@ -1101,7 +1099,7 @@ theorem SchedInv.service {schematic : Finset Pos} {pre post : List (Finset Pos)}
           · have := h1.2
             omega
       have hgate'' : ∀ b' ∈ T'', ∀ q' ∈ schematic, gateBox b' q' → σ'.solid q' :=
-        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg'' b' hb' q' hq' hgq'))
+        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg''.1 b' hb' q' hq' hgq'))
       have hqb' : q ∈ σ'.built := by
         rw [hbuilt₁]
         exact Finset.mem_union_right _ hqT
@@ -1226,6 +1224,7 @@ theorem SchedInv.progress {schematic : Finset Pos} {remaining : List (Finset Pos
     obtain ⟨m, hm, hmin⟩ := exists_min_lvl remaining hne
     have hgm' := hs.good m hm
     have hgm : Gates schematic σ.built m := by
+      apply Gates.of_box
       intro b hb q hq hgq
       by_contra hqb
       obtain ⟨T', hT', hqT'⟩ := hs.cover q hq hqb
@@ -2434,7 +2433,7 @@ theorem menu_mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hg : Gates schematic built T)
     (he : PeelEligibleB Ext schematic slices remaining T) :
     Gates schematic built' T ∧ PeelEligibleB Ext schematic slices remaining' T :=
-  ⟨fun b hbT q hq hgb => hb (hg b hbT q hq hgb),
+  ⟨Gates.of_box fun b hbT q hq hgb => hb (hg.1 b hbT q hq hgb),
    fun y r hp U hU hUT d hch => he y r hp U (hr U hU) hUT d hch⟩
 
 /-! ## The span linearization: an interleaved replay certifies its completion order
@@ -2675,7 +2674,8 @@ theorem peel_progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨T, hTr, hTlvl, hTmax⟩ :=
     exists_max_measure (P := fun S => lvl S = lvl M) f remaining ⟨M, hM, rfl⟩
   refine ⟨T, hTr, ?_, ?_, fun S hS => hTlvl ▸ hMmin S hS⟩
-  · intro b hb q hq hgb
+  · apply Gates.of_box
+    intro b hb q hq hgb
     by_contra hqb
     obtain ⟨U, hU, hqU⟩ := hcover q hq hqb
     have h1 := gateBox_strictly_below hgb
@@ -4877,7 +4877,10 @@ above the plane) and cannot be built schematic at the block's own level (a slice
 by closure, pending) — only a standing scaffold remains. This is the port-ready form:
 in the persistent-pillar world the scaffold arm is real — Java's d1 mint places its
 pillar beside the dependent at the block's own level and serves it from the perch atop
-(the side-place whose floor is the pillar). -/
+(the side-place whose floor is the pillar). The scaffold arm reports its shape's empty cell
+set, because `lateral` is the only shape it is reachable through: a scaffold-supported fit
+on pending work owes no pillar cells, so the suspension it witnesses is always a standing
+dependent and never a mint. -/
 theorem ShapeFits.ground_or_scaf_lateral {schematic : Finset Pos} {σ : State}
     {T : Finset Pos} {b : Pos} {sh : Shape}
     (hfit : ShapeFits schematic σ b sh)
@@ -4886,10 +4889,10 @@ theorem ShapeFits.ground_or_scaf_lateral {schematic : Finset Pos} {σ : State}
     (hb : b ∈ T) (hTsub : ∀ q ∈ T, q ∈ schematic)
     (hTun : ∀ q ∈ T, q ∉ σ.built)
     (hclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ T) :
-    (sh.support b).y < b.y ∨ sh.support b ∈ σ.scaf := by
+    (sh.support b).y < b.y ∨ (sh.support b ∈ σ.scaf ∧ sh.cells b = []) := by
   cases sh with
   | lateral d =>
-    refine Or.inr ?_
+    refine Or.inr ⟨?_, rfl⟩
     have hsupp : σ.solid (b.side d) := hfit.hsupp
     rcases hsupp with h | h | h
     · exfalso
@@ -4922,7 +4925,7 @@ theorem ShapeFits.ground_of_pending {schematic : Finset Pos} {σ : State} {T : F
   rcases hfit.ground_or_scaf_lateral habove hbuiltSub hb hTsub hTun hclosed with h | h
   · exact h
   · rw [hscafE] at h
-    exact absurd h (Finset.notMem_empty _)
+    exact absurd h.1 (Finset.notMem_empty _)
 
 /-- A ground shape's approach is the block's own band. -/
 theorem approachY_eq_of_ground {sh : Shape} {b : Pos} (h : (sh.support b).y < b.y) :
@@ -5065,11 +5068,11 @@ theorem Conforming.serve_low {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       omega
     exact peel_service_lateral hI hI' habove hbuilt hext hdisj hrs hPS hatomic hXs hXr
       heligX hXsub hXlev h0 hconn hb hσ' hfeet' hdX hsub hXnot hcov hc.mem hTsub hTlev
-      h0T hconnT hdT he hc.fit hc.block hc.gates
+      h0T hconnT hdT he hc.fit hc.block hc.gates.1
   · have he : yT ≤ ℓ + 1 := by omega
     exact peel_service hI hI' habove hbuilt hext hdisj hrs hPS hatomic hXs hXr heligX
       hXsub hXlev h0 hconn hb hσ' hfeet' hdX hsub hXnot hcov hc.mem hTsub hTlev h0T
-      hconnT hpT he hc.fit hc.block hground hc.gates hc.clean
+      hconnT hpT he hc.fit hc.block hground hc.gates.1 hc.clean
 
 /-- **The walk realization of an arbitrary conforming choice.** The menu offers only
 stances the player can actually reach: an approach band at or below the feet — the
@@ -5205,7 +5208,7 @@ theorem Conforming.serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rw [hfeety, hsy]
       omega
     exact hc.fit.executeBlocks habove (fun q hq => hTsub q hq) hc.block (hTlev bT hc.block)
-      hTlev hair' hc.gates hc.clean hI' hdesc (.walk hwalkS) hconnT
+      hTlev hair' hc.gates.1 hc.clean hI' hdesc (.walk hwalkS) hconnT
 
 /-- **The class invariant.** The scheduler core (cover, atomicity, the run invariant),
 the peel ledger (`PeelSoundB`), the reservation, the band-form delivery — every
@@ -5456,7 +5459,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                     hyT' ▸ (hUeq ▸ hlr), hrd⟩
                 rcases hW.reserved T' hT'mem hdanger with
                   ⟨bR, hbR, cP₀, hplus₀, hcs₀, hsnb⟩ | hseed
-                · exact absurd (hgOld bR hbR cP₀.down hcs₀ ⟨cP₀, hplus₀, Or.inl rfl⟩)
+                · exact absurd (hgOld.1 bR hbR cP₀.down hcs₀ ⟨cP₀, hplus₀, Or.inl rfl⟩)
                     hsnb
                 · -- the wake: the seed names a stance column of the ring's plus; the
                   -- fitting shape is the gap in a ring column (the seed block's own,
@@ -5483,7 +5486,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                       exact absurd h3 (Finset.notMem_empty _)
                   have hsolidSupp : σ'.solid cS.down.down := by
                     rcases hcdd with hsch | hgnd
-                    · exact Or.inr (Or.inl (hg' x hx _ hsch ⟨cS, hplus, Or.inr rfl⟩))
+                    · exact Or.inr (Or.inl (hg'.1 x hx _ hsch ⟨cS, hplus, Or.inr rfl⟩))
                     · exact Or.inl hgnd
                   have hstanceEq : colPos cS.col (lvl T + 1) = cS.down := by
                     ext
@@ -5558,7 +5561,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                         hdisj hW.psound hW.atomic hTs hc.mem hTsub hTlev h0T hTconn
                         hc.block hbuilt' hfeet' hdT hgoodT'.sub
                         (fun q hq => by have := hT'lev q hq; omega) hT'un'
-                        (by omega) hflood' hbS hfitS hcl hg' hstanceS
+                        (by omega) hflood' hbS hfitS hcl hg'.1 hstanceS
                         (hconnS T' (hW.rsub T' hT'mem))
                   · -- the seed's pillar waits on its blocker
                     right; right; left
@@ -5579,7 +5582,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               have hRnT : R ≠ T := by
                 rintro rfl
                 obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, -⟩ := hgex
-                exact hsnb (hc.gates bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
+                exact hsnb (hc.gates.1 bR hbR cP.down hcs ⟨cP, hplus, Or.inl rfl⟩)
               have hRpp : R ∈ pre ++ post := by
                 rcases hcov_split R hRr with h | h
                 · exact absurd h hRnT
@@ -5616,12 +5619,10 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               exact hP
     · -- freshly unlocked: its last gate is `T` itself — the seed shape rests on it
       have hex : ∃ b₂ ∈ T', ∃ q ∈ schematic, gateBox b₂ q ∧ q ∉ σ.built := by
-        simp only [Gates] at hgOld
-        push Not at hgOld
-        exact hgOld
+        exact not_gates_box hgOld
       obtain ⟨b₂, hb₂, q, hq, hgb, hqnb⟩ := hex
       have hqT : q ∈ T := by
-        have h1 := hg' b₂ hb₂ q hq hgb
+        have h1 := hg'.1 b₂ hb₂ q hq hgb
         rw [hbuilt'] at h1
         rcases Finset.mem_union.mp h1 with h1 | h1
         · exact absurd h1 hqnb
@@ -5643,7 +5644,7 @@ theorem WalkSched.service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · have := h1'.2
             omega
       have hgatesolid : ∀ b' ∈ T', ∀ q' ∈ schematic, gateBox b' q' → σ'.solid q' :=
-        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg' b' hb' q' hq' hgq'))
+        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg'.1 b' hb' q' hq' hgq'))
       have hqsolid : σ'.solid q := Or.inr (Or.inl (by
         rw [hbuilt']
         exact Finset.mem_union_right _ hqT))
@@ -5971,7 +5972,7 @@ theorem WalkSched.available {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hbl⟩ :=
         access_serve_slice (Ext := Ext) habove hext (fun l hl => hl) hfs hfc hfh
           (fun q hq => hgoodT.sub q hq) hb (hgoodT.lvl_lev b hb) hgoodT.lvl_lev
-          hairT hg hW.inv (haccT b hb (hTun b hb))
+          hairT hg.1 hW.inv (haccT b hb (hTun b hb))
           (hconnS T (hW.rsub T hT))
       exact ⟨b, hb, sh, hfit, hclean, Or.inr haccT,
         Or.inr (Or.inr (Or.inr ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hbl⟩))⟩
@@ -6262,7 +6263,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have h2 := hTlev w hw
     omega
   have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
-    absurd (hgT b hb q hq hgb) (Finset.notMem_empty _)
+    absurd (hgT.1 b hb q hq hgb) (Finset.notMem_empty _)
   obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
     ground_shape habove hbsub₀ rfl hgoodT hnogateT
   have hbTy : bT.y = lvl T := hTlev bT hbT
@@ -6355,7 +6356,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · -- the guard: every protected slice is ground-served beneath the landing
       intro T' hT' hne' hg' hnw' hnh' hnf'
       have hnogate' : ∀ b ∈ T', ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
-        absurd (hg' b hb q hq hgb) (Finset.notMem_empty _)
+        absurd (hg'.1 b hb q hq hgb) (Finset.notMem_empty _)
       obtain ⟨hlvl', b', hb', sh', hfit', hclean', happ', -⟩ :=
         ground_shape habove hbsub₀ rfl (hgood T' hT') hnogate'
       exact Or.inl ⟨b', hb', sh', hfit', hclean', by omega⟩
@@ -6414,7 +6415,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       push Not at hno
       obtain ⟨b₂, hb₂, q, hq, hgb⟩ := hno
       have hqT : q ∈ T := by
-        have h1 := hg' b₂ hb₂ q hq hgb
+        have h1 := hg'.1 b₂ hb₂ q hq hgb
         rwa [hbuilt₁'] at h1
       have hqy : q.y = lvl T := hTlev q hqT
       have hshield : ∀ c, gateBox c q → ¬ σ₁.solid c := by
@@ -6429,7 +6430,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · rw [hscaf₁] at h1
           exact absurd h1 (Finset.notMem_empty c)
       have hgatesolid : ∀ b' ∈ T', ∀ q' ∈ schematic, gateBox b' q' → σ₁.solid q' :=
-        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg' b' hb' q' hq' hgq'))
+        fun b' hb' q' hq' hgq' => Or.inr (Or.inl (hg'.1 b' hb' q' hq' hgq'))
       have hqsolid : σ₁.solid q := Or.inr (Or.inl (by rw [hbuilt₁']; exact hqT))
       obtain ⟨b₃, hb₃, sh₃, hfit₃, hsupp₃⟩ :=
         shape_fresh hgatesolid hgoodT'.closed hshield hb₂ hqsolid hgb

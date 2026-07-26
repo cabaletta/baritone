@@ -62,6 +62,18 @@ def skyBox (b q : Pos) : Prop := ∃ c, inPlus b c ∧ (q = c.up ∨ q = c.up.up
 proximity dependency footprint (Rule G-1). -/
 def gateBox (b q : Pos) : Prop := ∃ c, inPlus b c ∧ (q = c.down ∨ q = c.down.down)
 
+/-- The pillar box of a block: the cells a transient pillar serving it can occupy — the cell
+directly beneath (the `gap` shape), a cardinal neighbour at the block's own level (the
+lateral diagonal's cell, and the two-tall variant's top), and that neighbour one down (the
+two-tall variant's base). Exactly the candidates `Planner.scaffoldOnto` inserts
+(`Planner.java:672-693`) and exactly the union of the delivery shapes' cell sets
+(`Shape.cells`, `cells_mem_pillarBox`). Unlike `gateBox` it reaches the block's own level,
+because a lateral pillar stands beside the block, not under it — the top cell that
+`dependSliceOnScaffold` re-locks a slice onto (`SliceManager.java:981`) is `beside`, not
+`beside.down`. -/
+def pillarBox (b c : Pos) : Prop :=
+  c = b.down ∨ ∃ d ∈ dirs, c = b.side d ∨ c = (b.side d).down
+
 /-! ## The world state and the physics steps -/
 
 /-- World state: placed schematic blocks, placed scaffold blocks, and the player's feet cell. -/
@@ -86,11 +98,86 @@ structure GoodSlice (schematic : Finset Pos) (S : Finset Pos) : Prop where
   closed : ∀ a ∈ S, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ S
   seeded : ∃ b ∈ S, ∃ q, gateBox b q ∧ (q.y < 0 ∨ q ∈ schematic)
 
-/-- A slice's gates are complete: every schematic cell in every block's gate box is built.
-This is `Planner`'s `gatesRemaining == 0` — the slice unlocks the instant this first
-becomes true, i.e. when its *last* gate completes, whichever that is. -/
-def Gates (schematic : Finset Pos) (built : Finset Pos) (T : Finset Pos) : Prop :=
-  ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built
+/-- A slice's gates are complete: `Planner`'s `gatesRemaining == 0` — the slice unlocks the
+instant this first becomes true, i.e. when its *last* gate completes, whichever that is.
+
+Java's `slice.gates` is a `Set<Slice>` (`SliceManager.java:128`) holding **two** populations
+of cells under the slice, and both are here, stated identically — a cell is owed until it is
+*placed*, and the only difference is where placed cells live:
+
+* **schematic** cells are owed until BUILT — the slices `gateBoxBelow` finds under each block
+  (`SliceManager.java:248`). This half is universal and must stay so: `Inv.openSky` reads
+  exactly this conjunction (nothing is ever solid over a pending schematic cell because a
+  cell is placed only once its WHOLE gate box is), so it may never be weakened to "some
+  support".
+* **owed pillar** cells are owed until SCAFFOLDED. `addScaffold` mints such a cell as its own
+  one-block slice, gated by `gateBoxBelow` exactly as a schematic slice is
+  (`SliceManager.java:909-950`), and `dependSliceOnScaffold` enters it as a gate of the slice
+  it was pillared for (`SliceManager.java:981-983`: `slice.gates.add(scaffold);
+  slice.gatesRemaining++; slice.unlocked = false`). So a **re-locked slice is locked in the
+  ordinary sense** — one predicate, no second notion, no plane test.
+
+`owed` is the cells the slice's entry must rise through. The pillar *candidates* are
+alternatives, not requirements — the gap cell beneath, a cell beside in any of four
+directions, or the two-tall variant (`Planner.diagonalPillar`, `Planner.java:585-602`;
+`scaffoldOnto`, `:657-699`) are mutually redundant standing positions and Java builds exactly
+one — so `owed` names the cells actually committed to, never the whole candidate set.
+`owed = ∅` (the default) is the gate reading of a slice with no pillar committed, which is
+every site outside the pillar world.
+
+The two populations differ only in their box, and each box is the one its own placement
+respects: a schematic gate lies in the plus box beneath (`gateBox` — Rule G-1's proximity
+footprint), a pillar gate in the cells a pillar can stand in (`pillarBox`, which reaches the
+block's own level because a lateral pillar stands beside its block). -/
+def Gates (schematic : Finset Pos) (built : Finset Pos) (T : Finset Pos)
+    (owed : Finset Pos := ∅) (scaf : Finset Pos := ∅) : Prop :=
+  (∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built) ∧
+    (∀ b ∈ T, ∀ c ∈ owed, pillarBox b c → c ∈ scaf)
+
+/-- The schematic half, projected — what every gate-box argument reads. -/
+theorem Gates.box {schematic built T owed scaf : Finset Pos}
+    (h : Gates schematic built T owed scaf) :
+    ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built := h.1
+
+/-- The pillar half, projected — every owed cell of the slice's box stands. -/
+theorem Gates.owed {schematic built T owed scaf : Finset Pos}
+    (h : Gates schematic built T owed scaf) :
+    ∀ b ∈ T, ∀ c ∈ owed, pillarBox b c → c ∈ scaf := h.2
+
+/-- With no pillar committed there is nothing but the box to check. -/
+theorem Gates.of_box {schematic built T : Finset Pos}
+    (h : ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built) : Gates schematic built T :=
+  ⟨h, by simp⟩
+
+/-- Gates are monotone in the standing scaffolds: a finished pillar only ever *completes* a
+scaffold gate — `blockPlaced` on a scaffold slice (`SliceManager.java:625`). -/
+theorem Gates.mono_scaf {schematic built T owed : Finset Pos} {scaf scaf' : Finset Pos}
+    (h : scaf ⊆ scaf') (hg : Gates schematic built T owed scaf) :
+    Gates schematic built T owed scaf' :=
+  ⟨hg.1, fun b hb c hc hgc => h (hg.2 b hb c hc hgc)⟩
+
+/-- Gates are antitone in the owed cells: a fresh re-lock only ever *adds* a gate
+(`dependSliceOnScaffold`'s `gatesRemaining++`), so lockedness survives it. -/
+theorem Gates.mono_owed {schematic built T : Finset Pos} {owed owed' scaf : Finset Pos}
+    (h : owed' ⊆ owed) (hg : Gates schematic built T owed scaf) :
+    Gates schematic built T owed' scaf :=
+  ⟨hg.1, fun b hb c hc hgc => hg.2 b hb c (h hc) hgc⟩
+
+/-- A slice locked with no pillar committed is locked geometrically: some block's gate box
+holds an unbuilt schematic cell. -/
+theorem not_gates_box {schematic built T : Finset Pos}
+    (h : ¬ Gates schematic built T) :
+    ∃ b ∈ T, ∃ q ∈ schematic, gateBox b q ∧ q ∉ built := by
+  by_contra hc
+  push Not at hc
+  exact h ⟨fun b hb q hq hgq => hc b hb q hq hgq, by simp⟩
+
+/-- **The re-lock, as ordinary lockedness.** A slice with an owed pillar cell in its box that
+is not standing is locked — the whole content of `dependSliceOnScaffold`, with no plane test,
+no `Pillared` conjunct and no exemption arm. -/
+theorem Gates.not_of_owed {schematic built T owed scaf : Finset Pos} {b c : Pos}
+    (hb : b ∈ T) (hc : c ∈ owed) (hgc : pillarBox b c) (hns : c ∉ scaf) :
+    ¬ Gates schematic built T owed scaf := fun h => hns (h.2 b hb c hc hgc)
 
 /-! ## Progress: any conforming strategy always has a move, up to pillar cleanliness -/
 
@@ -162,11 +249,16 @@ theorem gateBox_iff_mem {b q : Pos} :
 instance (b q : Pos) : Decidable (gateBox b q) :=
   decidable_of_iff _ gateBox_iff_mem.symm
 
+instance (b c : Pos) : Decidable (pillarBox b c) := by
+  unfold pillarBox
+  exact inferInstance
+
 instance (c c' : ℤ × ℤ) : Decidable (colAdj c c') := by
   unfold colAdj
   exact inferInstance
 
-instance (schematic built T : Finset Pos) : Decidable (Gates schematic built T) := by
+instance (schematic built T owed scaf : Finset Pos) :
+    Decidable (Gates schematic built T owed scaf) := by
   unfold Gates
   exact inferInstance
 

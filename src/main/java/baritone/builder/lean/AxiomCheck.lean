@@ -430,6 +430,45 @@ open Proof3Splitters
 #print axioms Builder.Relocked.mono_insert
 #print axioms Builder.relocked_low_delivered
 
+-- THE RE-LOCK, AS ORDINARY LOCKEDNESS. `Gates` now carries Java's second gate population:
+-- the pillar cells `addScaffold` minted for the slice and `dependSliceOnScaffold` entered as
+-- its gates (`SliceManager.java:909-950`, `:981-983`). `pillarBox` is the box that population
+-- lives in — the cells `scaffoldOnto` inserts (`Planner.java:672-693`), which reach the
+-- block's own level because a lateral pillar stands BESIDE its block; `cells_mem_pillarBox`
+-- is the bridge from the delivery shapes. `Committed` names one scored candidate's cells as
+-- owed, and `gates_locked_of_committed` is the acceptance criterion, machine-checked: a slice
+-- whose committed pillar cell is owed-but-unplaced fails the ORDINARY `Gates` predicate — no
+-- plane test, no `Pillared` conjunct, no exemption arm, no `Relocked` notion. Consumers still
+-- read `owed = ∅` (the default); threading the class's own owed set is the remaining work.
+#print axioms Builder.pillarBox
+#print axioms Builder.Gates
+#print axioms Builder.Gates.mono_scaf
+#print axioms Builder.Gates.mono_owed
+#print axioms Builder.not_gates_box
+#print axioms Builder.cells_mem_pillarBox
+#print axioms Builder.gates_locked_of_owed_cell
+#print axioms Builder.Committed
+#print axioms Builder.Committed.toRelocked
+#print axioms Builder.gates_locked_of_committed
+
+-- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
+-- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state
+-- `BraidSched.init` leaves for a two-block ground slice it contradicts `begunGates`,
+-- because `Relocked` is an existential over fits and holds through a wholly redundant
+-- `diag1` candidate beside a block that already rests on ground — Java registers the
+-- resting contact there and never pillars (`Planner.java:527-544`). The ANCHOR-KEYED form
+-- `atop < lvl T → Relocked → Committed owed T` — Java's `handlePeelUnlock` plane test
+-- (`Planner.java:640`) — survives it (`braidLe` excludes every begun slice) and still kills
+-- the exemption's mint half; `pillarBox_bornAbove_disjoint` is why one global owed set
+-- suffices (a born-above fit's cells sit at or above the anchor, a begun slice's pillar box
+-- at most one under it), and `standingDep_of_scaf_fit` is why the surviving half is standing
+-- only.
+#print axioms Builder.begun_relocked_uncommittable
+#print axioms Builder.pillared_split_low
+#print axioms Builder.standingDep_of_scaf_fit
+#print axioms Builder.mint_arm_of_gates
+#print axioms Builder.pillarBox_bornAbove_disjoint
+
 -- The re-lock's subject population, pinned at the gap-seed wake: the woken `+2` ring IS
 -- `Relocked` (Java's refused register plus `dependSliceOnScaffold`), and the same site is
 -- provably SCAFFOLD-FREE. `Relocked`'s and `relocked_flat`'s docstrings carry the two bug
