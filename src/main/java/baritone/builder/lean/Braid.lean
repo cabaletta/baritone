@@ -921,6 +921,102 @@ def PillaredMint (schematic : Finset Pos) (σ : State) (R : Finset Pos) : Prop :
     (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
     sh.cells b ≠ []
 
+/-- The owed-mint suspension survives a schematic placement: pillar cells are
+non-schematic, so the placed block never lands in one, and the owed-cell flavour is
+untouched — `Pillared.mono_insert`'s mint half, split off because the re-lock is exactly
+that half (`Relocked`). -/
+theorem PillaredMint.mono_insert {schematic : Finset Pos} {σ : State} {b : Pos}
+    {R : Finset Pos} (hbs : b ∈ schematic) (hp : PillaredMint schematic σ R) :
+    PillaredMint schematic ⟨insert b σ.built, σ.scaf, b.up⟩ R := by
+  obtain ⟨w, hw, sh, hfit, hclean, hne⟩ := hp
+  refine ⟨w, hw, sh, ⟨hfit.hdir, ?_, ?_⟩,
+    fun c hc q hq hgq => Finset.mem_insert_of_mem (hclean c hc q hq hgq), hne⟩
+  · rcases hfit.hsupp with h | h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl (Finset.mem_insert_of_mem h))
+    · exact Or.inr (Or.inr h)
+  · intro c hc
+    have hfree := hfit.hcells c hc
+    refine ⟨?_, hfree.2⟩
+    rintro (h | h | h)
+    · exact hfree.1 (Or.inl h)
+    · rcases Finset.mem_insert.mp h with rfl | h
+      · exact hfree.2 hbs
+      · exact hfree.1 (Or.inr (Or.inl h))
+    · exact hfree.1 (Or.inr (Or.inr h))
+
+/-- **The scaffold re-lock, keyed on the owed cells and PLANE-BLIND, as Java keys it.** A fit
+with `cells = []` (`direct`/`lateral`) is the direct face contact that registers; a fit with
+`cells ≠ []` (`gap`/`diag1`/`diag2`) is the one that needs a pillar and re-locks. Neither
+Java site tests an altitude: `handleProximityUnlock` (`Planner.java:522-568`, 99.2% of
+re-locks) takes the pillar route iff `touchesSlice(block, justCompleted)` fails for every
+block of the freed slice (`:527-544`), and `diagonalPillar`'s `d1` arm (`:602-605`) carries
+no feet guard unlike `scaffoldOnto`'s (`:685`); `handlePeelUnlock` (`:637-653`) re-locks iff
+`!anyImprinted`, the plane test at `:639` gating only the register path. Over all 1,062,378
+`dependSliceOnScaffold` calls of the corpus, `lvl − feet.y` never exceeds `+1` and is exactly
+`0` for 760,315 of them.
+
+BUG REPORT — the model cannot express this lock; `Relocked` is a geometric stand-in for it.
+(a) Java: `dependSliceOnScaffold` (`SliceManager.java:974-982`) runs
+    `slice.gates.add(scaffold); slice.gatesRemaining++; slice.unlocked = false` — an ORDINARY
+    outstanding gate, onto the pillar's top cell, which `addScaffold` (`:920-948`) has made a
+    one-block slice like any other.
+(b) Model: `Gates` (`Definitions.lean:92-93`) quantifies `∀ q ∈ schematic`, and a scaffold
+    cell is non-schematic by `freeCell` (`Strategy.lean:54-55`), so no gate edge onto a
+    scaffold cell is expressible. (The reverse edge — `addScaffold`'s gate on pending
+    schematic blocks — IS rendered, as the `clean` conjunct on every fit; and the S2-on-S1
+    edge as `PillarConforming.cellLow`. Only slice-gated-on-scaffold is missing.)
+(c) Change: give `State` the scaffold-gate edges as data — a `Finset (Pos × Pos)` of
+    block-to-owed-cell pairs, written where the pillar is decided — and conjoin
+    `∀ c, (b, c) ∈ σ.dep → c ∈ σ.scaf` to `Gates`. -/
+def Relocked (schematic : Finset Pos) (σ : State) (T : Finset Pos) : Prop :=
+  PillaredMint schematic σ (T \ σ.built)
+
+/-- The re-lock transports across any placement off its slice: pillar cells are
+non-schematic, so a placement never lands in one, and the plane-free form carries no
+anchor-relative conjunct to lose when the placement raises the anchor to `b.y + 1`. -/
+theorem Relocked.mono_insert {schematic : Finset Pos} {σ : State} {b : Pos}
+    {T : Finset Pos} (hbs : b ∈ schematic) (hbT : b ∉ T)
+    (hRL : Relocked schematic σ T) :
+    Relocked schematic ⟨insert b σ.built, σ.scaf, b.up⟩ T := by
+  have hset : T \ insert b σ.built = T \ σ.built := by
+    ext p
+    simp only [Finset.mem_sdiff, Finset.mem_insert]
+    constructor
+    · rintro ⟨hpT, hpn⟩
+      exact ⟨hpT, fun h => hpn (Or.inr h)⟩
+    · rintro ⟨hpT, hpn⟩
+      refine ⟨hpT, ?_⟩
+      rintro (rfl | h)
+      · exact hbT hpT
+      · exact hpn h
+  have h : PillaredMint schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+      (T \ insert b σ.built) := by
+    rw [hset]
+    exact PillaredMint.mono_insert hbs hRL
+  exact h
+
+/-- **The at-or-below-the-anchor re-lock is delivered by its own fit.** A re-locked slice
+owes pillar cells, so its shape is `gap`/`diag1`/`diag2`, and for all three the approach band
+IS the block plane (`approachY`) — the re-lock's clean fit is a `WalkReach` witness at any
+anchor at or above the slice. Java places the same pillar base at or under the feet
+(`diagonalPillar`'s `d1`, `Planner.java:602-605`), and the entry run jump-places it inside
+the placement (`ShapeFits.placeEntryBlock`). 764,491 of the corpus's 1,062,378 re-locks are
+in this bucket, 760,315 of them exactly AT the feet. -/
+theorem relocked_low_delivered {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {atop : ℤ} {P T : Finset Pos} (hlev : ∀ p ∈ T, p.y = lvl T) (hle : lvl T ≤ atop)
+    (hRL : Relocked schematic σ T) :
+    DeliveredB Ext schematic σ atop P (T \ σ.built) := by
+  obtain ⟨b, hb, sh, hfit, hclean, hcells⟩ := hRL
+  have hby : b.y = lvl T := hlev b (Finset.mem_sdiff.mp hb).1
+  refine Or.inl ⟨b, hb, sh, hfit, hclean, ?_⟩
+  cases sh with
+  | direct => simp [Shape.cells] at hcells
+  | lateral d => simp [Shape.cells] at hcells
+  | gap => change b.y ≤ atop; omega
+  | diag1 d => change b.y ≤ atop; omega
+  | diag2 d => change b.y ≤ atop; omega
+
 /-- **The standing-pin gate, exclusion side: the pillared exemption cannot be bounded by
 the feet plane.** The state named here is a well-formed anchor state — `Inv`,
 `ScafGrounded`, grounded feet AT the anchor plane `1`, a four-cell row complete at `y = 0`,
@@ -6008,24 +6104,12 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           -- WalkReach pipeline serves the mint witness
           · obtain ⟨w', hw', sh', hfit', hclean', hcne'⟩ := hguard
             rcases hmlow hne' ⟨w', hw', sh', hfit', hclean', hcne'⟩ with hb | hdelm
-            · have hwy' : w'.y = lvl T := hTlev w' (Finset.mem_sdiff.mp hw').1
-              refine hserveDel (Or.inl ⟨w', hw', sh', hfit', hclean', ?_⟩)
-              cases sh' with
-              | direct => simp [Shape.cells] at hcne'
-              | lateral d => simp [Shape.cells] at hcne'
-              | gap => change w'.y ≤ atop; omega
-              | diag1 d => change w'.y ≤ atop; omega
-              | diag2 d => change w'.y ≤ atop; omega
+            · exact hserveDel (relocked_low_delivered hTlev hb
+                ⟨w', hw', sh', hfit', hclean', hcne'⟩)
             · exact hserveDel hdelm
-      · have hwy : w.y = lvl T := hTlev w (Finset.mem_sdiff.mp hw).1
-        rcases hmlow hne' ⟨w, hw, sh, hfit, hclean, hcells0⟩ with hb | hdelm
-        · refine hserveDel (Or.inl ⟨w, hw, sh, hfit, hclean, ?_⟩)
-          cases sh with
-          | direct => simp [Shape.cells] at hcells0
-          | lateral d => simp [Shape.cells] at hcells0
-          | gap => change w.y ≤ atop; omega
-          | diag1 d => change w.y ≤ atop; omega
-          | diag2 d => change w.y ≤ atop; omega
+      · rcases hmlow hne' ⟨w, hw, sh, hfit, hclean, hcells0⟩ with hb | hdelm
+        · exact hserveDel (relocked_low_delivered hTlev hb
+            ⟨w, hw, sh, hfit, hclean, hcells0⟩)
         · exact hserveDel hdelm
   have hby : b.y = lvl T := hTlev b hbT
   have hbschem : b ∈ schematic := hTsub b hbT
@@ -8986,62 +9070,37 @@ def Minted (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   ¬ Held Ext schematic slices remaining T ∧
   ¬ Frozen Ext schematic slices remaining σ.built T
 
-/-- **The scaffold re-lock, plane-keyed exactly as Java keys it.** The slice sits strictly
-above the anchor and still owes pillar cells, so `dependSliceOnScaffold`
-(`SliceManager.java:974-982`: `slice.gatesRemaining++; slice.unlocked = false`) has put its
-imprint back behind the pillar chain — it is not minted work at the anchor plane, and the
-work that mints in its place is the pillar's own base. Naming the state is not the same as
-being free to SUSPEND it: see `relocked_flat`. -/
-def Relocked (schematic : Finset Pos) (σ : State) (atop : ℤ) (T : Finset Pos) : Prop :=
-  atop < lvl T ∧ PillaredMint schematic σ (T \ σ.built)
-
 /-- **The re-lock and the class's pillared exemption are disjoint away from flat states.**
 Wherever an obligation reads the plane-blind exemption `¬ (σ.scaf.Nonempty ∧ Pillared)` at
 the same state the re-lock would be recorded at — `unseals` and the `deliv` arm itself, and
 `guard`/`wake` whenever the fit predates the placement (`gap_seed_relocked`) — the two
 cannot both hold unless `σ.scaf = ∅`. So a suspension taken at such a site is a suspension
-taken at a SCAFFOLD-FREE state, and the pillar tier is what must serve it there.
+taken at a SCAFFOLD-FREE state.
 
-The tier reaches that state: `braid_mint` and `mint_guard` ask for nothing standing (the
-mint's own route places the first pillar, `PlacedPillarRun`, and the item's guard is read at
-its own post-state, where the fresh cell is the standing one —
-`Pillared.mono_scaf_insert`), exactly Java's `scaffoldOnto` (`Planner.java:657-699`), whose
-`pillarScore`/`stanceReach` never consult whether other scaffolding exists.
-
-What blocks promoting `Relocked` from a *name* to a *suspension* is now bookkeeping alone.
-Widening `deliv` by this arm admits states the class currently excludes: nothing begun, the
-feet at the anchor, and every remaining slice a re-locked mint one plane above it with the
-certificate's exit at the anchor (higher slices are already pinned by the certificate's own
-mint conjunct, so `lvl T = atop + 1` is the whole residue). The item there is not a
-delivery and not the exit walk-in — `braid_mint`'s route enters along the peel corridor at
-plane `lvl T` and so needs `lvl T ≤ e.y`, a climb the certificate does not carry, while
-every delivery arm needs an exterior corridor at plane `atop`
-(`bornAbove_undelivered`) — it is the pillar's own BASE, one plane under the re-locked
-slice, i.e. at or under the feet: `braid_mint_based` serves it by the base's certified route
-and one `Step.scaffold`, which is what `scaffoldOnto` does (`Planner.java:657-699`). Its one
-input is `BaseRoute` — carried as `progress`'s `hbase`, and the corpus-universal fact
-(1,062,378/1,062,378) rather than Java's best score. `stanceReach == 2`
-(`Planner.java:742`, `navmesh.connected(base, playerSuperposition)`) would be the LUCKY
-branch and is not universal over re-locks: the fallbacks (`1`, a component already holding
-work; `0`, a dead base) DEFER the pillar to the return schedule, and a probe of the chosen
-score over PlannerTest and PlannerFuzzTest at 200k seeds a shape takes both — 285 at `0` and
-282 at `1` of 16,428 calls, and 68 of the 914 re-locks that fire ABOVE the feet pillar onto
-a base outside the player's component. The deferral is what `BaseRoute` records: the base
-becomes the highest imprinted work and the return maneuver descends onto it. What `hbase`
-claims is narrower by exactly the residue's own premises, and it is what the widening
-consumes. -/
-theorem relocked_flat {schematic : Finset Pos} {σ : State} {atop : ℤ} {T : Finset Pos}
+BUG REPORT — the born-above half of such a suspension has no serve in the model.
+(a) Java: `scaffoldOnto` (`Planner.java:657-699`, `pillarScore` at `:742`) travels to the
+    pillar's BASE — at or under the feet — and jump-places it bottom-up; the re-locked slice
+    goes in once the pillar is standing.
+(b) Model: that route is not derived but assumed, as `BraidSched.progress`'s `hbase`
+    (`BaseRoute`), whose premise is `σ.scaf.Nonempty`. By the paragraph above the suspension
+    is taken exactly where that premise fails, so `braid_mint_based` is unavailable there,
+    and `braid_mint`'s exit route excludes the gap-seeded population by its own `hngsT`.
+    (The at-or-below-the-anchor half needs no serve: `relocked_low_delivered`.)
+(c) Change: discharge `BaseRoute` so `hbase` can be dropped; dropping only its
+    `σ.scaf.Nonempty` premise instead moves `BaseRoute` onto the headline, which
+    `complete_flat` exists to keep off it. -/
+theorem relocked_flat {schematic : Finset Pos} {σ : State} {T : Finset Pos}
     (hnp : ¬ (σ.scaf.Nonempty ∧ Pillared schematic σ (T \ σ.built)))
-    (hRL : Relocked schematic σ atop T) : σ.scaf = ∅ := by
+    (hRL : Relocked schematic σ T) : σ.scaf = ∅ := by
   by_contra hne
-  exact hnp ⟨Finset.nonempty_iff_ne_empty.mpr hne, hRL.2.toPillared⟩
+  exact hnp ⟨Finset.nonempty_iff_ne_empty.mpr hne, hRL.toPillared⟩
 
 /-- **The altitude invariant.** At any braid state, a minted pending slice is at or below
 the anchor unless it is scaffold-suspended: either its fit still owes pillar cells and it
-is re-locked one or more planes up (`Relocked`), or its fit rests on a standing pillar
+is re-locked (`Relocked`, whatever its plane), or its fit rests on a standing pillar
 (`StandingDep`) — the two forms `Pillared` splits into (`Pillared.mint_or_standing`).
 
-The owed-mint case is settled by the plane alone, so the whole delivery analysis runs under
+The owed-mint case is the re-lock outright, so the whole delivery analysis runs under
 `¬ PillaredMint` — the `¬ PillaredMint` conjunct on the third arm is therefore *free*, and
 it is what makes the trichotomy exclusive: without it a re-locked slice would escape
 through the standing arm and the bound would say nothing. What that analysis rules out is
@@ -9066,15 +9125,13 @@ theorem menu_altitude {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hW : BraidSched Ext schematic slices remaining W atop σ)
     {T : Finset Pos} (hT : T ∈ remaining)
     (hm : Minted Ext schematic slices remaining σ T) :
-    lvl T ≤ atop ∨ Relocked schematic σ atop T ∨
+    lvl T ≤ atop ∨ Relocked schematic σ T ∨
       (¬ PillaredMint schematic σ (T \ σ.built) ∧
         ∃ h, StandingDep schematic σ (T \ σ.built) h) := by
   classical
   obtain ⟨hg, hnsl, hnw, hnh, hnf⟩ := hm
   by_cases hpm : PillaredMint schematic σ (T \ σ.built)
-  · by_cases hle : lvl T ≤ atop
-    · exact Or.inl hle
-    · exact Or.inr (Or.inl ⟨by omega, hpm⟩)
+  · exact Or.inr (Or.inl hpm)
   have hlev := (hgood T (hW.rsub T hT)).lvl_lev
   have key : lvl T ≤ atop ∨ ∃ h, StandingDep schematic σ (T \ σ.built) h := by
     rcases hW.deliv T hT hg with hdel | hw | hsl | ⟨hhf, -⟩ | ⟨-, hp⟩
@@ -9117,24 +9174,22 @@ theorem menu_altitude {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · exact Or.inl hle
   · exact Or.inr (Or.inr ⟨hpm, hsd⟩)
 
-/-- **The re-lock's subject population, identified at the sharpest site — and the reason the
-model may not adopt Java's bookkeeping there.** At the gap-seed wake, `Relocked` holds
-verbatim: the woken ring sits strictly above the fresh anchor `w.y + 1` and owes the pillar
-cell at that plane, which is exactly the state `dependSliceOnScaffold`
-(`SliceManager.java:974-982`: `gates.add(scaffold); gatesRemaining++; unlocked = false`)
-puts a slice into after `handlePeelUnlock` refuses to register a `+2` release
+/-- **The re-lock's subject population, identified at the sharpest site.** At the gap-seed
+wake, `Relocked` holds verbatim: the woken ring owes the pillar cell one plane over the fresh
+anchor `w.y + 1`, which is exactly the state `dependSliceOnScaffold`
+(`SliceManager.java:974-982`: `gates.add(scaffold); gatesRemaining++; unlocked = false`) puts
+a slice into after `handlePeelUnlock` refuses to register a `+2` release
 (`Planner.java:639`, `freed.blocks.get(0).y <= playerSuperposition.y` — false here). So the
-`+2` population the class currently DELIVERS (`gap_seed_endgame_serve`) is precisely the
-population Java SUSPENDS, and nothing about the identification is approximate.
+`+2` population the class DELIVERS (`gap_seed_endgame_serve`) is precisely the population
+Java re-locks, and nothing about the identification is approximate.
 
 The second conjunct locates the site: the wake's own pillared exemption (`hnp'`) plus the
-seed's pre-placement fit force `σ.scaf = ∅`, so a suspension taken here is taken at a
-SCAFFOLD-FREE state, and the pillar tier must serve it there. It can: `braid_mint` and
-`mint_guard` ask for nothing standing, exactly as Java's `scaffoldOnto` does not. What the
-suspension still owes is the base's own certified route, `progress`'s `hbase` (`BaseRoute`) —
-see `relocked_flat`. Until the widening is threaded, the delivery this site records stands:
-the same two blocks Java places in two steps, placed inside the served placement's own run
-(`ShapeFits.placeEntryBlock` emits `.scaffold … .placeBlock … .unscaffold`). -/
+seed's pre-placement fit force `σ.scaf = ∅` — the state `relocked_flat`'s bug report is
+about. What this site records instead is a proven delivery: the ring re-lands as `ContB`'s
+parked-pillar pin over the seed's own head-band flood (`gap_seed_endgame_serve`), the owed
+cell jump-placed and broken inside the placement's own run (`ShapeFits.placeEntryBlock`
+emits `.scaffold … .placeBlock … .unscaffold`) — the same two blocks Java places in two
+steps. -/
 theorem gap_seed_relocked {schematic : Finset Pos}
     {σ : State} {T' : Finset Pos} {w x c : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -9150,7 +9205,7 @@ theorem gap_seed_relocked {schematic : Finset Pos}
     (hnw' : ¬ Waiting schematic σ (T' \ σ.built))
     (hnp' : ¬ (σ.scaf.Nonempty ∧ Pillared schematic σ (T' \ σ.built)))
     (hT'un : ∀ p ∈ T', p ∉ σ.built) :
-    Relocked schematic ⟨insert w σ.built, σ.scaf, w.up⟩ (w.y + 1) T' ∧
+    Relocked schematic ⟨insert w σ.built, σ.scaf, w.up⟩ T' ∧
       ¬ σ.scaf.Nonempty := by
   classical
   obtain ⟨bR, hbRT', sh, hfitσ, hfitσ', hcleanσ, hcellsne, -, -⟩ :=
@@ -9164,7 +9219,7 @@ theorem gap_seed_relocked {schematic : Finset Pos}
     · have := hgoodT'.lvl_lev bR hbRT'
       omega
     · exact hT'un bR hbRT' hmem'
-  exact ⟨⟨by omega, bR, hbRm', sh, hfitσ',
+  exact ⟨⟨bR, hbRm', sh, hfitσ',
       fun cc hcc q' hq' hgq' => Finset.mem_insert_of_mem (hcleanσ cc hcc q' hq' hgq'),
       hcellsne⟩,
     fun hscaf => hnp' ⟨hscaf, bR, hbRm, sh, hfitσ, hcleanσ, Or.inl hcellsne⟩⟩

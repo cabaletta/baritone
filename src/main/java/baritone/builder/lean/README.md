@@ -181,15 +181,26 @@ the pillar wall onto the block's own cell, a raised approach no arm records — 
 the pillared exemption cannot be repaired by bounding it with the feet plane, and
 the pin's climb source (`ScafPin`'s `nb`) is column-forced but not
 clearance-forced (`scafpin_source_column` against `scafpin_pin_off_fresh` and
-`scafpin_source_witness_shallow`). Nor can it be *replaced* by Java's re-lock:
-`Relocked` names that state exactly (`gap_seed_relocked` exhibits it at the
-gap-seed wake, Java's refused register), and `relocked_flat` shows the re-lock and
-the exemption are disjoint away from `σ.scaf = ∅`, so a suspension taken there is
-taken at a scaffold-free state — which the pillar tier now reaches. The state the
-widened invariant admits — nothing begun, the feet at the anchor, every remaining
-slice a re-locked mint one plane above it — is served by that same base route, so
-what still blocks the promotion is bookkeeping: `deliv`'s new arm has to be
-threaded through the guard family and the `+2` doors, in lockstep.
+`scafpin_source_witness_shallow`). Nor can it be *replaced* by Java's re-lock.
+`Relocked` names Java's rule as Java keys it — on the fit's owed cells, PLANE-BLIND:
+neither `handleProximityUnlock` (`Planner.java:522-568`, 99.2% of re-locks, pure
+direct-face-contact geometry at `:527-544`, its `d1` pillar arm feet-guard-free at
+`:602-605`) nor `handlePeelUnlock` (`:637-653`, `!anyImprinted`) tests an altitude,
+and 760,315 of the corpus's 1,062,378 re-locks sit exactly AT the feet. It
+transports across any placement off its slice (`Relocked.mono_insert`), and its
+at-or-below-the-anchor bucket is delivered by the re-lock's own fit
+(`relocked_low_delivered`). Two BUG REPORTS keep it a name rather than a `deliv`
+suspension, both carried in full at their sites. First, in `Relocked`'s docstring:
+Java's re-lock is an ordinary outstanding gate onto a scaffold cell
+(`SliceManager.dependSliceOnScaffold`, `:974-982`), which `Gates`
+(`Definitions.lean:92-93`) cannot express because it quantifies over schematic
+cells only while scaffold cells are non-schematic by `freeCell`
+(`Strategy.lean:54-55`) — the fix is scaffold-gate edges as `State` data plus one
+conjunct on `Gates`. Second, in `relocked_flat`'s: the born-above half's serve is
+`scaffoldOnto`'s travel to the pillar base (`Planner.java:657-699`), which the
+model assumes as `progress`'s `hbase`/`BaseRoute` under a `σ.scaf.Nonempty`
+premise, while `relocked_flat` shows the suspension is only ever taken at
+`σ.scaf = ∅` — the fix is to discharge `BaseRoute`.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen

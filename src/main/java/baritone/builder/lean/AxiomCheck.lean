@@ -412,7 +412,7 @@ open Proof3Splitters
 -- the delivery arms are all anchor-local.
 #print axioms Builder.pending_near_anchor
 
--- The altitude invariant: Java's imprint gate as one predicate (`Minted`), the plane-keyed
+-- The altitude invariant: Java's imprint gate as one predicate (`Minted`), the plane-blind
 -- scaffold re-lock (`Relocked`), and the sharp bound — a minted pending slice sits at or
 -- below the anchor unless it is scaffold-suspended, either re-locked over owed pillar cells
 -- or resting on a standing pillar. The two suspended arms are exclusive: `¬ PillaredMint`
@@ -422,10 +422,19 @@ open Proof3Splitters
 #print axioms Builder.relocked_flat
 #print axioms Builder.menu_altitude
 
+-- The re-lock's two structural facts: it transports across any placement off its slice
+-- (`PillaredMint.mono_insert`/`Relocked.mono_insert`), and the at-or-below-the-anchor bucket
+-- (764,491 of the corpus's 1,062,378 re-locks, 760,315 exactly AT the feet) is DELIVERED by
+-- the re-lock's own fit.
+#print axioms Builder.PillaredMint.mono_insert
+#print axioms Builder.Relocked.mono_insert
+#print axioms Builder.relocked_low_delivered
+
 -- The re-lock's subject population, pinned at the gap-seed wake: the woken `+2` ring IS
 -- `Relocked` (Java's refused register plus `dependSliceOnScaffold`), and the same site is
--- provably SCAFFOLD-FREE — so suspending the population would strand it, the pillar tier
--- being offered only where a pillar already stands.
+-- provably SCAFFOLD-FREE. `Relocked`'s and `relocked_flat`'s docstrings carry the two bug
+-- reports this population sits on: no gate edge onto a scaffold cell, and no derived route
+-- to the pillar base at scaffold-free states.
 #print axioms Builder.gap_seed_relocked
 
 -- The mint-touch arm (the two-plane composite's payload): the def's transport under
