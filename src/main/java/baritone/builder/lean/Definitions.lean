@@ -163,6 +163,23 @@ theorem Gates.mono_owed {schematic built T : Finset Pos} {owed owed' scaf : Fins
     Gates schematic built T owed' scaf :=
   ⟨hg.1, fun b hb c hc hgc => hg.2 b hb c (h hc) hgc⟩
 
+/-- The schematic half alone — what every argument that does not speak of pillars reads. The
+pillar population is a *further* obligation, so dropping it always weakens. -/
+theorem Gates.toPlain {schematic built T owed scaf : Finset Pos}
+    (h : Gates schematic built T owed scaf) : Gates schematic built T :=
+  Gates.of_box h.1
+
+/-- **The re-lock, read off the schematic half.** A slice that fails the owed-form predicate
+while its committed cells all stand fails it on the box — the split every producer needs when
+it must decide whether a slice is freshly unlocked or merely pillar-locked. -/
+theorem not_gates_box_of_owed {schematic built T owed scaf : Finset Pos}
+    (howed : ∀ b ∈ T, ∀ c ∈ owed, pillarBox b c → c ∈ scaf)
+    (h : ¬ Gates schematic built T owed scaf) :
+    ∃ b ∈ T, ∃ q ∈ schematic, gateBox b q ∧ q ∉ built := by
+  by_contra hc
+  push Not at hc
+  exact h ⟨fun b hb q hq hgq => hc b hb q hq hgq, howed⟩
+
 /-- A slice locked with no pillar committed is locked geometrically: some block's gate box
 holds an unbuilt schematic cell. -/
 theorem not_gates_box {schematic built T : Finset Pos}

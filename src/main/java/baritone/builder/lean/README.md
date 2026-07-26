@@ -200,9 +200,10 @@ bridges it to the five delivery shapes. `Committed` names the one scored candida
 (`pillarScore`, `Planner.java:711-747`) whose cells are owed, and
 `gates_locked_of_committed` proves the criterion: a slice whose committed pillar cell
 is owed-but-unplaced fails the ORDINARY `Gates` predicate — no plane test, no
-`Pillared` conjunct, no exemption arm. Consumers still instantiate the population
-empty (`owed = ∅`, the default), so what remains is threading the class's own owed set,
-and the threading must be KEYED ON THE ANCHOR.
+`Pillared` conjunct, no exemption arm. The class carries the population itself: `BraidSched`
+takes `owed : Finset Pos → Finset Pos` and `committed` names, PER SLICE, the fit whose cells
+`dependSliceOnScaffold` made gates of that slice and no other. The threading is keyed twice —
+ON THE ANCHOR and ON STANDING SCAFFOLD.
 `begun_relocked_uncommittable` refutes the unkeyed field `∀ T ∈ remaining, Relocked →
 Committed owed T`: at the state `init` leaves for a two-block ground slice it contradicts
 `begunGates`, because `Relocked` is an existential over fits and holds through a wholly
@@ -212,11 +213,20 @@ registers the resting contact and never pillars (`Planner.java:527-544`). The ke
 (`Planner.java:640`) — survives it, since `braidLe` puts every begun slice a plane under
 the anchor, and `mint_arm_of_gates` proves it still kills the exemption's mint half:
 above the anchor a re-locked slice fails `Gates` outright, at or below it its own fit
-delivers (`pillared_split_low`). `pillarBox_bornAbove_disjoint` is why ONE global owed set
-suffices — a born-above fit's cells sit at or above the anchor, a begun slice's pillar box
-at most one under it — and `standingDep_of_scaf_fit` is why the surviving half is standing
-only: the scaffold arm of `ShapeFits.ground_or_scaf_lateral` is reachable through
-`lateral` alone, so its cells are empty.
+delivers (`pillared_split_low`). `pillarBox_bornAbove_disjoint` is why the population must be
+PER SLICE and not one global set — its disjointness argument reaches the begun stack only, and
+its docstring carries the bug report for the rest — and `standingDep_of_scaf_fit` is why the
+surviving half is standing only: the scaffold arm of `ShapeFits.ground_or_scaf_lateral` is
+reachable through `lateral` alone, so its cells are empty. The second key is
+`σ.scaf.Nonempty`, on the field itself, with `owedFlat` (nothing standing, nothing committed)
+as its other half: the pillar gate is the *persistent* pillar's gate, so while no pillar
+persists there is nothing for it to name — and that is what keeps the whole population out of
+the scaffold-free driver, along which the owed-form and the plain `Gates` coincide. It has to:
+a born-above `Relocked` slice already exists at the state `init` leaves (a cap over a hollow
+column), and committing it would lock the very slice `complete_flat` builds by placing that
+same cell transiently inside the cap's own run (`ShapeFits.placeEntryBlock`). `exists_committed`
+is the producer — one pass down `remaining`, `Committed.mono_owed` as the step — and every
+producer is existential in the extended map.
 
 **The exemption is anchor-keyed, and its at-or-below half is gone.** The plane-blind
 `σ.scaf.Nonempty ∧ Pillared` arm is retired: `BraidSched.deliv`, the menu's
@@ -228,8 +238,22 @@ made explicit, and it deletes the mint half of the exemption for the whole
 at-or-below-the-plane population: `pillared_split_low` delivers such a slice from its own
 fit, so no obligation may excuse it. What survives is exactly two shapes — the standing pin
 (`standingPin_undeliverable`'s irreducible half) and the mint born strictly above the plane
-(`bornAbove_undelivered`'s), which `mint_arm_of_gates` already proves the keyed
-`Committed` field kills once `owed` is threaded. The mint half is closed under a pillar
+(`bornAbove_undelivered`'s), and `BraidSched.deliv_pure` retires the second wherever the
+consumer holds the OWED-FORM predicate for the slice it is asking about: above the anchor a
+re-locked slice fails it outright, so only the standing pin is left. **The guard family reads
+that PURE form.** `BraidConforming.guard`, `PillarConforming.guard` and `unseals` take
+`Gates schematic σ.built T' (owed T') σ.scaf` as their premise and exempt only the standing pin —
+sixteen obligation sites, every menu producer among them. The premise is what makes this free
+for `progress`: an *added* premise only weakens an obligation, so the selection tiers are
+untouched and no pillar-tier dispatch is needed. What pays for it on the consuming side is
+`owedLive`: at a placement, a slice whose named cell is unplaced is either begun — its frontier
+re-lands at the placement plane — or suspended, and a suspension at or under the landing is
+delivered by its own fit while one above it is the class arm's own born-above mint. Five sites
+stay keyed and each has one reason: `wake` (with `step`'s matching by-cases and the three
+gap-seed helpers) because `gap_seed_mint`'s seed geometry needs the mint exclusion to rule out a
+`diag1` over a standing pillar — `bornAbove_undelivered` territory; the `deliv` arm itself
+because that is what `deliv_pure` consumes; and `relocked_flat` because the plane test is its
+subject. The mint half is closed under a pillar
 placement up to the standing half (`PillaredMint.mono_scaf_insert`) and delivery itself
 rides a pillar placement unless the placed cell is one of the witness fit's own — in which
 case `cells_y_ge` pins the served slice within a plane of it (`DeliveredB.mono_scaf_insert`),
