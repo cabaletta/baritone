@@ -201,8 +201,8 @@ bridges it to the five delivery shapes. `Committed` names the one scored candida
 `gates_locked_of_committed` proves the criterion: a slice whose committed pillar cell
 is owed-but-unplaced fails the ORDINARY `Gates` predicate — no plane test, no
 `Pillared` conjunct, no exemption arm. Consumers still instantiate the population
-empty (`owed = ∅`, the default), so the exemption arms are unchanged; what remains is
-threading the class's own owed set, and the threading must be KEYED ON THE ANCHOR.
+empty (`owed = ∅`, the default), so what remains is threading the class's own owed set,
+and the threading must be KEYED ON THE ANCHOR.
 `begun_relocked_uncommittable` refutes the unkeyed field `∀ T ∈ remaining, Relocked →
 Committed owed T`: at the state `init` leaves for a two-block ground slice it contradicts
 `begunGates`, because `Relocked` is an existential over fits and holds through a wholly
@@ -216,7 +216,26 @@ delivers (`pillared_split_low`). `pillarBox_bornAbove_disjoint` is why ONE globa
 suffices — a born-above fit's cells sit at or above the anchor, a begun slice's pillar box
 at most one under it — and `standingDep_of_scaf_fit` is why the surviving half is standing
 only: the scaffold arm of `ShapeFits.ground_or_scaf_lateral` is reachable through
-`lateral` alone, so its cells are empty. One BUG REPORT still keeps `Relocked` a name
+`lateral` alone, so its cells are empty.
+
+**The exemption is anchor-keyed, and its at-or-below half is gone.** The plane-blind
+`σ.scaf.Nonempty ∧ Pillared` arm is retired: `BraidSched.deliv`, the menu's
+`guard`/`wake`/`unseals`, `PillarConforming.guard` and every helper premise that mirrors
+them now read `σ.scaf.Nonempty ∧ ((∃ h, StandingDep …) ∨ (k < lvl T ∧ PillaredMint …))`,
+where `k` is the plane the obligation delivers at — `atop` for the class, the placement's
+own `b.y + 1` for the menu. That is `handlePeelUnlock`'s plane test (`Planner.java:640`)
+made explicit, and it deletes the mint half of the exemption for the whole
+at-or-below-the-plane population: `pillared_split_low` delivers such a slice from its own
+fit, so no obligation may excuse it. What survives is exactly two shapes — the standing pin
+(`standingPin_undeliverable`'s irreducible half) and the mint born strictly above the plane
+(`bornAbove_undelivered`'s), which `mint_arm_of_gates` already proves the keyed
+`Committed` field kills once `owed` is threaded. The mint half is closed under a pillar
+placement up to the standing half (`PillaredMint.mono_scaf_insert`) and delivery itself
+rides a pillar placement unless the placed cell is one of the witness fit's own — in which
+case `cells_y_ge` pins the served slice within a plane of it (`DeliveredB.mono_scaf_insert`),
+which is where the keyed half is discharged.
+
+One BUG REPORT still keeps `Relocked` a name
 rather than a `deliv` suspension, carried in full at its site — in `relocked_flat`'s
 docstring: the born-above half's serve is
 `scaffoldOnto`'s travel to the pillar base (`Planner.java:657-699`), which the
