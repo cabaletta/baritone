@@ -1757,7 +1757,36 @@ theorem mint_standing_bound {schematic : Finset Pos} {σ : State} {c f : Pos}
       rw [hcells] at hcc
       exact absurd hcc (by simp)
 
-/-- **The paved tie** — case B's honest hypothesis, the round-81 dossier. At a far-deep
+/-- The support sources a fitting shape can actually use in a state whose persistent
+scaffold set is `scaf`: ground, an already-built schematic support outside the
+charge-protected prefix, or a standing scaffold support. -/
+def PavedSupport (schematic : Finset Pos) (scaf : Finset Pos) (erased : Set Pos)
+    (p : Pos) : Prop :=
+  p.y < 0 ∨ (p ∈ schematic ∧ p ∉ erased) ∨ p ∈ scaf
+
+instance (schematic scaf erased : Finset Pos) (p : Pos) :
+    Decidable (PavedSupport schematic scaf (↑erased : Set Pos) p) := by
+  unfold PavedSupport
+  infer_instance
+
+/-- Whether a slice has any Java G-1 gate in the schematic. This is the finite
+counterpart of `SliceManager`'s `gatesRemaining != 0` test at construction. -/
+def hasSchematicGateB (schematic S : Finset Pos) : Bool :=
+  S.fold (· || ·) false fun b =>
+    schematic.fold (· || ·) false fun q => decide (gateBox b q)
+
+/-- The constructor's accepted bottom-slice population: empty input, or exactly
+one slice with no schematic gate in the two levels under its plus footprint. -/
+def OneBottomFilterB (schematic : Finset Pos) (slices : List (Finset Pos)) : Prop :=
+  slices = [] ∨
+    (slices.filter fun S => !(hasSchematicGateB schematic S)).length = 1
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) :
+    Decidable (OneBottomFilterB schematic slices) := by
+  unfold OneBottomFilterB
+  infer_instance
+
+/-- **The paved tie** — case B's state-compatible route hypothesis. At a far-deep
 thaw whose mint fit is corridor-blocked at its own plane (the erasure-`d` band flood
 stops short of the fit — the permanent ties: built subs whose peel meets the holder's
 depth exactly, "ties never bind"), the serve rides the PAVEMENT: the blocking subs are
@@ -1768,35 +1797,90 @@ this class in bare physics (the round-81 probe: the full sandwich compound, 282 
 the decisive walk pure navmesh — no entitlement footing), and the model's repertoire
 executes the entry (`mint_touch_serve_raised`: the raised walk is floorless over the
 pavement, the entry one terminal drop, or level for a `diag1` cell); what the
-invariant cannot supply is ROUTE-EXISTENCE at the raised plane — this hypothesis
-asserts exactly that route, NOT a Java gap. Quantified over every candidate pillar
-cell of the slice so the establishment may instantiate it at whichever fit
-`PillaredMint` carries. -/
+invariant cannot supply is ROUTE-EXISTENCE at the raised plane. The candidate is
+the bottom-up head cell of a whole fitting shape: all shape cells are outside the
+schematic and current scaffold, and its support is ground, a built-capable
+schematic cell outside the charge-protected prefix, or current scaffold. Thus the
+hypothesis ranges over state-compatible fits rather than every geometrically
+adjacent pillar cell. It is still static and does not identify the fit Java
+actually commits using live reachability. -/
 def TiePaved (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List (Finset Pos))
-    (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
+    (scaf : Finset Pos) (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
   ∀ c₀ : Pos, c₀ ∉ schematic →
-    (∃ b ∈ X, ∃ sh : Shape, sh.dirOK ∧ c₀ ∈ sh.cells b) →
+    (∃ b ∈ X, ∃ sh : Shape, sh.dirOK ∧ ∃ rest, sh.cells b = c₀ :: rest ∧
+      (∀ c ∈ sh.cells b, c ∉ schematic ∧ c ∉ scaf) ∧
+      PavedSupport schematic scaf
+        (erasedUpTo Ext schematic slices y d) (sh.support b)) →
     ¬ (∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d) ct ∧
         colAdj ct c₀.col ∧ c₀.y = y) →
     ∃ ct, FloodReach Ext schematic (y + 1) (↑X ∪ {q : Pos | q.down ∈ X}) ct ∧
       colAdj ct c₀.col
 
-/-- The apparently unbounded candidate quantifier in `TiePaved` is exactly the finite
-pool of pillar cells around `X`. -/
-theorem mem_pillarCandidates_iff {X : Finset Pos} {c : Pos} :
-    c ∈ pillarCandidates X ↔
-      ∃ b ∈ X, ∃ sh : Shape, sh.dirOK ∧ c ∈ sh.cells b := by
+/-- The finite pool of whole-shape-realizable pillar cells for the current scaffold
+set. A cell is retained when at least one shape has every cell outside both schematic
+and standing scaffold, and has a support source available to this state. -/
+def livePillarCandidates (X schematic scaf erased : Finset Pos) : Finset Pos :=
+  X.biUnion fun b =>
+    ({b.down} : Finset Pos).filter
+      (fun _ => b.down ∉ schematic ∧ b.down ∉ scaf ∧
+        PavedSupport schematic scaf (↑erased : Set Pos) b.down.down) ∪
+    dirs.toFinset.biUnion fun d =>
+      ({b.side d} : Finset Pos).filter
+        (fun _ => b.side d ∉ schematic ∧ b.side d ∉ scaf ∧
+          PavedSupport schematic scaf (↑erased : Set Pos) (b.side d).down) ∪
+      ({(b.side d).down} : Finset Pos).filter
+        (fun _ => (b.side d).down ∉ schematic ∧ (b.side d).down ∉ scaf ∧
+          b.side d ∉ schematic ∧ b.side d ∉ scaf ∧
+          PavedSupport schematic scaf (↑erased : Set Pos) (b.side d).down.down)
+
+/-- The support-aware candidate predicate is exactly finite. -/
+theorem mem_livePillarCandidates_iff
+    {X schematic scaf erased : Finset Pos} {c : Pos} :
+    c ∈ livePillarCandidates X schematic scaf erased ↔
+      ∃ b ∈ X, ∃ sh : Shape, sh.dirOK ∧ ∃ rest, sh.cells b = c :: rest ∧
+        (∀ c' ∈ sh.cells b, c' ∉ schematic ∧ c' ∉ scaf) ∧
+        PavedSupport schematic scaf (↑erased : Set Pos) (sh.support b) := by
+  simp only [livePillarCandidates, Finset.mem_biUnion, Finset.mem_union,
+    Finset.mem_filter, Finset.mem_singleton]
   constructor
-  · intro hc
-    obtain ⟨b, hb, hc⟩ := Finset.mem_biUnion.mp hc
-    simp only [Finset.mem_union, Finset.mem_singleton, Finset.mem_image,
-      List.mem_toFinset] at hc
-    rcases hc with (rfl | ⟨d, hd, rfl⟩) | ⟨d, hd, rfl⟩
-    · exact ⟨b, hb, .gap, trivial, by simp [Shape.cells]⟩
-    · exact ⟨b, hb, .diag1 d, hd, by simp [Shape.cells]⟩
-    · exact ⟨b, hb, .diag2 d, hd, by simp [Shape.cells]⟩
-  · rintro ⟨b, hb, sh, hdir, hc⟩
-    exact cells_mem_candidates hb hdir hc
+  · rintro ⟨b, hb, (⟨rfl, hns, hnsc, hsupp⟩ |
+        ⟨d, hd, (⟨rfl, hns, hnsc, hsupp⟩ |
+          ⟨rfl, hns1, hnsc1, hns2, hnsc2, hsupp⟩)⟩)⟩
+    · exact ⟨b, hb, .gap, trivial, [], by simp [Shape.cells],
+        by simpa [Shape.cells] using ⟨hns, hnsc⟩,
+        by simpa [Shape.support] using hsupp⟩
+    · exact ⟨b, hb, .diag1 d, hd, [], by simp [Shape.cells],
+        by simpa [Shape.cells] using ⟨hns, hnsc⟩,
+        by simpa [Shape.support] using hsupp⟩
+    · exact ⟨b, hb, .diag2 d, hd, [b.side d], by simp [Shape.cells],
+        by simpa [Shape.cells] using ⟨⟨hns1, hnsc1⟩, hns2, hnsc2⟩,
+        by simpa [Shape.support] using hsupp⟩
+  · rintro ⟨b, hb, sh, hdir, rest, hcells, hfree, hsupp⟩
+    refine ⟨b, hb, ?_⟩
+    cases sh with
+    | direct => simp [Shape.cells] at hcells
+    | lateral d => simp [Shape.cells] at hcells
+    | gap =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, rfl⟩ := hcells
+      left
+      have hf := hfree b.down (by simp [Shape.cells])
+      exact ⟨rfl, hf.1, hf.2, by simpa [Shape.support] using hsupp⟩
+    | diag1 d =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, rfl⟩ := hcells
+      right
+      have hf := hfree (b.side d) (by simp [Shape.cells])
+      exact ⟨d, hdir, Or.inl
+        ⟨rfl, hf.1, hf.2, by simpa [Shape.support] using hsupp⟩⟩
+    | diag2 d =>
+      simp only [Shape.cells, List.cons.injEq] at hcells
+      obtain ⟨rfl, rfl⟩ := hcells
+      right
+      have hf1 := hfree (b.side d).down (by simp [Shape.cells])
+      have hf2 := hfree (b.side d) (by simp [Shape.cells])
+      exact ⟨d, hdir, Or.inr ⟨rfl, hf1.1, hf1.2, hf2.1, hf2.2,
+        by simpa [Shape.support] using hsupp⟩⟩
 
 /-- The raised pavement erasure as a finite set. -/
 def raisedEraseB (X : Finset Pos) : Finset Pos :=
@@ -1823,27 +1907,30 @@ def tieHull (schematic : Finset Pos) (slices : List (Finset Pos))
 /-- The finite paved-tie check. Both floods use `Progress.floodB`, whose soundness and
 completeness against `FloodReach` are proved. -/
 def TiePavedB (schematic : Finset Pos) (slices : List (Finset Pos))
-    (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
+    (scaf : Finset Pos) (y : ℤ) (X : Finset Pos) (d : ℕ) : Prop :=
   let hull := tieHull schematic slices X
   let lo := loOf hull
   let hi := hiOf hull
-  ∀ c₀ ∈ pillarCandidates X, c₀ ∉ schematic →
+  ∀ c₀ ∈ livePillarCandidates X schematic scaf
+      (erasedB schematic slices y lo hi d),
+    c₀ ∉ schematic →
     ¬ (∃ ct ∈ floodB schematic (erasedB schematic slices y lo hi d) y lo hi,
       colAdj ct c₀.col ∧ c₀.y = y) →
     ∃ ct ∈ floodB schematic (raisedEraseB X) (y + 1) lo hi,
       colAdj ct c₀.col
 
 instance (schematic : Finset Pos) (slices : List (Finset Pos))
-    (y : ℤ) (X : Finset Pos) (d : ℕ) :
-    Decidable (TiePavedB schematic slices y X d) := by
+    (scaf : Finset Pos) (y : ℤ) (X : Finset Pos) (d : ℕ) :
+    Decidable (TiePavedB schematic slices scaf y X d) := by
   unfold TiePavedB
   exact inferInstance
 
 /-- The finite check is exact for the headline's canonical exterior. -/
 theorem tiePaved_iff_tiePavedB {schematic : Finset Pos}
-    {slices : List (Finset Pos)} {y : ℤ} {X : Finset Pos} {d : ℕ} :
-    TiePaved (extOf schematic) schematic slices y X d ↔
-      TiePavedB schematic slices y X d := by
+    {slices : List (Finset Pos)} {scaf : Finset Pos}
+    {y : ℤ} {X : Finset Pos} {d : ℕ} :
+    TiePaved (extOf schematic) schematic slices scaf y X d ↔
+      TiePavedB schematic slices scaf y X d := by
   let hull := tieHull schematic slices X
   let lo := loOf hull
   let hi := hiOf hull
@@ -1873,13 +1960,22 @@ theorem tiePaved_iff_tiePavedB {schematic : Finset Pos}
   constructor
   · intro h
     dsimp only [TiePavedB]
-    change ∀ c₀ ∈ pillarCandidates X, c₀ ∉ schematic →
+    change ∀ c₀ ∈ livePillarCandidates X schematic scaf
+        (erasedB schematic slices y lo hi d), c₀ ∉ schematic →
       ¬ (∃ ct ∈ floodB schematic (erasedB schematic slices y lo hi d) y lo hi,
         colAdj ct c₀.col ∧ c₀.y = y) →
       ∃ ct ∈ floodB schematic (raisedEraseB X) (y + 1) lo hi,
         colAdj ct c₀.col
     intro c₀ hc₀ hc₀s hn
-    obtain ⟨b, hb, sh, hdir, hc⟩ := mem_pillarCandidates_iff.mp hc₀
+    obtain ⟨b, hb, sh, hdir, rest, hcells, hfree, hsuppB⟩ :=
+      mem_livePillarCandidates_iff.mp hc₀
+    have hc : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+    have hc₀all : c₀ ∈ pillarCandidates X :=
+      cells_mem_candidates hb hdir hc
+    have hsupp : PavedSupport schematic scaf
+        (erasedUpTo (extOf schematic) schematic slices y d) (sh.support b) := by
+      rw [← herased]
+      exact hsuppB
     have hn' : ¬ (∃ ct,
         FloodReach (extOf schematic) schematic y
           (erasedUpTo (extOf schematic) schematic slices y d) ct ∧
@@ -1888,25 +1984,33 @@ theorem tiePaved_iff_tiePavedB {schematic : Finset Pos}
       obtain ⟨dd, hdd, hct⟩ := hadj.symm
       have hctbox : ct ∈ boxB lo hi := by
         rw [hct]
-        exact neighbor_in_box (hboxCands c₀ hc₀) hdd
+        exact neighbor_in_box (hboxCands c₀ hc₀all) hdd
       apply hn
       exact ⟨ct, by
         apply floodB_complete hbox
         · rw [herased]
           exact hreach
         · exact hctbox, hadj, hcy⟩
-    obtain ⟨ct, hreach, hadj⟩ := h c₀ hc₀s ⟨b, hb, sh, hdir, hc⟩ hn'
+    obtain ⟨ct, hreach, hadj⟩ :=
+      h c₀ hc₀s ⟨b, hb, sh, hdir, rest, hcells, hfree, hsupp⟩ hn'
     refine ⟨ct, ?_, hadj⟩
     apply floodB_complete hbox
     · rw [hraised]
       exact hreach
     · obtain ⟨dd, hdd, hct⟩ := hadj.symm
       rw [hct]
-      exact neighbor_in_box (hboxCands c₀ hc₀) hdd
+      exact neighbor_in_box (hboxCands c₀ hc₀all) hdd
   · intro h c₀ hc₀s hshape hn
-    obtain ⟨b, hb, sh, hdir, hc⟩ := hshape
-    have hcand : c₀ ∈ pillarCandidates X :=
-      cells_mem_candidates hb hdir hc
+    obtain ⟨b, hb, sh, hdir, rest, hcells, hfree, hsupp⟩ := hshape
+    have hc : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+    have hsuppB : PavedSupport schematic scaf
+        (↑(erasedB schematic slices y lo hi d) : Set Pos) (sh.support b) := by
+      rw [herased]
+      exact hsupp
+    have hcand : c₀ ∈ livePillarCandidates X schematic scaf
+        (erasedB schematic slices y lo hi d) :=
+      mem_livePillarCandidates_iff.mpr
+        ⟨b, hb, sh, hdir, rest, hcells, hfree, hsuppB⟩
     have hnB : ¬ (∃ ct ∈
         floodB schematic (erasedB schematic slices y lo hi d) y lo hi,
         colAdj ct c₀.col ∧ c₀.y = y) := by
@@ -1915,9 +2019,10 @@ theorem tiePaved_iff_tiePavedB {schematic : Finset Pos}
       refine ⟨ct, ?_, hadj, hcy⟩
       rw [← herased]
       exact floodB_sound hct
-    have hB : TiePavedB schematic slices y X d := h
+    have hB : TiePavedB schematic slices scaf y X d := h
     dsimp only [TiePavedB] at hB
-    change ∀ c₀ ∈ pillarCandidates X, c₀ ∉ schematic →
+    change ∀ c₀ ∈ livePillarCandidates X schematic scaf
+        (erasedB schematic slices y lo hi d), c₀ ∉ schematic →
       ¬ (∃ ct ∈ floodB schematic (erasedB schematic slices y lo hi d) y lo hi,
         colAdj ct c₀.col ∧ c₀.y = y) →
       ∃ ct ∈ floodB schematic (raisedEraseB X) (y + 1) lo hi,
@@ -1928,8 +2033,8 @@ theorem tiePaved_iff_tiePavedB {schematic : Finset Pos}
     exact floodB_sound hct
 
 instance (schematic : Finset Pos) (slices : List (Finset Pos))
-    (y : ℤ) (X : Finset Pos) (d : ℕ) :
-    Decidable (TiePaved (extOf schematic) schematic slices y X d) :=
+    (scaf : Finset Pos) (y : ℤ) (X : Finset Pos) (d : ℕ) :
+    Decidable (TiePaved (extOf schematic) schematic slices scaf y X d) :=
   decidable_of_iff _ tiePaved_iff_tiePavedB.symm
 
 def pavedTieHull (schematic : Finset Pos) (slices : List (Finset Pos)) :
@@ -1940,16 +2045,17 @@ def pavedTieHull (schematic : Finset Pos) (slices : List (Finset Pos)) :
 uses the route, the held slice is one level above the thaw plane and the charging
 holder is one level below it, with a leave rank. -/
 def DeepPavedTies (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices : List (Finset Pos)) : Prop :=
+    (slices : List (Finset Pos)) (scaf : Finset Pos) : Prop :=
   ∀ X y r U d, X ∈ slices → U ∈ slices →
     (∀ q ∈ X, q.y = y + 1) →
     HasPeel Ext schematic slices y X r →
     (∀ q ∈ U, q.y = y - 1) →
     HasLeaveRank Ext schematic slices y U d →
-    r < d → TiePaved Ext schematic slices y X d
+    r < d → TiePaved Ext schematic slices scaf y X d
 
 /-- The finite check for exactly the far-deep leave-charge cases. -/
-def DeepPavedTiesB (schematic : Finset Pos) (slices : List (Finset Pos)) : Prop :=
+def DeepPavedTiesB (schematic : Finset Pos) (slices : List (Finset Pos))
+    (scaf : Finset Pos) : Prop :=
   let hull := pavedTieHull schematic slices
   let lo := loOf hull
   let hi := hiOf hull
@@ -1958,18 +2064,18 @@ def DeepPavedTiesB (schematic : Finset Pos) (slices : List (Finset Pos)) : Prop 
     onSome (peelB schematic slices y lo hi X) fun r =>
       ∀ U ∈ slices, (∀ q ∈ U, q.y = y - 1) →
         onSome (leaveB schematic slices y lo hi U) fun d =>
-          r < d → TiePavedB schematic slices y X d
+          r < d → TiePavedB schematic slices scaf y X d
 
 set_option maxSynthPendingDepth 20 in
-instance (schematic : Finset Pos) (slices : List (Finset Pos)) :
-    Decidable (DeepPavedTiesB schematic slices) := by
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (scaf : Finset Pos) :
+    Decidable (DeepPavedTiesB schematic slices scaf) := by
   unfold DeepPavedTiesB
   exact inferInstance
 
 theorem deepPavedTies_iff_deepPavedTiesB {schematic : Finset Pos}
-    {slices : List (Finset Pos)} :
-    DeepPavedTies (extOf schematic) schematic slices ↔
-      DeepPavedTiesB schematic slices := by
+    {slices : List (Finset Pos)} {scaf : Finset Pos} :
+    DeepPavedTies (extOf schematic) schematic slices scaf ↔
+      DeepPavedTiesB schematic slices scaf := by
   let hull := pavedTieHull schematic slices
   let lo := loOf hull
   let hi := hiOf hull
@@ -1988,30 +2094,54 @@ theorem deepPavedTies_iff_deepPavedTiesB {schematic : Finset Pos}
       onSome (peelB schematic slices y lo hi X) fun r =>
         ∀ U ∈ slices, (∀ q ∈ U, q.y = y - 1) →
           onSome (leaveB schematic slices y lo hi U) fun d =>
-            r < d → TiePavedB schematic slices y X d
+            r < d → TiePavedB schematic slices scaf y X d
     intro X hX y _ hXlev r hr U hU hUlev d hd hrd
     apply tiePaved_iff_tiePavedB.mp
     exact h X y r U d hX hU hXlev
       (peelB_sound hbox hboxSlices (hboxSlices X hX) hr) hUlev
       (leaveB_sound hbox hboxSlices (hboxSlices U hU) hd) hrd
   · intro h X y r U d hX hU hXlev hpr hUlev hlU hrd
-    have hB : DeepPavedTiesB schematic slices := h
+    have hB : DeepPavedTiesB schematic slices scaf := h
     dsimp only [DeepPavedTiesB] at hB
     change ∀ X ∈ slices, ∀ y ∈ bandsOfB X,
       (∀ q ∈ X, q.y = y + 1) →
       onSome (peelB schematic slices y lo hi X) fun r =>
         ∀ U ∈ slices, (∀ q ∈ U, q.y = y - 1) →
           onSome (leaveB schematic slices y lo hi U) fun d =>
-            r < d → TiePavedB schematic slices y X d at hB
+            r < d → TiePavedB schematic slices scaf y X d at hB
     apply tiePaved_iff_tiePavedB.mpr
     exact hB X hX y (mem_bandsOfB_of_rank hpr) hXlev r
       (peelB_complete hbox hboxSlices (hboxSlices X hX) hpr)
       U hU hUlev d
       (leaveB_complete hbox hboxSlices (hboxSlices U hU) hlU) hrd
 
-instance (schematic : Finset Pos) (slices : List (Finset Pos)) :
-    Decidable (DeepPavedTies (extOf schematic) schematic slices) :=
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) (scaf : Finset Pos) :
+    Decidable (DeepPavedTies (extOf schematic) schematic slices scaf) :=
   decidable_of_iff _ deepPavedTies_iff_deepPavedTiesB.symm
+
+/-- A fit realized while a charge is outstanding has exactly one of the support
+sources admitted by `PavedSupport`: ground, a built schematic cell outside the
+charge-protected erased prefix, or a cell in the current standing scaffold set. -/
+theorem shapeFits_pavedSupport_of_charge
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State} {U : Finset Pos}
+    {y : ℤ} {d : ℕ} {b : Pos} {sh : Shape}
+    (hbuiltSub : σ.built ⊆ schematic)
+    (hps : PeelSoundBlk Ext schematic slices remaining σ)
+    (hU : U ∈ remaining)
+    (hch : Charges Ext schematic slices y U d)
+    (hfit : ShapeFits schematic σ b sh) :
+    PavedSupport schematic σ.scaf
+      (erasedUpTo Ext schematic slices y d) (sh.support b) := by
+  rcases hfit.hsupp with hground | hsupportBuilt | hscaf
+  · exact Or.inl hground
+  · right
+    left
+    refine ⟨hbuiltSub hsupportBuilt, ?_⟩
+    intro hp
+    obtain ⟨S, hS, hpS, s, hs, hSpeel⟩ := mem_erasedUpTo_iff.mp hp
+    exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs _ hpS hsupportBuilt
+  · exact Or.inr (Or.inr hscaf)
 
 /-- **The far-deep thaw's two-case establishment**: a held pure-mint slice's fit
 acquires its live corridor at the thaw, at one of two planes. Case A (`MintTouch`):
@@ -2039,7 +2169,7 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     (hch : Charges Ext schematic slices y U d) (hrd : r < d)
     (hXlev : ∀ q ∈ X, q.y = y + 1)
     (hpm : PillaredMint schematic σ (X \ σ.built))
-    (hpav : TiePaved Ext schematic slices y X d) :
+    (hpav : TiePaved Ext schematic slices σ.scaf y X d) :
     MintTouch Ext schematic σ y (X \ σ.built) ∨
       MintTouchRaised Ext schematic σ y (X \ σ.built) := by
   classical
@@ -2054,6 +2184,13 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     | cons a l => exact ⟨a, l, rfl⟩
   have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
   have hc₀ns : c₀ ∉ schematic := (hfit.hcells c₀ hc₀mem).2
+  have hcellsFree : ∀ c ∈ sh.cells b, c ∉ schematic ∧ c ∉ σ.scaf := by
+    intro c hc
+    have hfree := hfit.hcells c hc
+    exact ⟨hfree.2, fun hscaf => hfree.1 (Or.inr (Or.inr hscaf))⟩
+  have hsupport : PavedSupport schematic σ.scaf
+      (erasedUpTo Ext schematic slices y d) (sh.support b) :=
+    shapeFits_pavedSupport_of_charge hbuilt hps hU hch hfit
   by_cases hA : ∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d)
       ct ∧ colAdj ct c₀.col ∧ c₀.y = y
   · obtain ⟨ct, hfr, hadj, hc₀y⟩ := hA
@@ -2064,7 +2201,8 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     obtain ⟨S, hS, hpS, s, hs, hSpeel⟩ := mem_erasedUpTo_iff.mp hp
     exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs p hpS
   · obtain ⟨ct, hfr, hadj⟩ := hpav c₀ hc₀ns
-      ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, hc₀mem⟩ hA
+      ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, rest, hcells, hcellsFree,
+        hsupport⟩ hA
     refine Or.inr ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, ct, ?_, hadj⟩
     refine FloodReach.escape (by omega) hbuilt ?_ hext hfr
     rintro p (hp | hp)
@@ -2391,7 +2529,7 @@ theorem held_thaw_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hlev : ∀ U ∈ remaining, ∀ p ∈ U, p.y = lvl U)
     (hrsl : ∀ S ∈ remaining, S ∈ slices)
     (hrsub : ∀ S ∈ remaining, ∀ q ∈ S, q ∈ schematic)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hT : T ∈ remaining) (hTn : T.Nonempty)
     (hta : lvl T + 1 = atop)
     (hT''r : T'' ∈ remaining)
@@ -2438,11 +2576,11 @@ theorem held_thaw_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
       · exact hleaveCharge.2
     have h0y : 0 ≤ y := by have := habove t₀ (hrsub T hT t₀ ht₀); omega
-    have hpav : TiePaved Ext schematic slices y T'' d :=
+    have hpav : TiePaved Ext schematic slices σ.scaf y T'' d :=
       htie T'' y r T d (hrsl T'' hT''r) (hrsl T hT) hXlev hpeel
         hTlev hleaveRank hrd
-    rcases mint_touch_of_held_deep h0y hbuilt hGS (hrsub T'' hT''r) hext hps
-        (hrsl T'' hT''r) hpeel hU hch hrd hXlev hpil hpav with hMT | hMTR
+    rcases mint_touch_of_held_deep h0y hbuilt hGS (hrsub T'' hT''r)
+        hext hps (hrsl T'' hT''r) hpeel hU hch hrd hXlev hpil hpav with hMT | hMTR
     · left
       rw [hyatop] at hMT
       exact Or.inr (Or.inr hMT)
@@ -2505,7 +2643,7 @@ theorem ResidentCert.filter_completion {Ext : ℤ × ℤ → Prop} {schematic : 
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hrsl : ∀ S ∈ remaining, S ∈ slices)
     (hrsub : ∀ S ∈ remaining, ∀ q ∈ S, q ∈ schematic)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     -- the migrants above the fresh feet: delivered (the register outcome, round 53's
     -- C1) or re-mintable — `box_arm_enum` pins the shape; the executors discharge by
     -- dispatch, with the fully-blocked corner as their one interim cell
@@ -2576,8 +2714,8 @@ theorem ResidentCert.filter_completion {Ext : ℤ × ℤ → Prop} {schematic : 
     by_cases hsl : SealedOn σ remaining T''
     · exact Or.inr (Or.inr (by have := hdepth T'' hT''r hsl hnsl'; omega))
     · by_cases hH : Held Ext schematic slices remaining T''
-      · rcases held_thaw_mint habove hext hbuilt hGS hps hlev hrsl hrsub htie hT hTn
-            hta hT''r hH hnh' hpil with hDel | hle | heq
+      · rcases held_thaw_mint habove hext hbuilt hGS hps hlev hrsl hrsub
+            htie hT hTn hta hT''r hH hnh' hpil with hDel | hle | heq
         · exact Or.inl hDel
         · exact Or.inr (Or.inl (by omega))
         · exact Or.inr (Or.inr (by omega))
@@ -2593,8 +2731,8 @@ theorem ResidentCert.filter_completion {Ext : ℤ × ℤ → Prop} {schematic : 
     by_cases hsl : SealedOn σ remaining T''
     · exact Or.inr (by have := hdepth T'' hT''r hsl hnsl'; omega)
     · by_cases hH : Held Ext schematic slices remaining T''
-      · rcases held_thaw_mint habove hext hbuilt hGS hps hlev hrsl hrsub htie hT hTn
-            hta hT''r hH hnh' hpil with hDel | hle | heq
+      · rcases held_thaw_mint habove hext hbuilt hGS hps hlev hrsl hrsub
+            htie hT hTn hta hT''r hH hnh' hpil with hDel | hle | heq
         · exact Or.inl hDel
         · exact Or.inr (by omega)
         · exact Or.inr (by omega)
@@ -2628,7 +2766,7 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
     (hextc : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hrsl : ∀ S ∈ remaining, S ∈ slices)
     (hrsub : ∀ S ∈ remaining, ∀ q ∈ S, q ∈ schematic)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     {m : Pos} (hclm : Climb σ σ.feet m) (hfm : σ.feet.y ≤ m.y)
     (hEm : Escape Ext σ m.y m.col)
     (hstand : ∀ T'' ∈ remaining, Gates schematic σ.built T'' →
@@ -2721,8 +2859,8 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
     by_cases hsl : SealedOn σ remaining T''
     · exact Or.inr (Or.inr (by have := hdepth T'' hT''r hsl hnsl'; omega))
     · by_cases hH : Held Ext schematic slices remaining T''
-      · rcases held_thaw_mint habove hextc hbuilt hGS hps hlev hrsl hrsub htie hT hTn
-            hta hT''r hH hnh' hpil with hDel | hle | heq
+      · rcases held_thaw_mint habove hextc hbuilt hGS hps hlev hrsl hrsub
+            htie hT hTn hta hT''r hH hnh' hpil with hDel | hle | heq
         · exact Or.inl hDel
         · exact Or.inr (Or.inl (by omega))
         · exact Or.inr (Or.inr (by omega))
@@ -2738,8 +2876,8 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
     by_cases hsl : SealedOn σ remaining T''
     · exact Or.inr (by have := hdepth T'' hT''r hsl hnsl'; omega)
     · by_cases hH : Held Ext schematic slices remaining T''
-      · rcases held_thaw_mint habove hextc hbuilt hGS hps hlev hrsl hrsub htie hT hTn
-            hta hT''r hH hnh' hpil with hDel | hle | heq
+      · rcases held_thaw_mint habove hextc hbuilt hGS hps hlev hrsl hrsub
+            htie hT hTn hta hT''r hH hnh' hpil with hDel | hle | heq
         · exact Or.inl hDel
         · exact Or.inr (by omega)
         · exact Or.inr (by omega)
@@ -5587,7 +5725,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hconnS : ∀ S ∈ slices, SliceConn S)
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
     (hft : σ.feet.y = atop)
     (hcov : ∀ T' ∈ remaining, Gates schematic σ.built T' →
@@ -6527,7 +6665,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
     (hft : σ.feet.y = atop)
     (hcov : ∀ T' ∈ remaining, Gates schematic σ.built T' →
@@ -7810,7 +7948,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hconnS : ∀ S ∈ slices, SliceConn S)
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
     (hT : T ∈ remaining) (hbT : b ∈ T) (hbnb : b ∉ σ.built)
     (hfeet : σ.feet = b) (hby : b.y + 1 = atop)
@@ -10190,7 +10328,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
     (hft : σ.feet.y = atop)
     (hCS : CornerServedAt Ext schematic slices remaining W σ)
@@ -10657,7 +10795,7 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : DeepPavedTies Ext schematic slices σ.scaf)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
     (hCS : CornerServedAt Ext schematic slices remaining W σ)
     -- THE PILLAR-WORLD RESIDUE (`hbase`): threaded to `progress_topped`, the
@@ -10756,7 +10894,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices)
+    (htie : ∀ scaf, DeepPavedTies Ext schematic slices scaf)
     (hCS : CornerServed Ext schematic slices)
     -- THE PILLAR-WORLD RESIDUE (`hbase`): threaded to `progress` at every visited state,
     -- the scaffold-bearing anchor-born-mint base route (see `progress_topped`'s note). A
@@ -10798,7 +10936,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         cases hU
       exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
     · rcases BraidSched.progress habove hext hgood hconnS
-        hdisj hrkP hrkL htie hW (CornerServed.at hCS)
+        hdisj hrkP hrkL (htie σ.scaf) hW (CornerServed.at hCS)
         (hbase remaining W atop σ owed hW) hne with
         ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hpc, hscafNE, hbelowSt⟩
       case inr =>
@@ -10882,7 +11020,7 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (htie : DeepPavedTies Ext schematic slices) :
+    (htie : DeepPavedTies Ext schematic slices ∅) :
     ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State)
       (owed : Finset Pos → Finset Pos),
       (schematic \ σ.built).card ≤ n → σ.scaf = ∅ →
@@ -10912,8 +11050,11 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
         obtain ⟨U, hU, -⟩ := hW.cover q hq hqb
         cases hU
       exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
-    · rcases BraidSched.progress habove hext hgood hconnS
-        hdisj hrkP hrkL htie hW (cornerServedAt_of_scaf_empty hscaf)
+    · have htieσ : DeepPavedTies Ext schematic slices σ.scaf := by
+        rw [hscaf]
+        exact htie
+      rcases BraidSched.progress habove hext hgood hconnS
+        hdisj hrkP hrkL htieσ hW (cornerServedAt_of_scaf_empty hscaf)
         (fun _ hscafNE => absurd hscafNE hflat) hne with
         ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hpc, hscafNE, hbelowSt⟩
       case inr => exact absurd hscafNE hflat
@@ -11452,8 +11593,9 @@ the canonical plain. From an exterior start above the schematic, however the
 black-box strategy chooses among the braid menu's blocks — all co-open slices'
 frontiers, fresh entries at or above the stack, parked and gap-seeded slices
 re-landed at their blockers' completions — the physically executed walk run finishes
-the build, block by block. `htie` is the remaining static route premise. The driver is
-`complete_flat`: the start is scaffold-free and the class keeps it so. This retires both
+the build, block by block. `hbottom` records the constructor's exact bottom-slice
+scope; `htie` is the remaining static route premise and is not derived from it. The
+driver is `complete_flat`: the start is scaffold-free and the class keeps it so. This retires both
 the anchor-born mint's delivery question and the carried corner: `CornerServedAt` requires a
 standing-dependent witness backed by persistent scaffold, impossible when `σ.scaf = ∅`
 (see `complete`'s pillar-world residues). -/
@@ -11462,11 +11604,14 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
     (hstart : extOf schematic start.col)
     (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    -- The exact bottom-component scope enforced by `SliceManager`'s constructor.
+    (hbottom : OneBottomFilterB schematic (theSlices schematic))
     -- The exact leave-charge far-deep route property. Its equivalent finite checker
     -- is `DeepPavedTiesB`.
-    (htie : DeepPavedTies (extOf schematic) schematic (theSlices schematic)) :
+    (htie : DeepPavedTies (extOf schematic) schematic (theSlices schematic) ∅) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
+  have _hbottom_scope : OneBottomFilterB schematic (theSlices schematic) := hbottom
   have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
     fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1
   by_cases hne : theSlices schematic = []

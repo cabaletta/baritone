@@ -270,6 +270,8 @@ open Proof3Splitters
 #print axioms Builder.braid_entry
 #print axioms Builder.CornerServed.at
 #print axioms Builder.cornerServedAt_of_scaf_empty
+#print axioms Builder.mem_livePillarCandidates_iff
+#print axioms Builder.shapeFits_pavedSupport_of_charge
 #print axioms Builder.tiePaved_iff_tiePavedB
 #print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot

@@ -5,6 +5,10 @@ mathlib), two proof developments. [`AxiomCheck.lean`](AxiomCheck.lean) audits
 every headline declaration of both; each reports only mathlib's standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`). No `sorry`, no project-specific
 axiom: nothing is asserted, everything below the stated inputs is derived.
+The large finite regressions in `DeepPavedCounterexample.lean` are deliberately
+separate: their route decisions use `native_decide` (Lean's trusted native
+evaluator), while their floor, support, partition, and constructor-scope facts use
+kernel `decide`. They do not enter any soundness theorem.
 
 ## Verifying it
 
@@ -20,11 +24,17 @@ This project does **not yet prove the Java planner sound for every accepted
 schematic**. There are two distinct boundaries:
 
 1. `braid_buildable_on_foot`, the strongest block-interleaved completion theorem,
-   still assumes `DeepPavedTies (extOf schematic) schematic (theSlices schematic)`.
+   now explicitly assumes the Java constructor's `OneBottomFilterB`, but still also
+   assumes
+   `DeepPavedTies (extOf schematic) schematic (theSlices schematic) ∅`.
    This is the raised-route fact used only when a held slice at `y + 1` thaws behind
    a leave-charging holder at `y - 1`. It is no longer an opaque or unbounded oracle:
    `DeepPavedTiesB` computes the relevant peel rank, leave rank, and both floods over
    finite boxes, and `deepPavedTies_iff_deepPavedTiesB` proves the computation exact.
+   Its candidates are now state-compatible: only the bottom-up head of a whole free
+   shape, with support available from ground, current scaffold, or a schematic cell
+   outside the charge-protected erased prefix. This removes three genuine proof
+   over-approximations, but does not discharge the premise.
    The former `CornerServed` premise is gone from the headline:
    `cornerServedAt_of_scaf_empty` proves its current-state form impossible in
    `complete_flat`, because its standing witness requires persistent scaffold.
@@ -34,18 +44,27 @@ schematic**. There are two distinct boundaries:
    route premise is discharged, a verified replay or a Java-to-menu refinement is
    required before the result is a Java soundness theorem.
 
-The remaining static route premise is also still too strong to prove from the
-headline's physical assumptions as stated.
-[`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) records a reduced
-19-cell, one-bottom,
-support-seeded partition satisfies the exact deep rank pattern but Lean computes
-`¬ DeepPavedTiesB`: one viable `diag1` candidate has neither the low route nor the
-raised route. The floor-only Java world for that geometry plans and independently
-replays successfully, so this is not an in-scope Java failure. It shows that the
-proof is still quantifying over a static candidate that the successful execution
-does not need. The next proof step must use the reachable thaw state and the
-committed fit, or prove that this candidate cannot be selected there; proving
-`DeepPavedTies` for all accepted schematics is not a viable route.
+The remaining static route premise is still too strong even on the constructor's
+accepted input domain. [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean)
+records both sides of the latest audit:
+
+- The former 19-cell counterexample now computes `DeepPavedTiesB ... ∅`. Its bad
+  candidates had an erased support, a schematic-occupied shape cell, or were the
+  upper rather than bottom-up head cell of a two-cell pillar.
+- A new 34-cell, floor-only, support-seeded, one-bottom explicit component
+  partition computes `¬ DeepPavedTiesB ... ∅`. Its bad `diag1` is a whole free
+  shape with a surviving schematic support, so all of the new static filters
+  admit it. A different `diag2` fit for the same slice has the low route.
+
+The real Java planner accepts, completes, and independently validates that 34-cell
+world. This is therefore not a planner failure. It shows exactly what is still
+missing: `PillaredMint` is existential over every geometrically fitting pillar,
+while Java's `scaffoldOnto` commits one candidate using live reachability scoring.
+The thaw proof currently must work for whichever existential witness Lean opens,
+so it asks every viable candidate for a route. The next proof step must name the
+candidate actually committed at the reachable thaw, or prove that a route-bearing
+fit can always replace the arbitrary witness using live state. No further
+schematic-only strengthening of `DeepPavedTies` has a line of sight to the goal.
 
 ## The build-order tower
 
