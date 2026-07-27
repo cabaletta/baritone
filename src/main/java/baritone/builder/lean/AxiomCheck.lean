@@ -245,12 +245,13 @@ open Proof3Splitters
 -- slices park and re-land as pinned riders at their blockers' completions, any menu
 -- block re-establishes the invariant with the window stepped, and completion inducts
 -- on the compound (unbuilt-cell + pillar-candidate) measure — a block step decrements
--- the first summand, a pillar step (`stepPillar`) the second. The composed headline runs
--- on `buildable_on_foot`'s physical premises and nothing else beyond the carried corner
--- and the paved tie: its driver is `complete_flat`, the scaffold-free induction, and
+-- the first summand, a pillar step (`stepPillar`) the second. The composed headline still
+-- takes `DeepPavedTies`, the exact far-deep leave-charge route property. Its driver is
+-- `complete_flat`, the scaffold-free induction, and
 -- scaffold-freeness is self-sustaining (block steps keep the scaffold set, the pillar tier
--- is only offered at a scaffold-bearing state), so the anchor-born mint settles through
--- the class invariant's own delivery disjunction. The scaffold-bearing driver
+-- is only offered at a scaffold-bearing state). `CornerServedAt` is derived there:
+-- a corner needs a `StandingDep`, whose support must be persistent scaffold, impossible
+-- in a flat state. The scaffold-bearing driver
 -- (`complete`) keeps the pillar-world residue `hbase` as an explicit hypothesis — the
 -- born-above mint's PILLAR BASE has its certified route (`BaseRoute`: a navmesh climb to an
 -- exit stance no lower than the base, then one non-ascending travel leg onto it), which the
@@ -267,6 +268,10 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.complete_flat
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
+#print axioms Builder.CornerServed.at
+#print axioms Builder.cornerServedAt_of_scaf_empty
+#print axioms Builder.tiePaved_iff_tiePavedB
+#print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot
 
 -- The pillar port (in flight): the scaffold pin and its executor, the grounded
@@ -388,8 +393,8 @@ open Proof3Splitters
 #print axioms Builder.box_arm_enum
 
 -- The tier supply: the de-raised standing package discharged from the tier's own
--- level-max selection — no raise, no corridor, no route data; the residue with every
--- arm dead is the carried corner (`CornerServed`, the dossier).
+-- level-max selection — no raise, no corridor, no route data; the scaffold-bearing
+-- residue with every arm dead is the carried corner.
 #print axioms Builder.cov_supply
 
 -- The raised exit at completions: the filtered residency certificate built from the

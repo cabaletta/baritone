@@ -14,6 +14,39 @@ docker run --rm -v "$PWD":/work builder-lean4 lake build
 docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 ```
 
+## Current proof boundary
+
+This project does **not yet prove the Java planner sound for every accepted
+schematic**. There are two distinct boundaries:
+
+1. `braid_buildable_on_foot`, the strongest block-interleaved completion theorem,
+   still assumes `DeepPavedTies (extOf schematic) schematic (theSlices schematic)`.
+   This is the raised-route fact used only when a held slice at `y + 1` thaws behind
+   a leave-charging holder at `y - 1`. It is no longer an opaque or unbounded oracle:
+   `DeepPavedTiesB` computes the relevant peel rank, leave rank, and both floods over
+   finite boxes, and `deepPavedTies_iff_deepPavedTiesB` proves the computation exact.
+   The former `CornerServed` premise is gone from the headline:
+   `cornerServedAt_of_scaf_empty` proves its current-state form impossible in
+   `complete_flat`, because its standing witness requires persistent scaffold.
+2. No theorem yet connects the Java implementation's actual choices to
+   `BraidConforming`. `Conformance.lean` is an executable mirror, not a proved
+   refinement of `Planner.java` and `SliceManager.java`. Even after the remaining
+   route premise is discharged, a verified replay or a Java-to-menu refinement is
+   required before the result is a Java soundness theorem.
+
+The remaining static route premise is also still too strong to prove from the
+headline's physical assumptions as stated.
+[`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) records a reduced
+19-cell, one-bottom,
+support-seeded partition satisfies the exact deep rank pattern but Lean computes
+`¬ DeepPavedTiesB`: one viable `diag1` candidate has neither the low route nor the
+raised route. The floor-only Java world for that geometry plans and independently
+replays successfully, so this is not an in-scope Java failure. It shows that the
+proof is still quantifying over a static candidate that the successful execution
+does not need. The next proof step must use the reachable thaw state and the
+committed fit, or prove that this candidate cannot be selected there; proving
+`DeepPavedTies` for all accepted schematics is not a viable route.
+
 ## The build-order tower
 
 **The guarantee** (`Progress.lean`'s `buildable_on_foot`): any strategy that
@@ -46,10 +79,9 @@ planner policy that respects the menu. Its precise shape, for orientation:
   `dependSliceOnScaffold`), served as parked riders whose transient in-run
   pillars never outlive a placement. Gap-seeded rings — dangered rings with no
   direct support anywhere, whose seed sits two below — wake the same way at
-  their last drain's completion, so the stack-braid class carries **no scope
-  hypothesis at all**: `braid_buildable_on_foot` runs on exactly
-  `buildable_on_foot`'s physical premises (the span-restricted block tower
-  keeps its v1 `hnogap`). Both classes cover the full reservation machinery —
+  their last drain's completion. The stack-braid class still carries the
+  `DeepPavedTies` route premise described above; the span-restricted block
+  tower keeps its v1 `hnogap`. Both classes cover the full reservation machinery —
   frozen slices, thaws, wakes. The escape certificate is flat — the exit
   corridor at the stance's own plane, the validator's ambient "never stuck"
   assert carried as a class invariant (the recorded class-narrowing: no proof
@@ -79,7 +111,7 @@ Four files, mirroring the Java split:
 | [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
 | [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer that computes the strategy's inputs from the schematic | — |
 | [`Interleave.lean`](Interleave.lean) | the block-level tower: the `BlockSched` class invariant over true mid-fill states (no slice-atomicity), the `BlockConforming` per-block menu with its anchored guard and escape certificate, and `init`/`progress`/`step`/`complete` — the per-block chooser, one open span at a time | `Planner.java`'s per-block placement loop, as the checker replays it |
-| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete_flat` compose into `braid_buildable_on_foot` — the braid headline on exactly `buildable_on_foot`'s premises | the checker's interleaved-trace validation, in the model's vocabulary |
+| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete_flat` compose into the conditional `braid_buildable_on_foot` theorem | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
 sits at `y ≥ 0` and below the start; every block has a potential support in its
@@ -132,9 +164,9 @@ gap-seeded ring (no direct support anywhere, the seed two below) rides the
 reserve's own wake arm while its drains pend and re-lands the same way at its
 last drain's completion — the seed shape pinned at the landing plane, its
 corridor the head-band flood of the ring's own rank, clean because the ring
-was not waiting. The braid carries no scope hypothesis beyond the physical
-premise: `braid_buildable_on_foot` is `buildable_on_foot`'s statement for the
-whole stack-braid menu. Its driver is the **scaffold-free** induction
+was not waiting. The braid headline additionally carries the finite,
+semantically exact `DeepPavedTies` premise described under “Current proof
+boundary.” Its driver is the **scaffold-free** induction
 (`complete_flat`), which is the whole class from an exterior start: block steps
 keep the scaffold set verbatim, and while nothing stands the invariant's pillar
 arm is void, so every unsuspended slice is delivered and the selection lands on a
@@ -289,16 +321,20 @@ model assumes as `progress`'s `hbase`/`BaseRoute` under a `σ.scaf.Nonempty`
 premise, while `relocked_flat` shows the suspension is only ever taken at
 `σ.scaf = ∅` — the fix is to discharge `BaseRoute`.
 
-A second BUG REPORT is open on the pillar tier's *choice of fit*. (a) Java: `addScaffold`
+A second BUG REPORT is partly closed on the pillar tier's *choice of fit*. (a) Java: `addScaffold`
 mints the cells of the ONE candidate `pillarScore` chose and `dependSliceOnScaffold` gates the
 slice on exactly those (`SliceManager.java:909-950`, `:981-983`), so the pillar Java builds is
-the pillar the slice is locked on. (b) Model: `PillarConforming` carries any `ShapeFits` witness
-and `owedAt` names `committedCells`' `Classical.choose` fit, and nothing identifies the two —
-the pillar tier may place a cell of fit A while the lock names fit B. Termination is unaffected
-(the measure is the unstood pillar candidates) but the placement is not provably the one that
-discharges the lock. (c) Fix: make `owed` the derived `owedAt` rather than a `BraidSched`
-parameter; proof irrelevance then makes `committedCells`' fit the *only* fit either side can
-name, and the mint tier's own witness IS the committed one.
+the pillar the slice is locked on. (b) Now proven: `Committed` names EXACTLY
+`(sh.cells b).toFinset`, not an arbitrary superset. The former `Committed.mono_owed` is gone,
+so one commitment can no longer contain the cells of alternative fits; `committedCells` and
+`owedAt_committed` establish that equality from the canonical `Classical.choose` witness.
+(c) Still open: `PillarConforming` carries any `ShapeFits` witness and `progress_topped`
+currently builds it from the independently unpacked `PillaredMint` witness. The tier may
+therefore still place a cell of fit A while the exact lock names fit B. Termination is
+unaffected (the measure is the unstood pillar candidates), but discharging the lock is not
+yet a conclusion of the pillar progress arm. The next local step is to reselect both locked
+dispatches from `hW.committed`, returning the chosen `b`/`sh` and a proof that the placed
+`c ∈ owed T`; after that, `owed` can be collapsed from a parameter to the derived `owedAt`.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
