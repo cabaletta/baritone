@@ -442,11 +442,12 @@ open Proof3Splitters
 -- its gates (`SliceManager.java:909-950`, `:981-983`). `pillarBox` is the box that population
 -- lives in — the cells `scaffoldOnto` inserts (`Planner.java:672-693`), which reach the
 -- block's own level because a lateral pillar stands BESIDE its block; `cells_mem_pillarBox`
--- is the bridge from the delivery shapes. `Committed` names one scored candidate's cells as
+-- is the bridge from the delivery shapes. `Committed` names one exact candidate's cells as
 -- owed, and `gates_locked_of_committed` is the acceptance criterion, machine-checked: a slice
 -- whose committed pillar cell is owed-but-unplaced fails the ORDINARY `Gates` predicate — no
--- plane test, no `Pillared` conjunct, no exemption arm, no `Relocked` notion. Consumers still
--- read `owed = ∅` (the default); threading the class's own owed set is the remaining work.
+-- plane test, no `Pillared` conjunct, no exemption arm, no `Relocked` notion. Which exact
+-- candidate Java selected is historical data, not determined by `Committed`; the finite
+-- ambiguity regression is kept separately in `DeepPavedCounterexample`.
 #print axioms Builder.pillarBox
 #print axioms Builder.Gates
 #print axioms Builder.Gates.mono_scaf
@@ -458,6 +459,13 @@ open Proof3Splitters
 #print axioms Builder.Committed.toRelocked
 #print axioms Builder.gates_locked_of_committed
 
+-- The history-bearing replacement's foundation: an exact initial commitment yields a
+-- selected block/shape whose validity survives scaffold placements without reselecting, and
+-- whose residual owed set erases exactly the newly standing cell.
+#print axioms Builder.Committed.toPillarChoiceValid
+#print axioms Builder.PillarChoice.Valid.insert_scaf
+#print axioms Builder.PillarChoice.owed_insert
+
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state
 -- `BraidSched.init` leaves for a two-block ground slice it contradicts `begunGates`,
@@ -466,10 +474,9 @@ open Proof3Splitters
 -- resting contact there and never pillars (`Planner.java:527-544`). The ANCHOR-KEYED form
 -- `atop < lvl T → Relocked → Committed owed T` — Java's `handlePeelUnlock` plane test
 -- (`Planner.java:640`) — survives it (`braidLe` excludes every begun slice) and still kills
--- the exemption's mint half; `pillarBox_bornAbove_disjoint` is why one global owed set
--- suffices (a born-above fit's cells sit at or above the anchor, a begun slice's pillar box
--- at most one under it), and `standingDep_of_scaf_fit` is why the surviving half is standing
--- only.
+-- the exemption's mint half; `pillarBox_bornAbove_disjoint` explains the begun population's
+-- disjointness, while the class carries owed cells per slice; `standingDep_of_scaf_fit` is
+-- why the surviving half is standing only.
 #print axioms Builder.begun_relocked_uncommittable
 #print axioms Builder.pillared_split_low
 #print axioms Builder.standingDep_of_scaf_fit
@@ -490,6 +497,7 @@ open Proof3Splitters
 #print axioms Builder.MintTouch.mono_insert
 #print axioms Builder.erased_unbuilt_of_charge
 #print axioms Builder.held_deep_band
+#print axioms Builder.mint_touch_of_held_deep_choice
 #print axioms Builder.mint_touch_of_held_deep
 #print axioms Builder.held_thaw_mint
 #print axioms Builder.GateSound.insert_block

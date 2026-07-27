@@ -25,6 +25,13 @@ erasure, but neither requested route exists. The Java planner nevertheless compl
 and validates the corresponding `AsciiWorld`. Thus even the refined static premise
 still quantifies over a realizable fit that need not be the fit actually committed
 in a reachable far-deep thaw.
+
+The final regression makes the missing state explicit. With every schematic block
+except the held singleton built, both the bad `diag1` and the route-bearing `diag2`
+are live, clean commitments, with different owed sets. Thus `(State, slice)` does
+not determine Java's earlier `scaffoldOnto` choice. In particular, a state-derived
+`Classical.choose` commitment cannot stand in for the Java choice without a
+selection/refinement invariant.
 -/
 
 namespace Builder
@@ -184,5 +191,50 @@ theorem acceptedCounter_badTie :
 theorem acceptedCounter_not_deepPaved :
     ¬ DeepPavedTiesB acceptedCounterSchematic acceptedCounterSlices ∅ := by
   native_decide
+
+def acceptedChoiceState : State :=
+  ⟨acceptedCounterSchematic \ acceptedCounterX, ∅, deepCp 0 1 0⟩
+
+def acceptedBadOwed : Finset Pos :=
+  [deepCp 2 2 3].toFinset
+
+def acceptedGoodOwed : Finset Pos :=
+  [deepCp 3 1 2, deepCp 3 2 2].toFinset
+
+/-- The statically bad west-side `diag1` is a genuinely live commitment once its
+schematic support has been built. -/
+theorem acceptedCounter_badCommitted :
+    Committed acceptedCounterSchematic acceptedChoiceState acceptedBadOwed
+      acceptedCounterX := by
+  refine ⟨deepCp 3 2 3, by decide, .diag1 (-1, 0), ?_, ?_, by decide, by decide⟩
+  · exact ⟨by simp [Shape.dirOK, dirs], by
+      change acceptedChoiceState.solid (deepCp 2 1 3)
+      exact Or.inr (Or.inl (by decide)), by
+      simp [Shape.cells, freeCell, acceptedChoiceState, acceptedCounterSchematic,
+        acceptedCounterX, Pos.side, deepCp]⟩
+  · decide
+
+/-- The same state also admits the south-side `diag2` whose bottom cell has the
+low route. This is the alternative the static counterexample leaves available. -/
+theorem acceptedCounter_goodCommitted :
+    Committed acceptedCounterSchematic acceptedChoiceState acceptedGoodOwed
+      acceptedCounterX := by
+  refine ⟨deepCp 3 2 3, by decide, .diag2 (0, -1), ?_, ?_, by decide, by decide⟩
+  · exact ⟨by simp [Shape.dirOK, dirs], by
+      change acceptedChoiceState.solid (deepCp 3 0 2)
+      exact Or.inr (Or.inl (by decide)), by
+      simp [Shape.cells, freeCell, acceptedChoiceState, acceptedCounterSchematic,
+        acceptedCounterX, Pos.side, Pos.down, deepCp]⟩
+  · decide
+
+/-- A live planner state and slice do not identify which pillar was committed:
+two different exact owed sets satisfy the current `Committed` predicate. -/
+theorem acceptedCounter_commitmentAmbiguous :
+    acceptedBadOwed ≠ acceptedGoodOwed ∧
+      Committed acceptedCounterSchematic acceptedChoiceState acceptedBadOwed
+        acceptedCounterX ∧
+      Committed acceptedCounterSchematic acceptedChoiceState acceptedGoodOwed
+        acceptedCounterX := by
+  exact ⟨by decide, acceptedCounter_badCommitted, acceptedCounter_goodCommitted⟩
 
 end Builder

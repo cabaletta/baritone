@@ -1013,6 +1013,93 @@ theorem Committed.toRelocked {schematic : Finset Pos} {σ : State} {owed T : Fin
   obtain ⟨b, hb, sh, hfit, hclean, hcells, -⟩ := h
   exact ⟨b, hb, sh, hfit, hclean, hcells⟩
 
+/-- **Historical pillar selection data.** Unlike `Committed`/`Relocked`, this is data rather
+than an existential proposition: it can be stored when `scaffoldOnto` chooses and preserved
+while the selected pillar is built. -/
+structure PillarChoice where
+  block : Pos
+  shape : Shape
+
+namespace PillarChoice
+
+/-- The selected pillar cells not yet standing. Java stores the same information as a chain:
+the target slice gates on the top scaffold slice, and each upper scaffold slice gates on the
+cell below it. -/
+def owed (choice : PillarChoice) (σ : State) : Finset Pos :=
+  (choice.shape.cells choice.block).toFinset \ σ.scaf
+
+/-- A selected pillar remains valid while its cells are placed bottom-up. Its cells may be
+either still free or already standing; the block, shape, and clean gate boxes do not change.
+This is deliberately weaker than `ShapeFits`, which requires every cell to remain free and
+therefore cannot describe a partially built two-cell pillar. -/
+structure Valid (choice : PillarChoice) (schematic : Finset Pos) (σ : State)
+    (T : Finset Pos) : Prop where
+  blockMem : choice.block ∈ T \ σ.built
+  dir : choice.shape.dirOK
+  support : σ.solid (choice.shape.support choice.block)
+  cells : ∀ c ∈ choice.shape.cells choice.block,
+    c ∉ schematic ∧ (c ∈ σ.scaf ∨ ¬ σ.solid c)
+  clean : ∀ c ∈ choice.shape.cells choice.block, ∀ q ∈ schematic,
+    gateBox c q → q ∈ σ.built
+  nonempty : choice.shape.cells choice.block ≠ []
+
+/-- Placing one scaffold cell preserves the SAME historical choice. This is the transition
+the state-derived `owedAt` map cannot express: it may choose a different fit after every
+state change, whereas Java retains the selected pillar chain. -/
+theorem Valid.insert_scaf {choice : PillarChoice} {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} (h : choice.Valid schematic σ T) (c f : Pos) :
+    choice.Valid schematic ⟨σ.built, insert c σ.scaf, f⟩ T := by
+  refine ⟨h.blockMem, h.dir, ?_, ?_, h.clean, h.nonempty⟩
+  · rcases h.support with hg | hb | hs
+    · exact Or.inl hg
+    · exact Or.inr (Or.inl hb)
+    · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hs))
+  · intro q hq
+    obtain ⟨hqns, hqs | hqair⟩ := h.cells q hq
+    · exact ⟨hqns, Or.inl (Finset.mem_insert_of_mem hqs)⟩
+    · refine ⟨hqns, ?_⟩
+      by_cases hqc : q = c
+      · subst q
+        exact Or.inl (Finset.mem_insert_self _ _)
+      · right
+        rintro (hg | hb | hs)
+        · exact hqair (Or.inl hg)
+        · exact hqair (Or.inr (Or.inl hb))
+        · rcases Finset.mem_insert.mp hs with rfl | hs
+          · exact hqc rfl
+          · exact hqair (Or.inr (Or.inr hs))
+
+/-- The residual owed set evolves by erasing exactly the cell just placed. -/
+theorem owed_insert (choice : PillarChoice) (σ : State) (c f : Pos) :
+    choice.owed ⟨σ.built, insert c σ.scaf, f⟩ = (choice.owed σ).erase c := by
+  ext q
+  simp only [owed, Finset.mem_sdiff, Finset.mem_insert, not_or,
+    Finset.mem_erase]
+  tauto
+
+end PillarChoice
+
+/-- An exact initial commitment yields historical choice data. The selected cells are all
+free at selection time, so its residual owed set is initially the complete shape cell set. -/
+theorem Committed.toPillarChoiceValid {schematic : Finset Pos} {σ : State}
+    {owed T : Finset Pos} (h : Committed schematic σ owed T) :
+    ∃ choice : PillarChoice,
+      choice.Valid schematic σ T ∧ choice.owed σ = owed := by
+  obtain ⟨b, hb, sh, hfit, hclean, hcells, howed⟩ := h
+  let choice : PillarChoice := ⟨b, sh⟩
+  refine ⟨choice, ⟨hb, hfit.hdir, hfit.hsupp, ?_, hclean, hcells⟩, ?_⟩
+  · intro c hc
+    have hfree := hfit.hcells c hc
+    exact ⟨hfree.2, Or.inr hfree.1⟩
+  · change (sh.cells b).toFinset \ σ.scaf = owed
+    rw [howed]
+    ext c
+    simp only [Finset.mem_sdiff, List.mem_toFinset]
+    constructor
+    · exact fun hc => hc.1
+    · intro hc
+      exact ⟨hc, fun hsc => (hfit.hcells c hc).1 (Or.inr (Or.inr hsc))⟩
+
 /-- **THE RE-LOCK NEEDS NO SPECIAL PREDICATE.** A slice with a pillar committed to it fails
 the ordinary `Gates` predicate — no plane test, no `Pillared` conjunct, no exemption arm, no
 `Relocked` notion. The owed cell sits in the block's own pillar box, and a fitting shape's
@@ -1816,6 +1903,19 @@ def TiePaved (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List
     ∃ ct, FloodReach Ext schematic (y + 1) (↑X ∪ {q : Pos | q.down ∈ X}) ct ∧
       colAdj ct c₀.col
 
+/-- The route obligation for ONE selected pillar. Unlike `TiePaved`, this does not range
+over alternative geometric fits: it asks for the raised route only for the bottom-up head
+of the `PillarChoice` Java committed. This is the contract that live `pillarScore` selection
+must eventually establish. -/
+def PillarChoice.Paved (choice : PillarChoice) (Ext : ℤ × ℤ → Prop)
+    (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ) (X : Finset Pos)
+    (d : ℕ) : Prop :=
+  ∀ c₀ rest, choice.shape.cells choice.block = c₀ :: rest → c₀ ∉ schematic →
+    ¬ (∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d) ct ∧
+        colAdj ct c₀.col ∧ c₀.y = y) →
+    ∃ ct, FloodReach Ext schematic (y + 1) (↑X ∪ {q : Pos | q.down ∈ X}) ct ∧
+      colAdj ct c₀.col
+
 /-- The finite pool of whole-shape-realizable pillar cells for the current scaffold
 set. A cell is retained when at least one shape has every cell outside both schematic
 and standing scaffold, and has a support source available to this state. -/
@@ -2143,8 +2243,10 @@ theorem shapeFits_pavedSupport_of_charge
     exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs _ hpS hsupportBuilt
   · exact Or.inr (Or.inr hscaf)
 
-/-- **The far-deep thaw's two-case establishment**: a held pure-mint slice's fit
-acquires its live corridor at the thaw, at one of two planes. Case A (`MintTouch`):
+/-- **The far-deep thaw's selected-fit establishment**: one historically selected pillar
+acquires its live corridor at the thaw, at one of two planes. This theorem asks only that
+choice for a raised route, not every alternative fit admitted by the schematic.
+Case A (`MintTouch`):
 the erasure-`d` static band flood reaches the fit's bottom cell at the fit plane, and
 every erased slice is kept unbuilt by the holder's outstanding charge
 (`erased_unbuilt_of_charge` at `d` — the static-`d`-open ⟹ live-open conversion), so
@@ -2154,6 +2256,61 @@ supplies the raised static flood, whose erased set — the slice itself and its
 sky-gated direct dependents — is unbuilt from the same charge plus gate soundness,
 converting identically one plane up. The slice itself is never begun while held, for
 the same charge. -/
+theorem mint_touch_of_held_deep_choice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State} {X U : Finset Pos} {y : ℤ}
+    {r d : ℕ} {b : Pos} {sh : Shape}
+    (h0 : 0 ≤ y)
+    (hbuilt : σ.built ⊆ schematic)
+    (hGS : GateSound schematic σ)
+    (hXsub : ∀ q ∈ X, q ∈ schematic)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hps : PeelSoundBlk Ext schematic slices remaining σ)
+    (hX : X ∈ slices)
+    (hpeel : HasPeel Ext schematic slices y X r)
+    (hU : U ∈ remaining)
+    (hch : Charges Ext schematic slices y U d) (hrd : r < d)
+    (hXlev : ∀ q ∈ X, q.y = y + 1)
+    (hb : b ∈ X \ σ.built)
+    (hfit : ShapeFits schematic σ b sh)
+    (hclean : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hne : sh.cells b ≠ [])
+    (hpav : PillarChoice.Paved ⟨b, sh⟩ Ext schematic slices y X d) :
+    MintTouch Ext schematic σ y (X \ σ.built) ∨
+      MintTouchRaised Ext schematic σ y (X \ σ.built) := by
+  classical
+  have hXun : ∀ q ∈ X, q ∉ σ.built :=
+    erased_unbuilt_of_charge hps hU hch hX hpeel hrd
+  have hRlev : ∀ q ∈ X \ σ.built, q.y = y + 1 :=
+    fun q hq => hXlev q (Finset.mem_sdiff.mp hq).1
+  obtain ⟨c₀, rest, hcells⟩ : ∃ c₀ rest, sh.cells b = c₀ :: rest := by
+    cases hc : sh.cells b with
+    | nil => exact absurd hc hne
+    | cons a l => exact ⟨a, l, rfl⟩
+  have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
+  have hc₀ns : c₀ ∉ schematic := (hfit.hcells c₀ hc₀mem).2
+  by_cases hA : ∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d)
+      ct ∧ colAdj ct c₀.col ∧ c₀.y = y
+  · obtain ⟨ct, hfr, hadj, hc₀y⟩ := hA
+    refine Or.inl ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, hc₀y,
+      ct, ?_, hadj⟩
+    refine FloodReach.escape h0 hbuilt ?_ hext hfr
+    intro p hp
+    obtain ⟨S, hS, hpS, s, hs, hSpeel⟩ := mem_erasedUpTo_iff.mp hp
+    exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs p hpS
+  · obtain ⟨ct, hfr, hadj⟩ := hpav c₀ rest hcells hc₀ns hA
+    refine Or.inr ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, ct, ?_, hadj⟩
+    refine FloodReach.escape (by omega) hbuilt ?_ hext hfr
+    rintro p (hp | hp)
+    · exact hXun p (Finset.mem_coe.mp hp)
+    · intro hpb
+      have hdown : p.down ∈ σ.built :=
+        hGS p (Or.inl hpb) p.down (hXsub p.down hp) (gateBox_down p)
+      exact hXun p.down hp hdown
+
+/-- The former schematic-wide establishment, retained as a wrapper. It converts the
+universal `TiePaved` premise into the selected-fit contract above. The accepted finite
+counterexample refutes this wrapper's premise, while `mint_touch_of_held_deep_choice`
+identifies the strictly weaker replacement needed from Java's actual selection. -/
 theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {σ : State} {X U : Finset Pos} {y : ℤ}
     {r d : ℕ}
@@ -2172,18 +2329,7 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     (hpav : TiePaved Ext schematic slices σ.scaf y X d) :
     MintTouch Ext schematic σ y (X \ σ.built) ∨
       MintTouchRaised Ext schematic σ y (X \ σ.built) := by
-  classical
-  have hXun : ∀ q ∈ X, q ∉ σ.built :=
-    erased_unbuilt_of_charge hps hU hch hX hpeel hrd
-  have hRlev : ∀ q ∈ X \ σ.built, q.y = y + 1 :=
-    fun q hq => hXlev q (Finset.mem_sdiff.mp hq).1
   obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := hpm
-  obtain ⟨c₀, rest, hcells⟩ : ∃ c₀ rest, sh.cells b = c₀ :: rest := by
-    cases hc : sh.cells b with
-    | nil => exact absurd hc hne
-    | cons a l => exact ⟨a, l, rfl⟩
-  have hc₀mem : c₀ ∈ sh.cells b := by rw [hcells]; exact List.mem_cons_self
-  have hc₀ns : c₀ ∉ schematic := (hfit.hcells c₀ hc₀mem).2
   have hcellsFree : ∀ c ∈ sh.cells b, c ∉ schematic ∧ c ∉ σ.scaf := by
     intro c hc
     have hfree := hfit.hcells c hc
@@ -2191,26 +2337,11 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
   have hsupport : PavedSupport schematic σ.scaf
       (erasedUpTo Ext schematic slices y d) (sh.support b) :=
     shapeFits_pavedSupport_of_charge hbuilt hps hU hch hfit
-  by_cases hA : ∃ ct, FloodReach Ext schematic y (erasedUpTo Ext schematic slices y d)
-      ct ∧ colAdj ct c₀.col ∧ c₀.y = y
-  · obtain ⟨ct, hfr, hadj, hc₀y⟩ := hA
-    refine Or.inl ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, hc₀y,
-      ct, ?_, hadj⟩
-    refine FloodReach.escape h0 hbuilt ?_ hext hfr
-    intro p hp
-    obtain ⟨S, hS, hpS, s, hs, hSpeel⟩ := mem_erasedUpTo_iff.mp hp
-    exact erased_unbuilt_of_charge hps hU hch hS hSpeel hs p hpS
-  · obtain ⟨ct, hfr, hadj⟩ := hpav c₀ hc₀ns
-      ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, rest, hcells, hcellsFree,
-        hsupport⟩ hA
-    refine Or.inr ⟨hRlev, b, hb, sh, hfit, hclean, c₀, rest, hcells, ct, ?_, hadj⟩
-    refine FloodReach.escape (by omega) hbuilt ?_ hext hfr
-    rintro p (hp | hp)
-    · exact hXun p (Finset.mem_coe.mp hp)
-    · intro hpb
-      have hdown : p.down ∈ σ.built :=
-        hGS p (Or.inl hpb) p.down (hXsub p.down hp) (gateBox_down p)
-      exact hXun p.down hp hdown
+  refine mint_touch_of_held_deep_choice h0 hbuilt hGS hXsub hext hps hX hpeel
+    hU hch hrd hXlev hb hfit hclean hne ?_
+  intro c₀ rest hcells hc₀ns hA
+  exact hpav c₀ hc₀ns
+    ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, rest, hcells, hcellsFree, hsupport⟩ hA
 
 /-- **The residency certificate** — Java's maintained `escY` rendered as the cert
 obligation (the §15 narrowing "Residency in the cert obligation": the imprint gate,
@@ -3335,10 +3466,11 @@ def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
         ⟨σ.built, insert (b'.side d) σ.scaf, (b'.side d).up⟩)
 
 open Classical in
-/-- **The cells one slice's commitment names.** `scaffoldOnto` scores the candidates and
-commits exactly one (`Planner.java:667-710`); this is that choice, made by the same
-`Relocked` witness the class speaks about, so a commitment is always a live fit's cells and
-never a stale set. -/
+/-- **A canonical geometric commitment.** This names one live `Relocked` witness exactly,
+which is enough to construct the model invariant below. It is NOT yet Java's historical
+`scaffoldOnto` choice: `acceptedCounter_commitmentAmbiguous` exhibits one state and slice
+with two different exact `Committed` owed sets. A Java refinement must therefore carry the
+selected fit through time or prove a deterministic selection function agrees with this one. -/
 noncomputable def committedCells (schematic : Finset Pos) (σ : State) (T : Finset Pos) :
     Finset Pos :=
   if h : Relocked schematic σ T then
@@ -3355,13 +3487,14 @@ theorem committed_of_committedCells {schematic : Finset Pos} {σ : State} {T : F
   rw [committedCells, dif_pos h]
 
 open Classical in
-/-- **Every state's commitment map, as a FUNCTION OF THE STATE.** Pointwise, not by
-induction and not by extension: each slice born above the anchor that carries a clean
-cell-owing fit (`Relocked`) gets that fit's cells named as gates of ITSELF and no other slice
-(`SliceManager.java:981-983`), and every other slice is named nothing at all. The naming is
-keyed twice — on standing scaffold and on the anchor — so both negative facts the class needs
-come out definitionally: nothing stands, nothing is named, and a live name always has its own
-above-anchor re-lock behind it.
+/-- **The model's state-derived commitment map.** Pointwise, not by induction: each slice
+born above the anchor that carries a clean cell-owing fit (`Relocked`) gets one such fit's
+cells named as gates of itself, and every other slice is named nothing. The naming is keyed
+twice — on standing scaffold and on the anchor — so both negative facts the class needs come
+out definitionally: nothing stands, nothing is named, and a live name always has its own
+above-anchor re-lock behind it. This is a proof-side choice, not yet a refinement of Java's
+persisted `dependSliceOnScaffold` gate; the ambiguity theorem cited by `committedCells`
+precludes recovering that historical choice from `(σ, T)` alone.
 
 Keying the CLEARING on the anchor as well as the naming is Java's plane test read in both
 directions (`handlePeelUnlock`, `Planner.java:639-640`,
@@ -3393,8 +3526,9 @@ theorem owedAt_committed {schematic : Finset Pos} {σ : State} {atop : ℤ} {T :
   rw [owedAt, if_pos ⟨hsc, hhigh, hRL⟩]
   exact committed_of_committedCells hRL
 
-/-- The producer, packaged: every state has its commitment map, and both of the class's
-negative fields come with it. -/
+/-- The proof-side producer, packaged: every state has a geometric commitment map, and both
+of the class's negative fields come with it. Java agreement remains a separate refinement
+obligation because the selected candidate is historical data, not a function of this state. -/
 theorem exists_committed (schematic : Finset Pos) (σ : State) (atop : ℤ) :
     ∃ owed : Finset Pos → Finset Pos,
       (∀ U, (owed U).Nonempty →
@@ -3455,9 +3589,10 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       (atop < lvl T ∧ PillaredMint schematic σ (T \ σ.built))))
   parked : σ.feet.y = atop ∨
     (σ.feet.y + 1 = atop ∧ PillarFollowUp Ext schematic slices remaining W atop σ)
-  -- ROUND-114: the pillar-gate population, per slice, keyed on the anchor AND on standing
-  -- scaffold. `owed T` is the cells `dependSliceOnScaffold` made gates of `T` and of nothing
-  -- else (`SliceManager.java:981-983`), so `Gates` reads `owed T` — never a global set, which
+  -- ROUND-114: the proof-side pillar-gate population, per slice, keyed on the anchor
+  -- AND on standing scaffold. `owed T` is the cells `dependSliceOnScaffold` made gates of `T`
+  -- and no other slice (`SliceManager.java:981-983`), so `Gates` reads `owed T` — never a
+  -- global set, which
   -- over-locks (`pillarBox_bornAbove_disjoint`'s bug report). The `σ.scaf.Nonempty` premise is
   -- what keeps the scaffold-free driver out of the population: the exemption's mint half
   -- already carries it, so `mint_arm_of_gates` never needs the field while nothing stands, and
@@ -3467,8 +3602,9 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- own run (`ShapeFits.placeEntryBlock`).
   committed : σ.scaf.Nonempty → ∀ T ∈ remaining, atop < lvl T →
     Relocked schematic σ T → Committed schematic σ (owed T) T
-  -- ROUND-116: a NAME IS NEVER STALE — the exact converse of `committed`, and the field that
-  -- makes the owed-form gate predicate decidable-by-geometry at every consumer. A named slice
+  -- ROUND-116: a MODEL NAME IS NEVER STALE — the exact converse of `committed`, and
+  -- the field that makes the owed-form gate predicate decidable-by-geometry at every consumer.
+  -- A named slice
   -- has standing scaffold somewhere (nothing persists, nothing is named — `owedFlat`), sits
   -- strictly above the anchor (`handlePeelUnlock`'s plane test, `Planner.java:639-640`: at or
   -- below the feet a freed slice is REGISTERED, never pillared), and carries the live

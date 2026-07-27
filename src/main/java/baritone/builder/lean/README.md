@@ -66,6 +66,35 @@ candidate actually committed at the reachable thaw, or prove that a route-bearin
 fit can always replace the arbitrary witness using live state. No further
 schematic-only strengthening of `DeepPavedTies` has a line of sight to the goal.
 
+The same finite world now also proves the commitment-model gap directly.
+`acceptedCounter_commitmentAmbiguous` constructs one live state in which the bad
+`diag1` and the route-bearing `diag2` are both exact `Committed` witnesses with
+different owed sets. Therefore Java's choice is historical data: it cannot be
+recovered from `(State, slice)` by `Classical.choose`. The current `committedCells`
+and `owedAt` are valid proof-side geometric choices, but no Java refinement may
+identify them with the candidate `scaffoldOnto` selected. The replacement invariant
+must carry the selected block/shape (and its residual owed cells) across pillar
+steps, or define and verify Java's scoring/scan selection explicitly.
+
+The first history-bearing layer is now proved in `Braid.lean`. `PillarChoice` is
+data containing the selected block and shape; `PillarChoice.Valid` permits each
+selected cell to be either still free or already standing.
+`Committed.toPillarChoiceValid` initializes that data,
+`PillarChoice.Valid.insert_scaf` preserves the same choice across a scaffold
+placement, and `PillarChoice.owed_insert` proves that its residual owed set erases
+exactly the placed cell. This is not yet threaded through `BraidSched`, but it
+removes the earlier representational blocker: a partially built two-cell pillar can
+now retain its original identity without requiring a fresh `ShapeFits`.
+
+The far-deep thaw has also been factored at this boundary.
+`mint_touch_of_held_deep_choice` proves the same `MintTouch ∨ MintTouchRaised`
+result using `PillarChoice.Paved`, which asks for the route only for the selected
+shape's bottom-up head. The old `mint_touch_of_held_deep` remains as a wrapper that
+derives this selected contract from universal `TiePaved`. Thus the false universal
+premise has been removed from the core geometric proof; it remains in the headline
+only because `BraidSched` does not yet carry the selection and no theorem yet derives
+`PillarChoice.Paved` from Java's `pillarScore`/return scheduling.
+
 ## The build-order tower
 
 **The guarantee** (`Progress.lean`'s `buildable_on_foot`): any strategy that
@@ -282,13 +311,15 @@ has to: a born-above `Relocked` slice already exists at the state `init` leaves 
 hollow column), and committing it would lock the very slice `complete_flat` builds by placing
 that same cell transiently inside the cap's own run (`ShapeFits.placeEntryBlock`).
 
-**The map is a FUNCTION OF THE STATE, and both keys run in both directions.** `owedAt` is that
-function — `committedCells` where something stands and the slice is a live above-anchor
-re-lock, `∅` everywhere else — and `exists_committed` is its packaging, so `committed` and
-`owedLive` (a name is never stale: standing scaffold, the anchor strictly under it, and the
-live cell-owing fit it was read off) are both DEFINITIONAL at every producer, with no transport
-lemma between states. The price is that the map is not monotone, and must not be: the anchor
-rises past a named slice, and holding the name would lock a slice the block menu has to serve.
+**The proof-side map is a FUNCTION OF THE STATE, and both keys run in both directions.**
+`owedAt` is that function — `committedCells` where something stands and the slice is a live
+above-anchor re-lock, `∅` everywhere else — and `exists_committed` is its packaging, so
+`committed` and `owedLive` (a model name is never stale: standing scaffold, the anchor
+strictly under it, and the live cell-owing fit it was read off) are both DEFINITIONAL at every
+producer, with no transport lemma between states. This is not Java's persisted choice:
+`acceptedCounter_commitmentAmbiguous` proves that two different exact names can inhabit the
+same state. The map is also not monotone: the anchor rises past a named slice, and holding the
+name would lock a slice the block menu has to serve.
 Clearing on the anchor is the same Java test as naming on it (`Planner.java:639-640`) read the
 other way — at or below the feet a freed slice is REGISTERED, never pillared — and the model's
 at-or-below population needs no persistent pillar either, `relocked_low_delivered` serving it
@@ -340,20 +371,19 @@ model assumes as `progress`'s `hbase`/`BaseRoute` under a `σ.scaf.Nonempty`
 premise, while `relocked_flat` shows the suspension is only ever taken at
 `σ.scaf = ∅` — the fix is to discharge `BaseRoute`.
 
-A second BUG REPORT is partly closed on the pillar tier's *choice of fit*. (a) Java: `addScaffold`
+A second BUG REPORT remains on the pillar tier's *choice of fit*. (a) Java: `addScaffold`
 mints the cells of the ONE candidate `pillarScore` chose and `dependSliceOnScaffold` gates the
 slice on exactly those (`SliceManager.java:909-950`, `:981-983`), so the pillar Java builds is
 the pillar the slice is locked on. (b) Now proven: `Committed` names EXACTLY
 `(sh.cells b).toFinset`, not an arbitrary superset. The former `Committed.mono_owed` is gone,
-so one commitment can no longer contain the cells of alternative fits; `committedCells` and
-`owedAt_committed` establish that equality from the canonical `Classical.choose` witness.
-(c) Still open: `PillarConforming` carries any `ShapeFits` witness and `progress_topped`
-currently builds it from the independently unpacked `PillaredMint` witness. The tier may
-therefore still place a cell of fit A while the exact lock names fit B. Termination is
-unaffected (the measure is the unstood pillar candidates), but discharging the lock is not
-yet a conclusion of the pillar progress arm. The next local step is to reselect both locked
-dispatches from `hW.committed`, returning the chosen `b`/`sh` and a proof that the placed
-`c ∈ owed T`; after that, `owed` can be collapsed from a parameter to the derived `owedAt`.
+so one commitment can no longer contain the cells of alternative fits. But exactness does
+not imply identity: `acceptedCounter_commitmentAmbiguous` proves that the same state and
+slice admit two different exact commitments, including the bad/good pair above. Thus
+`committedCells`/`owedAt`'s `Classical.choose` cannot be treated as Java's choice, and merely
+reselecting `PillarConforming` from `hW.committed` would only make two proof-side arbitrary
+choices agree. The fix must carry selection history (chosen `b`, shape, and residual owed
+cells) through `BraidSched`, or formalize the deterministic Java scan and score. Only then
+can the locked dispatch prove that it places a cell of the actual owed pillar.
 
 **The reunion menu.** `Conforming`'s two positional guards each carry a wide arm
 (`Strategy.lean`'s `AccessAll` over `Rules.lean`'s `AccessibleFrom`): the chosen
