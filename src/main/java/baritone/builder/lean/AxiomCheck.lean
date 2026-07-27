@@ -245,9 +245,8 @@ open Proof3Splitters
 -- slices park and re-land as pinned riders at their blockers' completions, any menu
 -- block re-establishes the invariant with the window stepped, and completion inducts
 -- on the compound (unbuilt-cell + pillar-candidate) measure — a block step decrements
--- the first summand, a pillar step (`stepPillar`) the second. The composed headline still
--- takes `DeepPavedTies`, the exact far-deep leave-charge route property. Its driver is
--- `complete_flat`, the scaffold-free induction, and
+-- the first summand, a pillar step (`stepPillar`) the second. The composed headline's
+-- driver is `complete_flat`, the scaffold-free induction, and
 -- scaffold-freeness is self-sustaining (block steps keep the scaffold set, the pillar tier
 -- is only offered at a scaffold-bearing state). `CornerServedAt` is derived there:
 -- a corner needs a `StandingDep`, whose support must be persistent scaffold, impossible
@@ -272,6 +271,8 @@ open Proof3Splitters
 #print axioms Builder.cornerServedAt_of_scaf_empty
 #print axioms Builder.mem_livePillarCandidates_iff
 #print axioms Builder.shapeFits_pavedSupport_of_charge
+-- Retired route audit: these exact finite equivalences remain checked, but no
+-- scheduler or headline theorem assumes `DeepPavedTies`.
 #print axioms Builder.tiePaved_iff_tiePavedB
 #print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot
@@ -493,13 +494,15 @@ open Proof3Splitters
 -- The mint-touch arm (the two-plane composite's payload): the def's transport under
 -- below-plane placements, the floor-pinning protection (an outstanding deep charge
 -- keeps every shallower band slice unbuilt), the deep holder's band pin, and the
--- far-deep-thaw establishment of the arm from the invariant alone.
+-- far-deep route establishment that was investigated for the thaw. The route
+-- theorems remain audited, but `held_thaw_level` now exposes only the anchor-height
+-- fact its callers actually consume.
 #print axioms Builder.MintTouch.mono_insert
 #print axioms Builder.erased_unbuilt_of_charge
 #print axioms Builder.held_deep_band
 #print axioms Builder.mint_touch_of_held_deep_choice
 #print axioms Builder.mint_touch_of_held_deep
-#print axioms Builder.held_thaw_mint
+#print axioms Builder.held_thaw_level
 #print axioms Builder.GateSound.insert_block
 #print axioms Builder.PeelSoundBlk.insert_block
 #print axioms Builder.mint_touch_serve

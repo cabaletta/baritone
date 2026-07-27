@@ -21,79 +21,54 @@ docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 ## Current proof boundary
 
 This project does **not yet prove the Java planner sound for every accepted
-schematic**. There are two distinct boundaries:
+schematic**, but the abstract existence theorem has crossed an important boundary:
+`braid_buildable_on_foot` no longer assumes `DeepPavedTies`. Its explicit inputs are
+the floor and per-block support-seed premises, an exterior start above the schematic,
+and the constructor's `OneBottomFilterB` scope.
 
-1. `braid_buildable_on_foot`, the strongest block-interleaved completion theorem,
-   now explicitly assumes the Java constructor's `OneBottomFilterB`, but still also
-   assumes
-   `DeepPavedTies (extOf schematic) schematic (theSlices schematic) ∅`.
-   This is the raised-route fact used only when a held slice at `y + 1` thaws behind
-   a leave-charging holder at `y - 1`. It is no longer an opaque or unbounded oracle:
-   `DeepPavedTiesB` computes the relevant peel rank, leave rank, and both floods over
-   finite boxes, and `deepPavedTies_iff_deepPavedTiesB` proves the computation exact.
-   Its candidates are now state-compatible: only the bottom-up head of a whole free
-   shape, with support available from ground, current scaffold, or a schematic cell
-   outside the charge-protected erased prefix. This removes three genuine proof
-   over-approximations, but does not discharge the premise.
-   The former `CornerServed` premise is gone from the headline:
-   `cornerServedAt_of_scaf_empty` proves its current-state form impossible in
-   `complete_flat`, because its standing witness requires persistent scaffold.
-2. No theorem yet connects the Java implementation's actual choices to
-   `BraidConforming`. `Conformance.lean` is an executable mirror, not a proved
-   refinement of `Planner.java` and `SliceManager.java`. Even after the remaining
-   route premise is discharged, a verified replay or a Java-to-menu refinement is
-   required before the result is a Java soundness theorem.
+The removed premise was ghost state. The former `held_thaw_mint` derived
+`lvl T'' = atop + 1`, then invoked `mint_touch_of_held_deep` only to return either a
+delivery or that already-known equality. Neither `MintTouch` nor
+`MintTouchRaised` survived in its result. Its replacement, `held_thaw_level`, states
+only the exact two-way level bound. That tightening removed `DeepPavedTies` from
+both residency filters, every menu constructor, `progress`, `complete_flat`, and
+the headline. The old `TiePaved`/`DeepPavedTies` definitions and finite counterexamples remain as an
+audit of a rejected proof direction; they are no longer soundness hypotheses.
 
-The remaining static route premise is still too strong even on the constructor's
-accepted input domain. [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean)
-records both sides of the latest audit:
+The stronger headline is still a theorem about the Lean conforming strategy, not
+about `Planner.java`:
 
-- The former 19-cell counterexample now computes `DeepPavedTiesB ... ∅`. Its bad
-  candidates had an erased support, a schematic-occupied shape cell, or were the
-  upper rather than bottom-up head cell of a two-cell pillar.
-- A new 34-cell, floor-only, support-seeded, one-bottom explicit component
-  partition computes `¬ DeepPavedTiesB ... ∅`. Its bad `diag1` is a whole free
-  shape with a surviving schematic support, so all of the new static filters
-  admit it. A different `diag2` fit for the same slice has the low route.
+1. The input-domain bridge is incomplete. `hseed` requires every block to have ground
+   or a schematic block in its gate box. `SliceManager`'s constructor only checks that
+   exactly one slice has no schematic gate; no theorem yet derives `hseed` from the
+   constructor plus preprocessing.
+2. No theorem proves that Java's mutable planner state and each emitted action refine
+   `BraidSched` and `BraidConforming`. `Conformance.lean` is an executable mirror, not
+   that refinement.
+3. The headline uses `complete_flat`: pillar cells may be placed and removed inside
+   one verified block-placement run, but no scaffold persists between scheduler
+   states. Java instead calls `addScaffold`, keeps pillar cells as separate works,
+   and re-locks the target slice behind the top cell. Its trace therefore needs the
+   scaffold-bearing `complete` path, whose `hbase : BaseRoute` premise is not yet
+   derived from `pillarScore` and the return scheduler.
+4. The scaffold-bearing ledger still reconstructs `owed` from the current state.
+   That is not faithful to Java. `scaffoldOnto` chooses from the full live navmesh and
+   work-summary state at unlock time; later connectivity changes need not reproduce
+   the same winner.
 
-The real Java planner accepts, completes, and independently validates that 34-cell
-world. This is therefore not a planner failure. It shows exactly what is still
-missing: `PillaredMint` is existential over every geometrically fitting pillar,
-while Java's `scaffoldOnto` commits one candidate using live reachability scoring.
-The thaw proof currently must work for whichever existential witness Lean opens,
-so it asks every viable candidate for a route. The next proof step must name the
-candidate actually committed at the reachable thaw, or prove that a route-bearing
-fit can always replace the arbitrary witness using live state. No further
-schematic-only strengthening of `DeepPavedTies` has a line of sight to the goal.
+[`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
+Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
+completes it. More importantly, `acceptedCounter_commitmentAmbiguous` constructs one
+later state in which a bad `diag1` and route-bearing `diag2` are both exact
+`Committed` witnesses with different owed sets. A later `(State, slice)` snapshot
+therefore cannot recover Java's earlier choice with `Classical.choose`.
 
-The same finite world now also proves the commitment-model gap directly.
-`acceptedCounter_commitmentAmbiguous` constructs one live state in which the bad
-`diag1` and the route-bearing `diag2` are both exact `Committed` witnesses with
-different owed sets. Therefore Java's choice is historical data: it cannot be
-recovered from `(State, slice)` by `Classical.choose`. The current `committedCells`
-and `owedAt` are valid proof-side geometric choices, but no Java refinement may
-identify them with the candidate `scaffoldOnto` selected. The replacement invariant
-must carry the selected block/shape (and its residual owed cells) across pillar
-steps, or define and verify Java's scoring/scan selection explicitly.
-
-The first history-bearing layer is now proved in `Braid.lean`. `PillarChoice` is
-data containing the selected block and shape; `PillarChoice.Valid` permits each
-selected cell to be either still free or already standing.
-`Committed.toPillarChoiceValid` initializes that data,
-`PillarChoice.Valid.insert_scaf` preserves the same choice across a scaffold
-placement, and `PillarChoice.owed_insert` proves that its residual owed set erases
-exactly the placed cell. This is not yet threaded through `BraidSched`, but it
-removes the earlier representational blocker: a partially built two-cell pillar can
-now retain its original identity without requiring a fresh `ShapeFits`.
-
-The far-deep thaw has also been factored at this boundary.
-`mint_touch_of_held_deep_choice` proves the same `MintTouch ∨ MintTouchRaised`
-result using `PillarChoice.Paved`, which asks for the route only for the selected
-shape's bottom-up head. The old `mint_touch_of_held_deep` remains as a wrapper that
-derives this selected contract from universal `TiePaved`. Thus the false universal
-premise has been removed from the core geometric proof; it remains in the headline
-only because `BraidSched` does not yet carry the selection and no theorem yet derives
-`PillarChoice.Paved` from Java's `pillarScore`/return scheduling.
+The history representation needed for the Java refinement is already proved:
+`PillarChoice` stores the selected block and shape;
+`Committed.toPillarChoiceValid` initializes it;
+`PillarChoice.Valid.insert_scaf` preserves that same value across scaffold
+placements; and `PillarChoice.owed_insert` erases exactly the cell just placed from
+its residual owed set. This data is not yet threaded through `BraidSched`.
 
 ## The build-order tower
 
@@ -127,9 +102,9 @@ planner policy that respects the menu. Its precise shape, for orientation:
   `dependSliceOnScaffold`), served as parked riders whose transient in-run
   pillars never outlive a placement. Gap-seeded rings — dangered rings with no
   direct support anywhere, whose seed sits two below — wake the same way at
-  their last drain's completion. The stack-braid class still carries the
-  `DeepPavedTies` route premise described above; the span-restricted block
-  tower keeps its v1 `hnogap`. Both classes cover the full reservation machinery —
+  their last drain's completion. The former `DeepPavedTies` route premise was
+  eliminated as ghost state; the span-restricted block tower keeps its v1
+  `hnogap`. Both classes cover the full reservation machinery —
   frozen slices, thaws, wakes. The escape certificate is flat — the exit
   corridor at the stance's own plane, the validator's ambient "never stuck"
   assert carried as a class invariant (the recorded class-narrowing: no proof
@@ -212,9 +187,7 @@ gap-seeded ring (no direct support anywhere, the seed two below) rides the
 reserve's own wake arm while its drains pend and re-lands the same way at its
 last drain's completion — the seed shape pinned at the landing plane, its
 corridor the head-band flood of the ring's own rank, clean because the ring
-was not waiting. The braid headline additionally carries the finite,
-semantically exact `DeepPavedTies` premise described under “Current proof
-boundary.” Its driver is the **scaffold-free** induction
+was not waiting. The braid headline's driver is the **scaffold-free** induction
 (`complete_flat`), which is the whole class from an exterior start: block steps
 keep the scaffold set verbatim, and while nothing stands the invariant's pillar
 arm is void, so every unsuspended slice is delivered and the selection lands on a

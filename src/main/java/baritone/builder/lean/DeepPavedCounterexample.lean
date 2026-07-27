@@ -17,14 +17,13 @@ The state-scoped checker now accepts the complete explicit partition. This file
 keeps the former counterexample as a positive regression against reintroducing any
 of those proof over-approximations.
 
-The second schematic below is the next boundary. It is also floor-only,
-support-seeded, and has exactly one bottom slice, but it still refutes the refined
-empty-scaffold `DeepPavedTiesB`. Its bad fit is a whole, bottom-up `diag1`: the head
-cell `(2,2,3)` is free and its schematic support `(2,1,3)` survives the protected
-erasure, but neither requested route exists. The Java planner nevertheless completes
-and validates the corresponding `AsciiWorld`. Thus even the refined static premise
-still quantifies over a realizable fit that need not be the fit actually committed
-in a reachable far-deep thaw.
+The second schematic below is the decisive counterexample to the now-retired
+`DeepPavedTiesB` direction. It is also floor-only, support-seeded, and has exactly
+one bottom slice. Its bad fit is a whole, bottom-up `diag1`: the head cell
+`(2,2,3)` is free and its schematic support `(2,1,3)` survives the protected
+erasure, but neither requested route exists. The Java planner nevertheless
+completes and validates the corresponding `AsciiWorld`. Round 121 subsequently
+showed that no scheduler or headline theorem consumes this condition at all.
 
 The final regression makes the missing state explicit. With every schematic block
 except the held singleton built, both the bad `diag1` and the route-bearing `diag2`
