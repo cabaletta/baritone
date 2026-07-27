@@ -695,8 +695,8 @@ public class Planner {
             }
         }
         if (bestPillar == null) {
-            throw new IllegalStateException("TODO: slice " + freed.blocks
-                    + " offers no gap/diagonal pillar from any standable base - needs transient (bridging) scaffolding");
+            throw new IllegalStateException("SANITY: slice " + freed.blocks
+                    + " offers no gap/diagonal pillar from any standable base. This exception is thought to be unreachable?");
         }
         if (TRACE)
             System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
