@@ -91,6 +91,21 @@ public class PlannerTest {
     }
 
     @Test
+    public void aConnectedOverhangNeedsOnlyOneSeedForTheWholeSlice() {
+        // The far end of B has no terrain or schematic cell anywhere in its ten-cell gate box
+        // (the five-column plus at one and two levels down). Java accepts it because B is one
+        // connected slice and its left end is gated on A. This is the input-boundary regression
+        // for Lean's BottomSupported premise: support is per slice, not per schematic block.
+        AsciiWorld world = AsciiWorld.parse(
+                "..BBBB",
+                "..A...",
+                "@.A...",
+                "######");
+        List<Planner.PlanStep> plan = solveAndValidate(world);
+        assertPlacementOrder(world, plan, "AABBBB");
+    }
+
+    @Test
     public void trident() {
 
         // the trident is a very common test case

@@ -6502,10 +6502,11 @@ are same-level by construction), `theSlices` collects the components, and the fl
 ranks exist because the band flood provably drains every band: whichever unerased
 band cell sits easternmost is lapped from the free east, so every round erases
 another whole slice. The exterior is instantiated as the canonical one — the open
-plain beyond the schematic's xz-bounds. What remains of the input conditions is exactly the physical
-premise: blocks at or above the ground, and every block carrying a potential support
-in its own gate box (`buildable_on_foot`'s `hseed` — ground or schematic, the
-proximity condition). -/
+plain beyond the schematic's xz-bounds. What remains of the input conditions is the
+physical bottom premise: a slice with no schematic gate rests on the ground. Only ONE
+seed is needed per connected slice. In particular, blocks in an overhang need not
+individually have a block in their own gate box when another block of the same slice
+connects the overhang to its support. -/
 
 /-- The canonical exterior: every column beyond the schematic's xz-bounds — the open
 plain around the whole footprint, freely walkable at ground level around the build.
@@ -6531,6 +6532,22 @@ open Classical in
 /-- All the slices: one component per schematic cell, deduplicated. -/
 noncomputable def theSlices (schematic : Finset Pos) : List (Finset Pos) :=
   (schematic.image (component schematic)).toList
+
+/-- The terrain-facing half of Java's initial intake, after mapping the terrain top to
+the model's infinite plane below `y = 0`: every slice with no schematic gate lies on
+that plane. Java checks every block of its unique initially unlocked slice with
+`supportable`; under the flat-floor scope this is exactly `p.y = 0`. The proof below
+only needs one such cell, but retaining the universal form mirrors the Java check and
+makes the finite predicate directly useful to a trace importer. -/
+def BottomSupported (schematic : Finset Pos) (slices : List (Finset Pos)) : Prop :=
+  ∀ S ∈ slices,
+    (∀ b ∈ S, ∀ q ∈ schematic, ¬ gateBox b q) →
+    ∀ p ∈ S, p.y = 0
+
+instance (schematic : Finset Pos) (slices : List (Finset Pos)) :
+    Decidable (BottomSupported schematic slices) := by
+  unfold BottomSupported
+  infer_instance
 
 theorem mem_component {schematic : Finset Pos} {p q : Pos} :
     q ∈ component schematic p ↔
@@ -6585,8 +6602,8 @@ theorem component_eq_of_mem {schematic : Finset Pos} {p q : Pos}
   · rintro ⟨hxs, hpx⟩
     exact ⟨hxs, (sliceAdj_rtg_symm hp hpq).trans hpx⟩
 
-/-- Every component is a good slice, given the proximity premise: every block carries
-a potential support — ground or schematic — in its own gate box. -/
+/-- Every component is a good slice under the old, unnecessarily pointwise proximity
+premise. Kept as a compatibility lemma for the span theorem below. -/
 theorem theSlices_good {schematic : Finset Pos}
     (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic)) :
     ∀ S ∈ theSlices schematic, GoodSlice schematic S := by
@@ -6600,6 +6617,36 @@ theorem theSlices_good {schematic : Finset Pos}
     obtain ⟨d, hd, rfl⟩ := hside
     exact mem_component.mpr ⟨hq, (mem_component.mp ha).2.tail ⟨hq, d, hd, rfl⟩⟩
   · exact ⟨p, self_mem_component hp, hseed p hp⟩
+
+/-- Every computed component is a good slice from Java's actual bottom-support scope.
+A non-bottom component has a schematic gate somewhere, which is its seed. A component
+with no schematic gate lies on the floor, so any of its cells is seeded by the ground
+cell directly below it. No premise is imposed on every individual overhang block. -/
+theorem theSlices_good_of_bottom {schematic : Finset Pos}
+    (hbottom : BottomSupported schematic (theSlices schematic)) :
+    ∀ S ∈ theSlices schematic, GoodSlice schematic S := by
+  intro S hS
+  obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+  refine ⟨⟨p, self_mem_component hp⟩, fun q hq => (mem_component.mp hq).1, ?_, ?_, ?_⟩
+  · intro a ha b hb
+    rw [sliceAdj_rtg_level (mem_component.mp ha).2,
+      sliceAdj_rtg_level (mem_component.mp hb).2]
+  · intro a ha q hq hqy hside
+    obtain ⟨d, hd, rfl⟩ := hside
+    exact mem_component.mpr ⟨hq, (mem_component.mp ha).2.tail ⟨hq, d, hd, rfl⟩⟩
+  · by_cases hg : ∃ b ∈ component schematic p, ∃ q ∈ schematic, gateBox b q
+    · obtain ⟨b, hb, q, hq, hgq⟩ := hg
+      exact ⟨b, hb, q, hgq, Or.inr hq⟩
+    · have hnogate :
+          ∀ b ∈ component schematic p, ∀ q ∈ schematic, ¬ gateBox b q := by
+        intro b hb q hq hgq
+        exact hg ⟨b, hb, q, hq, hgq⟩
+      have hpy : p.y = 0 :=
+        hbottom (component schematic p)
+          (mem_theSlices.mpr ⟨p, hp, rfl⟩) hnogate p (self_mem_component hp)
+      refine ⟨p, self_mem_component hp, p.down, gateBox_down p, Or.inl ?_⟩
+      simp only [Pos.down_y]
+      omega
 
 /-- Every component is 4-connected within itself: rebuild the schematic-level chain
 inside the component (every prefix endpoint is a member), then reverse and compose. -/
@@ -6815,26 +6862,27 @@ theorem theSlices_rkL {schematic : Finset Pos} :
 /-- **Buildability, from the schematic alone.** The slices are computed (`theSlices`),
 their structure and every band rank are theorems, and the exterior is the canonical
 one — the open plain beyond the schematic's xz-bounds. What remains is the physical
-premise: blocks at or above the ground, every block carrying a potential support in
-its own gate box, and a start out on the plain above the schematic's top. However the
+premise: blocks at or above the ground, every schematic-gateless connected slice on
+the floor, and a start out on the plain above the schematic's top. However the
 black-box strategy chooses among the conforming available entries, the walk run
 finishes the build — block by block: the run is `blocky`, every placement one block
 landed against a solid face from a legal stance. -/
 theorem buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
+    (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
     (hhigh : ∀ p ∈ schematic, p.y < start.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
+  have hgood := theSlices_good_of_bottom hbottom
   refine walk_buildable_conforming schematic (theSlices schematic) start habove
     (fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1)
-    (theSlices_good hseed) theSlices_conn theSlices_disj
+    hgood theSlices_conn theSlices_disj
     theSlices_cover theSlices_rkP theSlices_rkL hstart ?_
   intro S hS
-  obtain ⟨w, hw⟩ := ((theSlices_good hseed) S hS).nonempty
-  have h1 := ((theSlices_good hseed) S hS).lvl_lev w hw
-  have h2 := hhigh w (((theSlices_good hseed) S hS).sub w hw)
+  obtain ⟨w, hw⟩ := (hgood S hS).nonempty
+  have h1 := (hgood S hS).lvl_lev w hw
+  have h2 := hhigh w ((hgood S hS).sub w hw)
   omega
 
 /-! # The decidable menu

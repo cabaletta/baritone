@@ -94,6 +94,10 @@ public class Planner {
         // movement pass: the stance is standable and its corridor at escapeYAt is flat-open to the exterior.
         public final BetterBlockPos escapeStanceAt;
         public final int escapeYAt;
+        // Pillar commitments made synchronously after this physical step. They are trace metadata,
+        // not additional plan actions: PlanValidator dumps them at their true selection instant so
+        // the Lean replay need not guess a historical scaffoldOnto choice from a later navmesh.
+        public final List<PillarChoice> pillarChoicesAfter = new ArrayList<>();
 
         PlanStep(Type type, BetterBlockPos pos) {
             this(type, pos, false, 0, null, null, 0);
@@ -120,6 +124,24 @@ public class Planner {
         @Override
         public String toString() {
             return type + " " + pos + (descendOntoWork ? " (descend-onto)" : "");
+        }
+    }
+
+    /**
+     * One historical scaffold selection. {@code cells} is bottom-up and names the exact
+     * {@code Shape.cells target} Java committed, before any of those cells is placed.
+     */
+    public static final class PillarChoice {
+        public final BetterBlockPos target;
+        public final String shape;
+        public final List<BetterBlockPos> cells;
+        public final boolean forced;
+
+        PillarChoice(BetterBlockPos target, String shape, BetterBlockPos[] cells, boolean forced) {
+            this.target = target;
+            this.shape = shape;
+            this.cells = Collections.unmodifiableList(Arrays.asList(cells.clone()));
+            this.forced = forced;
         }
     }
 
@@ -549,6 +571,7 @@ public class Planner {
             }
             if (TRACE)
                 System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via forced pillar " + java.util.Arrays.toString(pillar) + " onto " + justCompleted);
+            recordPillarChoice(block, pillarShape(block, pillar), pillar, true);
             for (BetterBlockPos cell : pillar) {
                 admitUnlocks(sliceManager.addScaffold(cell), null);
             }
@@ -620,6 +643,36 @@ public class Planner {
         return navmesh.canStand(pillar[0]);
     }
 
+    private static String pillarShape(BetterBlockPos block, BetterBlockPos[] pillar) {
+        if (pillar.length == 1 && pillar[0].equals(block.down())) {
+            return "gap";
+        }
+        if (pillar.length == 1 && pillar[0].y == block.y
+                && Math.abs(pillar[0].x - block.x) + Math.abs(pillar[0].z - block.z) == 1) {
+            return "diag1";
+        }
+        if (pillar.length == 2 && pillar[1].y == block.y && pillar[0].equals(pillar[1].down())
+                && Math.abs(pillar[1].x - block.x) + Math.abs(pillar[1].z - block.z) == 1) {
+            return "diag2";
+        }
+        throw new IllegalStateException("pillar " + Arrays.toString(pillar)
+                + " is not a gap/diag1/diag2 shape for " + block);
+    }
+
+    private void recordPillarChoice(BetterBlockPos target, String shape,
+                                    BetterBlockPos[] cells, boolean forced) {
+        if (plan.isEmpty()) {
+            throw new IllegalStateException("pillar choice for " + target + " predates every plan step");
+        }
+        PlanStep trigger = plan.get(plan.size() - 1);
+        if (trigger.type != PlanStep.Type.PLACE_AT
+                && trigger.type != PlanStep.Type.PLACE_SCAFFOLD_AT) {
+            throw new IllegalStateException("pillar choice for " + target
+                    + " was not made synchronously after a placement");
+        }
+        trigger.pillarChoicesAfter.add(new PillarChoice(target, shape, cells, forced));
+    }
+
     /**
      * The peel-unlock obligation (PLAN §9.5): the slice lies back at its baseline, so its work dead-imprints now
      * (forceImprint) - the stance may be in a dead component, and the height-ordered work set is what brings the
@@ -666,6 +719,8 @@ public class Planner {
      */
     private BetterBlockPos scaffoldOnto(SliceManager.Unlock freed) {
         BetterBlockPos[] bestPillar = null;
+        BetterBlockPos bestBlock = null;
+        String bestShape = null;
         int bestScore = -1; // -1 is geometrically impossible; a standable dead base (0) is the last resort
         for (BetterBlockPos block : freed.blocks) {
             // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it
@@ -674,6 +729,8 @@ public class Planner {
             if (s > bestScore) {
                 bestScore = s;
                 bestPillar = gap;
+                bestBlock = block;
+                bestShape = "gap";
             }
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos beside = block.offset(face.toMC());
@@ -685,12 +742,16 @@ public class Planner {
                 if (beside.y <= playerSuperposition.y && (s = pillarScore(beside.down(), d1)) > bestScore) {
                     bestScore = s;
                     bestPillar = d1;
+                    bestBlock = block;
+                    bestShape = "diag1";
                 }
                 // face-lateral diagonal two below: pillar two, the same sneak-place from atop
                 BetterBlockPos[] d2 = {beside.down(), beside};
                 if ((s = pillarScore(beside.down().down(), d2)) > bestScore) {
                     bestScore = s;
                     bestPillar = d2;
+                    bestBlock = block;
+                    bestShape = "diag2";
                 }
             }
         }
@@ -700,6 +761,7 @@ public class Planner {
         }
         if (TRACE)
             System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
+        recordPillarChoice(bestBlock, bestShape, bestPillar, false);
         // insert each pillar cell (bottom-up, so an upper cell sees the one below as a gate) as its own scaffold slice.
         // each becomes work the moment nothing in its open-sky gate box is left to place, after which the greedy places
         // it (jump-placed once the cell below is solid). the slice itself is re-locked onto the top cell by the caller.

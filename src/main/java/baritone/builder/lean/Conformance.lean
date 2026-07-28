@@ -32,6 +32,17 @@ positional diagnostics (shapes, guard, entry) the certificate deliberately omits
 Δ3 axis. Its verdicts have screening standing; certificates come from `decide`-ing the
 menu itself.
 
+Persistent scaffolding is now included as an explicit two-stage trace. A `K` line is
+the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
+shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
+cells in order. Selection is checked against the Java commitment conditions. At each
+actual scaffold placement the checker also tests the readily executable necessary
+fields of `Braid.PillarConforming`: target gates, peel/reserve state, shape fit and
+cleanliness, low cell, entry seal, and braid level. Movement supplies the placed run,
+but this is not yet a soundness theorem for the full `PillarConforming` record: its
+`guard` and resident-certificate fields still need boolean specifications plus
+soundness proofs.
+
 Trace mapping notes (the honest gaps, PLAN §13):
 * Block-by-block: the built set carries partial slices exactly as they occur, and the
   ledger is judged against them per block. The proof-side twin (`replayB_sound`) still
@@ -133,6 +144,21 @@ def mkWld (cells : Array C3) : Wld := Id.run do
 
 def Wld.inBox (w : Wld) (c : Col) : Bool :=
   w.x0 ≤ c.1 && c.1 ≤ w.x1 && w.z0 ≤ c.2 && c.2 ≤ w.z1
+
+/-- Java's two schematic-only constructor facts, evaluated on the executable slices. -/
+def Wld.oneBottom (w : Wld) : Bool :=
+  (List.range w.slices.size).countP (fun i =>
+    (w.slices[i]!).all fun b =>
+      b.gateCells.all fun q => !w.schem.contains q) == 1
+
+/-- The terrain-facing solve filter after shifting the terrain top to `y = -1`.
+Only a slice with no schematic gate is constrained; a long connected overhang may
+contain arbitrarily many individually unsupported cells. -/
+def Wld.bottomSupported (w : Wld) : Bool :=
+  (List.range w.slices.size).all fun i =>
+    let S := w.slices[i]!
+    let noGate := S.all fun b => b.gateCells.all fun q => !w.schem.contains q
+    !noGate || S.all fun b => b.y == 0
 
 /-- Generic band BFS over columns from the exterior boundary ring (`extOf`: every
 column beyond the schematic's xz-bounds; the padded ring represents it); a column is
@@ -422,6 +448,56 @@ def Data.checkStep (D : Data) (built : Std.HashSet C3) (pending : List Nat)
       return none
   return some best
 
+/-- Identify the exact `Shape` named by a Java commitment, including its direction. -/
+def traceShape (b : C3) (name : String) (cells : List C3) : Option Shp :=
+  (shapes b).find? fun sh => sh.name == name && sh.cells == cells
+
+/-- The structural part of `PillarConforming`, checked at Java's historical
+`scaffoldOnto`/forced-pillar selection instant. Route execution and the post-placement
+resident certificate are checked by the movement and no-strand passes when the
+recorded cells are actually placed. -/
+def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
+    (pending : List Nat) (begun : Std.HashSet Nat)
+    (target : C3) (name : String) (cells : List C3)
+    (requireClean : Bool) : Option String := Id.run do
+  let some i := D.w.sliceOf.get? target
+    | return some s!"target {target.str} is not schematic"
+  if !pending.contains i then
+    return some s!"target slice {i} is not pending"
+  if built.contains target then
+    return some s!"target {target.str} is already built"
+  if begun.contains i then
+    return some s!"target slice {i} is already begun"
+  if !gatesOk D.w built i then
+    return some s!"target slice {i} has incomplete schematic gates"
+  if !D.eligible i pending then
+    return some s!"target slice {i} is not peel-eligible"
+  if D.frozen built i pending then
+    return some s!"target slice {i} is reserve-frozen"
+  let some sh := traceShape target name cells
+    | return some s!"{name}{cells.map (·.str)} is not a shape at {target.str}"
+  if !solidLive.contains sh.supp then
+    return some s!"shape support {sh.supp.str} is not solid in Java's live world"
+  if !(sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) then
+    return some "a committed pillar cell is solid or schematic"
+  if requireClean then
+    for c in sh.cells do
+      for q in c.gateCells do
+        if D.w.schem.contains q && !built.contains q then
+          return some s!"pillar cell {c.str} is still gated on schematic {q.str}"
+  let some first := cells.head?
+    | return some "a pillar commitment has no cells"
+  if !(cells.all fun c => first.y ≤ c.y) then
+    return some "the first committed pillar cell is not bottommost"
+  for j in pending do
+    if j != i && begun.contains j then
+      if D.w.lvl[j]! > target.y then
+        return some s!"begun slice {j} lies above the pillar target"
+      for p in D.w.slices[i]! do
+        if (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2 then
+          return some s!"target slice overlaps begun slice {j}'s sealed columns"
+  return none
+
 def Data.statusLine (D : Data) (built : Std.HashSet C3) (pending : List Nat) (i : Nat) : String :=
   s!"    slice {i} lvl={D.w.lvl[i]!} n={(D.w.slices[i]!).size} gates={gatesOk D.w built i} " ++
   s!"waiting={D.waiting built i} elig={D.eligible i pending} " ++
@@ -452,7 +528,14 @@ inductive TStep where
   | walk (c : C3)
   | place (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
   | scaffold (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
+  | pillarChoice (target : C3) (shape : String) (forced : Bool) (cells : List C3)
   | ret (c : C3) (descend : Bool)
+
+structure RecordedPillarChoice where
+  target : C3
+  shape : String
+  forced : Bool
+  cells : List C3
 
 structure Trace where
   name : String
@@ -472,6 +555,11 @@ def parseInts (ss : List String) : Option (List Int) :=
     | some v, some vs => some (v :: vs)
     | _, _ => none) (some [])
 
+def parseCells : List Int → Option (List C3)
+  | [] => some []
+  | x :: y :: z :: rest => (parseCells rest).map (⟨x, y, z⟩ :: ·)
+  | _ => none
+
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
@@ -483,6 +571,14 @@ def parseTrace (text : String) : Except String Trace := Id.run do
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
+    | "K" :: x :: y :: z :: shape :: forced :: count :: coords =>
+      match x.toInt?, y.toInt?, z.toInt?, forced.toInt?, count.toNat?,
+          parseInts coords >>= parseCells with
+      | some xx, some yy, some zz, some ff, some n, some cells =>
+        if cells.length != n then
+          return .error s!"bad pillar choice cell count: {line}"
+        steps := steps.push (.pillarChoice ⟨xx, yy, zz⟩ shape (ff == 1) cells)
+      | _, _, _, _, _, _ => return .error s!"bad pillar choice: {line}"
     | tag :: rest =>
       match parseInts rest with
       | none => return .error s!"bad coords: {line}"
@@ -862,6 +958,7 @@ def movementReplay (t : Trace) : Option String := Id.run do
       player := MC3 b 0 1 0
       if !canStand solid player then
         return some s!"player stranded unstandable atop scaffold {b.str}"
+    | .pillarChoice _ _ _ _ => pure ()
     | .ret c descend =>
       if !canStand solid c then
         return some s!"reunion cell {c.str} not standable"
@@ -897,6 +994,10 @@ def replay (t : Trace) : Verdict := Id.run do
   let shift : Int := if t.terrain.isEmpty then min smin 0 else tmax + 1
   let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
   let w := mkWld (t.blocks.map sh)
+  if !w.oneBottom then
+    return .fail ["INPUT: executable slicer does not find exactly one schematic-gateless slice"]
+  if !w.bottomSupported then
+    return .fail ["INPUT: the schematic-gateless slice is not on the modeled floor"]
   let D := mkData w
   -- Block-granular replay. The state is the set of placed cells; the finished slices are
   -- derived (a slice is finished when its last cell lands, pending while any cell is
@@ -940,10 +1041,21 @@ def replay (t : Trace) : Verdict := Id.run do
   -- unlocked work" is FALSE exactly for this class)
   let mut unlockSeen : Std.HashSet Nat := ∅
   let mut bornAbove : Std.HashSet Nat := ∅
+  let mut scaffoldBuilt : Std.HashSet C3 := ∅
+  let mut pillarChoices : List RecordedPillarChoice := []
   for step in t.steps do
     match step with
     | .walk _ => pure ()
     | .ret _ _ => pure ()
+    | .pillarChoice target name forced cells =>
+      let target' := sh target
+      let cells' := cells.map sh
+      match D.checkPillarChoice built solidLive pending begun target' name cells' false with
+      | some reason =>
+        let mode := if forced then "forced" else "scored"
+        return .fail [s!"PILLAR CHOICE {mode} {name}@{target.str} OFF-MENU: {reason}"]
+      | none =>
+        pillarChoices := ⟨target', name, forced, cells'⟩ :: pillarChoices
     | .scaffold b _ _ _ _ =>
       -- the addScaffold gate: never in a schematic cell, and every schematic cell in the
       -- scaffold's own gate box already built (the model's `Step.scaffold` preconditions)
@@ -953,7 +1065,27 @@ def replay (t : Trace) : Verdict := Id.run do
       if !(c.gateCells.all fun q => !w.schem.contains q || built.contains q) then
         return .fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
           "cell in its gate box is unbuilt)"]
+      let choice? := pillarChoices.find? fun choice =>
+        match choice.cells.find? fun q => !scaffoldBuilt.contains q with
+        | some q => q == c
+        | none => false
+      let some choice := choice?
+        | return .fail [
+            s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"]
+      let (shapeNow, cellsNow) :=
+        match choice.cells with
+        | first :: _ =>
+          if scaffoldBuilt.contains first then ("diag1", [c]) else (choice.shape, choice.cells)
+        | [] => (choice.shape, choice.cells)
+      match D.checkPillarChoice built solidLive pending begun
+          choice.target shapeNow cellsNow true with
+      | some reason =>
+        return .fail [
+          s!"SCAFFOLD {b.str} OFF BRAID PILLAR MENU for {choice.shape}@{choice.target.str}: " ++
+            reason]
+      | none => pure ()
       solidLive := solidLive.insert c
+      scaffoldBuilt := scaffoldBuilt.insert c
     | .place p f pes pey _ =>
       let c := sh p
       match w.sliceOf.get? c with
@@ -1020,6 +1152,10 @@ def replay (t : Trace) : Verdict := Id.run do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
         | none => pure ()
+  for choice in pillarChoices do
+    if choice.cells.any fun c => !scaffoldBuilt.contains c then
+      return .fail [s!"pillar choice for {choice.target.str} was not fully placed: " ++
+        s!"{choice.cells.filter (fun c => !scaffoldBuilt.contains c) |>.map (·.str)}"]
   if !pending.isEmpty then
     return .fail [s!"{pending.length} slices left unplaced"]
   if begun.size != w.slices.size then
@@ -1065,6 +1201,7 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
       match step with
       | .scaffold b _ _ _ _ =>
         solidLive := solidLive.insert (sh b)
+      | .pillarChoice _ _ _ _ => pure ()
       | .place p f pes pey _ =>
         if nP == k then
           feetY := f - shift

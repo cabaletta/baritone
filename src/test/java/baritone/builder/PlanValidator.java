@@ -36,8 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link PlannerFuzzTest} (many generated ones) so the two can never drift.
  * <p>
  * When {@code BUILDER_TRACE_DUMP} (env) or {@code builder.traceDump} (system property) names a directory, every plan
- * that validates clean is also dumped there as a text trace (terrain, schematic, start, and the placement sequence) -
- * the PLAN §13 conformance-harness feed, replayed by {@code lean/Conformance.lean} against the proven conforming menu.
+ * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, and historical
+ * pillar commitments) - the PLAN §13 conformance-harness feed, replayed by {@code lean/Conformance.lean}.
  */
 final class PlanValidator {
 
@@ -192,6 +192,18 @@ final class PlanValidator {
                         sb.append(' ').append(v);
                     }
                     sb.append('\n');
+                    for (Planner.PillarChoice choice : step.pillarChoicesAfter) {
+                        sb.append("K ").append(choice.target.x).append(' ')
+                                .append(choice.target.y).append(' ').append(choice.target.z)
+                                .append(' ').append(choice.shape)
+                                .append(' ').append(choice.forced ? 1 : 0)
+                                .append(' ').append(choice.cells.size());
+                        for (BetterBlockPos cell : choice.cells) {
+                            sb.append(' ').append(cell.x).append(' ')
+                                    .append(cell.y).append(' ').append(cell.z);
+                        }
+                        sb.append('\n');
+                    }
                     break;
             }
         }
@@ -202,15 +214,16 @@ final class PlanValidator {
         }
     }
 
-    /** The innermost test-class frame on the stack, for trace naming. */
+    /** The outermost test-class frame on the stack, skipping helpers such as solveAndValidate. */
     private static String testName() {
+        String candidate = null;
         for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
             String c = e.getClassName();
             if (c.endsWith("Test")) {
-                return c.substring(c.lastIndexOf('.') + 1) + "." + e.getMethodName();
+                candidate = c.substring(c.lastIndexOf('.') + 1) + "." + e.getMethodName();
             }
         }
-        return "unknown";
+        return candidate == null ? "unknown" : candidate;
     }
 
     /**

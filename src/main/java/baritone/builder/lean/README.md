@@ -22,9 +22,13 @@ docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
 
 This project does **not yet prove the Java planner sound for every accepted
 schematic**, but the abstract existence theorem has crossed an important boundary:
-`braid_buildable_on_foot` no longer assumes `DeepPavedTies`. Its explicit inputs are
-the floor and per-block support-seed premises, an exterior start above the schematic,
-and the constructor's `OneBottomFilterB` scope.
+`braid_buildable_on_foot` assumes neither `DeepPavedTies` nor a support seed for every
+block. Its explicit input premise is `BottomSupported`: after terrain normalization,
+each connected slice with no schematic gate lies on the floor. Every other slice gets
+the one seed `GoodSlice` actually needs from any schematic gate anywhere in that
+slice. Thus a connected overhang may extend arbitrarily far beyond the ten-cell gate
+box of its supported end. The constructor's exactly-one-bottom filter is stronger
+than the abstract theorem needs.
 
 The removed premise was ghost state. The former `held_thaw_mint` derived
 `lvl T'' = atop + 1`, then invoked `mint_touch_of_held_deep` only to return either a
@@ -35,26 +39,45 @@ both residency filters, every menu constructor, `progress`, `complete_flat`, and
 the headline. The old `TiePaved`/`DeepPavedTies` definitions and finite counterexamples remain as an
 audit of a rejected proof direction; they are no longer soundness hypotheses.
 
+The input-domain mismatch is resolved. `theSlices_good_of_bottom` derives every
+`GoodSlice` from the per-slice predicate, and
+`PlannerTest.aConnectedOverhangNeedsOnlyOneSeedForTheWholeSlice` is a Java regression
+whose far cells falsify the retired pointwise reading.
+
 The stronger headline is still a theorem about the Lean conforming strategy, not
 about `Planner.java`:
 
-1. The input-domain bridge is incomplete. `hseed` requires every block to have ground
-   or a schematic block in its gate box. `SliceManager`'s constructor only checks that
-   exactly one slice has no schematic gate; no theorem yet derives `hseed` from the
-   constructor plus preprocessing.
-2. No theorem proves that Java's mutable planner state and each emitted action refine
+1. No theorem proves that Java's mutable planner state and each emitted action refine
    `BraidSched` and `BraidConforming`. `Conformance.lean` is an executable mirror, not
-   that refinement.
-3. The headline uses `complete_flat`: pillar cells may be placed and removed inside
+   that universal refinement. A successful replay certifies only the concrete trace
+   checked.
+2. The headline uses `complete_flat`: pillar cells may be placed and removed inside
    one verified block-placement run, but no scaffold persists between scheduler
    states. Java instead calls `addScaffold`, keeps pillar cells as separate works,
-   and re-locks the target slice behind the top cell. Its trace therefore needs the
-   scaffold-bearing `complete` path, whose `hbase : BaseRoute` premise is not yet
-   derived from `pillarScore` and the return scheduler.
-4. The scaffold-bearing ledger still reconstructs `owed` from the current state.
+   and re-locks the target slice behind the top cell. The persistent menu does exist:
+   `PillarConforming`/`BraidSched.stepPillar`, and `BraidSched.complete` consumes it.
+   Its `hbase : BaseRoute` premise is not yet derived from `pillarScore` and the return
+   scheduler.
+3. The scaffold-bearing ledger still reconstructs `owed` from the current state.
    That is not faithful to Java. `scaffoldOnto` chooses from the full live navmesh and
    work-summary state at unlock time; later connectivity changes need not reproduce
    the same winner.
+
+The trace format now carries that missing history. Each physical placement records
+any following pillar commitment as a `K` event: target block, exact `gap`/`diag1`/
+`diag2` shape, bottom-up cells, and whether the choice was forced or scored.
+`Conformance.lean` checks the commitment at that instant and requires every later
+scaffold placement to consume a recorded choice in order.
+
+That immediately found real fidelity gaps. On the current 67-trace `PlannerTest`
+corpus (190 commitments, 204 scaffold placements), nine traces place the
+lower cell of a `diag2` while its upper cell still has an unbuilt schematic gate.
+Java permits this because `addScaffold` makes the cells separately gated works;
+`PillarConforming.clean` currently requires the entire shape clean before its first
+cell. One additional trace places a pillar below an already-begun higher slice,
+contradicting `PillarConforming.braid`. These are necessary-field failures, so those
+Java scaffold steps are not on the present braid pillar menu. A separate existing
+block no-strand disagreement remains in `bridgingSandwich`.
 
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
@@ -137,11 +160,10 @@ Four files, mirroring the Java split:
 | [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete_flat` compose into the conditional `braid_buildable_on_foot` theorem | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
-sits at `y ≥ 0` and below the start; every block has a potential support in its
-own gate box — ground or another schematic block ("no floating islands"); the
-start column is schematic-free. The slices, their structure, every band rank,
-and the exterior are computed and proven from the schematic itself. It concludes
-in a `WalkRun` ending with the schematic built.
+sits at `y ≥ 0` and below the start; every schematic-gateless connected slice
+rests on the floor; the start column is schematic-free. The slices, their
+structure, every band rank, and the exterior are computed and proven from the
+schematic itself. It concludes in a `WalkRun` ending with the schematic built.
 
 **Block granularity.** The concluded run is `blocky`: every placement in it is a
 single block (`Rules.lean`'s `Step.placeBlock`), landed against a solid face below

@@ -11654,22 +11654,22 @@ the canonical plain. From an exterior start above the schematic, however the
 black-box strategy chooses among the braid menu's blocks — all co-open slices'
 frontiers, fresh entries at or above the stack, parked and gap-seeded slices
 re-landed at their blockers' completions — the physically executed walk run finishes
-the build, block by block. `hbottom` records the constructor's exact bottom-slice
-scope. The driver is `complete_flat`: the start is scaffold-free and the class keeps
-it so. This retires both
+the build, block by block. `hbottom` records the solve-time terrain check on every
+schematic-gateless slice after terrain normalization. Only one seed per connected
+slice is used, so long overhangs are in scope; the constructor's unique-bottom
+restriction is stronger than this theorem needs. The driver is `complete_flat`: the
+start is scaffold-free and the class keeps it so. This retires both
 the anchor-born mint's delivery question and the carried corner: `CornerServedAt` requires a
 standing-dependent witness backed by persistent scaffold, impossible when `σ.scaf = ∅`
 (see `complete`'s pillar-world residues). -/
 theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hseed : ∀ p ∈ schematic, ∃ q, gateBox p q ∧ (q.y < 0 ∨ q ∈ schematic))
+    (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y)
-    -- The exact bottom-component scope enforced by `SliceManager`'s constructor.
-    (hbottom : OneBottomFilterB schematic (theSlices schematic)) :
+    (hhigh : ∀ p ∈ schematic, p.y < start.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
-  have _hbottom_scope : OneBottomFilterB schematic (theSlices schematic) := hbottom
+  have hgood := theSlices_good_of_bottom hbottom
   have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
     fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1
   by_cases hne : theSlices schematic = []
@@ -11682,16 +11682,16 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     cases hS
   · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
       intro S hS
-      obtain ⟨w, hw⟩ := ((theSlices_good hseed) S hS).nonempty
-      have h1 := ((theSlices_good hseed) S hS).lvl_lev w hw
-      have h2 := hhigh w (((theSlices_good hseed) S hS).sub w hw)
+      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
+      have h1 := (hgood S hS).lvl_lev w hw
+      have h2 := hhigh w ((hgood S hS).sub w hw)
       omega
     obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, hscaf₁, -, hW₁⟩ :=
       BraidSched.init habove hext
-      (theSlices_good hseed) theSlices_conn theSlices_disj
+      hgood theSlices_conn theSlices_disj
       theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := BraidSched.complete_flat habove hext
-      (theSlices_good hseed) theSlices_conn theSlices_disj
+      hgood theSlices_conn theSlices_disj
       theSlices_rkP theSlices_rkL
       (schematic \ σ₁.built).card
       remaining' W atop₁ σ₁ owed₁ le_rfl hscaf₁ hW₁

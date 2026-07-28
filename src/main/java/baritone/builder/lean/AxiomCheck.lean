@@ -265,6 +265,7 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.step
 #print axioms Builder.BraidSched.complete
 #print axioms Builder.BraidSched.complete_flat
+#print axioms Builder.theSlices_good_of_bottom
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
 #print axioms Builder.CornerServed.at
