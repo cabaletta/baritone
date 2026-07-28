@@ -37,16 +37,16 @@ the historical `scaffoldOnto` or forced-proximity commitment (target block, exac
 shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
 cells in order. Selection and each cell's own gate are checked against Java's staged
 commitment protocol. At each actual scaffold placement the checker separately tests
-the readily executable necessary fields of the MAIN `Braid.PillarConforming` path
-currently offered by `BraidSched.progress`: target gates, peel/reserve state,
-whole-shape cleanliness, low cell, entry seal, and braid level. A trace can therefore
-pass the staged historical protocol but report a `FULL-SHAPE CLEAN` or `BRAID REBASE`
-main-menu gap. `Braid.StagedDiag2Conforming`/`BraidSched.stepPillarStaged` now prove
-the dirty lower-cell transition itself, but historical choice production has not yet
-been wired into `progress`; until it is, this executable deliberately keeps the old
-RED classification. Movement supplies the placed run, but this is not yet a soundness
-theorem for either full pillar record: their `guard` and resident-certificate fields
-still need boolean specifications plus soundness proofs.
+the readily executable fields of `Braid.HistoricalPillarMenu`: target gates,
+peel/reserve state, the current cell's staged gate, low-cell order, entry seal, and
+braid level. Whole-shape cleanliness remains required for its ordinary arm; the
+historical arm admits a dirty `diag2` lower cell and later recognizes the exact
+residual `diag1`. The checker also treats every active historical residual as a real
+gate of its target and runs the anchored no-strand check after scaffold placements,
+not only schematic blocks. `PillarHistory` and
+`BraidSched.executeHistoricalPillar` prove the corresponding history-bearing menu and
+transition. This executable is still not a soundness theorem for the full record: its
+boolean guard/residency checks need equivalence proofs to the propositions.
 
 Trace mapping notes (the honest gaps, PLAN §13):
 * Block-by-block: the built set carries partial slices exactly as they occur, and the
@@ -1061,7 +1061,7 @@ def replay (t : Trace) : Verdict := Id.run do
         return .fail [s!"PILLAR CHOICE {mode} {name}@{target.str} OFF-MENU: {reason}"]
       | none =>
         pillarChoices := ⟨target', name, forced, cells'⟩ :: pillarChoices
-    | .scaffold b _ _ _ _ =>
+    | .scaffold b f pes pey _ =>
       -- the addScaffold gate: never in a schematic cell, and every schematic cell in the
       -- scaffold's own gate box already built (the model's `Step.scaffold` preconditions)
       let c := sh b
@@ -1082,15 +1082,50 @@ def replay (t : Trace) : Verdict := Id.run do
         | first :: _ =>
           if scaffoldBuilt.contains first then ("diag1", [c]) else (choice.shape, choice.cells)
         | [] => (choice.shape, choice.cells)
+      let stagedDirty :=
+        choice.shape == "diag2" &&
+          match choice.cells with
+          | lower :: upper :: [] =>
+            lower == c && !scaffoldBuilt.contains lower &&
+              upper.gateCells.any fun q => w.schem.contains q && !built.contains q
+          | _ => false
       match D.checkPillarChoice built solidLive pending begun
-          choice.target shapeNow cellsNow true with
+          choice.target shapeNow cellsNow (!stagedDirty) with
       | some reason =>
         return .fail [
           s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
-            s!"CURRENT PROVED PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"]
+            s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"]
       | none => pure ()
       solidLive := solidLive.insert c
       scaffoldBuilt := scaffoldBuilt.insert c
+      let pillarLocked (j : Nat) : Bool :=
+        pillarChoices.any fun active =>
+          match w.sliceOf.get? active.target with
+          | none => false
+          | some i => i == j && active.cells.any fun q => !scaffoldBuilt.contains q
+      -- A final scaffold can hard-unlock its target. Record that unlock at this
+      -- placement's verified superposition plane, just as for a schematic gate.
+      for j in pending do
+        if !unlockSeen.contains j && gatesOk D.w built j && !pillarLocked j then
+          unlockSeen := unlockSeen.insert j
+          if w.lvl[j]! + 1 > f - shift then
+            bornAbove := bornAbove.insert j
+      -- The staged operational guard/residency check: after the literal scaffold
+      -- placement, every other unlocked, unsuspended, non-pillar-locked target must
+      -- remain reachable from the forced perch or a verified descending reunion.
+      let mut owed : List C3 := []
+      for j in pending do
+        if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j &&
+            !pillarLocked j then
+          for q in w.slices[j]! do
+            if !built.contains q then
+              owed := q :: owed
+      match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ
+          (MC3 c 0 1 0) (sh pes) (pey - shift) owed with
+      | some ws =>
+        return .fail [s!"scaffold {b.str} STRANDS the player: owed block {ws.str} " ++
+          "is unreachable from the forced perch and verified descending reunion"]
+      | none => pure ()
     | .place p f pes pey _ =>
       let c := sh p
       match w.sliceOf.get? c with
@@ -1100,6 +1135,14 @@ def replay (t : Trace) : Verdict := Id.run do
         if prevSlice != some i then
           switches := switches + 1
         prevSlice := some i
+        let pillarLocked (j : Nat) : Bool :=
+          pillarChoices.any fun active =>
+            match w.sliceOf.get? active.target with
+            | none => false
+            | some k => k == j && active.cells.any fun q => !scaffoldBuilt.contains q
+        if pillarLocked i then
+          return .fail [s!"block {p.str} of slice {i} is still locked behind a " ++
+            "recorded pillar residual"]
         -- the positional serve check, once, when the slice is first served
         if !begun.contains i then
           match D.checkStep built pending last feetY i with
@@ -1143,7 +1186,8 @@ def replay (t : Trace) : Verdict := Id.run do
         -- reachable by climb or by the descending return + climb
         let mut owed : List C3 := []
         for j in pending do
-          if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j then
+          if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j &&
+              !pillarLocked j then
             for q in w.slices[j]! do
               if !built.contains q then
                 owed := q :: owed

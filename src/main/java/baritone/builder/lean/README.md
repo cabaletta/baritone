@@ -58,10 +58,12 @@ about `Planner.java`:
    `PillarConforming`/`BraidSched.stepPillar`, and `BraidSched.complete` consumes it.
    Its `hbase : BaseRoute` premise is not yet derived from `pillarScore` and the return
    scheduler.
-3. The scaffold-bearing ledger still reconstructs `owed` from the current state.
-   That is not faithful to Java. `scaffoldOnto` chooses from the full live navmesh and
-   work-summary state at unlock time; later connectivity changes need not reproduce
-   the same winner.
+3. The scaffold-bearing `BraidSched.owed` map still reconstructs proof-side geometric
+   names from the current state, so it is not itself Java history. Exact Java choices
+   now live in a separate `PillarHistory` sidecar and the history-aware pillar menu and
+   all three scheduler transitions preserve it. What is not yet proved is the universal
+   refinement that constructs that sidecar from every Java mutation and derives each
+   operational guard/certificate from Java's navmesh and return scheduler.
 
 The trace format now carries that missing history. Each physical placement records
 any following pillar commitment as a `K` event: target block, exact `gap`/`diag1`/
@@ -73,11 +75,11 @@ That immediately found real fidelity gaps. On the current 67-trace `PlannerTest`
 corpus (190 commitments, 204 scaffold placements), nine traces place the
 lower cell of a `diag2` while its upper cell still has an unbuilt schematic gate.
 Java permits this because `addScaffold` makes the cells separately gated works;
-the main `progress`/`complete` path still offers only `PillarConforming`, whose
-`clean` field requires the entire shape clean before its first cell. One additional
-trace places a pillar below an already-begun higher slice, contradicting
-`PillarConforming.braid`. A separate existing block no-strand disagreement remains
-in `bridgingSandwich`.
+the former replay path offered only `PillarConforming`, whose `clean` field requires
+the entire shape clean before its first cell. The history-aware menu described below
+now accepts all nine. One additional trace places a pillar below an already-begun
+higher slice, contradicting `PillarConforming.braid`. A separate existing block
+no-strand disagreement remains in `bridgingSandwich`.
 
 These two mismatches are now classified. The whole-shape cleanliness requirement is
 too strong for Java, not a desirable Java restriction. In
@@ -91,6 +93,9 @@ lowest pillar placement: its dependent is either a clean residual pillar or
 `BraidSched.stepPillarStaged` executes it while preserving the full scheduler
 invariant, re-based at the lower scaffold's literal top (`b.y`). The state is topped,
 so ordinary scheduling may build the gate before resuming the upper scaffold.
+`HistoricalPillarMenu` is the formal union of this branch and ordinary
+`PillarConforming`; `BraidSched.executeHistoricalPillar` proves either arm executes
+and preserves the scheduler plus the exact history.
 All three `verticalGaps` traces pass: two targets may commit the same two cells, and
 one physical placement services both residual ledgers.
 
@@ -124,13 +129,29 @@ valid, the lower residual disappears, the upper remains owed, and the target is
 the staged menu once all its gates are built. `owed_insert_shared` proves that the
 same physical insertion shrinks two commitments, the `verticalGaps` case.
 
-The remaining dirty-diagonal obligation is now producer-side, not transition
-soundness: carry the historical choice map as part of the braid state and teach
-`progress` to offer `StagedDiag2Conforming` when its lower residual is `Ready`.
-The item also requires its lower-anchor guard and `ResidentCert`; the executable
-checker computes approximations of those fields, but their Boolean soundness bridge
-is still absent. Until that wiring lands, the nine traces remain honestly reported
-as gaps against the main completion menu.
+`HistoricalPillar.Valid` distinguishes active records from retired, fully paid
+records. `PillarHistory.Valid.insert_scaf` preserves the entire list under one
+physical insertion, including every target sharing that cell;
+`PillarHistory.Valid.insert_built` preserves it under an interleaved schematic
+placement and retires a target only when its residual is empty. The history-aware
+wrappers for `step`, `stepPillar`, and `stepPillarStaged` carry this sidecar through
+all scheduler mutations. `diag2_upper_ready_of_lower_scaf` and
+`Valid.diag2_residual_diag1` close resumption: once the upper gates clear, the exact
+historical choice yields the ordinary one-cell residual without reselection.
+
+The executable replay now mirrors that menu, treats every live residual as an actual
+target gate, and runs its anchored no-strand test after scaffold placements as well
+as schematic blocks. Current result: **60 pass, 5 pass-interleaved, 0 skip, 2 fail**.
+The nine dirty-`diag2` failures are gone; the remaining failures are the independent
+cross-level `BRAID REBASE` case and `bridgingSandwich`.
+
+The remaining dirty-diagonal proof obligation is no longer history or transition
+soundness. `StagedDiag2Operational` still carries the lower-anchor guard and
+`ResidentCert`; the executable checker computes their concrete analogues, but
+Boolean-to-proposition soundness theorems and the universal Java-state refinement
+are absent. The existing `BraidSched.progress`/`complete` interfaces also do not yet
+carry `PillarHistory`; the separate history-aware menu proves Java's staged action
+is permitted and executable, not yet that every Java state produces such an item.
 
 ## The build-order tower
 

@@ -1196,6 +1196,208 @@ theorem diag2_upper_ready_after_lower {schematic : Finset Pos} {σ : State}
 
 end PillarChoice
 
+/-- One persisted Java pillar selection. The target slice is stored separately from the
+selected block because a slice can contain several blocks, and two targets may share one
+physical scaffold cell. -/
+structure HistoricalPillar where
+  target : Finset Pos
+  choice : PillarChoice
+
+namespace HistoricalPillar
+
+/-- A historical record is either still active, with its exact selected choice valid, or
+retired: the target block has landed and every selected scaffold cell stands. Java keeps
+the trace record after retirement, so erasing completed records is unnecessary. -/
+def Valid (entry : HistoricalPillar) (schematic : Finset Pos) (σ : State) : Prop :=
+  entry.choice.Valid schematic σ entry.target ∨
+    (entry.choice.block ∈ σ.built ∧ entry.choice.owed σ = ∅)
+
+/-- A newly selected valid choice is a valid historical record. -/
+theorem valid_of_choice {entry : HistoricalPillar} {schematic : Finset Pos} {σ : State}
+    (h : entry.choice.Valid schematic σ entry.target) :
+    entry.Valid schematic σ :=
+  Or.inl h
+
+/-- A ready residual cell proves that a historical record is still active. -/
+theorem Valid.active_of_ready {entry : HistoricalPillar} {schematic : Finset Pos}
+    {σ : State} {c : Pos} (h : entry.Valid schematic σ)
+    (hr : entry.choice.Ready schematic σ c) :
+    entry.choice.Valid schematic σ entry.target := by
+  rcases h with hactive | ⟨-, hdone⟩
+  · exact hactive
+  · have hc := hr.1
+    rw [hdone] at hc
+    exact absurd hc (Finset.notMem_empty c)
+
+/-- A scaffold placement preserves every historical record. For an active record this is
+`PillarChoice.Valid.insert_scaf`; for a retired record its empty residual stays empty.
+This applies whether or not the inserted cell belongs to this particular choice. -/
+theorem Valid.insert_scaf {entry : HistoricalPillar} {schematic : Finset Pos} {σ : State}
+    (h : entry.Valid schematic σ) (c f : Pos) :
+    entry.Valid schematic ⟨σ.built, insert c σ.scaf, f⟩ := by
+  rcases h with hactive | ⟨hb, hdone⟩
+  · exact Or.inl (hactive.insert_scaf c f)
+  · refine Or.inr ⟨hb, ?_⟩
+    rw [PillarChoice.owed_insert, hdone]
+    exact Finset.erase_empty c
+
+/-- A schematic placement preserves a record. Placing another block transports an active
+choice; placing its target retires it, provided the pillar has been fully paid. The latter
+premise is exactly the `dependSliceOnScaffold` gate Java checks before the target can land. -/
+theorem Valid.insert_built {entry : HistoricalPillar} {schematic : Finset Pos} {σ : State}
+    (h : entry.Valid schematic σ) {w f : Pos} (hw : w ∈ schematic)
+    (hpaid : w = entry.choice.block → entry.choice.owed σ = ∅) :
+    entry.Valid schematic ⟨insert w σ.built, σ.scaf, f⟩ := by
+  rcases h with hactive | ⟨hb, hdone⟩
+  · by_cases hwb : w = entry.choice.block
+    · refine Or.inr ⟨?_, ?_⟩
+      · rw [← hwb]
+        exact Finset.mem_insert_self _ _
+      · exact hpaid hwb
+    · exact Or.inl (hactive.insert_built hw hwb)
+  · refine Or.inr ⟨Finset.mem_insert_of_mem hb, ?_⟩
+    exact hdone
+
+end HistoricalPillar
+
+/-- The persisted pillar-choice trace, kept beside `BraidSched`. It is deliberately not
+identified with the scheduler's proof-side `owed` map: after the lower cell of a `diag2`
+stands, that map may name the residual as a fresh `diag1`, while this list retains the exact
+historical `diag2` Java selected. -/
+abbrev PillarHistory := List HistoricalPillar
+
+namespace PillarHistory
+
+def Valid (history : PillarHistory) (schematic : Finset Pos) (σ : State) : Prop :=
+  ∀ entry ∈ history, entry.Valid schematic σ
+
+def Contains (history : PillarHistory) (target : Finset Pos)
+    (choice : PillarChoice) : Prop :=
+  ({ target := target, choice := choice } : HistoricalPillar) ∈ history
+
+theorem valid_nil (schematic : Finset Pos) (σ : State) :
+    Valid [] schematic σ := by
+  intro entry h
+  simp at h
+
+theorem Valid.cons_choice {history : PillarHistory} {schematic : Finset Pos} {σ : State}
+    {target : Finset Pos} {choice : PillarChoice}
+    (h : Valid history schematic σ) (hc : choice.Valid schematic σ target) :
+    Valid ({ target := target, choice := choice } :: history) schematic σ := by
+  intro entry he
+  rcases List.mem_cons.mp he with rfl | he
+  · exact HistoricalPillar.valid_of_choice hc
+  · exact h entry he
+
+/-- One physical scaffold insertion preserves all choices at once. In particular, a shared
+cell simultaneously erases itself from every choice that contains it without coalescing the
+records or their targets. -/
+theorem Valid.insert_scaf {history : PillarHistory} {schematic : Finset Pos} {σ : State}
+    (h : Valid history schematic σ) (c f : Pos) :
+    Valid history schematic ⟨σ.built, insert c σ.scaf, f⟩ := by
+  intro entry he
+  exact (h entry he).insert_scaf c f
+
+/-- A schematic placement preserves the whole history when every record targeting that
+exact block has no residual scaffold debt. Other active records use
+`PillarChoice.Valid.insert_built`; retired records remain retired. -/
+theorem Valid.insert_built {history : PillarHistory} {schematic : Finset Pos} {σ : State}
+    (h : Valid history schematic σ) {w f : Pos} (hw : w ∈ schematic)
+    (hpaid : ∀ entry ∈ history, w = entry.choice.block → entry.choice.owed σ = ∅) :
+    Valid history schematic ⟨insert w σ.built, σ.scaf, f⟩ := by
+  intro entry he
+  exact (h entry he).insert_built hw (hpaid entry he)
+
+/-- Looking up a ready cell recovers the exact active choice, rather than another fit that
+happens to exist in the later state. -/
+theorem Valid.choice_of_ready {history : PillarHistory} {schematic : Finset Pos}
+    {σ : State} {target : Finset Pos} {choice : PillarChoice} {c : Pos}
+    (h : Valid history schematic σ) (hmem : history.Contains target choice)
+    (hr : choice.Ready schematic σ c) :
+    choice.Valid schematic σ target :=
+  (h ({ target := target, choice := choice }) hmem).active_of_ready hr
+
+end PillarHistory
+
+/-- For a recorded `diag2`, readiness of the lower cell plus continued debt of the upper
+cell reconstructs the original two-cell fit. This is intentionally weaker than whole-shape
+cleanliness: neither premise says the upper cell's schematic gate box is clean. -/
+theorem PillarChoice.Valid.diag2_fit_of_ready {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos} {d : ℤ × ℤ}
+    (h : (⟨b, .diag2 d⟩ : PillarChoice).Valid schematic σ T)
+    (hlower : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ ((b.side d).down))
+    (hupper : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ) :
+    ShapeFits schematic σ b (.diag2 d) := by
+  refine ⟨h.dir, h.support, ?_⟩
+  intro c hc
+  have hcowed : c ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ := by
+    simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl
+    · exact hlower.1
+    · exact hupper
+  obtain ⟨hcns, hcscaf | hcair⟩ := h.cells c hc
+  · exact absurd hcscaf (Finset.mem_sdiff.mp hcowed).2
+  · exact ⟨hcair, hcns⟩
+
+/-- After arbitrary interleaved block placements, a standing lower cell and clean upper
+gate box make the upper cell ready. This state-based form does not require remembering the
+exact instant the lower cell was inserted. -/
+theorem PillarChoice.diag2_upper_ready_of_lower_scaf {schematic : Finset Pos} {σ : State}
+    {b : Pos} {d : ℤ × ℤ}
+    (hlower : (b.side d).down ∈ σ.scaf)
+    (hupper : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ)
+    (hclean : ∀ q ∈ schematic, gateBox (b.side d) q → q ∈ σ.built) :
+    (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ (b.side d) := by
+  refine ⟨hupper, ?_, hclean⟩
+  intro c hc
+  have hcshape : c ∈ (Shape.diag2 d).cells b :=
+    List.mem_toFinset.mp (Finset.mem_sdiff.mp hc).1
+  simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hcshape
+  rcases hcshape with rfl | rfl
+  · exact absurd hlower (Finset.mem_sdiff.mp hc).2
+  · exact le_refl _
+
+/-- Once the upper cell of a historical `diag2` is ready, its physical residual is exactly
+the ordinary one-cell `diag1` item. The lower cell must already stand (otherwise it would
+be a lower residual contradicting readiness), so it supplies the residual's support. -/
+theorem PillarChoice.Valid.diag2_residual_diag1 {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos} {d : ℤ × ℤ}
+    (h : (⟨b, .diag2 d⟩ : PillarChoice).Valid schematic σ T)
+    (hready : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ (b.side d)) :
+    ShapeFits schematic σ b (.diag1 d) ∧
+      (∀ c ∈ (Shape.diag1 d).cells b, ∀ q ∈ schematic,
+        gateBox c q → q ∈ σ.built) ∧
+      b.side d ∈ (Shape.diag1 d).cells b ∧
+      (∀ c ∈ (Shape.diag1 d).cells b, (b.side d).y ≤ c.y) := by
+  have hlowerScaf : (b.side d).down ∈ σ.scaf := by
+    by_contra hlower
+    have hlowerOwed :
+        (b.side d).down ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ := by
+      refine Finset.mem_sdiff.mpr ⟨List.mem_toFinset.mpr ?_, hlower⟩
+      simp [Shape.cells]
+    have hle := hready.2.1 (b.side d).down hlowerOwed
+    simp only [Pos.down_y, Pos.side_y] at hle
+    omega
+  have hupperData := h.cells (b.side d) (by simp [Shape.cells])
+  have hupperAir : ¬ σ.solid (b.side d) := by
+    rcases hupperData.2 with hscaf | hair
+    · exact absurd hscaf (Finset.mem_sdiff.mp hready.1).2
+    · exact hair
+  refine ⟨⟨h.dir, Or.inr (Or.inr hlowerScaf), ?_⟩, ?_, ?_, ?_⟩
+  · intro c hc
+    simp only [Shape.cells, List.mem_singleton] at hc
+    subst c
+    exact ⟨hupperAir, hupperData.1⟩
+  · intro c hc q hq hgq
+    simp only [Shape.cells, List.mem_singleton] at hc
+    subst c
+    exact hready.2.2 q hq hgq
+  · simp [Shape.cells]
+  · intro c hc
+    simp only [Shape.cells, List.mem_singleton] at hc
+    subst c
+    exact le_refl _
+
 /-- An exact initial commitment yields historical choice data. The selected cells are all
 free at selection time, so its residual owed set is initially the complete shape cell set. -/
 theorem Committed.toPillarChoiceValid {schematic : Finset Pos} {σ : State}
@@ -4822,16 +5024,10 @@ structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ResidentCert Ext schematic slices remaining (windowStep (W.filter (fun q => q.y = b.y)) b)
       (b.y + 1) ⟨insert b σ.built, insert c σ.scaf, b.up⟩
 
-/-- **The dirty-diagonal pillar item.** This is the branch Java actually takes when a
-selected `diag2` has a ready lower cell but a gated upper cell. It places only the lower
-cell and re-bases at that scaffold's literal top (`b.y`), where the target is `Waiting`
-and ordinary topped scheduling can build the gate. Unlike `PillarConforming`, it asks
-cleanliness only for the cell being placed.
-
-The guard and resident certificate are stated at the lower post-anchor. Those are the
-same executable obligations as the ordinary pillar item, but at the state Java really
-retains rather than the one-low immediate-follow-up state. -/
-structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+/-- The scheduler-specific half of a dirty `diag2` item. None of these fields guesses which
+pillar Java selected: they are the ledger, route, guard, and residency obligations at the
+literal lower-cell transition. The historical record supplies the exact geometry below. -/
+structure StagedDiag2Operational (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
     (W : Finset Pos) (σ : State)
     (T : Finset Pos) (b q : Pos) (d : ℤ × ℤ) : Prop where
@@ -4844,10 +5040,6 @@ structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset 
   nf : ¬ Frozen Ext schematic slices remaining σ.built T
   noseal : ∀ C ∈ remaining, C ≠ T → Begun σ C →
     ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C
-  fit : ShapeFits schematic σ b (.diag2 d)
-  choiceValid : (⟨b, .diag2 d⟩ : PillarChoice).Valid schematic σ T
-  lowerReady : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ ((b.side d).down)
-  upperOwed : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ
   gateMem : q ∈ schematic
   upperGate : gateBox (b.side d) q
   gateUnbuilt : q ∉ σ.built
@@ -4868,6 +5060,49 @@ structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset 
   esc : ResidentCert Ext schematic slices remaining
     (W.filter (fun x => x.y + 1 = b.y)) b.y
       ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩
+
+/-- **The dirty-diagonal pillar item.** This is the branch Java actually takes when a
+selected `diag2` has a ready lower cell but a gated upper cell. It places only the lower
+cell and re-bases at that scaffold's literal top (`b.y`), where the target is `Waiting`
+and ordinary topped scheduling can build the gate. Unlike `PillarConforming`, it asks
+cleanliness only for the cell being placed.
+
+The guard and resident certificate are stated at the lower post-anchor. Those are the
+same executable obligations as the ordinary pillar item, but at the state Java really
+retains rather than the one-low immediate-follow-up state. -/
+structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (σ : State)
+    (T : Finset Pos) (b q : Pos) (d : ℤ × ℤ)
+    : Prop extends StagedDiag2Operational Ext schematic slices remaining owed W σ T b q d where
+  fit : ShapeFits schematic σ b (.diag2 d)
+  choiceValid : (⟨b, .diag2 d⟩ : PillarChoice).Valid schematic σ T
+  lowerReady : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ ((b.side d).down)
+  upperOwed : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ
+
+/-- Construct the staged item from the exact persisted Java record. The operational
+obligations remain explicit, but shape validity and the two-cell fit are recovered from
+history and the ready/owed protocol; no later-state search may silently change the selected
+pillar. -/
+theorem StagedDiag2Conforming.of_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
+    {T : Finset Pos} {b q : Pos} {d : ℤ × ℤ} {history : PillarHistory}
+    (hop : StagedDiag2Operational Ext schematic slices remaining owed W σ T b q d)
+    (hhistory : history.Valid schematic σ)
+    (hchoice : history.Contains T (⟨b, .diag2 d⟩ : PillarChoice))
+    (hlower : (⟨b, .diag2 d⟩ : PillarChoice).Ready
+      schematic σ ((b.side d).down))
+    (hupper : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ) :
+    StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d := by
+  have hv := hhistory.choice_of_ready hchoice hlower
+  exact {
+    toStagedDiag2Operational := hop
+    fit := hv.diag2_fit_of_ready hlower hupper
+    choiceValid := hv
+    lowerReady := hlower
+    upperOwed := hupper
+  }
 
 /-- **The pillar step.** Whichever pillar item the black-box strategy picks, its
 executed run inserts the one scaffold cell and parks the player atop it, and the whole
@@ -5156,10 +5391,11 @@ across the scaffold insert, and strict-below begun slices establish `braidLe` at
 lower anchor. Thus ordinary topped progress may build the gate before the historical
 choice resumes.
 
-This theorem is the scheduler half of `PillarChoice.Valid.stage_diag2_lower`. The
-remaining refinement obligation is producer-side: thread Java's historical choices
-through `BraidSched.progress` so this item is offered exactly when its lower cell is
-`PillarChoice.Ready`. -/
+This theorem is the scheduler half of `PillarChoice.Valid.stage_diag2_lower`.
+`HistoricalPillarMenu.staged_of_history` and `stepPillarStaged_history` below supply
+the history-bearing producer/executor interface. The remaining refinement obligation
+is to derive its operational guard/certificate from Java and thread that sidecar
+through the main `BraidSched.progress` interface. -/
 theorem BraidSched.stepPillarStaged {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
     {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
@@ -5379,6 +5615,170 @@ theorem BraidSched.stepPillarStaged {Ext : ℤ × ℤ → Prop}
       change c.up.y = b.y
       simp only [c, Pos.up_y, Pos.down_y, Pos.side_y]
       omega)
+
+/-- The ordinary block step with the historical Java choice list transported alongside
+`BraidSched`. A target block may land only after its own record's residual owed set is
+empty; that is the historical form of Java's re-lock gate. -/
+theorem BraidSched.step_history {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos}
+    {T : Finset Pos} {atop : ℤ} {σ : State} {b : Pos}
+    {history : PillarHistory}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hc : BraidConforming Ext schematic slices remaining remaining' owed W σ T b)
+    (hhistory : history.Valid schematic σ)
+    (hpaid : ∀ entry ∈ history, b = entry.choice.block →
+      entry.choice.owed σ = ∅) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
+      history.Valid schematic σ' ∧
+      BraidSched Ext schematic slices remaining' (windowStep W b) (b.y + 1) σ' owed' := by
+  obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hW'⟩ :=
+    BraidSched.step habove hext hgood hconnS hdisj hrkL hW hc
+  have hbs : b ∈ schematic := (hgood T (hW.rsub T hc.mem)).sub b hc.block
+  have hσ' : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  have hhistory' : history.Valid schematic σ' := by
+    rw [hσ']
+    exact hhistory.insert_built hbs hpaid
+  exact ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
+
+/-- The ordinary persistent-pillar step transports every historical record, including
+records for other targets that share the inserted physical scaffold cell. -/
+theorem BraidSched.stepPillar_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
+    {b c : Pos} {sh : Shape} {history : PillarHistory}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hp : PillarConforming Ext schematic slices remaining owed W σ T b c sh)
+    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+    (hhistory : history.Valid schematic σ) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧
+      history.Valid schematic σ' ∧
+      BraidSched Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
+        (b.y + 1) σ' owed' := by
+  obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hW'⟩ :=
+    BraidSched.stepPillar habove hgood hW hp hbelow_strict
+  have hσ' : σ' = (⟨σ.built, insert c σ.scaf, c.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  have hhistory' : history.Valid schematic σ' := by
+    rw [hσ']
+    exact hhistory.insert_scaf c c.up
+  exact ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
+
+/-- The dirty lower-cell step with the exact Java choice list preserved. Together with
+`StagedDiag2Conforming.of_history`, this is the complete history-bearing scheduler
+transition: lookup supplies the selected `diag2`, execution erases the lower cell from every
+sharing record, and the upper debt remains available for a later lookup. -/
+theorem BraidSched.stepPillarStaged_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
+    {b q : Pos} {d : ℤ × ℤ} {history : PillarHistory}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hp : StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d)
+    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+    (hhistory : history.Valid schematic σ) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ'.built = σ.built ∧
+      σ'.scaf = insert ((b.side d).down) σ.scaf ∧
+      σ'.feet = (b.side d).down.up ∧
+      history.Valid schematic σ' ∧
+      (⟨b, .diag2 d⟩ : PillarChoice).Valid schematic σ' T ∧
+      (⟨b, .diag2 d⟩ : PillarChoice).owed σ' =
+        ((⟨b, .diag2 d⟩ : PillarChoice).owed σ).erase ((b.side d).down) ∧
+      b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ' ∧
+      BraidSched Ext schematic slices remaining
+        (W.filter (fun x => x.y + 1 = b.y)) b.y σ' owed' := by
+  obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet,
+      hchoice', howed', hupper', hW'⟩ :=
+    BraidSched.stepPillarStaged habove hgood hW hp hbelow_strict
+  have hσ' : σ' =
+      (⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  have hhistory' : history.Valid schematic σ' := by
+    rw [hσ']
+    exact hhistory.insert_scaf ((b.side d).down) ((b.side d).down.up)
+  exact ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory',
+    hchoice', howed', hupper', hW'⟩
+
+/-- The history-aware persistent-scaffold menu. Its first arm is the existing whole-shape
+item; its second is the exact recorded dirty-`diag2` lower item. Both carry the strict stack
+bound their scheduler transitions consume. -/
+def HistoricalPillarMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (σ : State) (history : PillarHistory) (c : Pos) : Prop :=
+  (∃ T b sh,
+    PillarConforming Ext schematic slices remaining owed W σ T b c sh ∧
+      ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∨
+  (∃ T b q d,
+    c = (b.side d).down ∧
+      StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d ∧
+      (∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∧
+      history.Contains T (⟨b, .diag2 d⟩ : PillarChoice))
+
+/-- A ready dirty historical record enters the second persistent-scaffold menu arm.
+`StagedDiag2Conforming.of_history` supplies the exact fit; this theorem adds the stack bound
+needed by execution. -/
+theorem HistoricalPillarMenu.staged_of_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
+    {history : PillarHistory} {T : Finset Pos} {b q : Pos} {d : ℤ × ℤ}
+    (hop : StagedDiag2Operational Ext schematic slices remaining owed W σ T b q d)
+    (hhistory : history.Valid schematic σ)
+    (hchoice : history.Contains T (⟨b, .diag2 d⟩ : PillarChoice))
+    (hlower : (⟨b, .diag2 d⟩ : PillarChoice).Ready
+      schematic σ ((b.side d).down))
+    (hupper : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ)
+    (hbelow : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) :
+    HistoricalPillarMenu Ext schematic slices remaining owed W σ history
+      ((b.side d).down) := by
+  exact Or.inr ⟨T, b, q, d, rfl,
+    StagedDiag2Conforming.of_history hop hhistory hchoice hlower hupper,
+    hbelow, hchoice⟩
+
+/-- Every history-aware persistent-scaffold menu item executes, inserts exactly the named
+cell, preserves the entire historical choice list, and returns a valid braid scheduler
+state. The new anchor/window are existential because the ordinary and dirty staged arms
+intentionally re-base at different planes. -/
+theorem BraidSched.executeHistoricalPillar {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {history : PillarHistory}
+    {c : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hhistory : history.Valid schematic σ)
+    (hmenu : HistoricalPillarMenu Ext schematic slices remaining owed W σ history c) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos)
+        (W' : Finset Pos) (atop' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧
+      history.Valid schematic σ' ∧
+      BraidSched Ext schematic slices remaining W' atop' σ' owed' := by
+  rcases hmenu with ⟨T, b, sh, hp, hbelow⟩ |
+      ⟨T, b, q, d, rfl, hp, hbelow, -⟩
+  · obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩ :=
+      BraidSched.stepPillar_history habove hgood hW hp hbelow hhistory
+    exact ⟨es, σ', owed', W.filter (fun q => q.y = b.y), b.y + 1,
+      hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
+  · obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory',
+      -, -, -, hW'⟩ :=
+      BraidSched.stepPillarStaged_history habove hgood hW hp hbelow hhistory
+    exact ⟨es, σ', owed', W.filter (fun x => x.y + 1 = b.y), b.y,
+      hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
 
 /-- The gate box looks one deeper from one cell down: a cell whose box holds `w` at
 depth two puts `w` at depth one in its own under-cell's box. -/

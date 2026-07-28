@@ -465,7 +465,10 @@ open Proof3Splitters
 -- selected block/shape whose validity survives scaffold placements and intervening gate
 -- builds without reselecting. A dirty diag2 lower step erases only that cell, leaves the
 -- upper owed, parks the target in ordinary Waiting, and becomes Ready again once its gates
--- are built. The scheduler step executes that branch topped at the lower post-anchor.
+-- are built. `PillarHistory` persists every exact record beside the proof-side owed map;
+-- all three scheduler transitions preserve it, including shared physical scaffold cells.
+-- The historical menu's staged arm recovers the original diag2 from the record, executes
+-- topped at the lower post-anchor, and later exposes its exact residual diag1.
 #print axioms Builder.Committed.toPillarChoiceValid
 #print axioms Builder.PillarChoice.valid_of_fit
 #print axioms Builder.PillarChoice.Valid.insert_scaf
@@ -476,10 +479,26 @@ open Proof3Splitters
 #print axioms Builder.PillarChoice.owed_insert_shared
 #print axioms Builder.PillarChoice.diag2_upper_owed_after_lower
 #print axioms Builder.PillarChoice.diag2_upper_ready_after_lower
+#print axioms Builder.HistoricalPillar.Valid.active_of_ready
+#print axioms Builder.HistoricalPillar.Valid.insert_scaf
+#print axioms Builder.HistoricalPillar.Valid.insert_built
+#print axioms Builder.PillarHistory.Valid.cons_choice
+#print axioms Builder.PillarHistory.Valid.insert_scaf
+#print axioms Builder.PillarHistory.Valid.insert_built
+#print axioms Builder.PillarHistory.Valid.choice_of_ready
+#print axioms Builder.PillarChoice.Valid.diag2_fit_of_ready
+#print axioms Builder.PillarChoice.diag2_upper_ready_of_lower_scaf
+#print axioms Builder.PillarChoice.Valid.diag2_residual_diag1
 #print axioms Builder.ShapeFits.waiting_after_diag2_lower
 #print axioms Builder.ShapeFits.pillared_or_waiting_after_low
 #print axioms Builder.PillarChoice.Valid.stage_diag2_lower
+#print axioms Builder.StagedDiag2Conforming.of_history
 #print axioms Builder.BraidSched.stepPillarStaged
+#print axioms Builder.BraidSched.step_history
+#print axioms Builder.BraidSched.stepPillar_history
+#print axioms Builder.BraidSched.stepPillarStaged_history
+#print axioms Builder.HistoricalPillarMenu.staged_of_history
+#print axioms Builder.BraidSched.executeHistoricalPillar
 
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state
