@@ -115,7 +115,11 @@ immediately executable `AccessibleFrom` route (direct climb or descending reunio
 an `ApproachCorridor`: a verified descending return to the block's approach band while
 earlier schematic/scaffold work still owes its footing. It deliberately does not
 require a physical stance whose height equals the numeric feet hint; 33 accepted
-corpus traces refute that stronger interpretation.
+corpus traces refute that stronger interpretation. Its raised-exit arm now includes
+both forms of Java's at-feet jump: a transient non-schematic scaffold, or an unbuilt
+schematic cell that earlier work will jump-place. The executable checker already
+treated those identically; omitting the schematic form made the first-landing invariant
+strictly stronger than the planner's real menu.
 
 `ReachableBraidConforming` is the checker-refined schematic menu wrapper carrying this
 same post-access judgment. `RetainedPillarConforming` carries the complete `WorkPost`,
@@ -138,9 +142,13 @@ is initialized, the remaining iterative obstruction is therefore precisely the
 frontier/linearization lemma that a finite
 population of retained approach corridors always exposes either an immediately
 executable schematic block or its next scaffold cell. No movement, transition
-preservation, or termination claim remains hidden in that premise. The headline still
-needs the separate initial bridge: `BraidSched.init` currently proves structure and
-residency after the first block, not the new `WorkAccess` half.
+preservation, initialization, or termination claim remains hidden in that premise.
+`deliveredB_firstLanding_upper_mem` proves that a ready, non-pillared slice at the
+landing's upper boundary contains the landing's own jump cell; all lower ready slices
+return under the fresh leave corridor. `BraidSched.firstLanding_access` combines those
+cases, and `BraidSched.init` now returns `ReachableBraidSched` directly.
+`braid_buildable_reachable_of_progress` therefore starts at the empty world and reduces
+the entire generalized proof to that one menu-nonemptiness premise.
 
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
@@ -182,7 +190,9 @@ exact persisted choice. `executeHistoricalRetainedWork` preserves that history,
 the corresponding exact historical menu-nonemptiness premise. The history is not
 artificially fixed: a schematic item may extend it with the newly selected `K` records,
 provided the extended list is valid at that item's post-state; scaffold items preserve
-the current list.
+the current list. `braid_buildable_historical_of_progress` initializes this induction
+with the valid empty history at the proved first landing, so exact-history completion is
+also end-to-end conditional only on historical menu nonemptiness.
 
 The executable replay now mirrors that menu, treats every live residual as an actual
 target gate, and runs the same anchored no-strand test after scaffold placements as
@@ -209,9 +219,9 @@ and decreases the measure; they do not yet prove that every reachable Java state
 produces such an item. The iterative gap is now the single menu-nonemptiness theorem:
 the corridor
 population plus exact residual history always exposes a next schematic/scaffold work
-whose counterfactual post-state re-establishes `WorkAccess`. Independently, the first
-landing must establish `WorkAccess`, and the executable checks that supply both facts
-still need Boolean-to-proposition soundness proofs.
+whose counterfactual post-state re-establishes `WorkAccess`. The first landing now
+establishes that invariant in Lean. The executable checks that must produce later menu
+items still need Boolean-to-proposition soundness proofs.
 
 ## The build-order tower
 

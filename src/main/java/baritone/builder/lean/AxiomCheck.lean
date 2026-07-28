@@ -265,6 +265,8 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.step
 #print axioms Builder.BraidSched.complete
 #print axioms Builder.BraidSched.complete_flat
+#print axioms Builder.deliveredB_firstLanding_upper_mem
+#print axioms Builder.BraidSched.firstLanding_access
 #print axioms Builder.theSlices_good_of_bottom
 #print axioms Builder.braid_frontier
 #print axioms Builder.braid_entry
@@ -277,6 +279,8 @@ open Proof3Splitters
 #print axioms Builder.tiePaved_iff_tiePavedB
 #print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot
+#print axioms Builder.braid_buildable_reachable_of_progress
+#print axioms Builder.braid_buildable_historical_of_progress
 
 -- The pillar port (in flight): the scaffold pin and its executor, the grounded
 -- discipline, the mint suspension, the fit conversions, and the pillar step.
