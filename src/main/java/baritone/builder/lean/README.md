@@ -79,6 +79,24 @@ contradicting `PillarConforming.braid`. These are necessary-field failures, so t
 Java scaffold steps are not on the present braid pillar menu. A separate existing
 block no-strand disagreement remains in `bridgingSandwich`.
 
+These two mismatches are now classified. The whole-shape cleanliness requirement is
+too strong for Java, not a desirable Java restriction. In
+`mutuallyDrainingReservesBuildEitherSeededRingFirst`, the lower `diag2` cell supplies
+the stance used to place the schematic block that clears the upper cell's gate.
+`ShapeFits.waiting_after_diag2_lower` proves the intended formal transition: after
+the lower cell lands, the dirty residual `diag1` is the existing `Waiting`
+suspension. All three `verticalGaps` traces pass: two targets may commit the same
+two cells, and one physical placement services both residual ledgers.
+
+The cross-level failure is likewise a scheduling mismatch, not a demonstrated
+physical flaw. In `mutualFortressSealsWaitForBothBuriedSnakes`, the low gaps are
+committed before a higher slice begins; Java later walks down through the connected
+navmesh, places them, and walks back up to the unfinished higher slice. Full movement
+replay validates both walks. `PillarConforming.braid` is needed by the current
+`stepPillar` proof only because it re-bases `atop` to the lower target plane and must
+re-establish `braidLe`. The next invariant must represent a low but climb-returnable
+state instead of requiring every higher begun slice to disappear.
+
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
 completes it. More importantly, `acceptedCounter_commitmentAmbiguous` constructs one
@@ -86,12 +104,17 @@ later state in which a bad `diag1` and route-bearing `diag2` are both exact
 `Committed` witnesses with different owed sets. A later `(State, slice)` snapshot
 therefore cannot recover Java's earlier choice with `Classical.choose`.
 
-The history representation needed for the Java refinement is already proved:
-`PillarChoice` stores the selected block and shape;
-`Committed.toPillarChoiceValid` initializes it;
-`PillarChoice.Valid.insert_scaf` preserves that same value across scaffold
-placements; and `PillarChoice.owed_insert` erases exactly the cell just placed from
-its residual owed set. This data is not yet threaded through `BraidSched`.
+The history representation needed for the Java refinement now follows Java's staged
+protocol. `PillarChoice` stores the selected block and shape;
+`PillarChoice.valid_of_fit` initializes even a not-yet-clean whole shape;
+`PillarChoice.Ready` asks cleanliness only of the lowest residual cell being placed;
+`PillarChoice.Valid.insert_scaf` preserves the same choice across scaffold
+placements; `Valid.insert_built` preserves it while a different schematic gate is
+built; and `PillarChoice.owed_insert` erases exactly the placed cell.
+`owed_insert_shared` proves that the same physical insertion shrinks two commitments,
+the `verticalGaps` case. The older clean `Committed` predicate still initializes this
+broader representation, but the historical data is not yet threaded through
+`BraidSched`.
 
 ## The build-order tower
 

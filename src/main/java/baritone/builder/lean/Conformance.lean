@@ -35,12 +35,14 @@ menu itself.
 Persistent scaffolding is now included as an explicit two-stage trace. A `K` line is
 the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
 shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
-cells in order. Selection is checked against the Java commitment conditions. At each
-actual scaffold placement the checker also tests the readily executable necessary
-fields of `Braid.PillarConforming`: target gates, peel/reserve state, shape fit and
-cleanliness, low cell, entry seal, and braid level. Movement supplies the placed run,
-but this is not yet a soundness theorem for the full `PillarConforming` record: its
-`guard` and resident-certificate fields still need boolean specifications plus
+cells in order. Selection and each cell's own gate are checked against Java's staged
+commitment protocol. At each actual scaffold placement the checker separately tests
+the readily executable necessary fields of the CURRENT `Braid.PillarConforming`:
+target gates, peel/reserve state, whole-shape cleanliness, low cell, entry seal, and
+braid level. A trace can therefore pass the staged historical protocol but report a
+`FULL-SHAPE CLEAN` or `BRAID REBASE` proved-menu gap. Movement supplies the placed
+run, but this is not yet a soundness theorem for the full `PillarConforming` record:
+its `guard` and resident-certificate fields still need boolean specifications plus
 soundness proofs.
 
 Trace mapping notes (the honest gaps, PLAN §13):
@@ -484,7 +486,7 @@ def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
     for c in sh.cells do
       for q in c.gateCells do
         if D.w.schem.contains q && !built.contains q then
-          return some s!"pillar cell {c.str} is still gated on schematic {q.str}"
+          return some s!"FULL-SHAPE CLEAN: pillar cell {c.str} is still gated on schematic {q.str}"
   let some first := cells.head?
     | return some "a pillar commitment has no cells"
   if !(cells.all fun c => first.y ≤ c.y) then
@@ -492,7 +494,7 @@ def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
   for j in pending do
     if j != i && begun.contains j then
       if D.w.lvl[j]! > target.y then
-        return some s!"begun slice {j} lies above the pillar target"
+        return some s!"BRAID REBASE: begun slice {j} lies above the pillar target"
       for p in D.w.slices[i]! do
         if (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2 then
           return some s!"target slice overlaps begun slice {j}'s sealed columns"
@@ -1081,8 +1083,8 @@ def replay (t : Trace) : Verdict := Id.run do
           choice.target shapeNow cellsNow true with
       | some reason =>
         return .fail [
-          s!"SCAFFOLD {b.str} OFF BRAID PILLAR MENU for {choice.shape}@{choice.target.str}: " ++
-            reason]
+          s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
+            s!"CURRENT PROVED PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"]
       | none => pure ()
       solidLive := solidLive.insert c
       scaffoldBuilt := scaffoldBuilt.insert c

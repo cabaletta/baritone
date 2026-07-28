@@ -465,8 +465,12 @@ open Proof3Splitters
 -- selected block/shape whose validity survives scaffold placements without reselecting, and
 -- whose residual owed set erases exactly the newly standing cell.
 #print axioms Builder.Committed.toPillarChoiceValid
+#print axioms Builder.PillarChoice.valid_of_fit
 #print axioms Builder.PillarChoice.Valid.insert_scaf
+#print axioms Builder.PillarChoice.Valid.insert_built
 #print axioms Builder.PillarChoice.owed_insert
+#print axioms Builder.PillarChoice.owed_insert_shared
+#print axioms Builder.ShapeFits.waiting_after_diag2_lower
 
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state

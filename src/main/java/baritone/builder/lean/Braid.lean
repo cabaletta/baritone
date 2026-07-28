@@ -1029,9 +1029,12 @@ def owed (choice : PillarChoice) (σ : State) : Finset Pos :=
   (choice.shape.cells choice.block).toFinset \ σ.scaf
 
 /-- A selected pillar remains valid while its cells are placed bottom-up. Its cells may be
-either still free or already standing; the block, shape, and clean gate boxes do not change.
-This is deliberately weaker than `ShapeFits`, which requires every cell to remain free and
-therefore cannot describe a partially built two-cell pillar. -/
+either still free or already standing. This deliberately does NOT require every cell's
+gate box to be clean: Java commits both cells of a `diag2`, mints them as separately gated
+scaffold works, and may place the lower cell before a schematic gate of the upper cell.
+`Ready` below is the per-cell placement test. The record is also weaker than `ShapeFits`,
+which requires every cell to remain free and therefore cannot describe a partially built
+two-cell pillar. -/
 structure Valid (choice : PillarChoice) (schematic : Finset Pos) (σ : State)
     (T : Finset Pos) : Prop where
   blockMem : choice.block ∈ T \ σ.built
@@ -1039,9 +1042,26 @@ structure Valid (choice : PillarChoice) (schematic : Finset Pos) (σ : State)
   support : σ.solid (choice.shape.support choice.block)
   cells : ∀ c ∈ choice.shape.cells choice.block,
     c ∉ schematic ∧ (c ∈ σ.scaf ∨ ¬ σ.solid c)
-  clean : ∀ c ∈ choice.shape.cells choice.block, ∀ q ∈ schematic,
-    gateBox c q → q ∈ σ.built
   nonempty : choice.shape.cells choice.block ≠ []
+
+/-- The staged scaffold menu for a historical choice: `c` is an unplaced lowest residual
+cell and its own schematic gate box is clean now. This is Java's `addScaffold` protocol,
+not the stronger whole-shape cleanliness currently required by `PillarConforming`. -/
+def Ready (choice : PillarChoice) (schematic : Finset Pos) (σ : State) (c : Pos) : Prop :=
+  c ∈ choice.owed σ ∧
+    (∀ c' ∈ choice.owed σ, c.y ≤ c'.y) ∧
+    (∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+
+/-- Any nonempty fitting pillar can be recorded at selection time. In particular, this
+does not ask whether a later cell of a `diag2` is ready yet. -/
+theorem valid_of_fit {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    {b : Pos} {sh : Shape} (hb : b ∈ T \ σ.built)
+    (hfit : ShapeFits schematic σ b sh) (hne : sh.cells b ≠ []) :
+    (⟨b, sh⟩ : PillarChoice).Valid schematic σ T := by
+  refine ⟨hb, hfit.hdir, hfit.hsupp, ?_, hne⟩
+  intro c hc
+  have hfree := hfit.hcells c hc
+  exact ⟨hfree.2, Or.inr hfree.1⟩
 
 /-- Placing one scaffold cell preserves the SAME historical choice. This is the transition
 the state-derived `owedAt` map cannot express: it may choose a different fit after every
@@ -1049,7 +1069,7 @@ state change, whereas Java retains the selected pillar chain. -/
 theorem Valid.insert_scaf {choice : PillarChoice} {schematic : Finset Pos} {σ : State}
     {T : Finset Pos} (h : choice.Valid schematic σ T) (c f : Pos) :
     choice.Valid schematic ⟨σ.built, insert c σ.scaf, f⟩ T := by
-  refine ⟨h.blockMem, h.dir, ?_, ?_, h.clean, h.nonempty⟩
+  refine ⟨h.blockMem, h.dir, ?_, ?_, h.nonempty⟩
   · rcases h.support with hg | hb | hs
     · exact Or.inl hg
     · exact Or.inr (Or.inl hb)
@@ -1065,9 +1085,37 @@ theorem Valid.insert_scaf {choice : PillarChoice} {schematic : Finset Pos} {σ :
         rintro (hg | hb | hs)
         · exact hqair (Or.inl hg)
         · exact hqair (Or.inr (Or.inl hb))
-        · rcases Finset.mem_insert.mp hs with rfl | hs
-          · exact hqc rfl
+        · rcases Finset.mem_insert.mp hs with heq | hs
+          · exact hqc heq
           · exact hqair (Or.inr (Or.inr hs))
+
+/-- Building a different schematic block preserves a historical choice. This is the
+interleaving a dirty `diag2` needs: after its lower cell is placed, Java builds the
+schematic gate of the upper cell, then resumes the same choice. -/
+theorem Valid.insert_built {choice : PillarChoice} {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} (h : choice.Valid schematic σ T) {w f : Pos}
+    (hw : w ∈ schematic) (hwb : w ≠ choice.block) :
+    choice.Valid schematic ⟨insert w σ.built, σ.scaf, f⟩ T := by
+  refine ⟨?_, h.dir, ?_, ?_, h.nonempty⟩
+  · refine Finset.mem_sdiff.mpr ⟨(Finset.mem_sdiff.mp h.blockMem).1, ?_⟩
+    rintro hmem
+    rcases Finset.mem_insert.mp hmem with heq | hmem
+    · exact hwb heq.symm
+    · exact (Finset.mem_sdiff.mp h.blockMem).2 hmem
+  · rcases h.support with hg | hb | hs
+    · exact Or.inl hg
+    · exact Or.inr (Or.inl (Finset.mem_insert_of_mem hb))
+    · exact Or.inr (Or.inr hs)
+  · intro c hc
+    obtain ⟨hcns, hcs | hcair⟩ := h.cells c hc
+    · exact ⟨hcns, Or.inl hcs⟩
+    · refine ⟨hcns, Or.inr ?_⟩
+      rintro (hg | hb | hs)
+      · exact hcair (Or.inl hg)
+      · rcases Finset.mem_insert.mp hb with rfl | hb
+        · exact hcns hw
+        · exact hcair (Or.inr (Or.inl hb))
+      · exact hcair (Or.inr (Or.inr hs))
 
 /-- The residual owed set evolves by erasing exactly the cell just placed. -/
 theorem owed_insert (choice : PillarChoice) (σ : State) (c f : Pos) :
@@ -1077,6 +1125,14 @@ theorem owed_insert (choice : PillarChoice) (σ : State) (c f : Pos) :
     Finset.mem_erase]
   tauto
 
+/-- One physical placement services every historical commitment containing that cell.
+This is the `verticalGaps` sharing case: commitments remain per target, while the standing
+scaffold set is global and idempotent. -/
+theorem owed_insert_shared (choice₁ choice₂ : PillarChoice) (σ : State) (c f : Pos) :
+    choice₁.owed ⟨σ.built, insert c σ.scaf, f⟩ = (choice₁.owed σ).erase c ∧
+    choice₂.owed ⟨σ.built, insert c σ.scaf, f⟩ = (choice₂.owed σ).erase c :=
+  ⟨choice₁.owed_insert σ c f, choice₂.owed_insert σ c f⟩
+
 end PillarChoice
 
 /-- An exact initial commitment yields historical choice data. The selected cells are all
@@ -1085,12 +1141,9 @@ theorem Committed.toPillarChoiceValid {schematic : Finset Pos} {σ : State}
     {owed T : Finset Pos} (h : Committed schematic σ owed T) :
     ∃ choice : PillarChoice,
       choice.Valid schematic σ T ∧ choice.owed σ = owed := by
-  obtain ⟨b, hb, sh, hfit, hclean, hcells, howed⟩ := h
+  obtain ⟨b, hb, sh, hfit, -, hcells, howed⟩ := h
   let choice : PillarChoice := ⟨b, sh⟩
-  refine ⟨choice, ⟨hb, hfit.hdir, hfit.hsupp, ?_, hclean, hcells⟩, ?_⟩
-  · intro c hc
-    have hfree := hfit.hcells c hc
-    exact ⟨hfree.2, Or.inr hfree.1⟩
+  refine ⟨choice, PillarChoice.valid_of_fit hb hfit hcells, ?_⟩
   · change (sh.cells b).toFinset \ σ.scaf = owed
     rw [howed]
     ext c
@@ -4351,6 +4404,47 @@ theorem ShapeFits.convert_hit {schematic : Finset Pos} {σ σ' : State}
         fun cc hcc => by simp [Shape.cells] at hcc, Or.inr hself⟩
       intro cc hcc
       simp [Shape.cells] at hcc
+
+/-- **A dirty `diag2` stages instead of deadlocking.** After its clean lower cell is
+placed, the unplaced upper cell is a fitting `diag1`. If that upper cell still has an
+unbuilt schematic gate, the target is precisely `Waiting` in the post-state. Java then
+builds the gate before returning to the upper scaffold work; it does not require the
+whole original `diag2` to be clean before placing its lower cell. -/
+theorem ShapeFits.waiting_after_diag2_lower {schematic : Finset Pos} {σ : State}
+    {R : Finset Pos} {b q : Pos} {d : ℤ × ℤ}
+    (hb : b ∈ R)
+    (hfit : ShapeFits schematic σ b (.diag2 d))
+    (hq : q ∈ schematic) (hgate : gateBox (b.side d) q) (hqnb : q ∉ σ.built) :
+    Waiting schematic
+      ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ R := by
+  let lower := (b.side d).down
+  let upper := b.side d
+  have huMem : upper ∈ (Shape.diag2 d).cells b := by
+    simp [upper, Shape.cells]
+  have huFree := hfit.hcells upper huMem
+  have hlScaf :
+      lower ∈ (⟨σ.built, insert lower σ.scaf, lower.up⟩ : State).scaf :=
+    Finset.mem_insert_self _ _
+  have hupperFit :
+      ShapeFits schematic
+        ⟨σ.built, insert lower σ.scaf, lower.up⟩ b (.diag1 d) := by
+    refine ⟨hfit.hdir, ?_, ?_⟩
+    · change (⟨σ.built, insert lower σ.scaf, lower.up⟩ : State).solid (b.side d).down
+      exact Or.inr (Or.inr hlScaf)
+    · intro c hc
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst c
+      refine ⟨?_, huFree.2⟩
+      rintro (hg | hbuilt | hscaf)
+      · exact huFree.1 (Or.inl hg)
+      · exact huFree.1 (Or.inr (Or.inl hbuilt))
+      · rcases Finset.mem_insert.mp hscaf with heq | hscaf
+        · exact absurd heq (Pos.ne_of_y (by
+            simp only [lower, Pos.down_y, Pos.side_y]
+            omega))
+        · exact huFree.1 (Or.inr (Or.inr hscaf))
+  refine ⟨b, hb, .diag1 d, hupperFit, upper, ?_, q, hq, hgate, hqnb⟩
+  simp [upper, Shape.cells]
 
 /-- **The scaffold suspension survives a pillar placement.** The inserted cell either
 misses the suspension's fit — which then rides the grown scaffold verbatim — or IS one of
