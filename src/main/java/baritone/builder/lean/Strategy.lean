@@ -287,22 +287,22 @@ def PeelSound (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ∀ y r, RankedAt Ext schematic slices y W r →
       ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d → d ≤ r
 
-/-! ## The uniform discipline: scaffolding Works are works
+/-! ## Kind-sensitive Work proximity
 
-Scaffolding Works carry the exact same proximity rules as schematic works. The plan
-declares every work cell up front — schematic blocks and scaffold cells alike, the
-Java's plan-time `addScaffold` — and every placement's gate box is checked against ALL
-work cells. The clear-sky invariant then holds for every pending work, scaffold Works
-included, in both roles, by the same one-line transposition. In particular a pending
-scaffold Work's sky box is guaranteed scaffold-free: a foreign scaffold there would have
-had this Work's cell in its own gate box and would have waited for it. The `Step` gates
-above are the schematic restriction of this discipline; threading the full work set
-through them is scheduled with the scheduler port. -/
+Schematic and scaffold Works share scheduling, accessibility, descent, and return
+rules, but not placement stances. A schematic Work may be placed from any cardinal side
+stance, so a pending schematic cell protects its full two-high plus. A scaffold Work is
+jump-only, so another Work need only stay out of the two cells directly above it. This is
+exactly `SliceManager.addScaffold`: it gates a new scaffold on every pending schematic
+slice in its full gate box, but on another scaffold only when that scaffold is directly
+beneath it. -/
 
-/-- Uniform gate soundness: every placed cell respected the gate boxes of all work
-cells, scaffold Works included. `placed` is everything standing — `σ.built ∪ σ.scaf`. -/
-def GateSoundW (works placed : Finset Pos) : Prop :=
-  ∀ s ∈ placed, ∀ q ∈ works, gateBox s q → q ∈ placed
+/-- Every standing Work respected the kind-sensitive airspace of pending Works.
+`placed` contains standing schematic and scaffold cells. -/
+def GateSoundW (schematicWorks scaffoldWorks placed : Finset Pos) : Prop :=
+  ∀ s ∈ placed,
+    (∀ q ∈ schematicWorks, gateBox s q → q ∈ placed) ∧
+    (∀ q ∈ scaffoldWorks, (s = q.up ∨ s = q.up.up) → q ∈ placed)
 
 /-! ## The excuse: the proximity/peel cycle, pardoned
 

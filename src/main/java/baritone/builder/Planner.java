@@ -163,6 +163,9 @@ public class Planner {
     private final Map<BetterBlockPos, Work> registered = new LinkedHashMap<>(); // schematic blocks turned into Work (unlocked slices' support frontier)
     private final Set<BetterBlockPos> placed = new LinkedHashSet<>();
     private final List<PlanStep> plan = new ArrayList<>();
+    // Non-null only in tests. This deliberately scans the component and ignores every
+    // ordering/cost hint so the black-box menu contract is exercised independently.
+    private final Random testOnlyArbitraryChoices;
     // the player's superposition (Rule C-1) tracked by a representative: the most recent exact cell the player stood
     // on - easier than holding a handle into a slippery navmesh forest that itself changes constantly. any cell of the
     // component serves; the nearest-X queries just need a from-vertex.
@@ -179,9 +182,20 @@ public class Planner {
     private BetterBlockPos auditCurrentPlacement; // the placement whose completion transitively produced the unlocks being admitted
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
+        this(navmesh, schematic, playerStart, null);
+    }
+
+    static Planner testOnlyBlackBoxStrategy(Navmesh navmesh, Set<BetterBlockPos> schematic,
+                                            BetterBlockPos playerStart, long seed) {
+        return new Planner(navmesh, schematic, playerStart, new Random(seed));
+    }
+
+    private Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart,
+                    Random testOnlyArbitraryChoices) {
         this.navmesh = navmesh;
         this.schematic = new LinkedHashSet<>(schematic);
         this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
+        this.testOnlyArbitraryChoices = testOnlyArbitraryChoices;
         this.playerSuperposition = playerStart;
         this.start = playerStart;
         this.escapeStance = playerStart; // the ground margin: open to the exterior by lim-margin
@@ -215,6 +229,9 @@ public class Planner {
             register(block);
         }
         while (true) {
+            if (testOnlyArbitraryChoices != null) {
+                auditBlackBoxMenu();
+            }
             // Global escape sanity: the descent invariant, continuously and judged exactly as the return maneuver
             // will judge it ({@link Navmesh#descentThreat}). Whatever the schedule does next, the highest owed work
             // anywhere must keep a landing plane at or below the guaranteed escape. Fail at the first state that
@@ -234,7 +251,7 @@ public class Planner {
                 continue;
             }
             int minPenalty = area.minPenalty;
-            if (minPenalty > 1) {
+            if (testOnlyArbitraryChoices == null && minPenalty > 1) {
                 // Guarantee 1 (not_all_realThreeSplitters): while an area has work, it has a <=2-split work, and
                 // <=2-split work sits at penalty <=1. a parked 3-splitter surfacing as the area MINIMUM therefore
                 // means the deadness wake failed to downgrade it when its region died - fail at the first symptom.
@@ -242,7 +259,9 @@ public class Planner {
                         + ": a parked splitter is the best remaining work, so a deadness wake was missed");
             }
             Work work;
-            if (minPenalty == 1) {
+            if (testOnlyArbitraryChoices != null) {
+                work = testOnlyArbitraryWork();
+            } else if (minPenalty == 1) {
                 // We are forced to place a splitter - EVERY remaining work in this area is a splitter. A splitter
                 // abandons its area (that is what makes it a splitter), and every abandonment goes UPWARD. So place the
                 // HIGHEST-block-Y splitter: abandoning from the very top means that whenever we later return down into
@@ -272,7 +291,7 @@ public class Planner {
             if (TRACE) System.err.println("SELECT " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos
                     + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
                     + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
-            if (surfaceCount >= 3) {
+            if (testOnlyArbitraryChoices == null && surfaceCount >= 3) {
                 if (TRACE) System.err.println("  PARK 3split " + work.blockPos);
                 // the dreaded 3-splitter: defer, never commit. park it with a deadness subscription on its blade;
                 // a region dying beside it wakes it back to penalty 1 (Navmesh.fireDeadnessProbe).
@@ -283,7 +302,7 @@ public class Planner {
                 navmesh.propagateUpdatedAttachmentFrom(work);
                 continue;
             }
-            if (surfaceCount == 2 && work.penalty == 0) {
+            if (testOnlyArbitraryChoices == null && surfaceCount == 2 && work.penalty == 0) {
                 if (TRACE) System.err.println("  DEFER 2split " + work.blockPos);
                 // first sight of a 2-splitter: defer until all non-splitting work is done, then it commits as the min
                 work.penalty++;
@@ -420,6 +439,159 @@ public class Planner {
             }
         }
         return plan;
+    }
+
+    /**
+     * Test-only arbitrary nomination from the current component. This is intentionally
+     * O(n): it is an experiment that removes the Euler-tour ordering, penalties, and
+     * splitter deferral from the correctness story, not an alternative production policy.
+     */
+    private Work testOnlyArbitraryWork() {
+        List<Work> choices = new ArrayList<>();
+        for (Work work : navmesh.testOnlyImprintedWorks()) {
+            if (navmesh.connected(work.playerStance, playerSuperposition)) {
+                choices.add(work);
+            }
+        }
+        if (choices.isEmpty()) {
+            throw new IllegalStateException("current area reports work but the black-box menu found none");
+        }
+        return choices.get(testOnlyArbitraryChoices.nextInt(choices.size()));
+    }
+
+    /**
+     * Test-only census of the strategy-independent menu facts intended for Lean.
+     * It scans freely; none of this work is permitted on the production complexity path.
+     */
+    private void auditBlackBoxMenu() {
+        sliceManager.auditScaffoldPeelProtection();
+        List<Work> works = navmesh.testOnlyImprintedWorks();
+        Set<BetterBlockPos> blocks = new HashSet<>();
+        boolean connectedWork = false;
+        for (Work work : works) {
+            if (work.playerStance == null) {
+                throw new IllegalStateException("imprinted work " + work.blockPos + " has no stance");
+            }
+            if (!blocks.add(work.blockPos)) {
+                throw new IllegalStateException("two imprinted works occupy " + work.blockPos);
+            }
+            if (!work.potentialStances().contains(work.playerStance)) {
+                throw new IllegalStateException("work " + work.blockPos + " has impossible stance " + work.playerStance);
+            }
+            if (!navmesh.canStand(work.playerStance)) {
+                throw new IllegalStateException("work " + work.blockPos + " has non-standable stance " + work.playerStance);
+            }
+            if (navmesh.hasBlock(work.blockPos)) {
+                throw new IllegalStateException("imprinted work " + work.blockPos + " is already solid");
+            }
+            if (!sliceManager.isUnlocked(work.blockPos)) {
+                throw new IllegalStateException("imprinted work " + work.blockPos + " belongs to a locked slice");
+            }
+            if (!Planner.supportable(navmesh, work.blockPos)) {
+                throw new IllegalStateException("imprinted work " + work.blockPos + " has no placement support");
+            }
+            if (navmesh.hasBlock(work.blockPos.up()) || navmesh.hasBlock(work.blockPos.up().up())) {
+                throw new IllegalStateException("work " + work.blockPos + " has a blocked landing column");
+            }
+            if (work.scaffold) {
+                if (schematic.contains(work.blockPos)) {
+                    throw new IllegalStateException("scaffold work occupies schematic cell " + work.blockPos);
+                }
+            } else if (registered.get(work.blockPos) != work || !schematic.contains(work.blockPos)) {
+                throw new IllegalStateException("schematic work " + work.blockPos + " has stale registry provenance");
+            }
+            for (BetterBlockPos gate : SliceManager.gateBoxBelow(work.blockPos)) {
+                if (schematic.contains(gate) && !placed.contains(gate)) {
+                    throw new IllegalStateException("work " + work.blockPos + " is live above unplaced gate " + gate);
+                }
+            }
+            connectedWork |= navmesh.connected(work.playerStance, playerSuperposition);
+        }
+        for (Work work : works) {
+            if (work.scaffold
+                    && (blocks.contains(work.blockPos.up()) || blocks.contains(work.blockPos.up().up()))) {
+                throw new IllegalStateException("scaffold work " + work.blockPos
+                        + " has another live work in its two-cell jump column");
+            }
+        }
+        for (Work work : works) {
+            Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(work.playerStance);
+            if (component != null && work.blockPos.y == component.minWorkY) {
+                BetterBlockPos corridor = new BetterBlockPos(
+                        work.playerStance.x, Navmesh.approachOf(work), work.playerStance.z);
+                if (!testOnlySchematicCorridorOpen(corridor)) {
+                    throw new IllegalStateException((work.scaffold ? "scaffold" : "schematic")
+                            + " reunion work " + work.blockPos + " at stance " + work.playerStance
+                            + " has no exterior-open schematic corridor at " + corridor);
+                }
+            }
+        }
+        Navmesh.SubtreeSummary area = navmesh.lookupRootNodeSummary(playerSuperposition);
+        boolean areaHasWork = area != null && area.hasWork();
+        if (areaHasWork != connectedWork) {
+            throw new IllegalStateException("component work summary disagrees with the imprinted registry");
+        }
+        if (placed.size() != schematic.size()) {
+            if (works.isEmpty()) {
+                throw new IllegalStateException("unfinished schematic has an empty imprinted-work menu");
+            }
+            // Highest stance is only an existence witness for the common menu. The
+            // arbitrary test policy below remains free to nominate any connected work.
+            Work witness = navmesh.highestImprintedWork();
+            if (navmesh.imagineDescentThreatIfPlacedAt(
+                    witness.blockPos, escapeStance, escapeY) != null) {
+                throw new IllegalStateException("the common descent filter rejected every imprinted work");
+            }
+        }
+        for (BetterBlockPos pending : schematic) {
+            if (placed.contains(pending)) {
+                continue;
+            }
+            for (BetterBlockPos sky : SliceManager.skyBoxAbove(pending)) {
+                if (navmesh.hasBlock(sky)) {
+                    throw new IllegalStateException("pending schematic block " + pending
+                            + " has solid work airspace at " + sky);
+                }
+            }
+        }
+    }
+
+    /**
+     * The validator's flat exterior flood, specialized to the current schematic-only
+     * world. Transient scaffolds are breakable return-maneuver material and therefore
+     * do not block this audit.
+     */
+    private boolean testOnlySchematicCorridorOpen(BetterBlockPos start) {
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (BetterBlockPos block : schematic) {
+            minX = Math.min(minX, block.x);
+            maxX = Math.max(maxX, block.x);
+            minZ = Math.min(minZ, block.z);
+            maxZ = Math.max(maxZ, block.z);
+        }
+        Deque<BetterBlockPos> frontier = new ArrayDeque<>();
+        Set<Long> seen = new HashSet<>();
+        frontier.push(start);
+        seen.add(start.toLong());
+        while (!frontier.isEmpty()) {
+            BetterBlockPos cell = frontier.pop();
+            if (placed.contains(cell) || placed.contains(cell.up())) {
+                continue;
+            }
+            if (cell.x < minX || cell.x > maxX || cell.z < minZ || cell.z > maxZ) {
+                return true;
+            }
+            for (Face face : Face.HORIZONTALS) {
+                BetterBlockPos next = cell.offset(face.toMC());
+                if (seen.add(next.toLong())) {
+                    frontier.push(next);
+                }
+            }
+        }
+        return false;
     }
 
     /**

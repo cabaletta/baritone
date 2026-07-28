@@ -531,6 +531,55 @@ public class SliceManager {
     }
 
     /**
+     * Test-only check of the reason transient scaffolds do not participate in the
+     * static peel flood. Every unfinished pillar cell must lead upward through pillar
+     * dependents to an unfinished schematic slice. At the pillar cell's return band,
+     * that owner is either already exterior (no positive peel) or still carries the
+     * original-schematic charge that keeps shallower enclosing slices waiting.
+     */
+    void auditScaffoldPeelProtection() {
+        for (Slice scaffold : allSlices) {
+            if (!scaffold.scaffold || scaffold.complete) {
+                continue;
+            }
+            int baseline = scaffold.level;
+            boolean foundOwner = false;
+            boolean protectedByOwner = false;
+            Set<Slice> seen = new HashSet<>();
+            Deque<Slice> frontier = new ArrayDeque<>();
+            frontier.add(scaffold);
+            seen.add(scaffold);
+            while (!frontier.isEmpty()) {
+                Slice current = frontier.remove();
+                for (Slice dependent : current.dependents) {
+                    if (dependent.complete || !seen.add(dependent)) {
+                        continue;
+                    }
+                    if (dependent.scaffold) {
+                        frontier.add(dependent);
+                        continue;
+                    }
+                    foundOwner = true;
+                    Integer peel = dependent.peelByBand.get(baseline);
+                    if (peel == null || peel == 0
+                            || dependent.charges.contains(chargeKey(baseline, peel))) {
+                        protectedByOwner = true;
+                    }
+                }
+            }
+            if (!foundOwner) {
+                throw new IllegalStateException("unfinished scaffold " + scaffold.blocks
+                        + " has no unfinished schematic dependent");
+            }
+            if (!protectedByOwner) {
+                throw new IllegalStateException("unfinished scaffold " + scaffold.blocks
+                        + " has no exterior or charge-retaining schematic owner at band "
+                        + baseline);
+            }
+        }
+    }
+
+    /**
      * Full construction-time state - every slice's level, gates, peels, bands; every band's outstanding and floor.
      */
     String debugDump() {
@@ -872,7 +921,7 @@ public class SliceManager {
     /**
      * The G-1 gate box positions beneath {@code block}: its plus-dilated footprint one and two levels down (corners excluded).
      */
-    private static List<BetterBlockPos> gateBoxBelow(BetterBlockPos block) {
+    static List<BetterBlockPos> gateBoxBelow(BetterBlockPos block) {
         List<BetterBlockPos> box = new ArrayList<>(10);
         for (int dy = 1; dy <= 2; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -881,6 +930,24 @@ public class SliceManager {
                         continue;
                     }
                     box.add(new BetterBlockPos(block.x + dx, block.y - dy, block.z + dz));
+                }
+            }
+        }
+        return box;
+    }
+
+    /**
+     * The transposed G-1 box: the ten cells whose gate boxes contain {@code block}.
+     */
+    static List<BetterBlockPos> skyBoxAbove(BetterBlockPos block) {
+        List<BetterBlockPos> box = new ArrayList<>(10);
+        for (int dy = 1; dy <= 2; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx != 0 && dz != 0) {
+                        continue;
+                    }
+                    box.add(new BetterBlockPos(block.x + dx, block.y + dy, block.z + dz));
                 }
             }
         }

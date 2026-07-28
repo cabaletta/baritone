@@ -38,6 +38,11 @@ public class PlannerTest {
     private static List<Planner.PlanStep> solveAndValidate(AsciiWorld world) {
         List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
         PlanValidator.validate(world, plan);
+        for (long seed = 0; seed < 3; seed++) {
+            List<Planner.PlanStep> arbitrary = Planner.testOnlyBlackBoxStrategy(
+                    world.buildNavmesh(), world.schematic, world.start, seed).solve();
+            PlanValidator.validateWithoutTrace(world, arbitrary);
+        }
         return plan;
     }
 

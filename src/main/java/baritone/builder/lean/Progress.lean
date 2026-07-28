@@ -2088,32 +2088,44 @@ theorem mint_no_built_dependent {schematic : Finset Pos} {σ : State} {b : Pos}
         rwa [hps, Pos.up_down] at h
       exact hbun (hGS p (Or.inl hpb) b hb hgb2)
 
-/-- Placing any cell whose full gate box is satisfied preserves the uniform
-discipline — `Inv.step` of the works world, one case for every kind of placement. -/
-theorem GateSoundW.place {works placed : Finset Pos} (hGS : GateSoundW works placed)
-    {c : Pos} (hgate : ∀ q ∈ works, gateBox c q → q ∈ placed) :
-    GateSoundW works (insert c placed) := by
-  intro s hs q hq hgq
+/-- Placing a cell that respected both kinds of pending airspace preserves the
+kind-sensitive Work gate invariant. -/
+theorem GateSoundW.place {schematicWorks scaffoldWorks placed : Finset Pos}
+    (hGS : GateSoundW schematicWorks scaffoldWorks placed)
+    {c : Pos}
+    (hschematic : ∀ q ∈ schematicWorks, gateBox c q → q ∈ placed)
+    (hscaffold : ∀ q ∈ scaffoldWorks, (c = q.up ∨ c = q.up.up) → q ∈ placed) :
+    GateSoundW schematicWorks scaffoldWorks (insert c placed) := by
+  intro s hs
   rcases Finset.mem_insert.mp hs with rfl | hs
-  · exact Finset.mem_insert_of_mem (hgate q hq hgq)
-  · exact Finset.mem_insert_of_mem (hGS s hs q hq hgq)
+  · exact ⟨fun q hq hgq => Finset.mem_insert_of_mem (hschematic q hq hgq),
+      fun q hq hgq => Finset.mem_insert_of_mem (hscaffold q hq hgq)⟩
+  · obtain ⟨hsch, hscaf⟩ := hGS s hs
+    exact ⟨fun q hq hgq => Finset.mem_insert_of_mem (hsch q hq hgq),
+      fun q hq hgq => Finset.mem_insert_of_mem (hscaf q hq hgq)⟩
 
-/-- **Clear sky for every pending work, scaffolding included, both roles.** Under the
-uniform discipline, the two-high plus above any unplaced work cell — schematic block or
-scaffold Work alike — contains no placed cell of any kind and no ground: an intruder
-would have had the pending work in its own gate box. The blocked-pillar configuration
-cannot arise at all. -/
-theorem openSky_works {works placed : Finset Pos}
-    (habove : ∀ p ∈ works, 0 ≤ p.y)
-    (hGS : GateSoundW works placed) :
-    ∀ w ∈ works, w ∉ placed → ∀ p, skyBox w p → 0 < p.y ∧ p ∉ placed := by
+/-- A pending schematic Work keeps its full two-high plus clear of every standing Work. -/
+theorem openSky_schematicWorks {schematicWorks scaffoldWorks placed : Finset Pos}
+    (habove : ∀ p ∈ schematicWorks, 0 ≤ p.y)
+    (hGS : GateSoundW schematicWorks scaffoldWorks placed) :
+    ∀ w ∈ schematicWorks, w ∉ placed → ∀ p, skyBox w p → 0 < p.y ∧ p ∉ placed := by
   intro w hw hwun p hsky
   constructor
   · have h1 := skyBox_y hsky
     have h2 := habove w hw
     omega
   · intro hp
-    exact hwun (hGS p hp w hw (gateBox_of_skyBox hsky))
+    exact hwun ((hGS p hp).1 w hw (gateBox_of_skyBox hsky))
+
+/-- A pending scaffold Work is jump-only, so exactly its two vertical jump cells stay
+clear. No lateral or diagonal scaffold-scaffold antichain is claimed. -/
+theorem openJumpColumn_scaffoldWorks
+    {schematicWorks scaffoldWorks placed : Finset Pos}
+    (hGS : GateSoundW schematicWorks scaffoldWorks placed) :
+    ∀ w ∈ scaffoldWorks, w ∉ placed → w.up ∉ placed ∧ w.up.up ∉ placed := by
+  intro w hw hwun
+  exact ⟨fun hp => hwun ((hGS w.up hp).2 w hw (Or.inl rfl)),
+    fun hp => hwun ((hGS w.up.up hp).2 w hw (Or.inr rfl))⟩
 
 /-- **Scaffolding is exempt from the peel order** — as a fact of the model, not a rule:
 the flood blocks on schematic cells only, corridors exclude built cells only, and the

@@ -49,6 +49,10 @@ final class PlanValidator {
         dumpTrace(world, plan);
     }
 
+    static void validateWithoutTrace(AsciiWorld world, List<Planner.PlanStep> plan) {
+        validateInner(world, plan);
+    }
+
     private static void validateInner(AsciiWorld world, List<Planner.PlanStep> plan) {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
@@ -68,6 +72,7 @@ final class PlanValidator {
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop " + step.pos);
+                    assertGateAndSkyBoxes(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     if (audit != null) {
                         audit.onPlace(replay, world, scaffolds, player, false);
@@ -81,6 +86,8 @@ final class PlanValidator {
                     scaffolds.add(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop scaffold " + step.pos);
+                    assertGateAndSkyBoxes(replay, world, step.pos);
+                    assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     if (audit != null) {
                         audit.onPlace(replay, world, scaffolds, player, true);
                     }
@@ -106,6 +113,22 @@ final class PlanValidator {
         }
         if (audit != null) {
             audit.finish();
+        }
+    }
+
+    private static void assertGateAndSkyBoxes(Navmesh replay, AsciiWorld world, BetterBlockPos placed) {
+        for (BetterBlockPos gate : SliceManager.gateBoxBelow(placed)) {
+            check(!world.schematic.contains(gate) || replay.hasBlock(gate),
+                    "placed work " + placed + " precedes schematic gate " + gate);
+        }
+        for (BetterBlockPos pending : world.schematic) {
+            if (replay.hasBlock(pending)) {
+                continue;
+            }
+            for (BetterBlockPos sky : SliceManager.skyBoxAbove(pending)) {
+                check(!replay.hasBlock(sky), "pending schematic block " + pending
+                        + " has solid work airspace at " + sky);
+            }
         }
     }
 

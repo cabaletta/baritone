@@ -96,16 +96,17 @@ open Proof3Splitters
 #print axioms Builder.Escape.scaf_indifferent
 
 -- The minted scaffold Work: every gates-complete block is a jump place or scaffoldable
--- beneath; a gate-clean scaffold cell keeps the proximity invariant in both roles, and
--- no dependent of the minted Work is ever already built.
+-- beneath; a gate-clean scaffold cell cannot invade a pending schematic Work's full
+-- plus, and no schematic dependent of the minted Work is ever already built.
 #print axioms Builder.jump_place_or_scaffoldable
 #print axioms Builder.scaffold_sky_safe
 #print axioms Builder.mint_no_built_dependent
 
--- The uniform discipline: scaffolding Works are works — clear sky for every pending
--- work of either kind, both roles, by the same transposition.
+-- Kind-sensitive Work proximity: scheduling is uniform, while schematic Works protect
+-- the full plus and jump-only scaffold Works protect only their two vertical cells.
 #print axioms Builder.GateSoundW.place
-#print axioms Builder.openSky_works
+#print axioms Builder.openSky_schematicWorks
+#print axioms Builder.openJumpColumn_scaffoldWorks
 
 -- The excuse: the proximity/peel cycle pardoned, with no side condition — the excused
 -- invariant is maintained and still delivers every entry and leave; the two service

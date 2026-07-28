@@ -196,9 +196,17 @@ public class PlannerFuzzTest {
         }
         try {
             PlanValidator.validate(world, plan);
+        } catch (Throwable bug) {
+            return "production validator rejected: " + firstLine(bug);
+        }
+        try {
+            long seed = blocks.hashCode();
+            List<Planner.PlanStep> arbitrary = Planner.testOnlyBlackBoxStrategy(
+                    world.buildNavmesh(), world.schematic, world.start, seed).solve();
+            PlanValidator.validateWithoutTrace(world, arbitrary);
             return null;
         } catch (Throwable bug) {
-            return "validator rejected: " + firstLine(bug);
+            return "black-box strategy failed: " + firstLine(bug);
         }
     }
 
