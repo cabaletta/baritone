@@ -51,13 +51,14 @@ about `Planner.java`:
    `BraidSched` and `BraidConforming`. `Conformance.lean` is an executable mirror, not
    that universal refinement. A successful replay certifies only the concrete trace
    checked.
-2. The headline uses `complete_flat`: pillar cells may be placed and removed inside
-   one verified block-placement run, but no scaffold persists between scheduler
-   states. Java instead calls `addScaffold`, keeps pillar cells as separate works,
-   and re-locks the target slice behind the top cell. The persistent menu does exist:
-   `PillarConforming`/`BraidSched.stepPillar`, and `BraidSched.complete` consumes it.
-   Its `hbase : BaseRoute` premise is not yet derived from `pillarScore` and the return
-   scheduler.
+2. The unconditional conforming-class headline uses `complete_flat`: pillar cells may
+   be placed and removed inside one verified block-placement run, but no scaffold
+   persists between scheduler states. Java instead calls `addScaffold`, keeps pillar
+   cells as separate works, and re-locks the target slice behind the top cell. The
+   Java-facing conditional theorem now executes those cells independently through
+   `OperationalWorkMenu` and the shared work registry. The old `BraidSched.complete`
+   theorem's `hbase : BaseRoute` belongs only to the legacy driver and is not a premise
+   of this operational path.
 3. The scaffold-bearing `BraidSched.owed` map still reconstructs proof-side geometric
    names from the current state, so it is not itself Java history. Exact Java choices
    now live in a separate `PillarHistory` sidecar and the history-aware pillar menu and
@@ -153,18 +154,31 @@ and every remaining work's ordinary approach is at or below the new perch.
 stance-free schematic/scaffold menu. No exact stance, imprint persistence, splitter
 choice, Java sort, or scaffold-vs-schematic case appears in this theorem.
 
+`LiveImprintedWorkRegistry` is the Java-facing version of that population. It contains
+the one finite set used by `Navmesh`: actual imprinted `Work` records, schematic and
+scaffold together, with a valid selected stance. `OperationalWorkRefinement` has one
+kind-neutral conclusion: every record surviving its candidate-specific descent
+simulation denotes an `OperationalWorkCell` at that record's block coordinate.
+`OperationalWorkMenu.nonempty_of_registry` chooses the mathematical highest work,
+proves it survives for either connectivity outcome, and obtains a menu item. The
+schematic/scaffold distinction appears only inside the resulting structural action,
+where inserting into `built` versus `scaf` is an unavoidable physical state delta.
+
 The attempted `ReadySchematicCell`/`ReadyScaffoldCell` population has been removed. It
 incorrectly promoted every unbuilt block of a ready slice to a current work and assigned
 it a canonical jump stance. That is false for nontrivial overhangs: an unlocked Java
 `Work` with no standable potential stance is parked and is absent from
 `highestImprintedWork`, `nearestWork`, splitter accounting, and the descent guard.
 
-The remaining core obligation is therefore precise and smaller than the retired one:
-from every nonterminal scheduler state, construct a nonempty finite set containing only
-actual placeable schematic or scaffold cells, and show that each height-filter survivor
-has one of the four operational entries below. The entry may choose any legal adjacent
-stance. Exact Java stance and persisted `PillarChoice` identity are separate
-trace-conformance data, not hypotheses of the existential proof.
+The remaining core obligation is therefore precise and split in two. Along every
+actually executed nonterminal prefix, prove that Java's shared imprinted registry is
+nonempty; then prove that a record surviving the common descent guard has one of the
+four operational structural effects below. This is not a claim about every abstract
+`BraidSched` model. `OperationalReachableFrom` carries the physical prefix from
+initialization, and `complete_operational_of_registry` requires the registry facts only
+for those reached states. Exact Java stance and persisted `PillarChoice` identity remain
+trace-conformance data; the existential proof consumes only stance validity and the
+cell's structural refinement.
 
 `BraidSched` is now purely structural: the old two-plane dispatch was removed from the
 record and named `LegacyParked`, an explicit premise used only by the old `progress`
@@ -187,6 +201,10 @@ now contains neither `WorkAccess` nor Java imprint history. `RetainedWorkMenu` a
 `ReachableBraidSched` remain available as strictly stronger checker-refined variants.
 No movement, transition preservation, initialization, or termination claim remains
 hidden in the operational progress premise.
+The sharper Java-facing theorem is `braid_buildable_operational_of_registry`: its
+induction carries the actual execution prefix and asks only for the single live registry
+and its common survivor refinement at reached states. It derives menu nonemptiness,
+runs the same four-effect executor, and terminates by the same one-shot work measure.
 `deliveredB_firstLanding_upper_mem` proves that a ready, non-pillared slice at the
 landing's upper boundary contains the landing's own jump cell; all lower ready slices
 return under the fresh leave corridor. `BraidSched.firstLanding_access` combines those
@@ -262,10 +280,14 @@ diagnostic; it does not make `owedReady` an exact dump of Java's imprinted menu.
 
 The generalized and history-refined executors prove that every admitted action
 preserves their invariants and decreases the completion measure. What is not yet proved
-is that every nonterminal state admits an action. The next producer theorem must expose
-at least one **currently placeable** schematic block or lowest residual scaffold cell,
-not every unbuilt block. Maximum block height then proves that one such candidate
-survives arbitrary connectivity filtering. Its route may use any legal stance.
+is the Java refinement supplying `LiveImprintedWorkRegistry` and
+`OperationalWorkRefinement` at every reached nonterminal state. The liveness half must
+show that proximity unlock either imprints touching schematic work or mints the connected
+pillar base, and that peel unlock either force-imprints supportable schematic work or
+mints a pillar-base work; retraction must preserve the same fact. The refinement half
+must turn the selected common `Work` route and unlock bookkeeping into one of the four
+existing structural actions. It must not promote parked blocks to works or introduce a
+separate scaffold accessibility rule.
 
 For the stronger `ReachableBraidSched` completion theorem, the selected entry must also
 re-establish `WorkAccess`. The main structural completion theorem no longer requires

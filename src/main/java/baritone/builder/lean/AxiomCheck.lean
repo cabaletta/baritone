@@ -531,6 +531,7 @@ open Proof3Splitters
 #print axioms Builder.RetainedWorkMenu.nonempty_of_imprinted
 #print axioms Builder.RetainedWorkMenu.toOperational
 #print axioms Builder.OperationalWorkCell.toMenu
+#print axioms Builder.OperationalWorkMenu.nonempty_of_registry
 #print axioms Builder.OperationalWorkMenu.nonempty_after_height_filter
 #print axioms Builder.BraidConforming.residencyPost
 #print axioms Builder.slice_leave_escape_pending
@@ -546,6 +547,8 @@ open Proof3Splitters
 #print axioms Builder.PillarConforming.legacyParked
 #print axioms Builder.BraidSched.stepPillarRetained
 #print axioms Builder.BraidSched.executeOperationalWork
+#print axioms Builder.BraidSched.complete_operational_of_registry
+#print axioms Builder.braid_buildable_operational_of_registry
 #print axioms Builder.BraidSched.complete_operational_of_progress
 #print axioms Builder.ReachableBraidSched.stepPillarRetained
 #print axioms Builder.ReachableBraidSched.executeRetainedWork
