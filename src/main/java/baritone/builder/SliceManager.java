@@ -87,6 +87,15 @@ import java.util.*;
  * one placement finishes the last gate and drains a floor in the same stroke, the slice reads proximity - the gate is
  * the surface at the player's hand, not a return owed.
  * <p>
+ * Peel release is an event, not a continuously re-evaluated predicate. Once a slice
+ * unlocks, completing other work cannot revoke its static gates/peel menu entry
+ * (lean/Progress.lean {@code menu_mono}). The mutable Java floor can nevertheless rise
+ * when an unlocked continuation inherits charges, and its aggregate cannot exclude a
+ * deeper charge carried by the candidate itself. {@link Slice#peelReleased} records the
+ * semantic release so a temporary scaffold gate or direct-support reserve never sends
+ * the slice through that lossy aggregate test again. The reserve remains independently
+ * rechecked; it suspends an already peel-released slice without revoking the release.
+ * <p>
  * Still deferred (rejected or simplified, not wrong): more than one bottommost slice; a slice whose gates are all
  * air-gapped or diagonal still has nothing to place against, which now fails at plan time (unplaceable work) rather
  * than at construction; and G-7's walkability-modelled flood (ours is pure occupancy).
@@ -131,7 +140,8 @@ public class SliceManager {
         // every drain, so reserve freezes bottom out by level and can never cycle (lean/Progress.lean bottom_thaw).
         int unstartedDirectGates;
         int blocksRemaining;
-        boolean unlocked;
+        boolean unlocked;    // currently on the physical work menu: gates complete, peel-released, and not reserved
+        boolean peelReleased; // peel admitted this slice once; scaffold and reserve re-locks do not revoke that fact
         boolean complete;
         boolean scaffold; // a transient pillar cell inserted at plan time (addScaffold), not a schematic block
         boolean seeded;   // re-enters on its own when dangerously held (decided once from the band flood): no reserve
@@ -332,6 +342,7 @@ public class SliceManager {
                     + " (out-of-proximity components need bridging scaffold, which v0 does not have; multiple ground features are deferred)");
         }
         for (Slice bottom : bottoms) {
+            bottom.peelReleased = true;
             bottom.unlocked = true;
             initiallyUnlocked.addAll(bottom.blocks);
         }
@@ -531,20 +542,57 @@ public class SliceManager {
     }
 
     /**
-     * Test-only check of the reason transient scaffolds do not participate in the
-     * static peel flood. Every unfinished pillar cell must lead upward through pillar
-     * dependents to an unfinished schematic slice. At the pillar cell's return band,
-     * that owner is either already exterior (no positive peel) or still carries the
-     * original-schematic charge that keeps shallower enclosing slices waiting.
+     * Test-only check of the exact semantic reason a pillar may stand outside the
+     * static peel flood. The planner only commits a pillar for a schematic slice that
+     * has already passed peel ordering and unlocked; re-locking adds the pillar top as
+     * its one unfinished physical prerequisite without revoking that peel release. All
+     * original gates stay complete. The independent direct-support reservation may
+     * still hold the owner if it becomes active during the detour.
      */
-    void auditScaffoldPeelProtection() {
+    void auditPillarOwnerRelease() {
+        for (Slice owner : allSlices) {
+            if (owner.scaffold || owner.complete) {
+                continue;
+            }
+            Slice pillarTop = null;
+            Slice unfinishedOriginalGate = null;
+            for (Slice gate : owner.gates) {
+                if (gate.complete) {
+                    continue;
+                }
+                if (!gate.scaffold) {
+                    unfinishedOriginalGate = gate;
+                    continue;
+                }
+                if (pillarTop != null && pillarTop != gate) {
+                    throw new IllegalStateException("pillared slice " + owner.blocks
+                            + " has multiple unfinished scaffold gates");
+                }
+                pillarTop = gate;
+            }
+            if (pillarTop == null) {
+                continue;
+            }
+            if (unfinishedOriginalGate != null) {
+                throw new IllegalStateException("pillared slice " + owner.blocks
+                        + " is waiting on original gate " + unfinishedOriginalGate.blocks
+                        + " as well as pillar " + pillarTop.blocks);
+            }
+            if (pillarTopRelation(owner, pillarTop.blocks.get(0)) == null) {
+                throw new IllegalStateException("pillared slice " + owner.blocks
+                        + " has non-contact pillar top " + pillarTop.blocks);
+            }
+            if (!owner.peelReleased) {
+                throw new IllegalStateException("pillared slice " + owner.blocks
+                        + " lost its peel release while waiting only for pillar "
+                        + pillarTop.blocks);
+            }
+        }
         for (Slice scaffold : allSlices) {
             if (!scaffold.scaffold || scaffold.complete) {
                 continue;
             }
-            int baseline = scaffold.level;
-            boolean foundOwner = false;
-            boolean protectedByOwner = false;
+            boolean reachesOwner = false;
             Set<Slice> seen = new HashSet<>();
             Deque<Slice> frontier = new ArrayDeque<>();
             frontier.add(scaffold);
@@ -557,24 +605,14 @@ public class SliceManager {
                     }
                     if (dependent.scaffold) {
                         frontier.add(dependent);
-                        continue;
-                    }
-                    foundOwner = true;
-                    Integer peel = dependent.peelByBand.get(baseline);
-                    if (peel == null || peel == 0
-                            || dependent.charges.contains(chargeKey(baseline, peel))) {
-                        protectedByOwner = true;
+                    } else {
+                        reachesOwner = true;
                     }
                 }
             }
-            if (!foundOwner) {
+            if (!reachesOwner) {
                 throw new IllegalStateException("unfinished scaffold " + scaffold.blocks
-                        + " has no unfinished schematic dependent");
-            }
-            if (!protectedByOwner) {
-                throw new IllegalStateException("unfinished scaffold " + scaffold.blocks
-                        + " has no exterior or charge-retaining schematic owner at band "
-                        + baseline);
+                        + " has no unfinished peel-released schematic owner");
             }
         }
     }
@@ -692,7 +730,9 @@ public class SliceManager {
      * against the floors as they stood before the mutation that triggered this settle. Runs after every event that
      * can move a floor: a slice completion ({@link #blockPlaced}) and a detour's charge shed
      * ({@link #dependSliceOnScaffold}) - a floor drop no settle observes strands what it freed, eligible yet never
-     * unlocked.
+     * unlocked. Peel release is sticky: a slice temporarily re-locked on a scaffold or direct-support reserve does
+     * not compete against the aggregate floor again. That floor may have risen through charge inheritance, including
+     * charges carried by the released slice itself; those do not semantically revoke a menu decision already made.
      */
     private List<Unlock> settle(Map<Integer, Integer> floorsBefore, Set<Slice> gateJustCompleted) {
         List<Unlock> newlyUnlocked = new ArrayList<>();
@@ -711,9 +751,15 @@ public class SliceManager {
             Slice next = null;
             int nextDepth = -1;
             for (Slice candidate : allSlices) {
-                if (candidate.unlocked || candidate.gatesRemaining > 0 || !peelEligible(candidate)
-                        || reserveFrozen(candidate)) {
+                if (candidate.unlocked || candidate.gatesRemaining > 0 || reserveFrozen(candidate)
+                        || (!candidate.peelReleased && !peelEligible(candidate))) {
                     continue;
+                }
+                if (candidate.peelReleased) {
+                    // A temporary gate just completed. The slice already won the peel
+                    // race before the detour and must not enter that race again.
+                    next = candidate;
+                    break;
                 }
                 if (peelEligibleUnder(candidate, floorsBefore)) {
                     next = candidate; // a deep continuation: take it immediately
@@ -732,6 +778,9 @@ public class SliceManager {
                 }
             }
             if (next != null) {
+                if (!next.scaffold) {
+                    next.peelReleased = true;
+                }
                 next.unlocked = true;
                 newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), !gateJustCompleted.contains(next), next.scaffold));
                 if (!next.scaffold) {
@@ -1101,6 +1150,10 @@ public class SliceManager {
             throw new IllegalStateException("dependSliceOnScaffold edge from " + slice.blocks + (slice.scaffold ? " (itself a scaffold)" : "")
                     + " onto " + scaffoldCell + (scaffold.scaffold ? "" : " (not a scaffold)")
                     + " - this edge re-locks a SCHEMATIC slice behind a PILLAR cell, nothing else");
+        }
+        if (!slice.unlocked || !slice.peelReleased || slice.gatesRemaining != 0) {
+            throw new IllegalStateException("slice " + slice.blocks
+                    + " was not peel-released with all gates complete immediately before its scaffold re-lock");
         }
         // The pillar geometry, asserted: the top cell we re-lock behind is either DIRECTLY BENEATH a block of the slice
         // (the gap shape - one scaffold in the gap, the work jump-placed from atop it) or at the slice's OWN LEVEL,

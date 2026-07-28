@@ -464,7 +464,7 @@ public class Planner {
      * It scans freely; none of this work is permitted on the production complexity path.
      */
     private void auditBlackBoxMenu() {
-        sliceManager.auditScaffoldPeelProtection();
+        sliceManager.auditPillarOwnerRelease();
         List<Work> works = navmesh.testOnlyImprintedWorks();
         Set<BetterBlockPos> blocks = new HashSet<>();
         boolean connectedWork = false;

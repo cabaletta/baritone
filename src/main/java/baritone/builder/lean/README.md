@@ -234,28 +234,35 @@ Unrelated transient pillars must not acquire artificial plus dependencies.
 
 The peel flood is likewise kind-sensitive in exactly one place: it is computed once from
 the original schematic and never changes when scaffolds are added. Return corridors treat
-standing scaffolds as removable air. A committed pillar nevertheless has an
-original-schematic owner: following unfinished scaffold dependents reaches the re-locked
-target slice. A pillar cell one level below its owner uses the owner's reach band; a cell
-beside it at the same level uses the owner's leave band. Both are the static band guarding
-that scaffold Work's return approach. The test-only Java audit now checks that every
-unfinished scaffold chain reaches such an unfinished owner and that the owner is either
-exterior at that band or still retains the matching charge. Separately, every
+standing scaffolds as removable air. More importantly, a pillar is committed only after
+its target schematic slice has already emitted an `Unlock`: every original gate is
+complete and peel ordering has released it. The pillar top is then its one new physical
+gate. Java now records that peel release separately from literal `unlocked`; the temporary
+scaffold re-lock cannot erase it, and finishing the pillar never reruns `peelEligible`.
+The direct-support reservation remains an independent, deliberately rechecked hold.
+
+This split fixed a real Java/model mismatch. A lateral pillar chosen for `S1` can have a
+shifted gate box containing an `S2` that is only corner-diagonal beneath `S1`. While the
+pillar waits for `S2`, charge inheritance can raise Java's aggregate floor; it can even
+make a freshly released slice fail a second `peelEligible` call on a charge carried by
+that same slice. That is not semantic peel re-locking. Lean's `PeelEligibleB` excludes the
+chosen slice itself, and `menu_mono` already proves that gates and peel eligibility persist
+as other work completes. The test-only Java audit now checks the matching operational
+statement: every unfinished pillar chain reaches an unfinished, permanently peel-released
+schematic owner, all of whose original gates remain complete. Separately, every
 minimum-block-height Work that Java could choose as a component reunion landing must have
 an exterior-open schematic-only corridor, with scaffolds ignored exactly as in
-`PlanValidator`. Both checks pass all 56 focused tests under three arbitrary selectors and
-10,000 generated worlds.
+`PlanValidator`. All 56 focused tests pass under production plus three arbitrary
+selectors, and 25,000 generated worlds pass under production plus one arbitrary selector.
 
-This is not yet a Lean proof of the owner bridge. `HasPeel`/`HasLeaveRank` and
-`FloodReach` are already static and scaffold-independent, and the common
-`ImprintedWork` descent arithmetic is already kind-neutral. What is missing is a
-refinement of Java's `dependents`, retained `charges`, and selective shedding into the
-Lean scheduler state, proving that every unfinished pillar chain retains the relevant
-owner charge or is already exterior. The old persistent-pillar driver instead assumes a
-measured `BaseRoute`; that assumption is not this proof. The false old
-`GateSoundW` statement that gave scaffolds a full plus has been replaced by the exact
-kind-sensitive invariant, with separate proved conclusions
-`openSky_schematicWorks` and `openJumpColumn_scaffoldWorks`.
+Consequently the previously stated missing refinement through mutable `charges` and
+selective shedding was the wrong proof obligation. The owner side is already the
+`gates`/`elig` pair carried by every Lean pillar menu item and transported by
+`menu_mono`; the remaining work is still the live registry-to-operational-menu refinement
+and the common post-work residency proof described below. The false old `GateSoundW`
+statement that gave scaffolds a full plus has been replaced by the exact kind-sensitive
+invariant, with separate proved conclusions `openSky_schematicWorks` and
+`openJumpColumn_scaffoldWorks`.
 
 `BraidSched` is now purely structural: the old two-plane dispatch was removed from the
 record and named `LegacyParked`, an explicit premise used only by the old `progress`
