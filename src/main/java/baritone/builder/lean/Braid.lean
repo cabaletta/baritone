@@ -3995,12 +3995,13 @@ def ResidencyPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (forced : State) : Prop :=
   ResidentCert Ext schematic slices remaining W atop forced
 
-/-- **A verified approach corridor to future work.** The current perch can climb to an
+/-- **A verified approach corridor to a future block.** The current perch can climb to an
 exit whose plane is high enough to descend outside to the work's own approach band, and
 that band is open to the exterior at the work's column or a cardinal neighbour. Unlike
-`AccessibleFrom`, this deliberately does not require a standable landing stance yet: an
-earlier block of the slice or its recorded delivery pillar may still have to provide the
-footing. The raised exit likewise admits either a transient scaffold cell or an unbuilt
+`AccessibleFrom`, this deliberately does not require a standable landing stance yet:
+the block is not a current menu entry, and an earlier block of the slice or its recorded
+delivery pillar may still have to provide the footing. The raised exit likewise admits
+either a transient scaffold cell or an unbuilt
 schematic cell at the climb endpoint: both are Java's at-feet jump, and the latter is the
 block-first half of the same retained dependency. This is the executable checker's
 `corridorOpen` arm. -/
@@ -4013,10 +4014,10 @@ def ApproachCorridor (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     Escape Ext σ ep e.col ∧ w.y + 1 ≤ ep ∧
     ∃ c, (c = w.col ∨ colAdj w.col c) ∧ Escape Ext σ (w.y + 1) c
 
-/-- One work remains spatially reachable after a placement. The first arm is immediately
-executable (`access_place`); the second preserves its approach region while earlier work
-creates the stance. Eleven accepted corpus traces need the second arm, so replacing this
-disjunction by `AccessibleFrom` is a false strengthening for nontrivial overhangs. -/
+/-- One future block remains spatially reachable after a placement. The first arm is
+immediately executable (`access_place`); the second concerns a block that is not yet a
+menu entry and preserves only its approach region. Eleven accepted corpus traces need
+the second arm in the stronger all-future-block checker. -/
 def WorkReach (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (σ : State) (w : Pos) : Prop :=
   AccessibleFrom Ext schematic σ {q | q ∈ schematic ∧ q ∉ σ.built} σ.feet w ∨
@@ -4042,15 +4043,12 @@ def WorkAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ¬ PillaredMint schematic forced (T \ forced.built) →
     ∀ w ∈ T, w ∉ forced.built → WorkReach Ext schematic forced w
 
-/-- The exact bridge still required between Java's imprinted-work snapshot and the
-proof's stronger per-work accessibility judgment. Every ready proof-side block must
-name one kind-neutral Java work record in `imprinted`. If the arithmetic arms of
-`descentThreat` cover that record at `escapeY`, the literal post-placement world must
-provide the executable `WorkReach` checked by `strandReason`.
-
-This is deliberately a relation on the post-placement state, not separate schematic
-and scaffold rules. It may be established by simulating the one-cell placement, or
-from static corridor invariants where those suffice. -/
+/-- A sufficient bridge from Java's imprinted-work snapshot to the proof's stronger
+`WorkAccess` checker invariant. This is not the abstract work menu: it quantifies over
+all unbuilt blocks of every ready slice, including blocks Java may still have parked
+without a stance. Consequently it is useful only when a caller deliberately proves the
+stronger checker property; it is not a remaining hypothesis for stance-free existential
+menu nonemptiness. -/
 def ImprintAccessRefinement (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (forced : State)
     (imprinted : Finset ImprintedWork) (escapeY : ℤ) : Prop :=
@@ -5740,10 +5738,32 @@ theorem RetainedPillarConforming.toOperational {Ext : ℤ × ℤ → Prop}
   route := hp.route
   residency := hp.post.residency
 
-/-- The generalized work menu. A schematic arm carries the checker's post-placement
-accessibility judgment; a scaffold arm preserves the current abstract window/altitude and
-carries the identical common postcondition. Proving this menu nonempty is the remaining
-frontier-linearization theorem. -/
+/-- The stance-free operational work menu. Its scaffold arms cover all scheduler
+transitions Java uses: an ordinary whole-shape-clean cell that rebases upward, a dirty
+`diag2` lower cell that stages its gated upper residual, and a low cell placed while
+retaining a higher anchor. Every arm contains an executable action plus the residency
+needed to preserve `BraidSched`; none requires the stronger all-future-block
+`WorkAccess` checker invariant. -/
+inductive OperationalWorkMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (atop : ℤ) (σ : State) : Prop
+  | block (T : Finset Pos) (b : Pos) (remaining' : List (Finset Pos))
+      (item : BraidConforming
+        Ext schematic slices remaining remaining' owed W σ T b)
+  | pillar (T : Finset Pos) (b c : Pos) (sh : Shape)
+      (item : PillarConforming
+        Ext schematic slices remaining owed W σ T b c sh)
+      (below : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+  | staged (T : Finset Pos) (b q : Pos) (d : ℤ × ℤ)
+      (item : StagedDiag2Conforming
+        Ext schematic slices remaining owed W σ T b q d)
+      (below : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+  | retained (T : Finset Pos) (b c : Pos) (sh : Shape)
+      (item : RetainedPillarOperational
+        Ext schematic slices remaining W atop σ T b c sh)
+
+/-- The generalized work menu strengthened with the optional all-future-block
+`WorkAccess` postcondition. -/
 def RetainedWorkMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
     (W : Finset Pos) (atop : ℤ) (σ : State) : Prop :=
@@ -5752,6 +5772,17 @@ def RetainedWorkMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       Ext schematic slices remaining remaining' owed W σ T b) ∨
   (∃ T b c sh,
     RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh)
+
+/-- A stronger checker-refined entry is also an operational entry. -/
+theorem RetainedWorkMenu.toOperational {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {atop : ℤ} {σ : State}
+    (hmenu : RetainedWorkMenu Ext schematic slices remaining owed W atop σ) :
+    OperationalWorkMenu
+      Ext schematic slices remaining owed W atop σ := by
+  rcases hmenu with ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hp⟩
+  · exact .block T b remaining' hc.toBraidConforming
+  · exact .retained T b c sh hp.toOperational
 
 /-- One kind-neutral imprinted work refined to an operational proof candidate and the
 literal result of applying the common counterfactual placement filter. The two arms
@@ -5808,6 +5839,70 @@ theorem RetainedWorkMenu.nonempty_of_imprinted {Ext : ℤ × ℤ → Prop}
         ⟨σ.built, insert c σ.scaf, c.up⟩ :=
       WorkAccess.of_heightGuardSafe oldEscapeY stillConnected href hsafe
     exact Or.inr ⟨T, b, c, sh, hop.toConforming haccess⟩
+
+/-- A work cell that already has an executable entry in the generalized proof menu.
+This deliberately forgets the stance used to execute the entry. For the existential
+proof any legal adjacent stance in the entry's route is sufficient; Java's particular
+imprint belongs to trace conformance, not to this population. -/
+def OperationalWorkCell (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (atop : ℤ) (σ : State) (cell : Pos) : Prop :=
+  (∃ T b remaining',
+    cell = b ∧
+    BraidConforming
+      Ext schematic slices remaining remaining' owed W σ T b) ∨
+  (∃ T b c sh,
+    cell = c ∧
+    PillarConforming Ext schematic slices remaining owed W σ T b c sh ∧
+    ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∨
+  (∃ T b q d,
+    cell = (b.side d).down ∧
+    StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d ∧
+    ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∨
+  (∃ T b c sh,
+    cell = c ∧
+    RetainedPillarOperational Ext schematic slices remaining W atop σ T b c sh)
+
+/-- Forgetting the cell label of a genuine menu entry yields menu nonemptiness. -/
+theorem OperationalWorkCell.toMenu {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {atop : ℤ} {σ : State}
+    {cell : Pos}
+    (hcell : OperationalWorkCell
+      Ext schematic slices remaining owed W atop σ cell) :
+    OperationalWorkMenu
+      Ext schematic slices remaining owed W atop σ := by
+  rcases hcell with
+      ⟨T, b, remaining', -, hc⟩ |
+      ⟨T, b, c, sh, -, hp, hbelow⟩ |
+      ⟨T, b, q, d, -, hp, hbelow⟩ |
+      ⟨T, b, c, sh, -, hp⟩
+  · exact .block T b remaining' hc
+  · exact .pillar T b c sh hp hbelow
+  · exact .staged T b q d hp hbelow
+  · exact .retained T b c sh hp
+
+/-- **Arbitrary connectivity cannot empty an actual work-cell menu.** The supplied
+finite population must contain only cells that are already genuine executable menu
+candidates. If every candidate surviving its own speculative placement result remains
+a genuine entry, maximum block height supplies one survivor. No chosen stance or Java
+sorting decision appears in the theorem. -/
+theorem OperationalWorkMenu.nonempty_after_height_filter
+    {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {atop : ℤ} {σ : State}
+    {works : Finset Pos} (oldEscapeY : ℤ)
+    (stillConnected : Pos → Bool)
+    (hne : works.Nonempty)
+    (hcandidates : ∀ cell ∈ works,
+      WorkCell.HeightGuardSafe works oldEscapeY stillConnected cell →
+      OperationalWorkCell
+        Ext schematic slices remaining owed W atop σ cell) :
+    OperationalWorkMenu
+      Ext schematic slices remaining owed W atop σ := by
+  obtain ⟨cell, hcell, hsafe⟩ :=
+    WorkCell.exists_heightGuardSafe hne oldEscapeY stillConnected
+  exact (hcandidates cell hcell hsafe).toMenu
 
 /-- The well-founded effect of one generalized work item: either a fresh schematic block
 lands or a fresh candidate scaffold cell lands. -/
@@ -6275,10 +6370,11 @@ theorem BraidSched.stepPillarStaged {Ext : ℤ × ℤ → Prop}
                         Or.inr ⟨by omega, hm⟩⟩)))
                 · exact absurd ⟨⟨c, Finset.mem_insert_self _ _⟩, hsd⟩ hP0
 
-/-- **A retained-altitude pillar step.** The literal
-scaffold action preserves the original window and abstract altitude, and its `WorkPost`
-is exactly the same residency/accessibility obligation as schematic work. Every structural
-field of `BraidSched` is reconstructed unconditionally.
+/-- **A retained-altitude pillar step.** The literal scaffold action preserves the
+original window and abstract altitude. Its operational item supplies exactly the
+residency fact used by the structural scheduler; the optional stronger `WorkAccess`
+postcondition is not needed here. Every structural field of `BraidSched` is
+reconstructed unconditionally.
 
 This is the point of keeping `LegacyParked` outside the scheduler: no delivery, history,
 stack, or movement invariant requires the former two-plane restriction. -/
@@ -6289,11 +6385,11 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
-    (hp : RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh) :
+    (hp : RetainedPillarOperational Ext schematic slices remaining W atop σ T b c sh) :
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
-      WorkPost Ext schematic slices remaining W atop σ' ∧
+      ResidencyPost Ext schematic slices remaining W atop σ' ∧
       BraidSched Ext schematic slices remaining W atop σ' owed' := by
   classical
   obtain ⟨es, forced, hrun, hbuilt, hscaf, hfeet, hbl⟩ := hp.route
@@ -6330,10 +6426,10 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
         · exact hchead2 (Or.inr (Or.inr h))
   obtain ⟨owed', hliveO, hcomO⟩ := exists_committed schematic
     (⟨σ.built, insert c σ.scaf, c.up⟩ : State) atop
-  refine ⟨es, _, owed', hrun, hbl, rfl, hp.post, ?_⟩
+  refine ⟨es, _, owed', hrun, hbl, rfl, hp.residency, ?_⟩
   refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
     hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.stackSep,
-    hW.Wsub, hW.Wlev, hW.braidLe, hfeetLow, hp.post.residency, ?_,
+    hW.Wsub, hW.Wlev, hW.braidLe, hfeetLow, hp.residency, ?_,
     fun hsc U _ => hcomO hsc U, hliveO⟩
   · intro cc hcc
     rcases Finset.mem_insert.mp hcc with rfl | hcc
@@ -6440,6 +6536,156 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
         · exact Or.inr (Or.inr (Or.inr (Or.inr
             ⟨⟨c, Finset.mem_insert_self _ _⟩, Or.inl hsd⟩)))
 
+/-- Every stance-free operational menu item executes, strictly advances the compound
+work measure, and preserves the structural scheduler. -/
+theorem BraidSched.executeOperationalWork {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hmenu : OperationalWorkMenu
+      Ext schematic slices remaining owed W atop σ) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos)
+        (remaining' : List (Finset Pos)) (W' : Finset Pos) (atop' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      RetainedWorkDelta schematic σ σ' ∧
+      BraidSched Ext schematic slices remaining' W' atop' σ' owed' := by
+  cases hmenu with
+  | block T b remaining' hc =>
+    obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, -, hW'⟩ :=
+      BraidSched.step habove hext hgood hconnS hdisj hrkL hW hc
+    have hbs : b ∈ schematic :=
+      (hgood T (hW.rsub T hc.mem)).sub b hc.block
+    exact ⟨es, σ', owed', remaining', windowStep W b, b.y + 1,
+      hrun, hbl, Or.inl ⟨b, hbs, hc.unbuilt, hbuilt, hscaf⟩, hW'⟩
+  | pillar T b c sh hp hbelow =>
+    obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, -, hW'⟩ :=
+      BraidSched.stepPillar habove hgood hW hp hbelow
+    have hbs : b ∈ schematic :=
+      (hgood T (hW.rsub T hp.mem)).sub b hp.block
+    have hcmem : c ∈ pillarCandidates schematic :=
+      cells_mem_candidates hbs hp.fit.hdir hp.cellMem
+    have hcns : c ∉ σ.scaf :=
+      fun h => (hp.fit.hcells c hp.cellMem).1 (Or.inr (Or.inr h))
+    exact ⟨es, σ', owed', remaining, W.filter (fun q => q.y = b.y), b.y + 1,
+      hrun, hbl, Or.inr ⟨c, hcmem, hcns, hbuilt, hscaf⟩, hW'⟩
+  | staged T b q d hp hbelow =>
+    let c := (b.side d).down
+    obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, -, -, -, -, hW'⟩ :=
+      BraidSched.stepPillarStaged habove hgood hW hp hbelow
+    have hbs : b ∈ schematic :=
+      (hgood T (hW.rsub T hp.mem)).sub b hp.block
+    have hcell : c ∈ (Shape.diag2 d).cells b := by
+      simp [c, Shape.cells]
+    have hcmem : c ∈ pillarCandidates schematic :=
+      cells_mem_candidates hbs hp.fit.hdir hcell
+    have hcns : c ∉ σ.scaf :=
+      fun h => (hp.fit.hcells c hcell).1 (Or.inr (Or.inr h))
+    exact ⟨es, σ', owed', remaining, W.filter (fun x => x.y + 1 = b.y), b.y,
+      hrun, hbl, Or.inr ⟨c, hcmem, hcns, hbuilt, hscaf⟩, hW'⟩
+  | retained T b c sh hp =>
+    obtain ⟨es, σ', owed', hrun, hbl, hstate, -, hW'⟩ :=
+      BraidSched.stepPillarRetained habove hgood hW hp
+    have hbs : b ∈ schematic :=
+      (hgood T (hW.rsub T hp.mem)).sub b hp.block
+    have hcmem : c ∈ pillarCandidates schematic :=
+      cells_mem_candidates hbs hp.fit.hdir hp.cellMem
+    have hcns : c ∉ σ.scaf :=
+      fun h => (hp.fit.hcells c hp.cellMem).1 (Or.inr (Or.inr h))
+    have hbuilt : σ'.built = σ.built := by rw [hstate]
+    have hscaf : σ'.scaf = insert c σ.scaf := by rw [hstate]
+    exact ⟨es, σ', owed', remaining, W, atop, hrun, hbl,
+      Or.inr ⟨c, hcmem, hcns, hbuilt, hscaf⟩, hW'⟩
+
+/-- **Structural completion from actual-menu progress.** If every nonterminal
+`BraidSched` state offers an executable schematic or scaffold item, repeated
+execution finishes the schematic. No `WorkAccess`, Java stance, or imprint history is
+present in the premise. -/
+theorem BraidSched.complete_operational_of_progress {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices : List (Finset Pos)}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hprogress : ∀ (remaining : List (Finset Pos)) (W : Finset Pos)
+        (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
+      BraidSched Ext schematic slices remaining W atop σ owed →
+      remaining ≠ [] →
+      OperationalWorkMenu
+        Ext schematic slices remaining owed W atop σ) :
+    ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos)
+      (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
+      (schematic \ σ.built).card +
+          ((pillarCandidates schematic) \ σ.scaf).card ≤ n →
+      BraidSched Ext schematic slices remaining W atop σ owed →
+      ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+        σ'.built = schematic ∧ blocky es := by
+  intro n
+  induction n with
+  | zero =>
+    intro remaining W atop σ owed hlen hW
+    have hall : schematic ⊆ σ.built := by
+      intro q hq
+      by_contra hqb
+      have h1 := Finset.card_pos.mpr
+        ⟨q, Finset.mem_sdiff.mpr ⟨hq, hqb⟩⟩
+      omega
+    exact ⟨[], σ, .nil hW.inv,
+      Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
+  | succ n ih =>
+    intro remaining W atop σ owed hlen hW
+    by_cases hne : remaining = []
+    · subst hne
+      have hall : schematic ⊆ σ.built := by
+        intro q hq
+        by_contra hqb
+        obtain ⟨U, hU, -⟩ := hW.cover q hq hqb
+        cases hU
+      exact ⟨[], σ, .nil hW.inv,
+        Finset.Subset.antisymm hW.builtSub hall, blocky_nil⟩
+    · obtain ⟨es₁, σ₁, owed₁, remaining₁, W₁, atop₁,
+          hrun₁, hbl₁, hdelta, hW₁⟩ :=
+        BraidSched.executeOperationalWork
+          habove hext hgood hconnS hdisj hrkL hW
+          (hprogress remaining W atop σ owed hW hne)
+      have hlen₁ : (schematic \ σ₁.built).card +
+          ((pillarCandidates schematic) \ σ₁.scaf).card ≤ n := by
+        rcases hdelta with ⟨b, hbs, hbnb, hbuilt, hscaf⟩ |
+            ⟨c, hcmem, hcns, hbuilt, hscaf⟩
+        · have hbmem : b ∈ schematic \ σ.built :=
+            Finset.mem_sdiff.mpr ⟨hbs, hbnb⟩
+          have hsd : schematic \ σ₁.built =
+              (schematic \ σ.built).erase b := by
+            rw [hbuilt]
+            ext x
+            simp only [Finset.mem_sdiff, Finset.mem_erase, Finset.mem_insert, not_or]
+            tauto
+          rw [hsd, Finset.card_erase_of_mem hbmem, hscaf]
+          have := Finset.card_pos.mpr ⟨b, hbmem⟩
+          omega
+        · have hcmem' : c ∈ (pillarCandidates schematic) \ σ.scaf :=
+            Finset.mem_sdiff.mpr ⟨hcmem, hcns⟩
+          have hsd : (pillarCandidates schematic) \ σ₁.scaf =
+              ((pillarCandidates schematic) \ σ.scaf).erase c := by
+            rw [hscaf]
+            ext x
+            simp only [Finset.mem_sdiff, Finset.mem_erase, Finset.mem_insert, not_or]
+            tauto
+          rw [hbuilt, hsd, Finset.card_erase_of_mem hcmem']
+          have := Finset.card_pos.mpr ⟨c, hcmem'⟩
+          omega
+      obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+        ih remaining₁ W₁ atop₁ σ₁ owed₁ hlen₁ hW₁
+      exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin,
+        blocky_append hbl₁ hbl₂⟩
+
 /-- A retained scaffold item advances the generalized scheduler at the unchanged abstract
 window and altitude. Unlike the legacy pillar step, this has no stack-order or two-plane
 premise: both scheduler preservation and `WorkAccess` come directly from the common
@@ -6456,9 +6702,12 @@ theorem ReachableBraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
       ReachableBraidSched Ext schematic slices remaining W atop σ' owed' := by
-  obtain ⟨es, σ', owed', hrun, hbl, hstate, hpost, hW'⟩ :=
-    BraidSched.stepPillarRetained habove hgood hW.toBraidSched hp
-  exact ⟨es, σ', owed', hrun, hbl, hstate, ⟨hW', hpost.access⟩⟩
+  obtain ⟨es, σ', owed', hrun, hbl, hstate, -, hW'⟩ :=
+    BraidSched.stepPillarRetained habove hgood hW.toBraidSched hp.toOperational
+  have haccess : WorkAccess Ext schematic slices remaining σ' := by
+    rw [hstate]
+    exact hp.post.access
+  exact ⟨es, σ', owed', hrun, hbl, hstate, ⟨hW', haccess⟩⟩
 
 /-- Every generalized menu item executes, strictly advances the compound work measure,
 and preserves the generalized scheduler. This separates transition preservation, now
@@ -6698,11 +6947,14 @@ theorem BraidSched.stepPillarRetained_history {Ext : ℤ × ℤ → Prop}
       history.Valid schematic σ' ∧
       WorkPost Ext schematic slices remaining W atop σ' ∧
       BraidSched Ext schematic slices remaining W atop σ' owed' := by
-  obtain ⟨es, σ', owed', hrun, hbl, hstate, hpost, hW'⟩ :=
-    BraidSched.stepPillarRetained habove hgood hW hp
+  obtain ⟨es, σ', owed', hrun, hbl, hstate, -, hW'⟩ :=
+    BraidSched.stepPillarRetained habove hgood hW hp.toOperational
   have hhistory' : history.Valid schematic σ' := by
     rw [hstate]
     exact hhistory.insert_scaf c c.up
+  have hpost : WorkPost Ext schematic slices remaining W atop σ' := by
+    rw [hstate]
+    exact hp.post
   exact ⟨es, σ', owed', hrun, hbl, hstate, hhistory', hpost, hW'⟩
 
 /-- The history-aware persistent-scaffold menu. Its first arm is the existing whole-shape
@@ -12474,6 +12726,25 @@ theorem menu_altitude {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · exact Or.inl hle
   · exact Or.inr (Or.inr ⟨hpm, hsd⟩)
 
+/-- **Ordinary ready work is never minted above the anchor.** Once the work-menu gate
+excludes an unfinished pillar, `menu_altitude` leaves only two cases: the slice itself
+is at or below the current anchor, or its entry already rests on a completed standing
+pillar. Proximity, peel, and scaffold unlocks therefore create no unaccounted high
+ordinary-work case. -/
+theorem BraidSched.ready_level_or_standing {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hT : T ∈ remaining)
+    (hm : Minted Ext schematic slices remaining σ T)
+    (hpm : ¬ PillaredMint schematic σ (T \ σ.built)) :
+    lvl T ≤ atop ∨ ∃ h, StandingDep schematic σ (T \ σ.built) h := by
+  rcases menu_altitude hgood hW hT hm with hle | hrel | ⟨-, hstanding⟩
+  · exact Or.inl hle
+  · exact (hpm hrel).elim
+  · exact Or.inr hstanding
+
 /-- The higher population left to the schematic counterfactual guard is only one plane
 up, unless it is already standing on a completed persistent pillar. This is the sharp
 post-placement reading of `menu_altitude`: the re-lock arm is excluded by
@@ -14052,6 +14323,57 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         hB hbegun₁ hcorrAllT
     exact ⟨slices, insert bT ∅, bT.y + 1, es₂, ⟨insert bT ∅, ∅, bT.up⟩,
       fun _ => ∅, hrun, hbl₂, rfl, rfl, ⟨hB, hA⟩⟩
+
+/-- **End-to-end buildability reduced to actual-menu progress.** Initialization's
+structural scheduler and the operational executor are sufficient; the stronger
+all-future-block `WorkAccess` invariant is intentionally forgotten. The sole premise is
+that each nonterminal structural state has a currently executable schematic or scaffold
+entry. -/
+theorem braid_buildable_operational_of_progress (schematic : Finset Pos) (start : Pos)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbottom : BottomSupported schematic (theSlices schematic))
+    (hstart : extOf schematic start.col)
+    (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    (hprogress : ∀ (remaining : List (Finset Pos)) (W : Finset Pos)
+        (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
+      BraidSched (extOf schematic) schematic (theSlices schematic)
+          remaining W atop σ owed →
+      remaining ≠ [] →
+      OperationalWorkMenu
+        (extOf schematic) schematic (theSlices schematic)
+          remaining owed W atop σ) :
+    ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic)
+        ⟨∅, ∅, start⟩ es σ' ∧
+      σ'.built = schematic ∧ blocky es := by
+  have hgood := theSlices_good_of_bottom hbottom
+  have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
+    fun c hc yy hmem => by
+      rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1
+  by_cases hne : theSlices schematic = []
+  · refine ⟨[], _, .nil ⟨by rintro s (h | h) <;> exact absurd h (Finset.notMem_empty s),
+      fun p hp => absurd hp (Finset.notMem_empty p)⟩, ?_, blocky_nil⟩
+    change (∅ : Finset Pos) = schematic
+    refine (Finset.eq_empty_iff_forall_notMem.mpr fun q hq => ?_).symm
+    obtain ⟨S, hS, -⟩ := theSlices_cover q hq
+    rw [hne] at hS
+    cases hS
+  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
+      intro S hS
+      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
+      have h1 := (hgood S hS).lvl_lev w hw
+      have h2 := hhigh w ((hgood S hS).sub w hw)
+      omega
+    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+      BraidSched.init habove hext hgood theSlices_conn theSlices_disj
+        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+    obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+      BraidSched.complete_operational_of_progress
+        habove hext hgood theSlices_conn theSlices_disj theSlices_rkL hprogress
+        ((schematic \ σ₁.built).card +
+          ((pillarCandidates schematic) \ σ₁.scaf).card)
+        remaining' W atop₁ σ₁ owed₁ le_rfl hW₁.toBraidSched
+    exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin,
+      blocky_append hbl₁ hbl₂⟩
 
 /-- **End-to-end generalized buildability, reduced to frontier linearization.**
 Initialization now supplies `ReachableBraidSched`, and generalized execution plus the

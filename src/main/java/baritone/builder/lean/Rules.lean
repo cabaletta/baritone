@@ -236,7 +236,9 @@ deriving DecidableEq
 
 namespace ImprintedWork
 
-/-- The record names a stance Java may actually imprint this work on. -/
+/-- The record names one geometrically possible stance. Actual Java imprinting also
+requires that stance to be standable in the current navmesh; arithmetic guard lemmas
+below do not need that state-dependent fact. -/
 def Valid (w : ImprintedWork) : Prop := workStance w.block w.stance
 
 /-- Java's `approachOf`: both a jump stance and a side stance are entered on the
@@ -407,15 +409,86 @@ theorem exists_heightGuardSafe {owed : Finset ImprintedWork} (hne : owed.Nonempt
 
 end ImprintedWork
 
+/-! ## The stance-free existential guard
+
+The abstract progress proof does not need to reproduce the stance chosen by Java.
+Its population consists only of work cells that already have some executable menu
+entry.  The one candidate needed for progress can therefore be selected by block
+height alone. -/
+
+namespace WorkCell
+
+/-- Maximum block height in a finite population of actual menu cells. -/
+def Topmost (t : Pos) (works : Finset Pos) : Prop :=
+  ∀ w ∈ works, w.y ≤ t.y
+
+/-- The stance-independent sufficient part of the speculative descent guard. The
+selected cell is consumed; every remaining work's ordinary approach plane is at or
+below the escape retained after placing it. -/
+def HeightGuardSafe (works : Finset Pos) (oldEscapeY : ℤ)
+    (stillConnected : Pos → Bool) (t : Pos) : Prop :=
+  ∀ w ∈ works.erase t,
+    w.y + 1 ≤ ImprintedWork.escapeAfter (t.y + 1) oldEscapeY (stillConnected t)
+
+/-- A maximum-height work cell passes the speculative descent guard regardless of
+whether placing it preserves the old escape component. -/
+theorem topmost_heightGuardSafe {works : Finset Pos} {t : Pos}
+    (htop : Topmost t works) (oldEscapeY : ℤ)
+    (stillConnected : Pos → Bool) :
+    HeightGuardSafe works oldEscapeY stillConnected t := by
+  intro w hw
+  have hwy : w.y ≤ t.y := htop w (Finset.mem_of_mem_erase hw)
+  have hperch := ImprintedWork.le_escapeAfter (t.y + 1) oldEscapeY (stillConnected t)
+  omega
+
+/-- Every nonempty finite population of actual menu cells has a maximum-height member.
+No Java stance, splitter imprint, or candidate ordering occurs in this statement. -/
+theorem exists_topmost {works : Finset Pos} (hne : works.Nonempty) :
+    ∃ t ∈ works, Topmost t works := by
+  classical
+  induction works using Finset.induction_on with
+  | empty => exact absurd hne Finset.not_nonempty_empty
+  | @insert a works ha ih =>
+      by_cases hrest : works.Nonempty
+      · obtain ⟨t, ht, htop⟩ := ih hrest
+        by_cases hta : t.y ≤ a.y
+        · refine ⟨a, Finset.mem_insert_self _ _, ?_⟩
+          intro w hw
+          rw [Finset.mem_insert] at hw
+          rcases hw with rfl | hw
+          · omega
+          · exact (htop w hw).trans hta
+        · refine ⟨t, Finset.mem_insert_of_mem ht, ?_⟩
+          intro w hw
+          rw [Finset.mem_insert] at hw
+          rcases hw with rfl | hw
+          · omega
+          · exact htop w hw
+      · refine ⟨a, Finset.mem_insert_self _ _, ?_⟩
+        intro w hw
+        rw [Finset.mem_insert] at hw
+        rcases hw with rfl | hw
+        · omega
+        · exact absurd ⟨w, hw⟩ hrest
+
+/-- **The arbitrary-connectivity filter cannot empty a nonempty work-cell menu.** -/
+theorem exists_heightGuardSafe {works : Finset Pos} (hne : works.Nonempty)
+    (oldEscapeY : ℤ) (stillConnected : Pos → Bool) :
+    ∃ t ∈ works, HeightGuardSafe works oldEscapeY stillConnected t := by
+  obtain ⟨t, ht, htop⟩ := exists_topmost hne
+  exact ⟨t, ht, topmost_heightGuardSafe htop oldEscapeY stillConnected⟩
+
+end WorkCell
+
 /-- A standable stance: solid footing, the feet and head cells clear. What a `Climb`
 guarantees at every step, stated for the endpoints a route needs it at. -/
 def stanceOK (σ : State) (s : Pos) : Prop :=
   σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up
 
-/-- **Anchored accessibility** — the guard's reachability condition, judged from the
-perch a placement forces (the player ends atop the fresh block) against the owed set
-(the pending, unlocked, unsuspended blocks minted at or below the entitled plane). The
-owed block `w` stays accessible when a certificate-shaped chain exists: a `Climb` from
+/-- **Anchored future accessibility** — the stronger checker's reachability condition,
+judged from the perch a placement forces against an owed set that may include blocks
+without a current standable stance. The block `w` stays spatially available when a
+certificate-shaped chain exists: a `Climb` from
 the perch to one of its stances, or the return maneuver — climb to an exit stance whose
 flat corridor reaches the exterior, descend outside, land at some owed block's own
 approach corridor (`l.y + 1`, at or below the exit plane and itself open to the
@@ -425,9 +498,9 @@ door. The exit corridor runs at the exit stance's own plane or one above — the
 jump; the raised form carries exactly what its execution by a transient feet scaffold
 requires (a non-schematic, gate-clean feet cell with jump headroom), so every arm of the
 predicate is realizable movement (`access_place`). The landing stance is standable where
-it is used (`stanceOK`; the exit's standability is the climb's own conclusion). This is
-`Navmesh.descentThreat` in per-work form, and the conformance checker's `strandReason`
-computes exactly this predicate. -/
+it is used (`stanceOK`; the exit's standability is the climb's own conclusion).
+`strandReason` computes this conservative all-future-block diagnostic; Java's
+`Navmesh.descentThreat` itself ranges only over currently imprinted work. -/
 def AccessibleFrom (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
     (owed : Set Pos) (perch w : Pos) : Prop :=
   (∃ s, workStance w s ∧ Climb σ perch s) ∨

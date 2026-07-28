@@ -388,6 +388,30 @@ def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
     (D.unbuiltDirectGates built iR).any (fun q => !T.any (· == q)) ||
     D.gapSeeded iR
 
+/-- The executable `SealedOn`: a pending slice lies one or two planes over the
+columns of another pending slice that has already begun. Such a slice is deliberately
+not registered as Java work until the blocker completes. -/
+def Data.sealed (D : Data) (begun : Std.HashSet Nat) (i : Nat)
+    (pending : List Nat) : Bool :=
+  pending.any fun j =>
+    j != i && begun.contains j &&
+      (D.w.slices[i]!).any fun p =>
+        (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2
+
+/-- The stronger state-derived population used by the `WorkAccess` diagnostic. Once a
+slice passes these gates, every unbuilt block is checked, including blocks whose Java
+`Work` is still parked without an imprinted stance. This is intentionally not an exact
+dump of Java's current menu. -/
+def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
+  gatesOk D.w built i &&
+    !D.waiting built i &&
+    !D.sealed begun i pending &&
+    D.eligible i pending &&
+    !D.frozen built i pending &&
+    !bornAbove.contains i &&
+    !pillarLocked i
+
 /-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended
 pending slice must stay walk-reachable at the superposition plane - the trace's feet
 hint, `max(escape guarantee, highest owed approach)`, which the Java descent invariant
@@ -1075,12 +1099,12 @@ def replay (t : Trace) : Verdict := Id.run do
           if w.lvl[j]! + 1 > f - shift then
             bornAbove := bornAbove.insert j
       -- The staged operational guard/residency check: after the literal scaffold
-      -- placement, every other unlocked, unsuspended, non-pillar-locked target must
-      -- remain reachable from the forced perch or a verified descending reunion.
+      -- placement, every future block of every unlocked, unsuspended,
+      -- non-pillar-locked target must retain direct/reunion access or its approach
+      -- corridor. This is stronger than Java's imprinted-work descent guard.
       let mut owed : List C3 := []
       for j in pending do
-        if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j &&
-            !pillarLocked j then
+        if D.owedReady built pending begun bornAbove pillarLocked j then
           for q in w.slices[j]! do
             if !built.contains q then
               owed := q :: owed
@@ -1145,13 +1169,12 @@ def replay (t : Trace) : Verdict := Id.run do
             if w.lvl[j]! + 1 > feetY then
               bornAbove := bornAbove.insert j
         -- the anchored no-strand guard: the placement leaves the player atop the fresh
-        -- block, and every owed block (a pending unlocked unsuspended slice's unbuilt
-        -- cell, minted at or below its unlock instant's verified feet plane) must remain
-        -- reachable by climb or by the descending return + climb
+        -- block, and every future block of a ready slice must retain direct/reunion
+        -- access or its approach corridor. Parked blocks are included, so this remains
+        -- a stronger diagnostic rather than an exact Java-menu replay.
         let mut owed : List C3 := []
         for j in pending do
-          if gatesOk D.w built j && !D.waiting built j && !bornAbove.contains j &&
-              !pillarLocked j then
+          if D.owedReady built pending begun bornAbove pillarLocked j then
             for q in w.slices[j]! do
               if !built.contains q then
                 owed := q :: owed
@@ -1254,9 +1277,12 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
         let solid' := solidLive.insert bb
         let sealing' := sealingLive.insert bb
         let pending' := if remCount[j]! == 1 then pending.filter (· != j) else pending
+        let begun' := begun.insert j
         let mut owed : List C3 := []
         for j' in pending' do
           if gatesOk D.w built' j' && !D.waiting built' j' &&
+              !D.sealed begun' j' pending' &&
+              D.eligible j' pending' && !D.frozen built' j' pending' &&
               !(bornAbove.contains j' ||
                 (!unlockSeen.contains j' && w.lvl[j']! + 1 > feetY)) then
             for q in w.slices[j']! do

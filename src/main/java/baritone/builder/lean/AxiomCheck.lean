@@ -279,6 +279,7 @@ open Proof3Splitters
 #print axioms Builder.tiePaved_iff_tiePavedB
 #print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot
+#print axioms Builder.braid_buildable_operational_of_progress
 #print axioms Builder.braid_buildable_reachable_of_progress
 #print axioms Builder.braid_buildable_historical_of_progress
 
@@ -506,8 +507,9 @@ open Proof3Splitters
 -- Java's descent-guard self-justification, factored through a kind-neutral imprinted
 -- work record. Both exact escape-rebase outcomes cover the new perch. A global maximum
 -- block-Y work is covered directly; a global maximum stance-Y work needs only the
--- exact-level flat-leap tie. The common snapshot refinement then lifts either Java
--- arithmetic fact to the proof's stronger per-work `WorkAccess`/`WorkPost`.
+-- exact-level flat-leap tie. The separate snapshot refinement can lift either Java
+-- arithmetic fact to the optional stronger `WorkAccess`/`WorkPost`; the structural
+-- completion theorem below does not require that lift.
 #print axioms Builder.ImprintedWork.approach_eq_stance_or_succ
 #print axioms Builder.ImprintedWork.le_escapeAfter
 #print axioms Builder.ImprintedWork.blockTopmost_placement_covers
@@ -515,6 +517,9 @@ open Proof3Splitters
 #print axioms Builder.ImprintedWork.topmost_placement_covers_after_rebase
 #print axioms Builder.ImprintedWork.exists_topmost
 #print axioms Builder.ImprintedWork.exists_heightGuardSafe
+#print axioms Builder.WorkCell.topmost_heightGuardSafe
+#print axioms Builder.WorkCell.exists_topmost
+#print axioms Builder.WorkCell.exists_heightGuardSafe
 #print axioms Builder.WorkAccess.of_topmost_imprint
 #print axioms Builder.WorkAccess.of_topmost_imprint_after_rebase
 #print axioms Builder.WorkAccess.of_heightGuardSafe
@@ -523,10 +528,14 @@ open Proof3Splitters
 #print axioms Builder.RetainedPillarOperational.toConforming
 #print axioms Builder.RetainedPillarConforming.toOperational
 #print axioms Builder.RetainedWorkMenu.nonempty_of_imprinted
+#print axioms Builder.RetainedWorkMenu.toOperational
+#print axioms Builder.OperationalWorkCell.toMenu
+#print axioms Builder.OperationalWorkMenu.nonempty_after_height_filter
 #print axioms Builder.BraidConforming.residencyPost
 #print axioms Builder.slice_leave_escape_pending
 #print axioms Builder.BraidSched.workReach_of_topped
 #print axioms Builder.BraidSched.begun_workReach_of_topped
+#print axioms Builder.BraidSched.ready_level_or_standing
 #print axioms Builder.BraidConforming.post_structural_workReach
 #print axioms Builder.BraidConforming.post_high_classification
 #print axioms Builder.ReachableBraidConforming.postAccess
@@ -535,6 +544,8 @@ open Proof3Splitters
 #print axioms Builder.ReachableBraidSched.step
 #print axioms Builder.PillarConforming.legacyParked
 #print axioms Builder.BraidSched.stepPillarRetained
+#print axioms Builder.BraidSched.executeOperationalWork
+#print axioms Builder.BraidSched.complete_operational_of_progress
 #print axioms Builder.ReachableBraidSched.stepPillarRetained
 #print axioms Builder.ReachableBraidSched.executeRetainedWork
 #print axioms Builder.ReachableBraidSched.complete_of_progress
