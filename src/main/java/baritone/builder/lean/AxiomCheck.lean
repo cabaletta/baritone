@@ -462,15 +462,24 @@ open Proof3Splitters
 #print axioms Builder.gates_locked_of_committed
 
 -- The history-bearing replacement's foundation: an exact initial commitment yields a
--- selected block/shape whose validity survives scaffold placements without reselecting, and
--- whose residual owed set erases exactly the newly standing cell.
+-- selected block/shape whose validity survives scaffold placements and intervening gate
+-- builds without reselecting. A dirty diag2 lower step erases only that cell, leaves the
+-- upper owed, parks the target in ordinary Waiting, and becomes Ready again once its gates
+-- are built. The scheduler step executes that branch topped at the lower post-anchor.
 #print axioms Builder.Committed.toPillarChoiceValid
 #print axioms Builder.PillarChoice.valid_of_fit
 #print axioms Builder.PillarChoice.Valid.insert_scaf
 #print axioms Builder.PillarChoice.Valid.insert_built
+#print axioms Builder.PillarChoice.diag2_gate_ne_block
+#print axioms Builder.PillarChoice.Valid.insert_diag2_gate
 #print axioms Builder.PillarChoice.owed_insert
 #print axioms Builder.PillarChoice.owed_insert_shared
+#print axioms Builder.PillarChoice.diag2_upper_owed_after_lower
+#print axioms Builder.PillarChoice.diag2_upper_ready_after_lower
 #print axioms Builder.ShapeFits.waiting_after_diag2_lower
+#print axioms Builder.ShapeFits.pillared_or_waiting_after_low
+#print axioms Builder.PillarChoice.Valid.stage_diag2_lower
+#print axioms Builder.BraidSched.stepPillarStaged
 
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state

@@ -37,13 +37,16 @@ the historical `scaffoldOnto` or forced-proximity commitment (target block, exac
 shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
 cells in order. Selection and each cell's own gate are checked against Java's staged
 commitment protocol. At each actual scaffold placement the checker separately tests
-the readily executable necessary fields of the CURRENT `Braid.PillarConforming`:
-target gates, peel/reserve state, whole-shape cleanliness, low cell, entry seal, and
-braid level. A trace can therefore pass the staged historical protocol but report a
-`FULL-SHAPE CLEAN` or `BRAID REBASE` proved-menu gap. Movement supplies the placed
-run, but this is not yet a soundness theorem for the full `PillarConforming` record:
-its `guard` and resident-certificate fields still need boolean specifications plus
-soundness proofs.
+the readily executable necessary fields of the MAIN `Braid.PillarConforming` path
+currently offered by `BraidSched.progress`: target gates, peel/reserve state,
+whole-shape cleanliness, low cell, entry seal, and braid level. A trace can therefore
+pass the staged historical protocol but report a `FULL-SHAPE CLEAN` or `BRAID REBASE`
+main-menu gap. `Braid.StagedDiag2Conforming`/`BraidSched.stepPillarStaged` now prove
+the dirty lower-cell transition itself, but historical choice production has not yet
+been wired into `progress`; until it is, this executable deliberately keeps the old
+RED classification. Movement supplies the placed run, but this is not yet a soundness
+theorem for either full pillar record: their `guard` and resident-certificate fields
+still need boolean specifications plus soundness proofs.
 
 Trace mapping notes (the honest gaps, PLAN §13):
 * Block-by-block: the built set carries partial slices exactly as they occur, and the

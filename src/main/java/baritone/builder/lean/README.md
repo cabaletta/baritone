@@ -73,11 +73,11 @@ That immediately found real fidelity gaps. On the current 67-trace `PlannerTest`
 corpus (190 commitments, 204 scaffold placements), nine traces place the
 lower cell of a `diag2` while its upper cell still has an unbuilt schematic gate.
 Java permits this because `addScaffold` makes the cells separately gated works;
-`PillarConforming.clean` currently requires the entire shape clean before its first
-cell. One additional trace places a pillar below an already-begun higher slice,
-contradicting `PillarConforming.braid`. These are necessary-field failures, so those
-Java scaffold steps are not on the present braid pillar menu. A separate existing
-block no-strand disagreement remains in `bridgingSandwich`.
+the main `progress`/`complete` path still offers only `PillarConforming`, whose
+`clean` field requires the entire shape clean before its first cell. One additional
+trace places a pillar below an already-begun higher slice, contradicting
+`PillarConforming.braid`. A separate existing block no-strand disagreement remains
+in `bridgingSandwich`.
 
 These two mismatches are now classified. The whole-shape cleanliness requirement is
 too strong for Java, not a desirable Java restriction. In
@@ -85,8 +85,14 @@ too strong for Java, not a desirable Java restriction. In
 the stance used to place the schematic block that clears the upper cell's gate.
 `ShapeFits.waiting_after_diag2_lower` proves the intended formal transition: after
 the lower cell lands, the dirty residual `diag1` is the existing `Waiting`
-suspension. All three `verticalGaps` traces pass: two targets may commit the same
-two cells, and one physical placement services both residual ledgers.
+suspension. `ShapeFits.pillared_or_waiting_after_low` strengthens this to every
+lowest pillar placement: its dependent is either a clean residual pillar or
+`Waiting`, never lost. `StagedDiag2Conforming` is the corresponding menu item, and
+`BraidSched.stepPillarStaged` executes it while preserving the full scheduler
+invariant, re-based at the lower scaffold's literal top (`b.y`). The state is topped,
+so ordinary scheduling may build the gate before resuming the upper scaffold.
+All three `verticalGaps` traces pass: two targets may commit the same two cells, and
+one physical placement services both residual ledgers.
 
 The cross-level failure is likewise a scheduling mismatch, not a demonstrated
 physical flaw. In `mutualFortressSealsWaitForBothBuriedSnakes`, the low gaps are
@@ -110,11 +116,21 @@ protocol. `PillarChoice` stores the selected block and shape;
 `PillarChoice.Ready` asks cleanliness only of the lowest residual cell being placed;
 `PillarChoice.Valid.insert_scaf` preserves the same choice across scaffold
 placements; `Valid.insert_built` preserves it while a different schematic gate is
-built; and `PillarChoice.owed_insert` erases exactly the placed cell.
-`owed_insert_shared` proves that the same physical insertion shrinks two commitments,
-the `verticalGaps` case. The older clean `Committed` predicate still initializes this
-broader representation, but the historical data is not yet threaded through
-`BraidSched`.
+built; `Valid.insert_diag2_gate` discharges that gate's target inequality from the
+gate-box geometry; and `PillarChoice.owed_insert` erases exactly the placed cell.
+`Valid.stage_diag2_lower` packages the dirty transition: the same choice remains
+valid, the lower residual disappears, the upper remains owed, and the target is
+`Waiting`. `diag2_upper_ready_after_lower` proves that the same upper cell returns to
+the staged menu once all its gates are built. `owed_insert_shared` proves that the
+same physical insertion shrinks two commitments, the `verticalGaps` case.
+
+The remaining dirty-diagonal obligation is now producer-side, not transition
+soundness: carry the historical choice map as part of the braid state and teach
+`progress` to offer `StagedDiag2Conforming` when its lower residual is `Ready`.
+The item also requires its lower-anchor guard and `ResidentCert`; the executable
+checker computes approximations of those fields, but their Boolean soundness bridge
+is still absent. Until that wiring lands, the nine traces remain honestly reported
+as gaps against the main completion menu.
 
 ## The build-order tower
 
