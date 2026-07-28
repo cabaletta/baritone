@@ -499,7 +499,8 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.stepPillarStaged_history
 #print axioms Builder.HistoricalPillarMenu.staged_of_history
 #print axioms Builder.BraidSched.executeHistoricalPillar
-#print axioms Builder.BraidConforming.workPost
+#print axioms Builder.BraidConforming.residencyPost
+#print axioms Builder.ReachableBraidConforming.workPost
 #print axioms Builder.BraidSched.stepPillarRetained
 #print axioms Builder.BraidSched.stepPillarRetained_history
 #print axioms Builder.RetainedHistoricalPillarMenu.of_history

@@ -107,17 +107,26 @@ replay validates both walks. `PillarConforming.braid` is needed by the current
 `stepPillar` proof only because it re-bases `atop` to the lower target plane and must
 re-establish `braidLe`.
 
-`WorkPost` now names the correct common contract for schematic and scaffold work:
-`ResidentCert` at the literal forced perch, including direct connectivity and the
-descending-return/reunion entitlement. It deliberately does not require a physical
-stance whose height equals the numeric feet hint; 33 accepted corpus traces refute
-that stronger interpretation. `RetainedPillarConforming` keeps the old `W`/`atop`
-without any begun-slice height ordering. `stepPillarRetained` proves the placement
-preserves every scheduler field except `parked`, and
-`executeRetainedHistoricalPillar` additionally preserves the exact Java history.
-Thus the remaining Lean obstruction is exactly the old `parked` disjunction, which
-admits only topped feet or two hand-coded one-low follow-ups; it must be generalized
-to the same return entitlement already used for every work.
+`WorkPost` now names the complete common contract for schematic and scaffold work,
+split into the two facts that were previously conflated. `ResidencyPost` is
+`ResidentCert` at the literal forced perch: retained escape and altitude accounting.
+`WorkAccess` is the per-ready-work spatial guarantee. Each owed block has either an
+immediately executable `AccessibleFrom` route (direct climb or descending reunion) or
+an `ApproachCorridor`: a verified descending return to the block's approach band while
+earlier schematic/scaffold work still owes its footing. It deliberately does not
+require a physical stance whose height equals the numeric feet hint; 33 accepted
+corpus traces refute that stronger interpretation.
+
+`ReachableBraidConforming` is the checker-refined schematic menu wrapper carrying this
+same post-access judgment. `RetainedPillarConforming` carries the complete `WorkPost`,
+keeps the old `W`/`atop`, and needs no begun-slice height ordering.
+`stepPillarRetained` preserves every scheduler field except `parked`, and
+`executeRetainedHistoricalPillar` additionally preserves exact Java history. The
+remaining Lean obstruction is now stated without an altitude fiction: prove the
+frontier/linearization lemma that a finite population of retained approach corridors
+always exposes either an immediately executable schematic block or its recorded next
+scaffold cell, then re-establish `BraidConforming` after that choice. `progress` still
+dispatches only on `parked`'s two altitude cases and cannot consume `WorkPost` yet.
 
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
@@ -154,7 +163,15 @@ historical choice yields the ordinary one-cell residual without reselection.
 
 The executable replay now mirrors that menu, treats every live residual as an actual
 target gate, and runs the same anchored no-strand test after scaffold placements as
-after schematic blocks. The pillar-only `BRAID REBASE` check is gone. Current result:
+after schematic blocks. Its reachability flood is now physical-solid only, exactly
+like Lean's `Climb`: the former virtual owed/pillar footing was removed because it
+needed an unproved linearization theorem and could mask a dependency cycle. A temporary
+no-virtual replay produced the identical corpus result before the tightening was made
+permanent. A second diagnostic requiring a standable stance for every owed block
+rejected 11 otherwise accepted traces: those are real overhang/frontier cases where
+the approach corridor survives but intervening work has not supplied the footing yet.
+That experiment is why `WorkReach` is the direct/reunion-or-corridor disjunction, not
+the false `AccessAll` strengthening. The pillar-only `BRAID REBASE` check is gone. Current result:
 **60 pass, 6 pass-interleaved, 0 skip, 1 fail**. The nine dirty-`diag2` failures and
 the cross-level fortress failure are gone; only `bridgingSandwich` remains.
 
@@ -162,11 +179,14 @@ The remaining dirty-diagonal proof obligation is no longer history or transition
 soundness. `StagedDiag2Operational` still carries the lower-anchor guard and
 `ResidentCert`; the executable checker computes their concrete analogues, but
 Boolean-to-proposition soundness theorems and the universal Java-state refinement
-are absent. The existing `BraidSched.progress`/`complete` interfaces also do not yet
-carry `PillarHistory`, and `progress` dispatches on the too-narrow `parked` field
-rather than the common `WorkPost`. The separate history-aware theorems prove Java's
-staged and cross-level actions preserve all other obligations, not yet that every
-Java state produces such an item or that the generalized post-work state progresses.
+are absent. In particular, the historical `bornAbove`/`pillarLocked` filter must be
+related to `WorkAccess`'s state-derived ready population. The existing
+`BraidSched.progress`/`complete` interfaces also do not yet carry `PillarHistory`, and
+`progress` dispatches on the too-narrow `parked` field rather than consuming
+`WorkPost`'s direct-or-corridor guarantee. The separate history-aware theorems prove
+Java's staged and cross-level actions preserve all other obligations, not yet that
+every Java state produces such an item or that the corridor population always exposes
+a next schematic/scaffold work and re-establishes the entire scheduler.
 
 ## The build-order tower
 

@@ -3973,17 +3973,70 @@ theorem BraidSched.deliv_pure {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
   · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hne, hsd⟩)))
   · exact absurd hg (gates_locked_of_committed (hW.committed hne T hT hhigh hm))
 
-/-- **The common post-work guarantee.** `forced` is the literal state immediately after
-either a schematic block or a scaffold block lands. `ResidentCert` is the shared Java
-contract: from that forced perch, all live work remains accessible either in its navmesh
-component or through the descending-return/reunion entitlement, while an escape stance
-remains climb-reachable. It deliberately does not require a physical stance whose `y`
-equals the numeric superposition hint; real traces frequently realize the hint through
-build-as-you-climb footing or a reunion. -/
-def WorkPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+/-- **The residency half of the post-work guarantee.** This is Java's retained escape and
+altitude accounting at the literal forced perch. It is deliberately named separately from
+`WorkPost`: `ResidentCert` classifies which work is owed at the retained plane, but by
+itself does not assert the per-work `AccessibleFrom` judgment computed by `strandReason`. -/
+def ResidencyPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ)
     (forced : State) : Prop :=
   ResidentCert Ext schematic slices remaining W atop forced
+
+/-- **A verified approach corridor to future work.** The current perch can climb to an
+exit whose plane is high enough to descend outside to the work's own approach band, and
+that band is open to the exterior at the work's column or a cardinal neighbour. Unlike
+`AccessibleFrom`, this deliberately does not require a standable landing stance yet: an
+earlier block of the slice or its recorded delivery pillar may still have to provide the
+footing. This is the executable checker's `corridorOpen` arm. -/
+def ApproachCorridor (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (σ : State) (perch w : Pos) : Prop :=
+  ∃ e ep, Climb σ perch e ∧
+    (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ schematic ∧ ¬ σ.solid e.up.up ∧
+      ∀ q ∈ schematic, gateBox e q → q ∈ σ.built)) ∧
+    Escape Ext σ ep e.col ∧ w.y + 1 ≤ ep ∧
+    ∃ c, (c = w.col ∨ colAdj w.col c) ∧ Escape Ext σ (w.y + 1) c
+
+/-- One work remains spatially reachable after a placement. The first arm is immediately
+executable (`access_place`); the second preserves its approach region while earlier work
+creates the stance. Eleven accepted corpus traces need the second arm, so replacing this
+disjunction by `AccessibleFrom` is a false strengthening for nontrivial overhangs. -/
+def WorkReach (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (σ : State) (w : Pos) : Prop :=
+  AccessibleFrom Ext schematic σ {q | q ∈ schematic ∧ q ∉ σ.built} σ.feet w ∨
+    ApproachCorridor Ext schematic σ σ.feet w
+
+/-- **The common per-work accessibility half.** Every ready slice that is not still
+waiting, sealed, held, frozen, or locked behind an unfinished delivery pillar keeps every
+unbuilt block's area reachable from the literal forced perch. This is the propositional
+shape of the executable checker's per-work `strandReason` loop: immediate direct/reunion
+access where a stance exists, otherwise a retained approach corridor.
+
+The final `¬ PillaredMint` premise is the proof model's state-derived reading of
+`pillarLocked`: while a selected pillar still has an unplaced cell, Java does not put the
+target slice on the schematic-work menu. A completed standing pillar has no nonempty clean
+fit left and therefore does not receive this exemption. -/
+def WorkAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (forced : State) : Prop :=
+  ∀ T ∈ remaining, Gates schematic forced.built T →
+    ¬ Waiting schematic forced (T \ forced.built) →
+    ¬ SealedOn forced remaining T →
+    ¬ Held Ext schematic slices remaining T →
+    ¬ Frozen Ext schematic slices remaining forced.built T →
+    ¬ PillaredMint schematic forced (T \ forced.built) →
+    ∀ w ∈ T, w ∉ forced.built → WorkReach Ext schematic forced w
+
+/-- **The common post-work guarantee.** `forced` is the literal state immediately after
+either a schematic block or a scaffold block lands. Both work kinds preserve the same two
+facts: the retained residency/return certificate and per-ready-work accessibility from the
+forced perch. The latter permits a direct navmesh route, a descending reunion encoded by
+`AccessibleFrom`, or a retained approach corridor whose footing is supplied by earlier
+work; it does not demand a physical stance whose `y` equals the numeric superposition
+hint. -/
+structure WorkPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ)
+    (forced : State) : Prop where
+  residency : ResidencyPost Ext schematic slices remaining W atop forced
+  access : WorkAccess Ext schematic slices remaining forced
 
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
 at the true state — the span menu (`BlockConforming`) with the one-open-span field
@@ -4058,17 +4111,39 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   esc : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1)
     ⟨insert b σ.built, σ.scaf, b.up⟩
 
-/-- A normal schematic placement satisfies the shared post-work contract at its literal
-landing plane. Cross-level work uses the same contract with a nontrivial `returnPath`
-and a retained higher plane. -/
-theorem BraidConforming.workPost {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+/-- A normal schematic placement carries the residency half of the shared post-work
+contract at its literal landing plane. The exact no-strand half is intentionally separate:
+it is the counterfactual menu check, not a consequence of `ResidentCert`. -/
+theorem BraidConforming.residencyPost {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)}
     {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
     {T : Finset Pos} {b : Pos}
     (hc : BraidConforming Ext schematic slices remaining remaining' owed W σ T b) :
-    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+    ResidencyPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
       ⟨insert b σ.built, σ.scaf, b.up⟩ := by
   exact hc.esc
+
+/-- The checker-refined schematic menu: the proved braid item plus the same per-work
+post-placement accessibility judgment required of scaffold work. This wrapper is the
+formal contact point for counterfactual `strandReason`; the core braid construction still
+owes a derivation of `postAccess` from its structural invariants. -/
+structure ReachableBraidConforming (Ext : ℤ × ℤ → Prop)
+    (schematic : Finset Pos) (slices remaining remaining' : List (Finset Pos))
+    (owed : Finset Pos → Finset Pos) (W : Finset Pos) (σ : State)
+    (T : Finset Pos) (b : Pos) :
+    Prop extends BraidConforming Ext schematic slices remaining remaining' owed W σ T b where
+  postAccess : WorkAccess Ext schematic slices remaining'
+    ⟨insert b σ.built, σ.scaf, b.up⟩
+
+/-- A checker-refined schematic item satisfies the complete common post-work contract. -/
+theorem ReachableBraidConforming.workPost {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos}
+    (hc : ReachableBraidConforming Ext schematic slices remaining remaining' owed W σ T b) :
+    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+      ⟨insert b σ.built, σ.scaf, b.up⟩ :=
+  ⟨hc.toBraidConforming.residencyPost, hc.postAccess⟩
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -5110,8 +5185,9 @@ to `b.y + 1`, so it needs no condition forcing every begun slice below `T`. Only
 single scaffold cell being placed must be gate-clean; an exact historical choice may
 therefore use this item for an ordinary cell or a staged dirty `diag2` lower cell.
 
-`post` is the common contract at the literal forced perch `c.up`: the ordinary
-`ResidentCert` preserves the same accessibility/return entitlement at retained `atop`. -/
+`post` is the complete common contract at the literal forced perch `c.up`: both the
+retained `ResidentCert` and the same per-ready-work direct/reunion-or-corridor judgment
+checked after a schematic placement. -/
 structure RetainedPillarConforming (Ext : ℤ × ℤ → Prop)
     (schematic : Finset Pos) (slices remaining : List (Finset Pos))
     (W : Finset Pos) (atop : ℤ) (σ : State)
@@ -5734,7 +5810,7 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
   intro hparked
   refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
     hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.stackSep,
-    hW.Wsub, hW.Wlev, hW.braidLe, hfeetLow, hp.post, ?_, hparked,
+    hW.Wsub, hW.Wlev, hW.braidLe, hfeetLow, hp.post.residency, ?_, hparked,
     fun hsc U _ => hcomO hsc U, hliveO⟩
   · intro cc hcc
     rcases Finset.mem_insert.mp hcc with rfl | hcc
