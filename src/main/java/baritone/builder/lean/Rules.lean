@@ -225,6 +225,188 @@ the Java `Work.potentialStances` and the movement pass's placement repertoire. B
 forms put the entering player's feet plane at `w.y + 1`: the work's uniform approach. -/
 def workStance (w s : Pos) : Prop := s = w ∨ ∃ d ∈ dirs, s = (w.side d).up
 
+/-- The part of Java's mutable `Work` record relevant to the descent guard. There is
+deliberately no schematic/scaffold tag: `imagineDescentThreatIfPlacedAt` receives only
+the work cell. A scaffold uses the jump subset of this stance repertoire, but the guard
+and forced perch do not branch on that fact. -/
+@[ext] structure ImprintedWork where
+  block : Pos
+  stance : Pos
+deriving DecidableEq
+
+namespace ImprintedWork
+
+/-- The record names a stance Java may actually imprint this work on. -/
+def Valid (w : ImprintedWork) : Prop := workStance w.block w.stance
+
+/-- Java's `approachOf`: both a jump stance and a side stance are entered on the
+uniform plane one above the work's block. -/
+def approachY (w : ImprintedWork) : ℤ := w.block.y + 1
+
+/-- The exact-equality escape arm in `Navmesh.descentThreat`: when the ordinary
+approach is one too high, a jump-form work can be reached by a flat leap onto its
+own cell at the escape plane. -/
+def CoveredAt (escapeY : ℤ) (w : ImprintedWork) : Prop :=
+  w.approachY ≤ escapeY ∨ (w.stance = w.block ∧ escapeY = w.block.y)
+
+/-- `t` is globally topmost in the Java return ordering: no owed work has a higher
+imprinted stance. Ties are intentionally permitted. -/
+def Topmost (t : ImprintedWork) (owed : Finset ImprintedWork) : Prop :=
+  ∀ w ∈ owed, w.stance.y ≤ t.stance.y
+
+/-- Global maximum by the work cell's own Y, the order stored in
+`SubtreeSummary.maxWorkY`. Java applies this order only inside the current component;
+the global form below is the one sufficient without a speculative check. -/
+def BlockTopmost (t : ImprintedWork) (owed : Finset ImprintedWork) : Prop :=
+  ∀ w ∈ owed, w.block.y ≤ t.block.y
+
+/-- The numeric part of `imagineDescentThreatIfPlacedAt`'s retained escape update.
+`stillConnected` is the result of the speculative post-placement connectivity query. -/
+def escapeAfter (perchY escapeY : ℤ) (stillConnected : Bool) : ℤ :=
+  if perchY ≥ escapeY then perchY else if stillConnected then escapeY else perchY
+
+/-- Whether or not the speculative placement retains the old escape component, the
+post-placement escape is never below the forced perch. -/
+theorem le_escapeAfter (perchY escapeY : ℤ) (stillConnected : Bool) :
+    perchY ≤ escapeAfter perchY escapeY stillConnected := by
+  by_cases h : perchY ≥ escapeY
+  · simp only [escapeAfter, h, if_true]
+    omega
+  · cases stillConnected <;> simp only [escapeAfter, h, Bool.false_eq_true,
+      if_false, if_true] <;> omega
+
+/-- A valid work's approach is either one above its stance (jump form) or exactly
+at its stance (side form). -/
+theorem approach_eq_stance_or_succ {w : ImprintedWork} (hvalid : w.Valid) :
+    w.approachY = w.stance.y ∨ w.approachY = w.stance.y + 1 := by
+  rcases hvalid with h | ⟨d, -, h⟩
+  · right
+    simp only [approachY, h]
+  · left
+    simp only [approachY, h, Pos.up_y, Pos.side_y]
+
+/-- **The descent guard's self-justification.** Place a globally highest imprinted
+work and stand on the forced perch above its block. At every escape level retained
+at or above that perch, every remaining valid work is covered by one of the first
+or last arithmetic arms of `Navmesh.descentThreat`:
+
+* lower stances, and side stances tied at the top, have their ordinary approach at
+  or below the escape;
+* a jump stance tied with a topmost side placement is the sole one-higher case. If
+  the escape rose, its ordinary approach is covered; otherwise it is exactly the
+  flat-leap arm.
+
+The proof never inspects connectivity, component reunions, or work kind. Those can
+only make the Java guard return `null` earlier. -/
+theorem topmost_placement_covers (t : ImprintedWork) (owed : Finset ImprintedWork)
+    (ht : t.Valid) (htop : t.Topmost owed) {escapeAfter : ℤ}
+    (hperch : t.block.y + 1 ≤ escapeAfter) :
+    ∀ w ∈ owed, w.Valid → w.CoveredAt escapeAfter := by
+  intro w hw hvalid
+  have hwy := htop w hw
+  rcases ht with htJump | ⟨dt, -, htSide⟩
+  · left
+    simp only [htJump] at hwy
+    rcases approach_eq_stance_or_succ hvalid with happ | happ <;>
+      simp only [approachY] at happ ⊢
+    · omega
+    · omega
+  · rcases hvalid with hwJump | ⟨dw, -, hwSide⟩
+    · simp only [CoveredAt, approachY]
+      by_cases heq : escapeAfter = w.block.y
+      · exact Or.inr ⟨hwJump, heq⟩
+      · left
+        simp only [htSide, hwJump, Pos.up_y, Pos.side_y] at hwy
+        omega
+    · left
+      simp only [approachY, htSide, hwSide, Pos.up_y, Pos.side_y] at hwy ⊢
+      omega
+
+/-- Global maximum block Y is an even simpler sufficient condition: every ordinary
+approach is directly at or below the new perch, so neither stance form nor the flat
+leap is needed. This does not justify Java's component-local `maxWorkY` selection
+against higher foreign-component work; that is why the general placement path still
+simulates the guard. -/
+theorem blockTopmost_placement_covers (t : ImprintedWork)
+    (owed : Finset ImprintedWork) (htop : t.BlockTopmost owed) {escapeAfter : ℤ}
+    (hperch : t.block.y + 1 ≤ escapeAfter) :
+    ∀ w ∈ owed, w.CoveredAt escapeAfter := by
+  intro w hw
+  left
+  have hwy := htop w hw
+  simp only [approachY]
+  omega
+
+/-- The exact speculative-escape specialization of `topmost_placement_covers`.
+The connectivity result remains arbitrary because it affects neither the conclusion
+nor the proof. -/
+theorem topmost_placement_covers_after_rebase (t : ImprintedWork)
+    (owed : Finset ImprintedWork) (ht : t.Valid) (htop : t.Topmost owed)
+    (escapeY : ℤ) (stillConnected : Bool) :
+    ∀ w ∈ owed, w.Valid →
+      w.CoveredAt (escapeAfter (t.block.y + 1) escapeY stillConnected) :=
+  topmost_placement_covers t owed ht htop
+    (le_escapeAfter (t.block.y + 1) escapeY stillConnected)
+
+/-- The part of the speculative descent guard that is sufficient independently of
+connectivity and component reunions. The selected work is consumed; every other work
+must be covered after the candidate-specific escape rebase. -/
+def HeightGuardSafe (owed : Finset ImprintedWork) (oldEscapeY : ℤ)
+    (stillConnected : ImprintedWork → Bool) (t : ImprintedWork) : Prop :=
+  ∀ w ∈ owed.erase t,
+    w.CoveredAt (escapeAfter (t.block.y + 1) oldEscapeY (stillConnected t))
+
+/-- Every nonempty finite work population has a globally highest-stance member. This
+is a mathematical witness for menu nonemptiness; it says nothing about which ordering
+an implementation uses to select a candidate. -/
+theorem exists_topmost {owed : Finset ImprintedWork} (hne : owed.Nonempty) :
+    ∃ t ∈ owed, t.Topmost owed := by
+  classical
+  induction owed using Finset.induction_on with
+  | empty => exact absurd hne Finset.not_nonempty_empty
+  | @insert a owed ha ih =>
+      by_cases hrest : owed.Nonempty
+      · obtain ⟨t, ht, htop⟩ := ih hrest
+        by_cases hta : t.stance.y ≤ a.stance.y
+        · refine ⟨a, Finset.mem_insert_self _ _, ?_⟩
+          intro w hw
+          rw [Finset.mem_insert] at hw
+          rcases hw with rfl | hw
+          · omega
+          · exact (htop w hw).trans hta
+        · refine ⟨t, Finset.mem_insert_of_mem ht, ?_⟩
+          intro w hw
+          rw [Finset.mem_insert] at hw
+          rcases hw with rfl | hw
+          · omega
+          · exact htop w hw
+      · refine ⟨a, Finset.mem_insert_self _ _, ?_⟩
+        intro w hw
+        rw [Finset.mem_insert] at hw
+        rcases hw with rfl | hw
+        · omega
+        · exact absurd ⟨w, hw⟩ hrest
+
+/-- **Existential nonemptiness after the common guard filter.** For any candidate-
+dependent connectivity simulation result, a nonempty finite population of valid works
+contains a work that passes `HeightGuardSafe`: choose a globally highest stance.
+The proof treats schematic and scaffold works identically and does not assert that
+Java's sort chooses this witness. -/
+theorem exists_heightGuardSafe {owed : Finset ImprintedWork} (hne : owed.Nonempty)
+    (hvalid : ∀ w ∈ owed, w.Valid) (oldEscapeY : ℤ)
+    (stillConnected : ImprintedWork → Bool) :
+    ∃ t ∈ owed, HeightGuardSafe owed oldEscapeY stillConnected t := by
+  obtain ⟨t, ht, htop⟩ := exists_topmost hne
+  refine ⟨t, ht, ?_⟩
+  have htop' : t.Topmost (owed.erase t) := fun w hw =>
+    htop w (Finset.mem_of_mem_erase hw)
+  have hcovered := topmost_placement_covers_after_rebase t (owed.erase t)
+    (hvalid t ht) htop' oldEscapeY (stillConnected t)
+  intro w hw
+  exact hcovered w hw (hvalid w (Finset.mem_of_mem_erase hw))
+
+end ImprintedWork
+
 /-- A standable stance: solid footing, the feet and head cells clear. What a `Climb`
 guarantees at every step, stated for the endpoints a route needs it at. -/
 def stanceOK (σ : State) (s : Pos) : Prop :=

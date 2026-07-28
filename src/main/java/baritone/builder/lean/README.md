@@ -133,6 +133,46 @@ slices strictly above it; `postAccess` reconstructs the complete common contract
 non-mint premises, it is either exactly one level above the landed block or a dependent
 on a completed standing pillar. `RetainedPillarConforming` still carries the complete
 `WorkPost`, keeps the old `W`/`atop`, and needs no begun-slice height ordering.
+
+The Java descent guard's highest-work fallback is now a theorem rather than a comment
+in `Planner.java`. `ImprintedWork` records only a block and its chosen stance; it has no
+schematic/scaffold tag. `blockTopmost_placement_covers` proves that placing a global
+maximum-block-Y work puts every remaining work's ordinary approach at or below the new
+perch. `topmost_placement_covers` proves the order Java actually uses for returns, global
+maximum stance Y: lower work and tied side stances are ordinarily covered, while a tied
+jump stance is exactly `descentThreat`'s flat-leap case. `le_escapeAfter` proves both
+outcomes of the speculative connectivity query retain at least that perch, and
+`topmost_placement_covers_after_rebase` combines them. Thus this self-justification does
+not depend on how the placement changes connectivity and does not distinguish the work
+kind. A maximum block Y only within the player's current component is not enough against
+higher foreign-component work, so Java's ordinary selection still needs the speculative
+guard.
+
+`ImprintAccessRefinement` names the remaining contact with the stronger proof/checker
+semantics. In the literal post-placement state, every ready proof-side block must
+correspond to a valid imprinted Java work, and arithmetic coverage of that record must
+yield the concrete `WorkReach` that `strandReason` checks. This is one common relation
+for schematic and scaffold placement. It may be discharged by exact one-cell simulation
+or by the static corridor theorems where those already suffice.
+`WorkAccess.of_topmost_imprint` and `WorkPost.of_topmost_imprint` prove that the
+kind-neutral highest-work result plus this one refinement relation establishes the full
+common postcondition.
+
+For the abstract completion proof, none of this requires Java to select the topmost
+work. `exists_topmost` chooses a mathematical maximum from any nonempty finite work
+population, and `exists_heightGuardSafe` proves that this witness survives the common
+candidate-specific escape rebase for an arbitrary connectivity result. Scaffold and
+schematic candidates now have matching pre-filter forms: `BraidConforming` and
+`RetainedPillarOperational` contain execution plus residency but no post-access
+assumption. Their `toReachable`/`toConforming` constructors apply the same
+`WorkAccess` result. Finally `RetainedWorkMenu.nonempty_of_imprinted` proves the actual
+generalized menu nonempty from three facts only: a nonempty finite valid work population,
+and, for every member that survives the common filter, an operational menu arm with its
+literal post-placement `ImprintAccessRefinement`. Rejected candidates owe no
+postcondition. The theorem chooses the topmost witness internally. Java's sorting and
+prioritization do not appear in the theorem; those belong only to the later claim that
+every concrete Java trace chooses a permitted item.
+
 `BraidSched` is now purely structural: the old two-plane dispatch was removed from the
 record and named `LegacyParked`, an explicit premise used only by the old `progress`
 and completion drivers. Consequently `stepPillarRetained` preserves every scheduler
@@ -222,7 +262,15 @@ soundness. `StagedDiag2Operational` still carries the lower-anchor guard and
 `ResidentCert`; the executable checker computes their concrete analogues, but
 Boolean-to-proposition soundness theorems and the universal Java-state refinement
 are absent. In particular, the historical `bornAbove`/`pillarLocked` filter must be
-related to `WorkAccess`'s state-derived ready population. The new generalized and
+related to `WorkAccess`'s state-derived ready population; this is now the population
+half of `ImprintAccessRefinement`. Its second half must turn the simulated post-state's
+imprinted approaches and corridors into `WorkReach`. The new
+`nonempty_of_imprinted` theorem means no additional scheduling-order argument is needed:
+the unresolved producer must construct that nonempty valid work population, show that
+every filter-surviving record has either a `BraidConforming` or
+`RetainedPillarOperational` witness with the common post-state refinement. The topmost
+member is proved to survive and therefore supplies
+nonemptiness automatically. The generalized and
 history-refined menus prove that every admitted action preserves the complete state
 and decreases the measure; they do not yet prove that every reachable Java state
 produces such an item. The iterative gap is now the single menu-nonemptiness theorem:
@@ -231,7 +279,11 @@ population plus exact residual history always exposes a next schematic/scaffold 
 whose counterfactual post-state re-establishes `WorkAccess`. For schematic work the
 unproved counterfactual population is now only higher unbegun work: structurally, all
 begun and lower/equal work is already discharged, and the remaining non-standing case
-is exactly one level above the placement. The first landing establishes the invariant
+is exactly one level above the placement. Arbitrary candidates still require the common
+post-placement simulation/refinement, but existential nonemptiness takes the topmost
+candidate, whose guard-height part is now automatic. What remains there is the
+operational-population and snapshot/corridor refinement, not another ordering argument.
+The first landing establishes the invariant
 in Lean. The executable checks that must produce later menu items still need
 Boolean-to-proposition soundness proofs.
 

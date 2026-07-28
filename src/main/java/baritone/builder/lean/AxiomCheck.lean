@@ -503,6 +503,26 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.stepPillarStaged_history
 #print axioms Builder.HistoricalPillarMenu.staged_of_history
 #print axioms Builder.BraidSched.executeHistoricalPillar
+-- Java's descent-guard self-justification, factored through a kind-neutral imprinted
+-- work record. Both exact escape-rebase outcomes cover the new perch. A global maximum
+-- block-Y work is covered directly; a global maximum stance-Y work needs only the
+-- exact-level flat-leap tie. The common snapshot refinement then lifts either Java
+-- arithmetic fact to the proof's stronger per-work `WorkAccess`/`WorkPost`.
+#print axioms Builder.ImprintedWork.approach_eq_stance_or_succ
+#print axioms Builder.ImprintedWork.le_escapeAfter
+#print axioms Builder.ImprintedWork.blockTopmost_placement_covers
+#print axioms Builder.ImprintedWork.topmost_placement_covers
+#print axioms Builder.ImprintedWork.topmost_placement_covers_after_rebase
+#print axioms Builder.ImprintedWork.exists_topmost
+#print axioms Builder.ImprintedWork.exists_heightGuardSafe
+#print axioms Builder.WorkAccess.of_topmost_imprint
+#print axioms Builder.WorkAccess.of_topmost_imprint_after_rebase
+#print axioms Builder.WorkAccess.of_heightGuardSafe
+#print axioms Builder.WorkPost.of_topmost_imprint
+#print axioms Builder.BraidConforming.toReachable
+#print axioms Builder.RetainedPillarOperational.toConforming
+#print axioms Builder.RetainedPillarConforming.toOperational
+#print axioms Builder.RetainedWorkMenu.nonempty_of_imprinted
 #print axioms Builder.BraidConforming.residencyPost
 #print axioms Builder.slice_leave_escape_pending
 #print axioms Builder.BraidSched.workReach_of_topped

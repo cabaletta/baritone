@@ -4042,6 +4042,80 @@ def WorkAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ¬ PillaredMint schematic forced (T \ forced.built) →
     ∀ w ∈ T, w ∉ forced.built → WorkReach Ext schematic forced w
 
+/-- The exact bridge still required between Java's imprinted-work snapshot and the
+proof's stronger per-work accessibility judgment. Every ready proof-side block must
+name one kind-neutral Java work record in `imprinted`. If the arithmetic arms of
+`descentThreat` cover that record at `escapeY`, the literal post-placement world must
+provide the executable `WorkReach` checked by `strandReason`.
+
+This is deliberately a relation on the post-placement state, not separate schematic
+and scaffold rules. It may be established by simulating the one-cell placement, or
+from static corridor invariants where those suffice. -/
+def ImprintAccessRefinement (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (forced : State)
+    (imprinted : Finset ImprintedWork) (escapeY : ℤ) : Prop :=
+  ∀ T ∈ remaining, Gates schematic forced.built T →
+    ¬ Waiting schematic forced (T \ forced.built) →
+    ¬ SealedOn forced remaining T →
+    ¬ Held Ext schematic slices remaining T →
+    ¬ Frozen Ext schematic slices remaining forced.built T →
+    ¬ PillaredMint schematic forced (T \ forced.built) →
+    ∀ w ∈ T, w ∉ forced.built →
+      ∃ iw ∈ imprinted, iw.block = w ∧ iw.Valid ∧
+        (iw.CoveredAt escapeY → WorkReach Ext schematic forced w)
+
+/-- A globally highest Java work discharges the complete Lean accessibility contract
+once the common snapshot refinement is known. The selected work has no kind tag:
+this theorem applies unchanged when its block is schematic or scaffold. -/
+theorem WorkAccess.of_topmost_imprint {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {forced : State} {imprinted : Finset ImprintedWork} {escapeY : ℤ}
+    {top : ImprintedWork}
+    (href : ImprintAccessRefinement Ext schematic slices remaining forced
+      imprinted escapeY)
+    (htvalid : top.Valid) (htop : top.Topmost imprinted)
+    (hperch : top.block.y + 1 ≤ escapeY) :
+    WorkAccess Ext schematic slices remaining forced := by
+  intro T hT hg hnw hnsl hnh hnf hpm w hwT hwnb
+  obtain ⟨iw, hiw, hib, hiv, hreach⟩ :=
+    href T hT hg hnw hnsl hnh hnf hpm w hwT hwnb
+  exact hreach
+    (ImprintedWork.topmost_placement_covers
+      top imprinted htvalid htop hperch iw hiw hiv)
+
+/-- Exact `imagineDescentThreatIfPlacedAt` specialization of
+`WorkAccess.of_topmost_imprint`. The old escape component may remain connected or be
+severed; either result leaves the forced perch high enough. -/
+theorem WorkAccess.of_topmost_imprint_after_rebase {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {forced : State} {imprinted : Finset ImprintedWork} {top : ImprintedWork}
+    (oldEscapeY : ℤ) (stillConnected : Bool)
+    (href : ImprintAccessRefinement Ext schematic slices remaining forced imprinted
+      (ImprintedWork.escapeAfter (top.block.y + 1) oldEscapeY stillConnected))
+    (htvalid : top.Valid) (htop : top.Topmost imprinted) :
+    WorkAccess Ext schematic slices remaining forced :=
+  WorkAccess.of_topmost_imprint href htvalid htop
+    (ImprintedWork.le_escapeAfter (top.block.y + 1) oldEscapeY stillConnected)
+
+/-- A candidate that survives the common finite height guard establishes `WorkAccess`
+through the same post-state refinement. This is the existential-menu form: it assumes
+only that this candidate passed the filter, not that an implementation's ordering
+would select it. -/
+theorem WorkAccess.of_heightGuardSafe {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {forced : State} {all : Finset ImprintedWork} {selected : ImprintedWork}
+    (oldEscapeY : ℤ) (stillConnected : ImprintedWork → Bool)
+    (href : ImprintAccessRefinement Ext schematic slices remaining forced
+      (all.erase selected)
+      (ImprintedWork.escapeAfter (selected.block.y + 1) oldEscapeY
+        (stillConnected selected)))
+    (hsafe : ImprintedWork.HeightGuardSafe all oldEscapeY stillConnected selected) :
+    WorkAccess Ext schematic slices remaining forced := by
+  intro T hT hg hnw hnsl hnh hnf hpm w hwT hwnb
+  obtain ⟨iw, hiw, -, -, hreach⟩ :=
+    href T hT hg hnw hnsl hnh hnf hpm w hwT hwnb
+  exact hreach (hsafe iw hiw)
+
 /-- The genuinely counterfactual part of `WorkAccess` after a schematic placement:
 only unbegun ready slices strictly above the landed block need a checked route. Every
 begun slice is below the stack top by `braidLe`; every unbegun slice at or below the
@@ -4070,6 +4144,21 @@ structure WorkPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (forced : State) : Prop where
   residency : ResidencyPost Ext schematic slices remaining W atop forced
   access : WorkAccess Ext schematic slices remaining forced
+
+/-- The uniform highest-work constructor for the common postcondition. All physical
+differences between a schematic and scaffold placement have already been absorbed by
+the literal `forced` state and its one shared `ImprintAccessRefinement`. -/
+theorem WorkPost.of_topmost_imprint {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {forced : State}
+    {imprinted : Finset ImprintedWork} {escapeY : ℤ} {top : ImprintedWork}
+    (hres : ResidencyPost Ext schematic slices remaining W atop forced)
+    (href : ImprintAccessRefinement Ext schematic slices remaining forced
+      imprinted escapeY)
+    (htvalid : top.Valid) (htop : top.Topmost imprinted)
+    (hperch : top.block.y + 1 ≤ escapeY) :
+    WorkPost Ext schematic slices remaining W atop forced :=
+  ⟨hres, WorkAccess.of_topmost_imprint href htvalid htop hperch⟩
 
 /-- The generalized scheduler state used by the retained-work proof. Its structural
 component intentionally has no physical-feet dispatch; `access` is the common spatial
@@ -4185,6 +4274,23 @@ structure ReachableBraidConforming (Ext : ℤ × ℤ → Prop)
     Prop extends BraidConforming Ext schematic slices remaining remaining' owed W σ T b where
   postHighAccess : HighUnbegunWorkAccess Ext schematic slices remaining' b.y
     ⟨insert b σ.built, σ.scaf, b.up⟩
+
+/-- Apply a complete common post-placement accessibility result to an operational
+schematic candidate. The extra higher/unbegun hypotheses are simply forgotten. -/
+theorem BraidConforming.toReachable {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos}
+    (hc : BraidConforming
+      Ext schematic slices remaining remaining' owed W σ T b)
+    (haccess : WorkAccess Ext schematic slices remaining'
+      ⟨insert b σ.built, σ.scaf, b.up⟩) :
+    ReachableBraidConforming
+      Ext schematic slices remaining remaining' owed W σ T b where
+  toBraidConforming := hc
+  postHighAccess := by
+    intro U hU _ _ hg hnw hnsl hnh hnf hpm w hwU hwnb
+    exact haccess U hU hg hnw hnsl hnh hnf hpm w hwU hwnb
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -5524,6 +5630,32 @@ structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset 
   lowerReady : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ ((b.side d).down)
   upperOwed : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ
 
+/-- The operational and residency facts of a retained scaffold candidate, before the
+common counterfactual accessibility filter is applied. This is the scaffold analogue
+of `BraidConforming`: it says the action can execute and preserves the scheduler's
+retained escape, but does not assume `WorkAccess`. -/
+structure RetainedPillarOperational (Ext : ℤ × ℤ → Prop)
+    (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (W : Finset Pos) (atop : ℤ) (σ : State)
+    (T : Finset Pos) (b c : Pos) (sh : Shape) : Prop where
+  mem : T ∈ remaining
+  block : b ∈ T
+  unbuilt : b ∉ σ.built
+  unbeg : ¬ Begun σ T
+  gates : Gates schematic σ.built T
+  elig : PeelEligibleB Ext schematic slices remaining T
+  nf : ¬ Frozen Ext schematic slices remaining σ.built T
+  noseal : ∀ C ∈ remaining, C ≠ T → Begun σ C →
+    ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C
+  fit : ShapeFits schematic σ b sh
+  cellMem : c ∈ sh.cells b
+  cellLow : ∀ c' ∈ sh.cells b, c.y ≤ c'.y
+  cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
+  below : c.y < atop
+  route : PlacedPillarRun Ext schematic σ c
+  residency : ResidencyPost Ext schematic slices remaining W atop
+    ⟨σ.built, insert c σ.scaf, c.up⟩
+
 /-- A pillar placement judged by the same retained post-work guarantee as a schematic
 placement. Unlike `PillarConforming`, this item does not re-base the abstract altitude
 to `b.y + 1`, so it needs no condition forcing every begun slice below `T`. Only the
@@ -5555,6 +5687,59 @@ structure RetainedPillarConforming (Ext : ℤ × ℤ → Prop)
   post : WorkPost Ext schematic slices remaining W atop
     ⟨σ.built, insert c σ.scaf, c.up⟩
 
+/-- Apply the common post-placement accessibility filter to an operational scaffold
+candidate. No scaffold-specific reachability rule is introduced. -/
+theorem RetainedPillarOperational.toConforming {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State}
+    {T : Finset Pos} {b c : Pos} {sh : Shape}
+    (hop : RetainedPillarOperational
+      Ext schematic slices remaining W atop σ T b c sh)
+    (haccess : WorkAccess Ext schematic slices remaining
+      ⟨σ.built, insert c σ.scaf, c.up⟩) :
+    RetainedPillarConforming
+      Ext schematic slices remaining W atop σ T b c sh where
+  mem := hop.mem
+  block := hop.block
+  unbuilt := hop.unbuilt
+  unbeg := hop.unbeg
+  gates := hop.gates
+  elig := hop.elig
+  nf := hop.nf
+  noseal := hop.noseal
+  fit := hop.fit
+  cellMem := hop.cellMem
+  cellLow := hop.cellLow
+  cellClean := hop.cellClean
+  below := hop.below
+  route := hop.route
+  post := ⟨hop.residency, haccess⟩
+
+/-- Forget only the already-established common accessibility result. -/
+theorem RetainedPillarConforming.toOperational {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State}
+    {T : Finset Pos} {b c : Pos} {sh : Shape}
+    (hp : RetainedPillarConforming
+      Ext schematic slices remaining W atop σ T b c sh) :
+    RetainedPillarOperational
+      Ext schematic slices remaining W atop σ T b c sh where
+  mem := hp.mem
+  block := hp.block
+  unbuilt := hp.unbuilt
+  unbeg := hp.unbeg
+  gates := hp.gates
+  elig := hp.elig
+  nf := hp.nf
+  noseal := hp.noseal
+  fit := hp.fit
+  cellMem := hp.cellMem
+  cellLow := hp.cellLow
+  cellClean := hp.cellClean
+  below := hp.below
+  route := hp.route
+  residency := hp.post.residency
+
 /-- The generalized work menu. A schematic arm carries the checker's post-placement
 accessibility judgment; a scaffold arm preserves the current abstract window/altitude and
 carries the identical common postcondition. Proving this menu nonempty is the remaining
@@ -5567,6 +5752,62 @@ def RetainedWorkMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       Ext schematic slices remaining remaining' owed W σ T b) ∨
   (∃ T b c sh,
     RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh)
+
+/-- One kind-neutral imprinted work refined to an operational proof candidate and the
+literal result of applying the common counterfactual placement filter. The two arms
+differ only in the state mutation and structural scheduler data; both carry the same
+`ImprintAccessRefinement` at Java's candidate-specific escape rebase. -/
+def RefinedRetainedCandidate (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (atop : ℤ) (σ : State)
+    (all : Finset ImprintedWork) (oldEscapeY : ℤ)
+    (stillConnected : ImprintedWork → Bool) (iw : ImprintedWork) : Prop :=
+  (∃ T b remaining',
+    iw.block = b ∧
+    BraidConforming Ext schematic slices remaining remaining' owed W σ T b ∧
+    ImprintAccessRefinement Ext schematic slices remaining'
+      ⟨insert b σ.built, σ.scaf, b.up⟩ (all.erase iw)
+      (ImprintedWork.escapeAfter (iw.block.y + 1) oldEscapeY
+        (stillConnected iw))) ∨
+  (∃ T b c sh,
+    iw.block = c ∧
+    RetainedPillarOperational
+      Ext schematic slices remaining W atop σ T b c sh ∧
+    ImprintAccessRefinement Ext schematic slices remaining
+      ⟨σ.built, insert c σ.scaf, c.up⟩ (all.erase iw)
+      (ImprintedWork.escapeAfter (iw.block.y + 1) oldEscapeY
+        (stillConnected iw)))
+
+/-- **The generalized menu is nonempty after the arbitrary connectivity filter.**
+If a nonempty finite valid population refines every candidate that survives the common
+guard filter to an operational schematic/scaffold item in its simulated post-state,
+then `RetainedWorkMenu` has an item. Choose the mathematical topmost work; the finite
+guard theorem proves that this candidate survives, and its refinement constructs either
+menu arm. Rejected candidates need no postcondition, and no hypothesis mentions Java's
+sorting or prioritization. -/
+theorem RetainedWorkMenu.nonempty_of_imprinted {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {atop : ℤ} {σ : State}
+    {all : Finset ImprintedWork} (oldEscapeY : ℤ)
+    (stillConnected : ImprintedWork → Bool)
+    (hne : all.Nonempty) (hvalid : ∀ iw ∈ all, iw.Valid)
+    (hcandidates : ∀ iw ∈ all,
+      ImprintedWork.HeightGuardSafe all oldEscapeY stillConnected iw →
+      RefinedRetainedCandidate Ext schematic slices remaining owed W atop σ
+        all oldEscapeY stillConnected iw) :
+    RetainedWorkMenu Ext schematic slices remaining owed W atop σ := by
+  obtain ⟨iw, hiw, hsafe⟩ :=
+    ImprintedWork.exists_heightGuardSafe hne hvalid oldEscapeY stillConnected
+  rcases hcandidates iw hiw hsafe with
+      ⟨T, b, remaining', -, hc, href⟩ | ⟨T, b, c, sh, -, hop, href⟩
+  · have haccess : WorkAccess Ext schematic slices remaining'
+        ⟨insert b σ.built, σ.scaf, b.up⟩ :=
+      WorkAccess.of_heightGuardSafe oldEscapeY stillConnected href hsafe
+    exact Or.inl ⟨T, b, remaining', hc.toReachable haccess⟩
+  · have haccess : WorkAccess Ext schematic slices remaining
+        ⟨σ.built, insert c σ.scaf, c.up⟩ :=
+      WorkAccess.of_heightGuardSafe oldEscapeY stillConnected href hsafe
+    exact Or.inr ⟨T, b, c, sh, hop.toConforming haccess⟩
 
 /-- The well-founded effect of one generalized work item: either a fresh schematic block
 lands or a fresh candidate scaffold cell lands. -/
