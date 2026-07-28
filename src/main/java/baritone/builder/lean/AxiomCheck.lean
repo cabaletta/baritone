@@ -501,10 +501,19 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.executeHistoricalPillar
 #print axioms Builder.BraidConforming.residencyPost
 #print axioms Builder.ReachableBraidConforming.workPost
+#print axioms Builder.ReachableBraidSched.workPost
+#print axioms Builder.ReachableBraidSched.step
+#print axioms Builder.PillarConforming.legacyParked
 #print axioms Builder.BraidSched.stepPillarRetained
+#print axioms Builder.ReachableBraidSched.stepPillarRetained
+#print axioms Builder.ReachableBraidSched.executeRetainedWork
+#print axioms Builder.ReachableBraidSched.complete_of_progress
 #print axioms Builder.BraidSched.stepPillarRetained_history
 #print axioms Builder.RetainedHistoricalPillarMenu.of_history
+#print axioms Builder.HistoricalRetainedWorkMenu.toRetainedWorkMenu
 #print axioms Builder.BraidSched.executeRetainedHistoricalPillar
+#print axioms Builder.ReachableBraidSched.executeHistoricalRetainedWork
+#print axioms Builder.ReachableBraidSched.complete_historical_of_progress
 
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state

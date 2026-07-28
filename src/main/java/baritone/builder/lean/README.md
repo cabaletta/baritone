@@ -120,13 +120,27 @@ corpus traces refute that stronger interpretation.
 `ReachableBraidConforming` is the checker-refined schematic menu wrapper carrying this
 same post-access judgment. `RetainedPillarConforming` carries the complete `WorkPost`,
 keeps the old `W`/`atop`, and needs no begun-slice height ordering.
-`stepPillarRetained` preserves every scheduler field except `parked`, and
-`executeRetainedHistoricalPillar` additionally preserves exact Java history. The
-remaining Lean obstruction is now stated without an altitude fiction: prove the
-frontier/linearization lemma that a finite population of retained approach corridors
-always exposes either an immediately executable schematic block or its recorded next
-scaffold cell, then re-establish `BraidConforming` after that choice. `progress` still
-dispatches only on `parked`'s two altitude cases and cannot consume `WorkPost` yet.
+`BraidSched` is now purely structural: the old two-plane dispatch was removed from the
+record and named `LegacyParked`, an explicit premise used only by the old `progress`
+and completion drivers. Consequently `stepPillarRetained` preserves every scheduler
+field unconditionally. `ReachableBraidSched` adds the common `WorkAccess` invariant;
+`ReachableBraidSched.step` and `stepPillarRetained` prove that checker-refined
+schematic and retained scaffold work both preserve it.
+
+`RetainedWorkMenu` is exactly the generalized next-work disjunction. Its schematic
+arm is `ReachableBraidConforming`; its scaffold arm is
+`RetainedPillarConforming`. `executeRetainedWork` proves either arm executes,
+preserves `ReachableBraidSched`, and strictly decreases the compound count of unbuilt
+schematic blocks plus unplaced pillar candidates. `complete_of_progress` closes the
+entire well-founded completion induction from one remaining progress premise: every
+nonempty generalized scheduler state has a `RetainedWorkMenu` item. Once such a state
+is initialized, the remaining iterative obstruction is therefore precisely the
+frontier/linearization lemma that a finite
+population of retained approach corridors always exposes either an immediately
+executable schematic block or its next scaffold cell. No movement, transition
+preservation, or termination claim remains hidden in that premise. The headline still
+needs the separate initial bridge: `BraidSched.init` currently proves structure and
+residency after the first block, not the new `WorkAccess` half.
 
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
@@ -156,10 +170,19 @@ physical insertion, including every target sharing that cell;
 placement and retires a target only when its residual is empty. The history-aware
 wrappers for `step`, `stepPillar`, and `stepPillarStaged` carry this sidecar through
 their scheduler mutations; `stepPillarRetained_history` carries it through a
-cross-level placement independently of the remaining `parked` obligation.
+cross-level placement without any `LegacyParked` obligation.
 `diag2_upper_ready_of_lower_scaf` and
 `Valid.diag2_residual_diag1` close resumption: once the upper gates clear, the exact
 historical choice yields the ordinary one-cell residual without reselection.
+`HistoricalRetainedWorkMenu` now refines both generalized arms: a schematic block
+requires its matching records to be paid, while a scaffold cell must be ready in an
+exact persisted choice. `executeHistoricalRetainedWork` preserves that history,
+`WorkAccess`, the structural scheduler, and the same strict work delta.
+`complete_historical_of_progress` closes the trace-faithful completion induction from
+the corresponding exact historical menu-nonemptiness premise. The history is not
+artificially fixed: a schematic item may extend it with the newly selected `K` records,
+provided the extended list is valid at that item's post-state; scaffold items preserve
+the current list.
 
 The executable replay now mirrors that menu, treats every live residual as an actual
 target gate, and runs the same anchored no-strand test after scaffold placements as
@@ -180,13 +203,15 @@ soundness. `StagedDiag2Operational` still carries the lower-anchor guard and
 `ResidentCert`; the executable checker computes their concrete analogues, but
 Boolean-to-proposition soundness theorems and the universal Java-state refinement
 are absent. In particular, the historical `bornAbove`/`pillarLocked` filter must be
-related to `WorkAccess`'s state-derived ready population. The existing
-`BraidSched.progress`/`complete` interfaces also do not yet carry `PillarHistory`, and
-`progress` dispatches on the too-narrow `parked` field rather than consuming
-`WorkPost`'s direct-or-corridor guarantee. The separate history-aware theorems prove
-Java's staged and cross-level actions preserve all other obligations, not yet that
-every Java state produces such an item or that the corridor population always exposes
-a next schematic/scaffold work and re-establishes the entire scheduler.
+related to `WorkAccess`'s state-derived ready population. The new generalized and
+history-refined menus prove that every admitted action preserves the complete state
+and decreases the measure; they do not yet prove that every reachable Java state
+produces such an item. The iterative gap is now the single menu-nonemptiness theorem:
+the corridor
+population plus exact residual history always exposes a next schematic/scaffold work
+whose counterfactual post-state re-establishes `WorkAccess`. Independently, the first
+landing must establish `WorkAccess`, and the executable checks that supply both facts
+still need Boolean-to-proposition soundness proofs.
 
 ## The build-order tower
 

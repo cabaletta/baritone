@@ -47,8 +47,8 @@ gate of its target and runs the anchored no-strand check after scaffold placemen
 not only schematic blocks. `PillarHistory` and
 `BraidSched.executeHistoricalPillar` prove the corresponding history-bearing menu and
 transition for re-based cases; `executeRetainedHistoricalPillar` proves the cross-level
-case preserves history, the complete `WorkPost`, and every scheduler field except the old
-physical-feet `parked` narrowing. `WorkPost` now separates `ResidencyPost` from
+case preserves history, the complete `WorkPost`, and every structural scheduler field
+unconditionally. `WorkPost` now separates `ResidencyPost` from
 `WorkAccess`, matching the two executable checks instead of calling the residency
 certificate alone accessibility. This executable is still not a soundness theorem for the
 full record: its boolean guard/residency checks need equivalence proofs to the propositions,
