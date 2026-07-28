@@ -426,6 +426,18 @@ def DeliveredB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
   WalkReach schematic σ R h ∨ ContB Ext schematic σ h P R ∨
     MintTouch Ext schematic σ h R
 
+/-- Every delivery arm carries the same clean fitting shape. -/
+theorem DeliveredB.serviceable {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {σ : State} {h : ℤ} {P R : Finset Pos}
+    (hd : DeliveredB Ext schematic σ h P R) : Serviceable schematic σ R := by
+  rcases hd with hR | hC | hM
+  · obtain ⟨b, hb, sh, hfit, hclean, -⟩ := hR
+    exact ⟨b, hb, sh, hfit, hclean⟩
+  · obtain ⟨b, hb, sh, hfit, hclean, -, -⟩ := hC
+    exact ⟨b, hb, sh, hfit, hclean⟩
+  · obtain ⟨-, b, hb, sh, hfit, hclean, -⟩ := hM
+    exact ⟨b, hb, sh, hfit, hclean⟩
+
 /-- **Round-89 ContB/Ω gate — the born-above exclusion is NOT a local theorem.** The
 question was whether a born-above pillared mint (`b.y = atop + 1`) can be `DeliveredB`
 at `h = atop` while `σ.scaf = ∅`. `WalkReach` is dead (its approach band is `≥ b.y >
@@ -1195,6 +1207,72 @@ theorem diag2_upper_ready_after_lower {schematic : Finset Pos} {σ : State}
   · exact hclean
 
 end PillarChoice
+
+/-- A clean nonempty fit has an exact historical pillar choice whose lowest cell is
+ready now. This is the proof-side form of `addScaffold`'s bottom-up insertion: all
+selected cells are initially owed, and whole-shape cleanliness in `PillaredMint`
+in particular cleans the first cell's schematic gate box. -/
+theorem PillaredMint.ready_choice {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} (h : PillaredMint schematic σ (T \ σ.built)) :
+    ∃ (choice : PillarChoice) (c : Pos),
+      PillarChoice.Valid choice schematic σ T ∧
+      PillarChoice.Ready choice schematic σ c := by
+  obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := h
+  have howed : ∀ c ∈ sh.cells b, c ∈ (⟨b, sh⟩ : PillarChoice).owed σ := by
+    intro c hc
+    refine Finset.mem_sdiff.mpr ⟨List.mem_toFinset.mpr hc, ?_⟩
+    intro hsc
+    exact (hfit.hcells c hc).1 (Or.inr (Or.inr hsc))
+  cases sh with
+  | direct => simp [Shape.cells] at hne
+  | lateral d => simp [Shape.cells] at hne
+  | gap =>
+    refine ⟨⟨b, .gap⟩, b.down, PillarChoice.valid_of_fit hb hfit hne, ?_⟩
+    refine ⟨howed b.down (by simp [Shape.cells]), ?_,
+      hclean b.down (by simp [Shape.cells])⟩
+    intro c hc
+    have hcshape := List.mem_toFinset.mp (Finset.mem_sdiff.mp hc).1
+    simp only [Shape.cells, List.mem_singleton] at hcshape
+    subst c
+    exact le_rfl
+  | diag1 d =>
+    refine ⟨⟨b, .diag1 d⟩, b.side d, PillarChoice.valid_of_fit hb hfit hne, ?_⟩
+    refine ⟨howed (b.side d) (by simp [Shape.cells]), ?_,
+      hclean (b.side d) (by simp [Shape.cells])⟩
+    intro c hc
+    have hcshape := List.mem_toFinset.mp (Finset.mem_sdiff.mp hc).1
+    simp only [Shape.cells, List.mem_singleton] at hcshape
+    subst c
+    exact le_rfl
+  | diag2 d =>
+    refine ⟨⟨b, .diag2 d⟩, (b.side d).down,
+      PillarChoice.valid_of_fit hb hfit hne, ?_⟩
+    refine ⟨howed (b.side d).down (by simp [Shape.cells]), ?_,
+      hclean (b.side d).down (by simp [Shape.cells])⟩
+    intro c hc
+    have hcshape := List.mem_toFinset.mp (Finset.mem_sdiff.mp hc).1
+    simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hcshape
+    rcases hcshape with rfl | rfl
+    · exact le_rfl
+    · simp only [Pos.down_y, Pos.side_y]
+      omega
+
+/-- A clean fitting residual is already one of the two Java producer geometries:
+a cell-free schematic face, or an exact bottom-up pillar choice with a ready first
+scaffold cell. This deliberately stops before route and post-placement residency,
+which are action rather than producer obligations. -/
+theorem Serviceable.direct_or_ready_choice {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} (h : Serviceable schematic σ (T \ σ.built)) :
+    (∃ b ∈ T \ σ.built, ∃ sh, ShapeFits schematic σ b sh ∧
+      (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
+      sh.cells b = []) ∨
+    (∃ (choice : PillarChoice) (c : Pos),
+      PillarChoice.Valid choice schematic σ T ∧
+      PillarChoice.Ready choice schematic σ c) := by
+  obtain ⟨b, hb, sh, hfit, hclean⟩ := h
+  by_cases hcells : sh.cells b = []
+  · exact Or.inl ⟨b, hb, sh, hfit, hclean, hcells⟩
+  · exact Or.inr (PillaredMint.ready_choice ⟨b, hb, sh, hfit, hclean, hcells⟩)
 
 /-- One persisted Java pillar selection. The target slice is stored separately from the
 selected block because a slice can contain several blocks, and two targets may share one
@@ -13105,6 +13183,61 @@ theorem gap_seed_relocked {schematic : Finset Pos}
       hcellsne⟩,
     fun hscaf => hnp' ⟨hscaf, Or.inr ⟨by omega, bR, hbRm, sh, hfitσ, hcleanσ, hcellsne⟩⟩⟩
 
+/-- **The ledger always has a structurally ready owner.** If schematic slices remain,
+the minimum-level witness has complete original gates and released peel/reserve locks.
+It cannot be sealed on another remaining slice: either seal cell would put that slice
+one or two levels below the minimum. With every suspension arm eliminated, `deliv`
+then supplies a clean fitting shape for the owner's residual schematic.
+
+This is the proof-side producer. The remaining Java refinement is concrete: a cell-free
+shape must already have an imprinted schematic frontier, while a shape with pillar cells
+must have its first literally unlocked scaffold cell imprinted. -/
+theorem BraidSched.exists_ledger_ready {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {owed : Finset Pos → Finset Pos}
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hne : remaining ≠ []) :
+    ∃ M ∈ remaining, Gates schematic σ.built M ∧
+      PeelEligibleB Ext schematic slices remaining M ∧
+      ¬ Waiting schematic σ M ∧
+      ¬ SealedOn σ remaining M ∧
+      ¬ Frozen Ext schematic slices remaining σ.built M ∧
+      Serviceable schematic σ (M \ σ.built) ∧
+      ∀ S ∈ remaining, lvl M ≤ lvl S := by
+  obtain ⟨M, hM, hgM, heligM, hnwM, hminM⟩ := min_level_unsuspended hne
+    (fun S hS => (hgood S (hW.rsub S hS)).nonempty)
+    (fun S hS => (hgood S (hW.rsub S hS)).lvl_lev)
+    hW.cover (fun S hS => hrkP S (hW.rsub S hS))
+  have hnslM : ¬ SealedOn σ remaining M := by
+    rintro ⟨C, hC, -, -, p, hpM, hdown | hdown2⟩
+    · have hpY := (hgood M (hW.rsub M hM)).lvl_lev p hpM
+      have hcY := (hgood C (hW.rsub C hC)).lvl_lev p.down hdown
+      have hmin := hminM C hC
+      simp only [Pos.down_y] at hcY
+      omega
+    · have hpY := (hgood M (hW.rsub M hM)).lvl_lev p hpM
+      have hcY := (hgood C (hW.rsub C hC)).lvl_lev p.down.down hdown2
+      have hmin := hminM C hC
+      simp only [Pos.down_y] at hcY
+      omega
+  have hnwRem : ¬ Waiting schematic σ (M \ σ.built) := by
+    rintro ⟨b, hb, hrest⟩
+    exact hnwM ⟨b, (Finset.mem_sdiff.mp hb).1, hrest⟩
+  have hnfM : ¬ Frozen Ext schematic slices remaining σ.built M :=
+    bottom_thaw (Ext := Ext) (σ := σ) hgood hW.rsub hM hminM
+  have hservM : Serviceable schematic σ (M \ σ.built) := by
+    rcases hW.deliv M hM hgM with hD | hWt | hS | ⟨hHF, hserv⟩ | hP
+    · exact hD.serviceable
+    · exact absurd hWt hnwRem
+    · exact absurd hS hnslM
+    · rcases hHF with hH | hF
+      · exact absurd hH (not_held_iff_elig.mpr heligM)
+      · exact absurd hF hnfM
+    · exact exempt_serviceable hP.2
+  exact ⟨M, hM, hgM, heligM, hnwM, hnslM, hnfM, hservM, hminM⟩
+
 /-- **The topped tiers: the braid menu is never empty at the anchor.** The witness
 selection has three tiers:
 an unsealed unsuspended fresh slice above the stack enters (the tower rises — its
@@ -13413,10 +13546,8 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
           (Or.inr ⟨fun C hC _ hbC => hTbmax C hC hbC, hmaxU⟩)
         exact Or.inl ⟨Tb, b, remaining', hc⟩
   · push Not at hbeg
-    obtain ⟨M, hM, hgM, heligM, hnwM, hminM⟩ := min_level_unsuspended hne
-      (fun S hS => (hgood S (hW.rsub S hS)).nonempty)
-      (fun S hS => (hgood S (hW.rsub S hS)).lvl_lev)
-      hW.cover (fun S hS => hrkP S (hW.rsub S hS))
+    obtain ⟨M, hM, hgM, heligM, hnwM, -, hnfM, -, hminM⟩ :=
+      hW.exists_ledger_ready hgood hrkP hne
     obtain ⟨T, hTr, hTA, hTmax⟩ := exists_max_measure
       (P := fun S => Gates schematic σ.built S ∧ ¬ Waiting schematic σ (S \ σ.built) ∧
         ¬ Held Ext schematic slices remaining S ∧
@@ -13426,7 +13557,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
         (fun hw => by
           obtain ⟨b0, hb0, hrest⟩ := hw
           exact hnwM ⟨b0, (Finset.mem_sdiff.mp hb0).1, hrest⟩),
-        not_held_iff_elig.mpr heligM, bottom_thaw hgood hW.rsub hM hminM⟩
+        not_held_iff_elig.mpr heligM, hnfM⟩
     obtain ⟨hgT, hnwT, hnhT, hnfT⟩ := hTA
     -- the reusable selection bounds (nothing begun; the min-level max measure)
     have hbelowT : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T :=

@@ -618,6 +618,44 @@ public class SliceManager {
     }
 
     /**
+     * Test-only producer check for the live menu. Once a slice is literally unlocked,
+     * Java must have minted at least one imprinted Work in that slice. For a newly
+     * released slice this is established synchronously by Planner's unlock handlers;
+     * for a begun schematic slice, same-level connectivity must keep advancing an
+     * imprinted support frontier. Scaffold slices are one-cell and force-imprint.
+     *
+     * If this holds, menu liveness does not need a second Java-specific blocker forest:
+     * the slice ledger supplies an unlocked slice, and this producer invariant supplies
+     * the corresponding physical Work.
+     */
+    void auditUnlockedSliceHasImprintedWork(Set<BetterBlockPos> imprintedBlocks) {
+        boolean unfinishedSchematic = false;
+        boolean hasUnlockedSlice = false;
+        for (Slice slice : allSlices) {
+            unfinishedSchematic |= !slice.scaffold && !slice.complete;
+            hasUnlockedSlice |= !slice.complete && slice.unlocked;
+            if (!slice.complete && slice.unlocked) {
+                boolean found = false;
+                for (BetterBlockPos block : slice.blocks) {
+                    if (imprintedBlocks.contains(block)) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    throw new IllegalStateException((slice.scaffold ? "scaffold" : "schematic")
+                            + " slice " + slice.blocks
+                            + " is unlocked and incomplete but has no imprinted Work");
+                }
+            }
+        }
+        if (unfinishedSchematic && !hasUnlockedSlice) {
+            throw new IllegalStateException(
+                    "unfinished schematic has no literally unlocked schematic or scaffold slice");
+        }
+    }
+
+    /**
      * Full construction-time state - every slice's level, gates, peels, bands; every band's outstanding and floor.
      */
     String debugDump() {

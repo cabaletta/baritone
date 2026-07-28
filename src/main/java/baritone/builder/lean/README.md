@@ -198,21 +198,31 @@ wrapper around `OperationalWorkMenu`:
    Airspace depends only on the lower pending work: a schematic block owns the full
    ten-cell upward plus, while a jump-only scaffold owns only its two-cell vertical
    landing column. Selection, accessibility, descent, and return remain kind-neutral.
-2. **Live-root/blocker liveness.** If schematic work remains, following the actual
-   finite blocker relation must reach an imprinted work. An unfinished slice either has
-   its connected same-level support frontier, waits on a lower schematic gate, waits on
-   a peel/reserve drain, or is re-locked behind a finite bottom-up scaffold pillar.
-   The proof must give these edges a well-founded rank and show that retraction replaces
-   a withdrawn root with one of the remaining blocker cases. This is the main missing
-   progress theorem.
-3. **Safe-menu nonemptiness.** From the nonempty live roots, the already-proved
+2. **Ready-owner production.** Gate, peel, and reservation progress are no longer an
+   open blocker-graph hypothesis. `BraidSched.exists_ledger_ready` proves that whenever
+   slices remain, some minimum-level schematic owner has every original gate complete,
+   is peel-eligible, is not waiting, is not sealed, is not frozen, and has a clean
+   currently fitting shape for some residual schematic cell. Thus the proof already
+   supplies the structural choice: a cell-free fit is a schematic frontier and a fit
+   with one or two cells is a clean bottom-up pillar.
+   `Serviceable.direct_or_ready_choice` makes that split exact in the existing historical
+   menu: the second branch supplies a `PillarChoice.Valid` record and its
+   `PillarChoice.Ready` lowest residual cell. What remains is only the Java producer
+   refinement that the corresponding schematic Work or first scaffold Work is actually
+   imprinted. A pillar cell may itself wait on a shifted lower
+   schematic gate, as the `S1`/`S2` witness shows, but not for this minimum owner:
+   `Waiting` is exactly the existence of such a fitting dirty pillar, and
+   `min_level_unsuspended` already refutes it because its gate would belong to a
+   strictly lower pending slice. `SealedOn` is likewise impossible because its blocker
+   would be one or two levels below the minimum. No separate blocker induction remains.
+3. **Safe-menu nonemptiness.** From the nonempty imprinted population, the already-proved
    maximum-stance lemma supplies at least one candidate that survives arbitrary
    candidate-specific connectivity. This maximum is an existence witness only; the
    strategy remains free to nominate something else and let the common guard redirect.
 4. **Common post-work residency.** Committing any guard-approved work preserves
    gate/open-sky soundness, an exterior escape from the forced perch, coverage of every
-   remaining imprinted work's return approach, and the live-root invariant. Schematic
-   versus scaffold changes the final ledger and opcode, not this postcondition.
+   remaining imprinted work's return approach, and the ready-owner producer invariant.
+   Schematic versus scaffold changes the final ledger and opcode, not this postcondition.
 5. **Execution and termination.** `executeOperationalWork` already turns an admitted
    item into a justified physical run and preserves `BraidSched`; the existing compound
    fresh-cell measure already proves termination and schematic completion.
@@ -220,11 +230,17 @@ wrapper around `OperationalWorkMenu`:
 The Java test harness now measures the bottom of this plan. A test-only strategy scans
 the current component, picks a seeded random work, and completely disables splitter
 penalties and deferral. Production selection is unchanged. All 56 `PlannerTest` methods
-pass under production order plus three arbitrary orders, and 10,000 generated fuzz
+pass under production order plus three arbitrary orders, and 25,000 generated fuzz
 worlds pass under production plus one arbitrary order. At every arbitrary loop boundary,
-the audit checks common work validity, registry/component agreement, unfinished-menu
-liveness, and a highest safe survivor. `PlanValidator` independently checks gate/open-sky
-soundness and the same exterior-access condition after schematic and scaffold placement.
+the audit checks common work validity, registry/component agreement, a literal unlocked
+slice while schematic work remains, an imprint in every incomplete unlocked slice, and a
+highest safe survivor. `PlanValidator` independently checks gate/open-sky soundness and
+the same exterior-access condition after schematic and scaffold placement. Its optional
+deep residency audit is now fail-fast: after every placement it re-floods the retained
+escape and every corridor used by a future return, and at each return it checks that the
+launch is connected to and no higher than that retained escape. A 10,000-world run
+validated 18,454 plans, 12,868 returns, and 579 escape re-bases with zero failures; the
+post-change fail-fast rerun covered all 56 focused tests plus 1,000 worlds.
 
 One deliberately stronger experiment was refuted in 15 existing tests: all simultaneous
 works do **not** form a ten-cell plus antichain. Every violation necessarily involves a
@@ -258,8 +274,10 @@ selectors, and 25,000 generated worlds pass under production plus one arbitrary 
 Consequently the previously stated missing refinement through mutable `charges` and
 selective shedding was the wrong proof obligation. The owner side is already the
 `gates`/`elig` pair carried by every Lean pillar menu item and transported by
-`menu_mono`; the remaining work is still the live registry-to-operational-menu refinement
-and the common post-work residency proof described below. The false old `GateSoundW`
+`menu_mono`. Together with `BraidSched.exists_ledger_ready`, this removes general
+gate/peel blocker liveness from the open proof boundary. The remaining refinement is
+the concrete ready-owner-to-imprint/pillar producer step (including a pillar's shifted
+lower schematic gates) and the common post-work residency proof described below. The false old `GateSoundW`
 statement that gave scaffolds a full plus has been replaced by the exact kind-sensitive
 invariant, with separate proved conclusions `openSky_schematicWorks` and
 `openJumpColumn_scaffoldWorks`.
@@ -366,12 +384,14 @@ diagnostic; it does not make `owedReady` an exact dump of Java's imprinted menu.
 
 The generalized and history-refined executors prove that every admitted action
 preserves their invariants and decreases the completion measure. What is not yet proved
-is the live-root/blocker theorem and common post-work preservation above. Proximity
-unlock must either expose the connected schematic frontier or mint the connected pillar
-base; peel unlock must force-imprint supportable schematic work or mint a pillar base;
-same-slice adjacency advances the frontier; a scaffold dependency is a finite bottom-up
-blocker chain; and retraction must leave another such chain. The selected work's actual
-route and unlock bookkeeping must then construct one existing structural action. The
+is the Java producer refinement and Java-to-Lean common post-work refinement above.
+Lean now produces either a concrete cell-free `ShapeFits` or an exact valid historical
+pillar choice with a ready lowest cell. Proximity/peel unlock must imprint the former's
+schematic cell or the latter's scaffold cell; same-slice adjacency advances the
+schematic frontier; and retraction must preserve one of those imprints. The selected
+work's actual route and unlock bookkeeping must then construct one existing structural
+action and its `ResidentCert`. The fail-fast validator checks the physical consequence,
+but no theorem yet converts that Java/trace computation into the Lean proposition. The
 proof must not promote parked blocks to works, import cost-tier selection policy, or
 introduce a separate scaffold accessibility rule.
 

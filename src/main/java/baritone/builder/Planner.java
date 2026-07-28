@@ -507,6 +507,7 @@ public class Planner {
             }
             connectedWork |= navmesh.connected(work.playerStance, playerSuperposition);
         }
+        sliceManager.auditUnlockedSliceHasImprintedWork(blocks);
         for (Work work : works) {
             if (work.scaffold
                     && (blocks.contains(work.blockPos.up()) || blocks.contains(work.blockPos.up().up()))) {

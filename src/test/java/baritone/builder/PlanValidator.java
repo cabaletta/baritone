@@ -322,18 +322,25 @@ final class PlanValidator {
                     event("STEP_ROOF_CLOSED plan=" + planId + " roof=" + terse(roofStance) + " player=" + terse(playerNow));
                 }
             }
-            if (!openToTheOutside(replay, world, scaffolds, escStance)) {
+            boolean escOpen = openToTheOutside(replay, world, scaffolds, escStance);
+            if (!escOpen) {
                 escClosedSteps++;
                 event("ESC_CORRIDOR_CLOSED plan=" + planId + " esc=" + terse(escStance) + " by=" + escSetBy
                         + " player=" + terse(playerNow) + " placedScaffold=" + scaffold);
             }
+            check(escOpen, "retained escape corridor " + escStance + " closed after "
+                    + (scaffold ? "scaffold" : "schematic") + " placement at " + playerNow.down());
             for (int i = 0; i < futureCorridors.size(); i++) {
                 BetterBlockPos corridor = futureCorridors.get(i);
-                if (!openToTheOutside(replay, world, scaffolds, corridor)) {
+                boolean corridorOpen = openToTheOutside(replay, world, scaffolds, corridor);
+                if (!corridorOpen) {
                     pendingClosedSteps++;
                     event("PENDING_CORRIDOR_CLOSED plan=" + planId + " corridor=" + terse(corridor) + " returnsAway=" + (i + 1)
                             + " player=" + terse(playerNow));
                 }
+                check(corridorOpen, "future return corridor " + corridor + " closed "
+                        + (i + 1) + " return(s) early after "
+                        + (scaffold ? "scaffold" : "schematic") + " placement at " + playerNow.down());
             }
             if (!futureCorridors.isEmpty()) {
                 BetterBlockPos next = futureCorridors.get(0);
@@ -364,6 +371,13 @@ final class PlanValidator {
                     + " corrLeEsc=" + b(corridor.y <= escY)
                     + " escOpen=" + b(escOpen)
                     + " escConn=" + b(escConn));
+            check(playerAtRoof.y <= escY, "return launch " + playerAtRoof
+                    + " is above retained escape plane " + escY);
+            check(corridor.y <= escY, "return corridor " + corridor
+                    + " is above retained escape plane " + escY);
+            check(escOpen, "retained escape corridor " + escStance + " is closed at return launch");
+            check(escConn, "return launch " + playerAtRoof
+                    + " is disconnected from retained escape stance " + escStance);
             if (!futureCorridors.isEmpty()) {
                 futureCorridors.remove(0);
             }
