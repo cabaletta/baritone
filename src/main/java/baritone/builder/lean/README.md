@@ -172,7 +172,11 @@ and completion drivers. Consequently `stepPillarRetained` preserves every schedu
 field from `RetainedPillarOperational` alone.
 `OperationalWorkMenu` has four arms: schematic block, ordinary whole-shape-clean
 scaffold, staged dirty-`diag2` lower scaffold, and retained low scaffold beneath a
-higher anchor. `executeOperationalWork` proves every arm executes, preserves
+higher anchor. Its ordinary arm now uses `PillarOperational`, the exact record read by
+`stepPillar`. The old `PillarConforming` extension's second-cell (`escUp`) and immediate
+block-follow-up (`escBlk`) certificates, and its separate strict begun-slice ordering
+premise, are not part of the operational menu; those facts exist solely for the retired
+`LegacyParked` driver. `executeOperationalWork` proves every arm executes, preserves
 `BraidSched`, and strictly decreases the compound count of unbuilt schematic blocks
 plus unplaced pillar candidates. `complete_operational_of_progress` closes the entire
 well-founded induction from one premise: every nonterminal structural scheduler state
@@ -267,9 +271,13 @@ For the stronger `ReachableBraidSched` completion theorem, the selected entry mu
 re-establish `WorkAccess`. The main structural completion theorem no longer requires
 that auxiliary invariant, so this stronger checker obligation is not on the critical
 path. `StagedDiag2Operational`'s lower-anchor guard and `ResidentCert` remain concrete
-proof fields, and Boolean-to-proposition soundness plus universal Java-state refinement
-remain absent. Exact Java stance and `PillarChoice` history continue to matter only to
-trace conformance. Target exterior openness and menu altitude are already proved.
+proof fields. For the ordinary arm, the genuinely live producer fields are whole-shape
+cleanliness, the non-strict begun-slice bound used by `braidLe`, the executable route,
+the post-placement delivery guard, and the post-placement `ResidentCert`; the three
+legacy-only obligations have been removed. Boolean-to-proposition soundness plus
+universal Java-state refinement remain absent. Exact Java stance and `PillarChoice`
+history continue to matter only to trace conformance. Target exterior openness and menu
+altitude are already proved.
 
 ## The build-order tower
 

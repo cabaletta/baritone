@@ -5430,8 +5430,8 @@ block `b` at the anchor. The post-state is the single-field delta
 `⟨σ.built, insert c σ.scaf, c.up⟩`: the ledger and the stack fields transport
 definitionally, corridors are scaffold-blind, and deliveries transport by fit
 conversion — so the record carries only the item's own legality, the executed route,
-and the maintained exits (the post-state certificate, plus the follow-up certificates
-a deep cell's parked payload hands the very next step). `guard`'s pillared exemption is
+and the maintained post-state exit. The old compatibility extension separately carries
+the follow-up certificates used by `LegacyParked`. `guard`'s pillared exemption is
 read at that post-state, where the item's OWN cell is standing: nothing need stand before
 the item, and every suspension the pre-state carried is still one afterwards
 (`Pillared.mono_scaf_insert`), so the tier fires at `σ.scaf = ∅` exactly as Java's
@@ -5442,7 +5442,10 @@ block menu's is.
 dependent `T` is the slice `dependSliceOnScaffold` locked — reading `owed T` here would refuse
 the tier in exactly the state that calls for it. What `T` owes the item is that its own gate
 boxes are clean, which is what this field says. -/
-structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+/- The ordinary scaffold action required by the structural scheduler. The two
+one-low continuation certificates used only by `LegacyParked` are deliberately not
+part of this record. -/
+structure PillarOperational (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
     (W : Finset Pos) (σ : State)
     (T : Finset Pos) (b c : Pos) (sh : Shape) : Prop where
@@ -5471,6 +5474,15 @@ structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       (W.filter (fun q => q.y = b.y)) (T' \ σ.built)
   esc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
     ⟨σ.built, insert c σ.scaf, c.up⟩
+
+/-- The old two-plane compatibility item. `escUp` and `escBlk` are consumed only by
+`PillarConforming.legacyParked`; the operational menu and structural transition use
+`PillarOperational` instead. -/
+structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (W : Finset Pos) (σ : State)
+    (T : Finset Pos) (b c : Pos) (sh : Shape) : Prop
+    extends PillarOperational Ext schematic slices remaining owed W σ T b c sh where
   escUp : ∀ c' ∈ sh.cells b, c' ≠ c →
     ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
       ⟨σ.built, insert c' (insert c σ.scaf), c'.up⟩
@@ -5751,9 +5763,8 @@ inductive OperationalWorkMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Po
       (item : BraidConforming
         Ext schematic slices remaining remaining' owed W σ T b)
   | pillar (T : Finset Pos) (b c : Pos) (sh : Shape)
-      (item : PillarConforming
+      (item : PillarOperational
         Ext schematic slices remaining owed W σ T b c sh)
-      (below : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
   | staged (T : Finset Pos) (b q : Pos) (d : ℤ × ℤ)
       (item : StagedDiag2Conforming
         Ext schematic slices remaining owed W σ T b q d)
@@ -5853,8 +5864,7 @@ def OperationalWorkCell (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       Ext schematic slices remaining remaining' owed W σ T b) ∨
   (∃ T b c sh,
     cell = c ∧
-    PillarConforming Ext schematic slices remaining owed W σ T b c sh ∧
-    ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∨
+    PillarOperational Ext schematic slices remaining owed W σ T b c sh) ∨
   (∃ T b q d,
     cell = (b.side d).down ∧
     StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d ∧
@@ -5874,11 +5884,11 @@ theorem OperationalWorkCell.toMenu {Ext : ℤ × ℤ → Prop}
       Ext schematic slices remaining owed W atop σ := by
   rcases hcell with
       ⟨T, b, remaining', -, hc⟩ |
-      ⟨T, b, c, sh, -, hp, hbelow⟩ |
+      ⟨T, b, c, sh, -, hp⟩ |
       ⟨T, b, q, d, -, hp, hbelow⟩ |
       ⟨T, b, c, sh, -, hp⟩
   · exact .block T b remaining' hc
-  · exact .pillar T b c sh hp hbelow
+  · exact .pillar T b c sh hp
   · exact .staged T b q d hp hbelow
   · exact .retained T b c sh hp
 
@@ -5942,16 +5952,14 @@ invariant is re-established with the anchor RE-BASED to the dependent's plane an
 window filtered to it — exactly the block step's level discipline: the ledger fields
 read the built set, corridors are scaffold-blind, deliveries transport by fit
 conversion (a collided witness moves to the scaffold-work arm) or re-certify at the new
-plane through the record's own guard, and the parked field records the follow-up a
-deep cell owes at the literal feet. -/
+plane through the record's own guard. No `LegacyParked` follow-up is consumed here. -/
 theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos}
     {atop : ℤ} {σ : State} {T : Finset Pos} {b c : Pos} {sh : Shape}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
-    (hp : PillarConforming Ext schematic slices remaining owed W σ T b c sh)
-    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) :
+    (hp : PillarOperational Ext schematic slices remaining owed W σ T b c sh) :
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧
@@ -6563,9 +6571,9 @@ theorem BraidSched.executeOperationalWork {Ext : ℤ × ℤ → Prop}
       (hgood T (hW.rsub T hc.mem)).sub b hc.block
     exact ⟨es, σ', owed', remaining', windowStep W b, b.y + 1,
       hrun, hbl, Or.inl ⟨b, hbs, hc.unbuilt, hbuilt, hscaf⟩, hW'⟩
-  | pillar T b c sh hp hbelow =>
+  | pillar T b c sh hp =>
     obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, -, hW'⟩ :=
-      BraidSched.stepPillar habove hgood hW hp hbelow
+      BraidSched.stepPillar habove hgood hW hp
     have hbs : b ∈ schematic :=
       (hgood T (hW.rsub T hp.mem)).sub b hp.block
     have hcmem : c ∈ pillarCandidates schematic :=
@@ -6874,8 +6882,7 @@ theorem BraidSched.stepPillar_history {Ext : ℤ × ℤ → Prop}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
-    (hp : PillarConforming Ext schematic slices remaining owed W σ T b c sh)
-    (hbelow_strict : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T)
+    (hp : PillarOperational Ext schematic slices remaining owed W σ T b c sh)
     (hhistory : history.Valid schematic σ) :
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
@@ -6884,7 +6891,7 @@ theorem BraidSched.stepPillar_history {Ext : ℤ × ℤ → Prop}
       BraidSched Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
         (b.y + 1) σ' owed' := by
   obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hW'⟩ :=
-    BraidSched.stepPillar habove hgood hW hp hbelow_strict
+    BraidSched.stepPillar habove hgood hW hp
   have hσ' : σ' = (⟨σ.built, insert c σ.scaf, c.up⟩ : State) :=
     State.ext hbuilt hscaf hfeet
   have hhistory' : history.Valid schematic σ' := by
@@ -6957,15 +6964,14 @@ theorem BraidSched.stepPillarRetained_history {Ext : ℤ × ℤ → Prop}
     exact hp.post
   exact ⟨es, σ', owed', hrun, hbl, hstate, hhistory', hpost, hW'⟩
 
-/-- The history-aware persistent-scaffold menu. Its first arm is the existing whole-shape
-item; its second is the exact recorded dirty-`diag2` lower item. Both carry the strict stack
-bound their scheduler transitions consume. -/
+/-- The history-aware persistent-scaffold menu. Its first arm is the existing
+whole-shape operational item. Its second is the exact recorded dirty-`diag2` lower item,
+which alone needs the strict stack bound consumed by its lower-anchor transition. -/
 def HistoricalPillarMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
-    (W : Finset Pos) (σ : State) (history : PillarHistory) (c : Pos) : Prop :=
+  (W : Finset Pos) (σ : State) (history : PillarHistory) (c : Pos) : Prop :=
   (∃ T b sh,
-    PillarConforming Ext schematic slices remaining owed W σ T b c sh ∧
-      ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C < lvl T) ∨
+    PillarOperational Ext schematic slices remaining owed W σ T b c sh) ∨
   (∃ T b q d,
     c = (b.side d).down ∧
       StagedDiag2Conforming Ext schematic slices remaining owed W σ T b q d ∧
@@ -7011,10 +7017,10 @@ theorem BraidSched.executeHistoricalPillar {Ext : ℤ × ℤ → Prop}
       σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧
       history.Valid schematic σ' ∧
       BraidSched Ext schematic slices remaining W' atop' σ' owed' := by
-  rcases hmenu with ⟨T, b, sh, hp, hbelow⟩ |
+  rcases hmenu with ⟨T, b, sh, hp⟩ |
       ⟨T, b, q, d, rfl, hp, hbelow, -⟩
   · obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩ :=
-      BraidSched.stepPillar_history habove hgood hW hp hbelow hhistory
+      BraidSched.stepPillar_history habove hgood hW hp hhistory
     exact ⟨es, σ', owed', W.filter (fun q => q.y = b.y), b.y + 1,
       hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
   · obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory',
@@ -10393,8 +10399,28 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     exact ⟨[.scaffold], ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩,
       .cons hW.inv hstep trivial (.nil (hW.inv.step hstep)), rfl, rfl, rfl,
       blocky_cons (fun _ _ => by simp) blocky_nil⟩
-  refine ⟨hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal, hfit, ?_, ?_, ?_, ?_,
-    hroute, ?_, hcert, ?_, ?_⟩
+  refine {
+    toPillarOperational := {
+      mem := hT
+      block := hbT
+      unbuilt := hbnb
+      unbeg := hnbeg
+      gates := hgT
+      elig := heligT
+      nf := hnfT
+      noseal := hnoseal
+      fit := hfit
+      clean := ?_
+      cellMem := ?_
+      cellLow := ?_
+      braid := ?_
+      route := hroute
+      guard := ?_
+      esc := hcert
+    }
+    escUp := ?_
+    escBlk := ?_
+  }
   · intro cc hcc
     simp only [Shape.cells, List.mem_singleton] at hcc
     subst hcc
@@ -11781,9 +11807,28 @@ theorem braid_mint_item {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         (σ' := ⟨σ.built, insert b.down σ.scaf, b.down.up⟩) rfl ?_
       have hescnb : Escape Ext σ b.y n := hby ▸ hescn
       exact .step hescnb hadjn ⟨by omega, hbnb, htopsb.1⟩
-    refine ⟨b.down, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal, hfit, hclean,
-      hcm, hclow, ?_, hroute b.down hcm hclow,
-      mint_guard habove hgood hconnS hW hby hbelow hmax, ?_, ?_, fun _ _ => hblk rfl⟩
+    refine ⟨b.down, {
+      toPillarOperational := {
+        mem := hT
+        block := hbT
+        unbuilt := hbnb
+        unbeg := hnbeg
+        gates := hgT
+        elig := heligT
+        nf := hnfT
+        noseal := hnoseal
+        fit := hfit
+        clean := hclean
+        cellMem := hcm
+        cellLow := hclow
+        braid := ?_
+        route := hroute b.down hcm hclow
+        guard := mint_guard habove hgood hconnS hW hby hbelow hmax
+        esc := ?_
+      }
+      escUp := ?_
+      escBlk := fun _ _ => hblk rfl
+    }⟩
     · intro C hC hne' hbeg
       have := hbelow C hC hne' hbeg
       omega
@@ -11895,9 +11940,28 @@ theorem braid_mint_item {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exact .step hescbL' (colAdj_side b hd)
         ⟨by omega, fun h => hhead1 (Or.inr (Or.inl h)),
           fun h => hhead2 (Or.inr (Or.inl h))⟩
-    refine ⟨b.side d, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal, hfit, hclean,
-      hcm, hclow, ?_, hroute (b.side d) hcm hclow,
-      mint_guard habove hgood hconnS hW hby hbelow hmax, ?_, ?_, ?_⟩
+    refine ⟨b.side d, {
+      toPillarOperational := {
+        mem := hT
+        block := hbT
+        unbuilt := hbnb
+        unbeg := hnbeg
+        gates := hgT
+        elig := heligT
+        nf := hnfT
+        noseal := hnoseal
+        fit := hfit
+        clean := hclean
+        cellMem := hcm
+        cellLow := hclow
+        braid := ?_
+        route := hroute (b.side d) hcm hclow
+        guard := mint_guard habove hgood hconnS hW hby hbelow hmax
+        esc := ?_
+      }
+      escUp := ?_
+      escBlk := ?_
+    }⟩
     · intro C hC hne' hbeg
       have := hbelow C hC hne' hbeg
       omega
@@ -12017,9 +12081,28 @@ theorem braid_mint_item {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         exact hescbL
       exact .step hescbL' (colAdj_side b hd)
         ⟨by omega, hsideupnb, fun h => hheadUU (Or.inr (Or.inl h))⟩
-    refine ⟨(b.side d).down, hT, hbT, hbnb, hnbeg, hgT, heligT, hnfT, hnoseal,
-      hfit, hclean, hcm, hclow, ?_, hroute ((b.side d).down) hcm hclow,
-      mint_guard habove hgood hconnS hW hby hbelow hmax, ?_, ?_, ?_⟩
+    refine ⟨(b.side d).down, {
+      toPillarOperational := {
+        mem := hT
+        block := hbT
+        unbuilt := hbnb
+        unbeg := hnbeg
+        gates := hgT
+        elig := heligT
+        nf := hnfT
+        noseal := hnoseal
+        fit := hfit
+        clean := hclean
+        cellMem := hcm
+        cellLow := hclow
+        braid := ?_
+        route := hroute ((b.side d).down) hcm hclow
+        guard := mint_guard habove hgood hconnS hW hby hbelow hmax
+        esc := ?_
+      }
+      escUp := ?_
+      escBlk := ?_
+    }⟩
     · intro C hC hne' hbeg
       have := hbelow C hC hne' hbeg
       omega
@@ -13482,7 +13565,7 @@ theorem BraidSched.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         have hcns : c ∉ σ.scaf :=
           fun h => (hpc.fit.hcells c hpc.cellMem).1 (Or.inr (Or.inr h))
         obtain ⟨es₁, σ₁, owed₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
-          BraidSched.stepPillar habove hgood hW hpc hbelowSt
+          BraidSched.stepPillar habove hgood hW hpc.toPillarOperational
         have hσ₁ :
             σ₁ = (⟨σ.built, insert c σ.scaf, c.up⟩ : State) :=
           State.ext hbuilt₁ hscaf₁ hfeet₁

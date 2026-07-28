@@ -527,6 +527,7 @@ open Proof3Splitters
 #print axioms Builder.BraidConforming.toReachable
 #print axioms Builder.RetainedPillarOperational.toConforming
 #print axioms Builder.RetainedPillarConforming.toOperational
+#print axioms Builder.PillarConforming.toPillarOperational
 #print axioms Builder.RetainedWorkMenu.nonempty_of_imprinted
 #print axioms Builder.RetainedWorkMenu.toOperational
 #print axioms Builder.OperationalWorkCell.toMenu
