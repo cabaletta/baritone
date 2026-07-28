@@ -504,6 +504,12 @@ open Proof3Splitters
 #print axioms Builder.HistoricalPillarMenu.staged_of_history
 #print axioms Builder.BraidSched.executeHistoricalPillar
 #print axioms Builder.BraidConforming.residencyPost
+#print axioms Builder.slice_leave_escape_pending
+#print axioms Builder.BraidSched.workReach_of_topped
+#print axioms Builder.BraidSched.begun_workReach_of_topped
+#print axioms Builder.BraidConforming.post_structural_workReach
+#print axioms Builder.BraidConforming.post_high_classification
+#print axioms Builder.ReachableBraidConforming.postAccess
 #print axioms Builder.ReachableBraidConforming.workPost
 #print axioms Builder.ReachableBraidSched.workPost
 #print axioms Builder.ReachableBraidSched.step

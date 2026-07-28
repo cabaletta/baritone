@@ -4042,6 +4042,22 @@ def WorkAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ¬ PillaredMint schematic forced (T \ forced.built) →
     ∀ w ∈ T, w ∉ forced.built → WorkReach Ext schematic forced w
 
+/-- The genuinely counterfactual part of `WorkAccess` after a schematic placement:
+only unbegun ready slices strictly above the landed block need a checked route. Every
+begun slice is below the stack top by `braidLe`; every unbegun slice at or below the
+placement also lies below the forced topped perch. In both cases the retained exit and
+the slice's own leave corridor give `WorkReach` structurally. -/
+def HighUnbegunWorkAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (landingY : ℤ) (forced : State) : Prop :=
+  ∀ T ∈ remaining, ¬ Begun forced T → landingY < lvl T →
+    Gates schematic forced.built T →
+    ¬ Waiting schematic forced (T \ forced.built) →
+    ¬ SealedOn forced remaining T →
+    ¬ Held Ext schematic slices remaining T →
+    ¬ Frozen Ext schematic slices remaining forced.built T →
+    ¬ PillaredMint schematic forced (T \ forced.built) →
+    ∀ w ∈ T, w ∉ forced.built → WorkReach Ext schematic forced w
+
 /-- **The common post-work guarantee.** `forced` is the literal state immediately after
 either a schematic block or a scaffold block lands. Both work kinds preserve the same two
 facts: the retained residency/return certificate and per-ready-work accessibility from the
@@ -4158,27 +4174,17 @@ theorem BraidConforming.residencyPost {Ext : ℤ × ℤ → Prop} {schematic : F
       ⟨insert b σ.built, σ.scaf, b.up⟩ := by
   exact hc.esc
 
-/-- The checker-refined schematic menu: the proved braid item plus the same per-work
-post-placement accessibility judgment required of scaffold work. This wrapper is the
-formal contact point for counterfactual `strandReason`; the core braid construction still
-owes a derivation of `postAccess` from its structural invariants. -/
+/-- The checker-refined schematic menu. Only unbegun slices strictly above the placement
+need a counterfactual post-placement accessibility judgment. Begun slices and lower/equal
+fresh slices follow structurally from the topped exit and their leave corridors. This
+wrapper is the formal contact point for the nontrivial part of `strandReason`. -/
 structure ReachableBraidConforming (Ext : ℤ × ℤ → Prop)
     (schematic : Finset Pos) (slices remaining remaining' : List (Finset Pos))
     (owed : Finset Pos → Finset Pos) (W : Finset Pos) (σ : State)
     (T : Finset Pos) (b : Pos) :
     Prop extends BraidConforming Ext schematic slices remaining remaining' owed W σ T b where
-  postAccess : WorkAccess Ext schematic slices remaining'
+  postHighAccess : HighUnbegunWorkAccess Ext schematic slices remaining' b.y
     ⟨insert b σ.built, σ.scaf, b.up⟩
-
-/-- A checker-refined schematic item satisfies the complete common post-work contract. -/
-theorem ReachableBraidConforming.workPost {Ext : ℤ × ℤ → Prop}
-    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
-    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
-    {T : Finset Pos} {b : Pos}
-    (hc : ReachableBraidConforming Ext schematic slices remaining remaining' owed W σ T b) :
-    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
-      ⟨insert b σ.built, σ.scaf, b.up⟩ :=
-  ⟨hc.toBraidConforming.residencyPost, hc.postAccess⟩
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -4716,9 +4722,189 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           exact ⟨b₃, Finset.mem_sdiff.mpr ⟨hb₃, hb₃nb⟩, sh₃, hfit₃, c, hc', q', hq', hgq',
             hq'nb⟩
 
+/-- Every pending slice, begun or not, retains its own leave corridor over every one of
+its columns. For an unbegun slice, `OpenSky` clears the whole top. For a begun slice,
+`opensTops` clears its built prefix and `OpenSky` clears the remainder. The leave-rank
+erasure cannot contain a built cell of the slice itself: that charge lies strictly below
+the slice's head plane. -/
+theorem slice_leave_escape_pending {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
+    {T : Finset Pos} {w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hT : T ∈ remaining) (hwT : w ∈ T) :
+    Escape Ext σ (lvl T + 1) w.col := by
+  classical
+  have hTs : T ∈ slices := hW.rsub T hT
+  have hgoodT := hgood T hTs
+  have hTlev : ∀ p ∈ T, p.y = lvl T := hgoodT.lvl_lev
+  have hTsub : ∀ p ∈ T, p ∈ schematic := hgoodT.sub
+  have hconnT : SliceConn T := hconnS T hTs
+  have h0T : 0 ≤ lvl T := by
+    obtain ⟨p, hp⟩ := hgoodT.nonempty
+    have h1 := habove p (hTsub p hp)
+    have h2 := hTlev p hp
+    omega
+  have htopsT : ∀ p ∈ T, p.up ∉ σ.built ∧ p.up.up ∉ σ.built := by
+    intro p hp
+    by_cases hpb : p ∈ σ.built
+    · exact hW.opensTops T hT ⟨p, hp, hpb⟩ p hp hpb
+    · exact tops_air_of_unbuilt hW.inv (hTsub p hp) hpb
+  have hopen : ∀ p ∈ T, openCol σ (lvl T + 1) p.col := by
+    intro p hp
+    refine ⟨by omega, ?_, ?_⟩
+    · rw [colPos_up_of_lev (hTlev p hp)]
+      exact (htopsT p hp).1
+    · rw [colPos_upup_of_lev (hTlev p hp)]
+      exact (htopsT p hp).2
+  obtain ⟨dL, hdL⟩ := hrkL T hTs
+  have hEL : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dL, p ∉ σ.built := by
+    intro p hp hpb
+    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
+    have hSX : S' ≠ T := by
+      rintro rfl
+      obtain ⟨-, -, -, -, q₂, hq₂, -, hq₂y⟩ := hpeel'.1
+      have hq₂lev := hTlev q₂ hq₂
+      omega
+    have hch : Charges Ext schematic slices (lvl T + 1) T dL :=
+      Or.inr ⟨fun q₂ hq₂ => by have := hTlev q₂ hq₂; omega, hdL⟩
+    have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hT
+      (fun h => hSX h.symm) dL hch
+    omega
+  obtain ⟨cL, cL', hflL, hadjL, q₀L, hq₀L, hq₀cL⟩ := hdL.1
+  have hesc0L : Escape Ext σ (lvl T + 1) cL :=
+    hflL.escape (by omega) hW.builtSub hEL hext
+  have hescq₀L : Escape Ext σ (lvl T + 1) q₀L.col :=
+    .step hesc0L (by rw [hq₀cL]; exact hadjL) (hopen q₀L hq₀L)
+  exact escape_along_top hopen (hconnT q₀L hq₀L w hwT) hescq₀L
+
+/-- In a topped scheduler state, every block of a pending slice whose own work band is
+at or below the top has a verified approach corridor from the current perch. The
+retained exit reaches the top and the slice's leave rank supplies the target band. -/
+theorem BraidSched.workReach_of_topped {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos} {w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hft : σ.feet.y = atop) (hT : T ∈ remaining) (hband : lvl T + 1 ≤ atop)
+    (hwT : w ∈ T) :
+    WorkReach Ext schematic σ w := by
+  right
+  obtain ⟨e, hclimb, hfeet, hstanding, hm1, hm2, hesc⟩ := hW.escape
+  have hwy : w.y = lvl T := (hgood T (hW.rsub T hT)).lvl_lev w hwT
+  have htarget : Escape Ext σ (w.y + 1) w.col := by
+    rw [hwy]
+    exact slice_leave_escape_pending habove hext hgood hconnS hrkL hW hT hwT
+  refine ⟨e, e.y, hclimb, Or.inl rfl, hesc, ?_, w.col, Or.inl rfl, htarget⟩
+  omega
+
+/-- The begun specialization: `braidLe` supplies the work-band bound. -/
+theorem BraidSched.begun_workReach_of_topped {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos} {w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hft : σ.feet.y = atop) (hT : T ∈ remaining) (hbeg : Begun σ T)
+    (hwT : w ∈ T) :
+    WorkReach Ext schematic σ w :=
+  hW.workReach_of_topped habove hext hgood hconnS hrkL hft hT
+    (hW.braidLe T hT hbeg) hwT
+
+/-- The structural part of the post-placement no-strand condition. The block step
+reconstructs a topped scheduler, so every begun slice and every fresh slice at or below
+the placement has an approach corridor over its own open top. -/
+theorem BraidConforming.post_structural_workReach {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T U : Finset Pos} {b w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hc : BraidConforming Ext schematic slices remaining remaining' owed W σ T b)
+    (hU : U ∈ remaining')
+    (hstruct : lvl U ≤ b.y ∨ Begun ⟨insert b σ.built, σ.scaf, b.up⟩ U)
+    (hwU : w ∈ U) :
+    WorkReach Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ w := by
+  obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hW'⟩ :=
+    BraidSched.step habove hext hgood hconnS hdisj hrkL hW hc
+  have hstate : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  have hft : σ'.feet.y = b.y + 1 := by
+    rw [hfeet]
+    simp only [Pos.up_y]
+  have hband : lvl U + 1 ≤ b.y + 1 := by
+    rcases hstruct with hlow | hbeg
+    · omega
+    · have hbeg' : Begun σ' U := by
+        rw [hstate]
+        exact hbeg
+      exact hW'.braidLe U hU hbeg'
+  have hreach : WorkReach Ext schematic σ' w :=
+    hW'.workReach_of_topped habove hext hgood hconnS hrkL hft hU hband hwU
+  rw [hstate] at hreach
+  exact hreach
+
+/-- The only assumed checker fact is accessibility for higher unbegun slices. Every
+begun or lower/equal slice is discharged by `post_structural_workReach`, yielding the
+full common `WorkAccess` contract. -/
+theorem ReachableBraidConforming.postAccess {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hc : ReachableBraidConforming
+      Ext schematic slices remaining remaining' owed W σ T b) :
+    WorkAccess Ext schematic slices remaining'
+      ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+  intro T' hT' hg hnw hnsl hnh hnf hpm w hwT' hwnb
+  by_cases hstruct : lvl T' ≤ b.y ∨ Begun ⟨insert b σ.built, σ.scaf, b.up⟩ T'
+  · exact hc.toBraidConforming.post_structural_workReach habove hext hgood hconnS hdisj
+      hrkL hW hT' hstruct hwT'
+  · push Not at hstruct
+    exact hc.postHighAccess T' hT' hstruct.2 (by omega)
+      hg hnw hnsl hnh hnf hpm w hwT' hwnb
+
+/-- A checker-refined schematic item satisfies the complete common post-work contract. -/
+theorem ReachableBraidConforming.workPost {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hc : ReachableBraidConforming
+      Ext schematic slices remaining remaining' owed W σ T b) :
+    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+      ⟨insert b σ.built, σ.scaf, b.up⟩ :=
+  ⟨hc.toBraidConforming.residencyPost,
+    hc.postAccess habove hext hgood hconnS hdisj hrkL hW⟩
+
 /-- A checker-refined schematic item advances the generalized scheduler. The structural
-step is the existing braid theorem; the counterfactual accessibility half is exactly the
-item's `postAccess` field at the literal forced state. -/
+step is the existing braid theorem; the only counterfactual accessibility assumption is
+for higher unbegun slices, while begun and lower/equal work is structural. -/
 theorem ReachableBraidSched.step {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
     {W : Finset Pos} {T : Finset Pos} {atop : ℤ} {σ : State} {b : Pos}
@@ -4743,7 +4929,7 @@ theorem ReachableBraidSched.step {Ext : ℤ × ℤ → Prop}
     State.ext hbuilt hscaf hfeet
   have haccess : WorkAccess Ext schematic slices remaining' σ' := by
     rw [hσ']
-    exact hc.postAccess
+    exact hc.postAccess habove hext hgood hconnS hdisj hrkL hW.toBraidSched
   exact ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, ⟨hW', haccess⟩⟩
 
 /-! ## The menu is never empty: the co-open witnesses -/
@@ -6445,7 +6631,7 @@ theorem ReachableBraidSched.executeHistoricalRetainedWork
       State.ext hbuilt hscaf hfeet
     have haccess : WorkAccess Ext schematic slices remaining' σ' := by
       rw [hσ']
-      exact hc.postAccess
+      exact hc.postAccess habove hext hgood hconnS hdisj hrkL hW.toBraidSched
     have hvalid' : history'.Valid schematic σ' := by
       rw [hσ']
       exact hvalid
@@ -10907,47 +11093,9 @@ theorem slice_leave_escape {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hconnS : ∀ S ∈ slices, SliceConn S)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hW : BraidSched Ext schematic slices remaining W atop σ owed)
-    (hT : T ∈ remaining) (hwT : w ∈ T) (hnbeg : ¬ Begun σ T) :
-    Escape Ext σ (lvl T + 1) w.col := by
-  classical
-  have hTs : T ∈ slices := hW.rsub T hT
-  have hgoodT := hgood T hTs
-  have hTlev : ∀ p ∈ T, p.y = lvl T := hgoodT.lvl_lev
-  have hTsub : ∀ p ∈ T, p ∈ schematic := hgoodT.sub
-  have hconnT : SliceConn T := hconnS T hTs
-  have hTun : ∀ p ∈ T, p ∉ σ.built := fun p hp hpb => hnbeg ⟨p, hp, hpb⟩
-  have h0T : 0 ≤ lvl T := by
-    obtain ⟨p, hp⟩ := hgoodT.nonempty
-    have := habove p (hTsub p hp)
-    have := hTlev p hp
-    omega
-  have htopsT : ∀ p ∈ T, p.up ∉ σ.built ∧ p.up.up ∉ σ.built :=
-    fun p hp => tops_air_of_unbuilt hW.inv (hTsub p hp) (hTun p hp)
-  have hopen : ∀ p ∈ T, openCol σ (lvl T + 1) p.col := by
-    intro p hp
-    refine ⟨by omega, ?_, ?_⟩
-    · rw [colPos_up_of_lev (hTlev p hp)]
-      exact (htopsT p hp).1
-    · rw [colPos_upup_of_lev (hTlev p hp)]
-      exact (htopsT p hp).2
-  obtain ⟨dL, hdL⟩ := hrkL T hTs
-  have hEL : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dL, p ∉ σ.built := by
-    intro p hp hpb
-    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
-    have hSX : S' ≠ T := by
-      rintro rfl
-      exact hTun p hpS' hpb
-    have hch : Charges Ext schematic slices (lvl T + 1) T dL :=
-      Or.inr ⟨fun q₂ hq₂ => by have := hTlev q₂ hq₂; omega, hdL⟩
-    have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hT
-      (fun h => hSX h.symm) dL hch
-    omega
-  obtain ⟨cL, cL', hflL, hadjL, q₀L, hq₀L, hq₀cL⟩ := hdL.1
-  have hesc0L : Escape Ext σ (lvl T + 1) cL :=
-    hflL.escape (by omega) hW.builtSub hEL hext
-  have hescq₀L : Escape Ext σ (lvl T + 1) q₀L.col :=
-    .step hesc0L (by rw [hq₀cL]; exact hadjL) (hopen q₀L hq₀L)
-  exact escape_along_top hopen (hconnT q₀L hq₀L w hwT) hescq₀L
+    (hT : T ∈ remaining) (hwT : w ∈ T) (_hnbeg : ¬ Begun σ T) :
+    Escape Ext σ (lvl T + 1) w.col :=
+  slice_leave_escape_pending habove hext hgood hconnS hrkL hW hT hwT
 
 /-- **The co-level lateral standing dependent delivers as a parked-pillar-pin rider.** A
 standing dependent whose plane sits one above its slice's level (a lateral standing form,
@@ -12084,6 +12232,51 @@ theorem menu_altitude {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   rcases key with hle | hsd
   · exact Or.inl hle
   · exact Or.inr (Or.inr ⟨hpm, hsd⟩)
+
+/-- The higher population left to the schematic counterfactual guard is only one plane
+up, unless it is already standing on a completed persistent pillar. This is the sharp
+post-placement reading of `menu_altitude`: the re-lock arm is excluded by
+`¬ PillaredMint`, and a non-standing minted slice cannot sit above the new anchor. -/
+theorem BraidConforming.post_high_classification {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T U : Finset Pos} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hc : BraidConforming Ext schematic slices remaining remaining' owed W σ T b)
+    (hU : U ∈ remaining') (hhigh : b.y < lvl U)
+    (hg : Gates schematic (insert b σ.built) U)
+    (hnsl : ¬ SealedOn ⟨insert b σ.built, σ.scaf, b.up⟩ remaining' U)
+    (hnw : ¬ Waiting schematic ⟨insert b σ.built, σ.scaf, b.up⟩
+      (U \ insert b σ.built))
+    (hnh : ¬ Held Ext schematic slices remaining' U)
+    (hnf : ¬ Frozen Ext schematic slices remaining' (insert b σ.built) U)
+    (hpm : ¬ PillaredMint schematic ⟨insert b σ.built, σ.scaf, b.up⟩
+      (U \ insert b σ.built)) :
+    lvl U = b.y + 1 ∨
+      ∃ h, StandingDep schematic ⟨insert b σ.built, σ.scaf, b.up⟩
+        (U \ insert b σ.built) h := by
+  obtain ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hW'⟩ :=
+    BraidSched.step habove hext hgood hconnS hdisj hrkL hW hc
+  have hstate : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  have hminted : Minted Ext schematic slices remaining' σ' U := by
+    rw [hstate]
+    exact ⟨hg, hnsl, hnw, hnh, hnf⟩
+  have hpm' : ¬ PillaredMint schematic σ' (U \ σ'.built) := by
+    rw [hstate]
+    exact hpm
+  rcases menu_altitude hgood hW' hU hminted with hle | hrel | ⟨-, hstanding⟩
+  · left
+    omega
+  · exact (hpm' hrel).elim
+  · right
+    rw [hstate] at hstanding
+    exact hstanding
 
 /-- **The re-lock's subject population, identified at the sharpest site.** At the gap-seed
 wake, `Relocked` holds verbatim: the woken ring owes the pillar cell one plane over the fresh

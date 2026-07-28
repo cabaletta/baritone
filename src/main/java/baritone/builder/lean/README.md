@@ -121,9 +121,18 @@ schematic cell that earlier work will jump-place. The executable checker already
 treated those identically; omitting the schematic form made the first-landing invariant
 strictly stronger than the planner's real menu.
 
-`ReachableBraidConforming` is the checker-refined schematic menu wrapper carrying this
-same post-access judgment. `RetainedPillarConforming` carries the complete `WorkPost`,
-keeps the old `W`/`atop`, and needs no begun-slice height ordering.
+`ReachableBraidConforming` is the checker-refined schematic menu wrapper, but it no
+longer assumes the whole post-access judgment. `slice_leave_escape_pending` proves every
+pending slice, begun or untouched, retains a leave corridor over each footprint column.
+At a block's forced topped perch, `workReach_of_topped` turns that corridor into
+`WorkReach` whenever the slice's band is below the top. Consequently
+`post_structural_workReach` discharges every begun slice and every untouched slice at or
+below the landed block. The wrapper assumes `postHighAccess` only for unbegun ready
+slices strictly above it; `postAccess` reconstructs the complete common contract.
+`post_high_classification` sharpens that residual population again: under the ready and
+non-mint premises, it is either exactly one level above the landed block or a dependent
+on a completed standing pillar. `RetainedPillarConforming` still carries the complete
+`WorkPost`, keeps the old `W`/`atop`, and needs no begun-slice height ordering.
 `BraidSched` is now purely structural: the old two-plane dispatch was removed from the
 record and named `LegacyParked`, an explicit premise used only by the old `progress`
 and completion drivers. Consequently `stepPillarRetained` preserves every scheduler
@@ -219,9 +228,12 @@ and decreases the measure; they do not yet prove that every reachable Java state
 produces such an item. The iterative gap is now the single menu-nonemptiness theorem:
 the corridor
 population plus exact residual history always exposes a next schematic/scaffold work
-whose counterfactual post-state re-establishes `WorkAccess`. The first landing now
-establishes that invariant in Lean. The executable checks that must produce later menu
-items still need Boolean-to-proposition soundness proofs.
+whose counterfactual post-state re-establishes `WorkAccess`. For schematic work the
+unproved counterfactual population is now only higher unbegun work: structurally, all
+begun and lower/equal work is already discharged, and the remaining non-standing case
+is exactly one level above the placement. The first landing establishes the invariant
+in Lean. The executable checks that must produce later menu items still need
+Boolean-to-proposition soundness proofs.
 
 ## The build-order tower
 
