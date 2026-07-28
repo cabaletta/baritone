@@ -499,6 +499,11 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.stepPillarStaged_history
 #print axioms Builder.HistoricalPillarMenu.staged_of_history
 #print axioms Builder.BraidSched.executeHistoricalPillar
+#print axioms Builder.BraidConforming.workPost
+#print axioms Builder.BraidSched.stepPillarRetained
+#print axioms Builder.BraidSched.stepPillarRetained_history
+#print axioms Builder.RetainedHistoricalPillarMenu.of_history
+#print axioms Builder.BraidSched.executeRetainedHistoricalPillar
 
 -- THE THREADING'S KEY, MACHINE-CHECKED ON BOTH SIDES. The unkeyed field
 -- `∀ T ∈ remaining, Relocked → Committed owed T` is REFUTED: at the state

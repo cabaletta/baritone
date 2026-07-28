@@ -3973,6 +3973,18 @@ theorem BraidSched.deliv_pure {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
   · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hne, hsd⟩)))
   · exact absurd hg (gates_locked_of_committed (hW.committed hne T hT hhigh hm))
 
+/-- **The common post-work guarantee.** `forced` is the literal state immediately after
+either a schematic block or a scaffold block lands. `ResidentCert` is the shared Java
+contract: from that forced perch, all live work remains accessible either in its navmesh
+component or through the descending-return/reunion entitlement, while an escape stance
+remains climb-reachable. It deliberately does not require a physical stance whose `y`
+equals the numeric superposition hint; real traces frequently realize the hint through
+build-as-you-climb footing or a reunion. -/
+def WorkPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ)
+    (forced : State) : Prop :=
+  ResidentCert Ext schematic slices remaining W atop forced
+
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
 at the true state — the span menu (`BlockConforming`) with the one-open-span field
 replaced by the stack discipline: `braid` demands every *other* begun pending slice sit
@@ -4045,6 +4057,18 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       (windowStep W b) (T' \ σ.built)
   esc : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1)
     ⟨insert b σ.built, σ.scaf, b.up⟩
+
+/-- A normal schematic placement satisfies the shared post-work contract at its literal
+landing plane. Cross-level work uses the same contract with a nontrivial `returnPath`
+and a retained higher plane. -/
+theorem BraidConforming.workPost {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)}
+    {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
+    {T : Finset Pos} {b : Pos}
+    (hc : BraidConforming Ext schematic slices remaining remaining' owed W σ T b) :
+    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+      ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+  exact hc.esc
 
 /-- The braid menu over the built set: the blocks the black-box strategy may place next.
 Blocks of every co-open slice — and of fresh same-level slices — conform at once. -/
@@ -5080,6 +5104,36 @@ structure StagedDiag2Conforming (Ext : ℤ × ℤ → Prop) (schematic : Finset 
   lowerReady : (⟨b, .diag2 d⟩ : PillarChoice).Ready schematic σ ((b.side d).down)
   upperOwed : b.side d ∈ (⟨b, .diag2 d⟩ : PillarChoice).owed σ
 
+/-- A pillar placement judged by the same retained post-work guarantee as a schematic
+placement. Unlike `PillarConforming`, this item does not re-base the abstract altitude
+to `b.y + 1`, so it needs no condition forcing every begun slice below `T`. Only the
+single scaffold cell being placed must be gate-clean; an exact historical choice may
+therefore use this item for an ordinary cell or a staged dirty `diag2` lower cell.
+
+`post` is the common contract at the literal forced perch `c.up`: the ordinary
+`ResidentCert` preserves the same accessibility/return entitlement at retained `atop`. -/
+structure RetainedPillarConforming (Ext : ℤ × ℤ → Prop)
+    (schematic : Finset Pos) (slices remaining : List (Finset Pos))
+    (W : Finset Pos) (atop : ℤ) (σ : State)
+    (T : Finset Pos) (b c : Pos) (sh : Shape) : Prop where
+  mem : T ∈ remaining
+  block : b ∈ T
+  unbuilt : b ∉ σ.built
+  unbeg : ¬ Begun σ T
+  gates : Gates schematic σ.built T
+  elig : PeelEligibleB Ext schematic slices remaining T
+  nf : ¬ Frozen Ext schematic slices remaining σ.built T
+  noseal : ∀ C ∈ remaining, C ≠ T → Begun σ C →
+    ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C
+  fit : ShapeFits schematic σ b sh
+  cellMem : c ∈ sh.cells b
+  cellLow : ∀ c' ∈ sh.cells b, c.y ≤ c'.y
+  cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
+  below : c.y < atop
+  route : PlacedPillarRun Ext schematic σ c
+  post : WorkPost Ext schematic slices remaining W atop
+    ⟨σ.built, insert c σ.scaf, c.up⟩
+
 /-- Construct the staged item from the exact persisted Java record. The operational
 obligations remain explicit, but shape validity and the two-cell fit are recovered from
 history and the ready/owed protocol; no later-state search may silently change the selected
@@ -5616,6 +5670,177 @@ theorem BraidSched.stepPillarStaged {Ext : ℤ × ℤ → Prop}
       simp only [c, Pos.up_y, Pos.down_y, Pos.side_y]
       omega)
 
+/-- **A retained-altitude pillar step, up to the old parked narrowing.** The literal
+scaffold action preserves the original window and abstract altitude, and its `WorkPost`
+is exactly the same residency/accessibility obligation as schematic work. Every field of
+`BraidSched` is reconstructed except `parked`: supplying that old physical-feet
+disjunction finishes the scheduler immediately.
+
+This theorem isolates the cross-level mismatch precisely. No delivery, history, stack,
+or movement invariant requires the former strict begun-slice ordering; only
+`BraidSched.parked` cannot represent Java's general return entitlement. -/
+theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
+    {b c : Pos} {sh : Shape}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hp : RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
+      WorkPost Ext schematic slices remaining W atop σ' ∧
+      ((σ'.feet.y = atop ∨
+          (σ'.feet.y + 1 = atop ∧
+            PillarFollowUp Ext schematic slices remaining W atop σ')) →
+        BraidSched Ext schematic slices remaining W atop σ' owed') := by
+  classical
+  obtain ⟨es, forced, hrun, hbuilt, hscaf, hfeet, hbl⟩ := hp.route
+  have hforced :
+      forced = (⟨σ.built, insert c σ.scaf, c.up⟩ : State) :=
+    State.ext hbuilt hscaf hfeet
+  subst hforced
+  have hTs : T ∈ slices := hW.rsub T hp.mem
+  have hbs : b ∈ schematic := (hgood T hTs).sub b hp.block
+  obtain ⟨-, -, -, hcsolid, hchead1, hchead2⟩ :=
+    lowCell_data hW.inv habove hbs hp.unbuilt hp.fit hp.cellMem hp.cellLow
+  have hlift : ∀ p, σ.solid p →
+      (⟨σ.built, insert c σ.scaf, c.up⟩ : State).solid p := by
+    rintro p (h | h | h)
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr (Finset.mem_insert_of_mem h))
+  have hfeetLow :
+      stanceOK (⟨σ.built, insert c σ.scaf, c.up⟩ : State) c.up := by
+    refine ⟨?_, ?_, ?_⟩
+    · rw [Pos.up_down]
+      exact Or.inr (Or.inr (Finset.mem_insert_self _ _))
+    · rintro (h | h | h)
+      · exact hchead1 (Or.inl h)
+      · exact hchead1 (Or.inr (Or.inl h))
+      · rcases Finset.mem_insert.mp h with heq | h
+        · exact absurd heq.symm (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hchead1 (Or.inr (Or.inr h))
+    · rintro (h | h | h)
+      · exact hchead2 (Or.inl h)
+      · exact hchead2 (Or.inr (Or.inl h))
+      · rcases Finset.mem_insert.mp h with heq | h
+        · exact absurd heq.symm (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hchead2 (Or.inr (Or.inr h))
+  obtain ⟨owed', hliveO, hcomO⟩ := exists_committed schematic
+    (⟨σ.built, insert c σ.scaf, c.up⟩ : State) atop
+  refine ⟨es, _, owed', hrun, hbl, rfl, hp.post, ?_⟩
+  intro hparked
+  refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
+    hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.stackSep,
+    hW.Wsub, hW.Wlev, hW.braidLe, hfeetLow, hp.post, ?_, hparked,
+    fun hsc U _ => hcomO hsc U, hliveO⟩
+  · intro cc hcc
+    rcases Finset.mem_insert.mp hcc with rfl | hcc
+    · exact hlift _ hcsolid
+    · exact hlift _ (hW.grounded cc hcc)
+  · intro R hR hdanger
+    exact hW.sep R hR hdanger
+  · intro T' hT' hg
+    rcases hW.deliv T' hT' hg with hD | hWt | hSeal | hHF | hP
+    · rcases DeliveredB.mono_scaf_insert
+          (σ := σ) (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩)
+          rfl rfl hp.below hD with hD' | ⟨b₀, hb₀, hb₀y, hpil⟩
+      · exact Or.inl hD'
+      · have hlvT' : ∀ p ∈ T', p.y = lvl T' :=
+          (hgood T' (hW.rsub T' hT')).lvl_lev
+        have hcAtop : c.y + 1 ≤ atop := by
+          have := hp.below
+          omega
+        have hlvl : lvl T' ≤ atop :=
+          calc
+            lvl T' = b₀.y := (hlvT' b₀ (Finset.mem_sdiff.mp hb₀).1).symm
+            _ ≤ c.y + 1 := hb₀y
+            _ ≤ atop := hcAtop
+        rcases pillared_split_low (Ext := Ext) (atop := atop)
+            (σ := ⟨σ.built, insert c σ.scaf, c.up⟩) (P := W)
+            hlvT' hlvl hpil with hdel | hsd
+        · exact Or.inl hdel
+        · exact Or.inr (Or.inr (Or.inr (Or.inr
+            ⟨⟨c, Finset.mem_insert_self _ _⟩, Or.inl hsd⟩)))
+    · obtain ⟨w, hw, sh', hfit', cw, hcw, q, hq, hgq, hqnb⟩ := hWt
+      have hcwne : cw ≠ c := by
+        rintro rfl
+        exact hqnb (hp.cellClean q hq hgq)
+      by_cases hhit : c ∈ sh'.cells w
+      · cases sh' with
+        | direct => simp [Shape.cells] at hhit
+        | lateral d => simp [Shape.cells] at hhit
+        | gap =>
+            simp only [Shape.cells, List.mem_singleton] at hhit hcw
+            exact absurd (hcw.trans hhit.symm) hcwne
+        | diag1 d =>
+            simp only [Shape.cells, List.mem_singleton] at hhit hcw
+            exact absurd (hcw.trans hhit.symm) hcwne
+        | diag2 d =>
+            simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false]
+              at hhit hcw
+            rcases hhit with hLower | hUpper
+            · rcases hcw with hcwLower | hcwUpper
+              · exact absurd (hcwLower.trans hLower.symm) hcwne
+              · rw [hLower]
+                rw [hcwUpper] at hgq
+                have hup : (w.side d) ∈ (Shape.diag2 d).cells w := by
+                  simp [Shape.cells]
+                have hfree := hfit'.hcells _ hup
+                refine Or.inr (Or.inl ⟨w, hw, .diag1 d,
+                  ⟨hfit'.hdir, Or.inr (Or.inr (Finset.mem_insert_self _ _)), ?_⟩,
+                  w.side d, by simp [Shape.cells], q, hq, hgq, hqnb⟩)
+                intro cc hcc
+                simp only [Shape.cells, List.mem_singleton] at hcc
+                subst hcc
+                refine ⟨?_, hfree.2⟩
+                rintro (h | h | h)
+                · exact hfree.1 (Or.inl h)
+                · exact hfree.1 (Or.inr (Or.inl h))
+                · rcases Finset.mem_insert.mp h with heq | h
+                  · exact absurd heq
+                      (Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega))
+                  · exact hfree.1 (Or.inr (Or.inr h))
+            · rw [hUpper]
+              refine Or.inr (Or.inr (Or.inr (Or.inr
+                ⟨⟨w.side d, Finset.mem_insert_self _ _⟩, Or.inl
+                  ⟨_, w, hw, .lateral d,
+                    ⟨hfit'.hdir, Or.inr (Or.inr (Finset.mem_insert_self _ _)), ?_⟩,
+                    rfl, Finset.mem_insert_self _ _, rfl⟩⟩)))
+              intro cc hcc
+              simp [Shape.cells] at hcc
+      · exact Or.inr (Or.inl ⟨w, hw, sh',
+          hfit'.mono_scaf_insert
+            (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩) rfl rfl hhit,
+          cw, hcw, q, hq, hgq, hqnb⟩)
+    · obtain ⟨C, hC, hne, hbeg, p, hpT, hdn⟩ := hSeal
+      exact Or.inr (Or.inr (Or.inl ⟨C, hC, hne, hbeg, p, hpT, hdn⟩))
+    · obtain ⟨hheld, w, hw, sh', hfit', hclean'⟩ := hHF
+      by_cases hhit : c ∈ sh'.cells w
+      · obtain ⟨sh'', hfits, hclean'', -⟩ := hfit'.convert_hit
+          (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩) hclean' rfl rfl hhit
+        exact Or.inr (Or.inr (Or.inr (Or.inl
+          ⟨hheld, w, hw, sh'', hfits, hclean''⟩)))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl
+          ⟨hheld, w, hw, sh',
+            hfit'.mono_scaf_insert
+              (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩) rfl rfl hhit,
+            hclean'⟩)))
+    · rcases hP with ⟨hne, hsd | ⟨hhigh, hm⟩⟩
+      · exact Or.inr (Or.inr (Or.inr (Or.inr
+          ⟨⟨c, Finset.mem_insert_self _ _⟩, Or.inl
+            (StandingDep.exists_mono
+              (σ := σ) (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩)
+              Finset.Subset.rfl (Finset.subset_insert _ _) hsd)⟩)))
+      · rcases PillaredMint.mono_scaf_insert (σ := σ)
+          (σ' := ⟨σ.built, insert c σ.scaf, c.up⟩) rfl rfl hm with hm' | hsd
+        · exact Or.inr (Or.inr (Or.inr (Or.inr
+            ⟨⟨c, Finset.mem_insert_self _ _⟩, Or.inr ⟨hhigh, hm'⟩⟩)))
+        · exact Or.inr (Or.inr (Or.inr (Or.inr
+            ⟨⟨c, Finset.mem_insert_self _ _⟩, Or.inl hsd⟩)))
+
 /-- The ordinary block step with the historical Java choice list transported alongside
 `BraidSched`. A target block may land only after its own record's residual owed set is
 empty; that is the historical form of Java's re-lock gate. -/
@@ -5714,6 +5939,34 @@ theorem BraidSched.stepPillarStaged_history {Ext : ℤ × ℤ → Prop}
   exact ⟨es, σ', owed', hrun, hbl, hbuilt, hscaf, hfeet, hhistory',
     hchoice', howed', hupper', hW'⟩
 
+/-- The retained-altitude step with exact Java history transported. The history and
+common `WorkPost` are unconditional; recovering the old `BraidSched` still asks exactly
+for its legacy `parked` field. -/
+theorem BraidSched.stepPillarRetained_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {T : Finset Pos}
+    {b c : Pos} {sh : Shape} {history : PillarHistory}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hp : RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh)
+    (hhistory : history.Valid schematic σ) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
+      history.Valid schematic σ' ∧
+      WorkPost Ext schematic slices remaining W atop σ' ∧
+      ((σ'.feet.y = atop ∨
+          (σ'.feet.y + 1 = atop ∧
+            PillarFollowUp Ext schematic slices remaining W atop σ')) →
+        BraidSched Ext schematic slices remaining W atop σ' owed') := by
+  obtain ⟨es, σ', owed', hrun, hbl, hstate, hpost, hresume⟩ :=
+    BraidSched.stepPillarRetained habove hgood hW hp
+  have hhistory' : history.Valid schematic σ' := by
+    rw [hstate]
+    exact hhistory.insert_scaf c c.up
+  exact ⟨es, σ', owed', hrun, hbl, hstate, hhistory', hpost, hresume⟩
+
 /-- The history-aware persistent-scaffold menu. Its first arm is the existing whole-shape
 item; its second is the exact recorded dirty-`diag2` lower item. Both carry the strict stack
 bound their scheduler transitions consume. -/
@@ -5779,6 +6032,50 @@ theorem BraidSched.executeHistoricalPillar {Ext : ℤ × ℤ → Prop}
       BraidSched.stepPillarStaged_history habove hgood hW hp hbelow hhistory
     exact ⟨es, σ', owed', W.filter (fun x => x.y + 1 = b.y), b.y,
       hrun, hbl, hbuilt, hscaf, hfeet, hhistory', hW'⟩
+
+/-- The exact historical cross-level item admitted by Java's common work contract.
+Unlike `HistoricalPillarMenu`, this predicate does not pretend the old `parked`
+narrowing is already discharged. -/
+def RetainedHistoricalPillarMenu (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ)
+    (σ : State) (history : PillarHistory) (c : Pos) : Prop :=
+  ∃ T b sh choice,
+    RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh ∧
+      history.Contains T choice ∧ choice.block = b ∧ choice.Ready schematic σ c
+
+theorem RetainedHistoricalPillarMenu.of_history {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {history : PillarHistory}
+    {T : Finset Pos} {b c : Pos} {sh : Shape} {choice : PillarChoice}
+    (hp : RetainedPillarConforming Ext schematic slices remaining W atop σ T b c sh)
+    (hchoice : history.Contains T choice) (hblock : choice.block = b)
+    (hready : choice.Ready schematic σ c) :
+    RetainedHistoricalPillarMenu Ext schematic slices remaining W atop σ history c :=
+  ⟨T, b, sh, choice, hp, hchoice, hblock, hready⟩
+
+/-- A retained historical item executes at the literal forced perch, preserves the
+entire exact choice list and common post-work guarantee, and reconstructs every
+`BraidSched` field as soon as its legacy `parked` predicate is supplied. -/
+theorem BraidSched.executeRetainedHistoricalPillar {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {history : PillarHistory}
+    {c : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hhistory : history.Valid schematic σ)
+    (hmenu : RetainedHistoricalPillarMenu
+      Ext schematic slices remaining W atop σ history c) :
+    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧ history.Valid schematic σ' ∧
+      WorkPost Ext schematic slices remaining W atop σ' ∧
+      ((σ'.feet.y = atop ∨
+          (σ'.feet.y + 1 = atop ∧
+            PillarFollowUp Ext schematic slices remaining W atop σ')) →
+        BraidSched Ext schematic slices remaining W atop σ' owed') := by
+  rcases hmenu with ⟨T, b, sh, choice, hp, -, -, -⟩
+  exact BraidSched.stepPillarRetained_history habove hgood hW hp hhistory
 
 /-- The gate box looks one deeper from one cell down: a cell whose box holds `w` at
 depth two puts `w` at depth one in its own under-cell's box. -/

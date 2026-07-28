@@ -39,13 +39,16 @@ cells in order. Selection and each cell's own gate are checked against Java's st
 commitment protocol. At each actual scaffold placement the checker separately tests
 the readily executable fields of `Braid.HistoricalPillarMenu`: target gates,
 peel/reserve state, the current cell's staged gate, low-cell order, entry seal, and
-braid level. Whole-shape cleanliness remains required for its ordinary arm; the
+the shared post-work accessibility guarantee. Whole-shape cleanliness remains required
+for its ordinary arm; the
 historical arm admits a dirty `diag2` lower cell and later recognizes the exact
 residual `diag1`. The checker also treats every active historical residual as a real
 gate of its target and runs the anchored no-strand check after scaffold placements,
 not only schematic blocks. `PillarHistory` and
 `BraidSched.executeHistoricalPillar` prove the corresponding history-bearing menu and
-transition. This executable is still not a soundness theorem for the full record: its
+transition for re-based cases; `executeRetainedHistoricalPillar` proves the cross-level
+case preserves history, `WorkPost`, and every scheduler field except the old physical-feet
+`parked` narrowing. This executable is still not a soundness theorem for the full record: its
 boolean guard/residency checks need equivalence proofs to the propositions.
 
 Trace mapping notes (the honest gaps, PLAN §13):
@@ -496,8 +499,6 @@ def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
     return some "the first committed pillar cell is not bottommost"
   for j in pending do
     if j != i && begun.contains j then
-      if D.w.lvl[j]! > target.y then
-        return some s!"BRAID REBASE: begun slice {j} lies above the pillar target"
       for p in D.w.slices[i]! do
         if (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2 then
           return some s!"target slice overlaps begun slice {j}'s sealed columns"

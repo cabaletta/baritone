@@ -99,14 +99,25 @@ and preserves the scheduler plus the exact history.
 All three `verticalGaps` traces pass: two targets may commit the same two cells, and
 one physical placement services both residual ledgers.
 
-The cross-level failure is likewise a scheduling mismatch, not a demonstrated
+The former cross-level failure is likewise a scheduling mismatch, not a demonstrated
 physical flaw. In `mutualFortressSealsWaitForBothBuriedSnakes`, the low gaps are
 committed before a higher slice begins; Java later walks down through the connected
 navmesh, places them, and walks back up to the unfinished higher slice. Full movement
 replay validates both walks. `PillarConforming.braid` is needed by the current
 `stepPillar` proof only because it re-bases `atop` to the lower target plane and must
-re-establish `braidLe`. The next invariant must represent a low but climb-returnable
-state instead of requiring every higher begun slice to disappear.
+re-establish `braidLe`.
+
+`WorkPost` now names the correct common contract for schematic and scaffold work:
+`ResidentCert` at the literal forced perch, including direct connectivity and the
+descending-return/reunion entitlement. It deliberately does not require a physical
+stance whose height equals the numeric feet hint; 33 accepted corpus traces refute
+that stronger interpretation. `RetainedPillarConforming` keeps the old `W`/`atop`
+without any begun-slice height ordering. `stepPillarRetained` proves the placement
+preserves every scheduler field except `parked`, and
+`executeRetainedHistoricalPillar` additionally preserves the exact Java history.
+Thus the remaining Lean obstruction is exactly the old `parked` disjunction, which
+admits only topped feet or two hand-coded one-low follow-ups; it must be generalized
+to the same return entitlement already used for every work.
 
 [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) remains useful here.
 Its accepted 34-cell world refutes the retired `DeepPavedTiesB` premise while Java
@@ -135,23 +146,27 @@ physical insertion, including every target sharing that cell;
 `PillarHistory.Valid.insert_built` preserves it under an interleaved schematic
 placement and retires a target only when its residual is empty. The history-aware
 wrappers for `step`, `stepPillar`, and `stepPillarStaged` carry this sidecar through
-all scheduler mutations. `diag2_upper_ready_of_lower_scaf` and
+their scheduler mutations; `stepPillarRetained_history` carries it through a
+cross-level placement independently of the remaining `parked` obligation.
+`diag2_upper_ready_of_lower_scaf` and
 `Valid.diag2_residual_diag1` close resumption: once the upper gates clear, the exact
 historical choice yields the ordinary one-cell residual without reselection.
 
 The executable replay now mirrors that menu, treats every live residual as an actual
-target gate, and runs its anchored no-strand test after scaffold placements as well
-as schematic blocks. Current result: **60 pass, 5 pass-interleaved, 0 skip, 2 fail**.
-The nine dirty-`diag2` failures are gone; the remaining failures are the independent
-cross-level `BRAID REBASE` case and `bridgingSandwich`.
+target gate, and runs the same anchored no-strand test after scaffold placements as
+after schematic blocks. The pillar-only `BRAID REBASE` check is gone. Current result:
+**60 pass, 6 pass-interleaved, 0 skip, 1 fail**. The nine dirty-`diag2` failures and
+the cross-level fortress failure are gone; only `bridgingSandwich` remains.
 
 The remaining dirty-diagonal proof obligation is no longer history or transition
 soundness. `StagedDiag2Operational` still carries the lower-anchor guard and
 `ResidentCert`; the executable checker computes their concrete analogues, but
 Boolean-to-proposition soundness theorems and the universal Java-state refinement
 are absent. The existing `BraidSched.progress`/`complete` interfaces also do not yet
-carry `PillarHistory`; the separate history-aware menu proves Java's staged action
-is permitted and executable, not yet that every Java state produces such an item.
+carry `PillarHistory`, and `progress` dispatches on the too-narrow `parked` field
+rather than the common `WorkPost`. The separate history-aware theorems prove Java's
+staged and cross-level actions preserve all other obligations, not yet that every
+Java state produces such an item or that the generalized post-work state progresses.
 
 ## The build-order tower
 
