@@ -98,12 +98,16 @@ structure GoodSlice (schematic : Finset Pos) (S : Finset Pos) : Prop where
   closed : ∀ a ∈ S, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ S
   seeded : ∃ b ∈ S, ∃ q, gateBox b q ∧ (q.y < 0 ∨ q ∈ schematic)
 
-/-- A slice's gates are complete: `Planner`'s `gatesRemaining == 0` — the slice unlocks the
-instant this first becomes true, i.e. when its *last* gate completes, whichever that is.
+/-- A slice's logical gate cells are complete. This is the cell-level condition needed
+for open sky and placement legality. Java's `gatesRemaining == 0` is deliberately more
+conservative: `SliceManager` records the entire slice containing each gate cell and waits
+for that whole lower slice to complete. `BraidSched.javaSliceGateReady_of_min` proves the
+stronger Java condition for every prospective work cell at or below the minimum ready
+owner; nonminimum owners may be delayed behind an explicit lower pending slice.
 
-Java's `slice.gates` is a `Set<Slice>` (`SliceManager.java:128`) holding **two** populations
-of cells under the slice, and both are here, stated identically — a cell is owed until it is
-*placed*, and the only difference is where placed cells live:
+The logical gate has **two** populations of cells under the slice, and both are stated
+identically — a cell is owed until it is *placed*, and the only difference is where
+placed cells live:
 
 * **schematic** cells are owed until BUILT — the slices `gateBoxBelow` finds under each block
   (`SliceManager.java:248`). This half is universal and must stay so: `Inv.openSky` reads

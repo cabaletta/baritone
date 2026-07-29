@@ -217,9 +217,22 @@ wrapper around `OperationalWorkMenu`:
    with one or two cells is a clean bottom-up pillar.
    `Serviceable.direct_or_ready_choice` makes that split exact in the existing historical
    menu: the second branch supplies a `PillarChoice.Valid` record and its
-   `PillarChoice.Ready` lowest residual cell. What remains is only the Java producer
-   refinement that the corresponding schematic Work or first scaffold Work is actually
-   imprinted. A pillar cell may itself wait on a shifted lower
+   `PillarChoice.Ready` lowest residual cell.
+   Java conservatively gates on completion of the entire slice containing a gate cell,
+   whereas Lean's `Gates` needs only that cell built. Four focused trace states expose
+   that distinction for nonminimum owners. `JavaSliceGateReady` names the stronger
+   producer condition, and `BraidSched.javaSliceGateReady_of_min` proves it for every
+   prospective schematic or scaffold cell at or below the minimum owner: any unfinished
+   whole-slice gate would be a strictly lower pending slice. The reverse trace audit now
+   requires every missing ready-owner imprint to exhibit exactly such a lower owner.
+   `Serviceable.exists_physicallyValidWork` constructs the actual state-local record:
+   a cell-free fit gets its direct/side schematic stance, while a nonempty fit gets the
+   lowest jump-only scaffold cell. `BraidSched.exists_javaGateReady_physicalWork`
+   packages that record with the minimum owner's whole-slice gate theorem. Thus abstract
+   work-population nonemptiness is proved. What remains is the narrow implementation
+   refinement that Java's `registerNewlyUnlockedWork` stores one of those standable
+   records in `imprintedByHeight`.
+   A pillar cell may itself wait on a shifted lower
    schematic gate, as the `S1`/`S2` witness shows, but not for this minimum owner:
    `Waiting` is exactly the existence of such a fitting dirty pillar, and
    `min_level_unsuspended` already refutes it because its gate would belong to a
@@ -259,10 +272,13 @@ chosen. An `M` line precedes every placement and lists every imprinted block, ki
 stance. The Lean executable independently checks the full population against physical
 work validity and the reconstructed gate/peel/reservation or historical-pillar menu,
 then requires the following `P`/`C` to select exactly one listed record at its listed
-stance. All 67 focused traces pass this full-population check. This is concrete evidence
-for the producer/refinement boundary; a separate 200-world fuzz generation produced
-181 accepted traces and all passed as well. This remains executable trace validation
-rather than a universal theorem about Java mutation.
+stance. It also checks the producer direction: a reconstructed cell-ready owner or
+gate-clean next pillar residual may be absent only when a gate-box cell belongs to a
+strictly lower pending slice, reflecting Java's conservative whole-slice gate map.
+All 67 focused traces pass this two-way population check. This is concrete evidence for
+the producer/refinement boundary; a separate 200-world fuzz generation produced 181
+accepted traces and all passed as well. This remains executable trace validation rather
+than a universal theorem about Java mutation.
 
 One deliberately stronger experiment was refuted in 15 existing tests: all simultaneous
 works do **not** form a ten-cell plus antichain. Every violation necessarily involves a

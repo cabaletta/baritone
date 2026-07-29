@@ -848,6 +848,139 @@ theorem lowCell_data {schematic : Finset Pos} {σ : State} {b c : Pos} {sh : Sha
         omega
   exact ⟨hcd.1, hcd.2, hfit.hcells c hcm, hcd.1 ▸ hfit.hsupp, hhead.1, hhead.2⟩
 
+/-- A cell-free fitting shape supplies a concrete physically valid schematic work.
+These are exactly `direct` and `lateral`: the stance is the block itself or the side
+support's top. No Java selection policy is involved. -/
+theorem ShapeFits.physicallyValidSchematic_of_cells_empty
+    {schematic : Finset Pos} {σ : State} {b : Pos} {sh : Shape}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbs : b ∈ schematic) (hbnb : b ∉ σ.built)
+    (hfit : ShapeFits schematic σ b sh)
+    (hgate : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
+    (hempty : sh.cells b = []) :
+    ∃ w : ImprintedWork, w.block = b ∧
+      w.PhysicallyValid schematic σ False := by
+  have hairb : ¬ σ.solid b := by
+    rintro (hground | hbuilt | hscaf)
+    · exact (by have := habove b hbs; omega)
+    · exact hbnb hbuilt
+    · exact hI.scafFree b hscaf hbs
+  have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
+    hI.openSky habove b hbs hbnb
+  have hbup : ¬ σ.solid b.up := hsky _ (skyBox_up b)
+  have hbupup : ¬ σ.solid b.up.up := hsky _ (skyBox_upUp b)
+  cases sh with
+  | direct =>
+    let w : ImprintedWork := ⟨b, b⟩
+    refine ⟨w, rfl, ?_⟩
+    exact ⟨Or.inl rfl,
+      ⟨by simpa [w, Shape.support] using hfit.hsupp, hairb, hbup⟩,
+      hairb, hbup, hbupup, hgate, (fun h => False.elim h),
+      fun _ => hbs⟩
+  | lateral d =>
+    let w : ImprintedWork := ⟨b, (b.side d).up⟩
+    have hsideUp : ¬ σ.solid (b.side d).up :=
+      hsky _ (skyBox_side_up b hfit.hdir)
+    have hsideUpUp : ¬ σ.solid (b.side d).up.up :=
+      hsky _ (skyBox_side_upUp b hfit.hdir)
+    refine ⟨w, rfl, ?_⟩
+    exact ⟨Or.inr ⟨d, hfit.hdir, rfl⟩,
+      ⟨by simpa [w, Shape.support] using hfit.hsupp, hsideUp, hsideUpUp⟩,
+      hairb, hbup, hbupup, hgate, (fun h => False.elim h),
+      fun _ => hbs⟩
+  | gap => simp [Shape.cells] at hempty
+  | diag1 d => simp [Shape.cells] at hempty
+  | diag2 d => simp [Shape.cells] at hempty
+
+/-- The lowest cell of a clean fitting pillar supplies a concrete physically valid
+scaffold work at the jump stance. This is the shared state-local producer for gap,
+`diag1`, and `diag2`; the latter selects its lower cell first. -/
+theorem ShapeFits.physicallyValidScaffold_of_lowCell
+    {schematic : Finset Pos} {σ : State} {b c : Pos} {sh : Shape}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbs : b ∈ schematic) (hbnb : b ∉ σ.built)
+    (hfit : ShapeFits schematic σ b sh) (hcm : c ∈ sh.cells b)
+    (hlow : ∀ c' ∈ sh.cells b, c.y ≤ c'.y)
+    (hclean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) :
+    ∃ w : ImprintedWork, w.block = c ∧
+      w.PhysicallyValid schematic σ True := by
+  obtain ⟨-, -, hfree, hsupport, hup, hupup⟩ :=
+    lowCell_data hI habove hbs hbnb hfit hcm hlow
+  let w : ImprintedWork := ⟨c, c⟩
+  refine ⟨w, rfl, ?_⟩
+  exact ⟨Or.inl rfl, ⟨hsupport, hfree.1, hup⟩, hfree.1, hup, hupup,
+    hclean, (fun _ => ⟨hfree.2, rfl⟩), fun h => False.elim (h trivial)⟩
+
+/-- **A structurally ready owner supplies an actual physical work record.** The kind
+split is intrinsic to the selected shape. A cell-free direct/lateral fit yields a
+schematic work; a nonempty gap/diagonal fit yields its lowest scaffold work. This closes
+the model-side state-local producer geometry. Java refinement is now only that
+`registerNewlyUnlockedWork` stores one of these available stances. -/
+theorem Serviceable.exists_physicallyValidWork
+    {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hTsub : T ⊆ schematic) (hgates : Gates schematic σ.built T)
+    (h : Serviceable schematic σ (T \ σ.built)) :
+    (∃ w : ImprintedWork, w.block ∈ T ∧
+      w.PhysicallyValid schematic σ False) ∨
+    (∃ b ∈ T, ∃ w : ImprintedWork, w.block.y ≤ b.y ∧
+      w.PhysicallyValid schematic σ True) := by
+  obtain ⟨b, hb, sh, hfit, hclean⟩ := h
+  have hbT : b ∈ T := (Finset.mem_sdiff.mp hb).1
+  have hbs : b ∈ schematic := hTsub hbT
+  have hbnb : b ∉ σ.built := (Finset.mem_sdiff.mp hb).2
+  by_cases hempty : sh.cells b = []
+  · left
+    obtain ⟨w, hwb, hw⟩ :=
+      hfit.physicallyValidSchematic_of_cells_empty hI habove hbs hbnb
+        (hgates.box b hbT) hempty
+    exact ⟨w, hwb ▸ hbT, hw⟩
+  · right
+    cases sh with
+    | direct => exact absurd rfl hempty
+    | lateral d => exact absurd rfl hempty
+    | gap =>
+      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+        hI habove hbs hbnb (c := b.down) (by simp [Shape.cells])
+        (by
+          intro c hc
+          simp only [Shape.cells, List.mem_singleton] at hc
+          subst c
+          exact le_rfl)
+        (hclean b.down (by simp [Shape.cells]))
+      refine ⟨b, hbT, w, ?_, hw⟩
+      rw [hwc]
+      simp only [Pos.down_y]
+      omega
+    | diag1 d =>
+      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+        hI habove hbs hbnb (c := b.side d) (by simp [Shape.cells])
+        (by
+          intro c hc
+          simp only [Shape.cells, List.mem_singleton] at hc
+          subst c
+          exact le_rfl)
+        (hclean (b.side d) (by simp [Shape.cells]))
+      refine ⟨b, hbT, w, ?_, hw⟩
+      rw [hwc]
+      simp only [Pos.side_y]
+      exact le_rfl
+    | diag2 d =>
+      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+        hI habove hbs hbnb (c := (b.side d).down) (by simp [Shape.cells])
+        (by
+          intro c hc
+          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+          rcases hc with rfl | rfl
+          · exact le_rfl
+          · simp only [Pos.down_y, Pos.side_y]
+            omega)
+        (hclean (b.side d).down (by simp [Shape.cells]))
+      refine ⟨b, hbT, w, ?_, hw⟩
+      rw [hwc]
+      simp only [Pos.down_y, Pos.side_y]
+      omega
+
 /-- **The pillar base's route, walked in from the exit.** The exit run parks the player at
 `e`, one maneuver descends onto the base cell, and the jump-place stands the player atop
 it — `braid_mint`'s route, factored out of the shapes because the entry stance
@@ -13281,6 +13414,110 @@ theorem BraidSched.exists_ledger_ready {Ext : ℤ × ℤ → Prop}
       · exact absurd hF hnfM
     · exact exempt_serviceable hP.2
   exact ⟨M, hM, hgM, heligM, hnwM, hnslM, hnfM, hservM, hminM⟩
+
+/-- Java records a schematic gate at slice granularity: if one cell in `c`'s gate box
+belongs to `C`, Java waits for all of `C`, even after that particular cell has landed.
+The proof ledger's `Gates` predicate is cell-granular, so this explicitly names the
+stronger producer-side condition instead of silently identifying the two. -/
+def JavaSliceGateReady (schematic : Finset Pos) (slices : List (Finset Pos))
+    (built : Finset Pos) (c : Pos) : Prop :=
+  ∀ q ∈ schematic, gateBox c q →
+    ∃ C ∈ slices, q ∈ C ∧ ∀ r ∈ C, r ∈ built
+
+/-- Whole-slice gate readiness implies the ordinary cell-level gate fact. -/
+theorem JavaSliceGateReady.cellBuilt {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {built : Finset Pos} {c q : Pos}
+    (h : JavaSliceGateReady schematic slices built c)
+    (hq : q ∈ schematic) (hgate : gateBox c q) : q ∈ built := by
+  obtain ⟨C, -, hqC, hdone⟩ := h q hq hgate
+  exact hdone q hqC
+
+/-- **The minimum owner's Java gates are complete as whole slices.** More generally,
+every prospective schematic or scaffold work cell at or below that owner's level has
+this property. A Java gate owner still pending would contain a gate-box cell strictly
+below `c`; its slice level would therefore be below the minimum owner, impossible.
+
+This is the exact bridge needed by `addScaffold` and ordinary schematic unlocking. It
+also explains the conservative delays seen in traces for nonminimum owners: the relevant
+gate cell may already be built while another block of its lower owning slice remains. -/
+theorem BraidSched.javaSliceGateReady_of_min
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ}
+    {σ : State} {owed : Finset Pos → Finset Pos} {M : Finset Pos} {c : Pos}
+    (hcoverS : ∀ q ∈ schematic, ∃ C ∈ slices, q ∈ C)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hmin : ∀ S ∈ remaining, lvl M ≤ lvl S)
+    (hc : c.y ≤ lvl M) :
+    JavaSliceGateReady schematic slices σ.built c := by
+  intro q hq hgate
+  obtain ⟨C, hCs, hqC⟩ := hcoverS q hq
+  refine ⟨C, hCs, hqC, ?_⟩
+  rcases hW.full C hCs with hCr | hdone
+  · have hClev := (hgood C hCs).lvl_lev q hqC
+    have hbelow := gateBox_strictly_below hgate
+    have hMle := hmin C hCr
+    omega
+  · exact hdone
+
+/-- The ready-owner theorem with Java's conservative whole-slice gate condition exposed.
+For a direct schematic frontier use `c ∈ M`; for a pillar use its lowest residual cell,
+whose shape geometry puts it at or below `lvl M`. -/
+theorem BraidSched.exists_ledger_ready_javaGates
+    {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {owed : Finset Pos → Finset Pos}
+    (hcoverS : ∀ q ∈ schematic, ∃ C ∈ slices, q ∈ C)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hne : remaining ≠ []) :
+    ∃ M ∈ remaining, Gates schematic σ.built M ∧
+      PeelEligibleB Ext schematic slices remaining M ∧
+      ¬ Waiting schematic σ M ∧
+      ¬ SealedOn σ remaining M ∧
+      ¬ Frozen Ext schematic slices remaining σ.built M ∧
+      Serviceable schematic σ (M \ σ.built) ∧
+      (∀ S ∈ remaining, lvl M ≤ lvl S) ∧
+      ∀ c, c.y ≤ lvl M →
+        JavaSliceGateReady schematic slices σ.built c := by
+  obtain ⟨M, hM, hg, helig, hnw, hnseal, hnf, hserv, hmin⟩ :=
+    hW.exists_ledger_ready hgood hrkP hne
+  exact ⟨M, hM, hg, helig, hnw, hnseal, hnf, hserv, hmin,
+    fun c hc => hW.javaSliceGateReady_of_min hcoverS hgood hmin hc⟩
+
+/-- **Nonterminal structural state produces a concrete Java-gate-ready physical Work.**
+The minimum owner supplies either a schematic direct/side work or the lowest jump-only
+cell of a fitting pillar. In both cases `javaSliceGateReady_of_min` proves that Java's
+more conservative whole-slice gates are complete at the exact work coordinate.
+
+This discharges abstract work-population nonemptiness inside the model. The remaining
+implementation refinement is local: Java's `registerNewlyUnlockedWork` must imprint one
+of the standable stances whose existence this theorem proves. -/
+theorem BraidSched.exists_javaGateReady_physicalWork
+    {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop : ℤ} {σ : State} {owed : Finset Pos → Finset Pos}
+    (hcoverS : ∀ q ∈ schematic, ∃ C ∈ slices, q ∈ C)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop σ owed)
+    (hne : remaining ≠ []) :
+    ∃ w : ImprintedWork,
+      JavaSliceGateReady schematic slices σ.built w.block ∧
+      (w.PhysicallyValid schematic σ False ∨
+        w.PhysicallyValid schematic σ True) := by
+  obtain ⟨M, hM, hg, -, -, -, -, hserv, hmin, hjava⟩ :=
+    hW.exists_ledger_ready_javaGates hcoverS hgood hrkP hne
+  have hMs : M ∈ slices := hW.rsub M hM
+  have hMsub : M ⊆ schematic := (hgood M hMs).sub
+  rcases hserv.exists_physicallyValidWork hW.inv habove hMsub hg with
+      ⟨w, hwM, hw⟩ | ⟨b, hbM, w, hwb, hw⟩
+  · have hwy : w.block.y = lvl M := (hgood M hMs).lvl_lev w.block hwM
+    exact ⟨w, hjava w.block (by omega), Or.inl hw⟩
+  · have hby : b.y = lvl M := (hgood M hMs).lvl_lev b hbM
+    exact ⟨w, hjava w.block (by omega), Or.inr hw⟩
 
 /-- **The topped tiers: the braid menu is never empty at the anchor.** The witness
 selection has three tiers:

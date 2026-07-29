@@ -39,6 +39,10 @@ selected block and actual stance to be exactly one of those records. The order p
 every schematic record against the reconstructed gate/peel/reservation ledger and every
 scaffold record against the next residual cell of a recorded pillar choice. This is an
 exact snapshot of the Java menu, not the older inference from the chosen placement alone.
+The order pass also checks the producer direction. A reconstructed cell-ready owner or
+gate-clean next pillar residual may be absent only when one of its gate-box cells belongs
+to a strictly lower pending slice. That is Java's conservative whole-slice gate map;
+absence without the explicit descending blocker fails.
 
 Persistent scaffolding is included as an explicit two-stage trace. A `K` line is
 the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
@@ -1178,6 +1182,46 @@ def replay (t : Trace) : Verdict := Id.run do
             return .fail [s!"WORK MENU: schematic work {work.block.str} is reserve-frozen"]
           if pillarLocked i then
             return .fail [s!"WORK MENU: schematic work {work.block.str} is still pillar-locked"]
+      -- Producer completeness, independently reconstructed from the ledger. Java's
+      -- gate map is intentionally more conservative than `gatesOk`: a gate cell belongs
+      -- to an entire slice, and Java waits for that whole lower slice to finish. Thus a
+      -- cell-ready owner may lack an imprint only with an explicit lower pending slice
+      -- containing one of its gate cells. The minimum-level ready owner cannot take this
+      -- exception. The same rule applies to the next cell of a historical pillar.
+      for j in pending do
+        if D.owedReady built pending begun bornAbove pillarLocked j then
+          let represented := works.any fun work =>
+            !work.scaffold &&
+              match w.sliceOf.get? (sh work.block) with
+              | some i => i == j
+              | none => false
+          if !represented then
+            let wholeSliceBlocker := (w.slices[j]!).any fun b =>
+              b.gateCells.any fun q =>
+                if !w.schem.contains q then false else
+                  match w.sliceOf.get? q with
+                  | some i => pending.contains i && w.lvl[i]! < w.lvl[j]!
+                  | none => false
+            if !wholeSliceBlocker then
+              return .fail [s!"WORK MENU: ready schematic slice {j} has no imprinted " ++
+                "Work and no lower pending whole-slice gate owner"]
+      for choice in pillarChoices do
+        match choice.cells.find? fun q => !scaffoldBuilt.contains q with
+        | none => pure ()
+        | some c =>
+          let clean := c.gateCells.all fun q =>
+            !w.schem.contains q || built.contains q
+          let represented := works.any fun work => work.scaffold && sh work.block == c
+          if clean && !represented then
+            let wholeSliceBlocker := c.gateCells.any fun q =>
+              if !w.schem.contains q then false else
+                match w.sliceOf.get? q with
+                | some i => pending.contains i && w.lvl[i]! < c.y
+                | none => false
+            if !wholeSliceBlocker then
+              return .fail [s!"WORK MENU: gate-clean pillar residual {c.str} for " ++
+                s!"{choice.shape}@{choice.target.str} has no imprinted scaffold Work " ++
+                "and no lower pending whole-slice gate owner"]
     | .pillarChoice target name forced cells =>
       let target' := sh target
       let cells' := cells.map sh
