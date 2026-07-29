@@ -188,11 +188,13 @@ public class SliceManager {
         public final List<BetterBlockPos> blocks;
         public final boolean peelAdvanced;
         public final boolean scaffold;
+        public final boolean seeded;
 
-        Unlock(List<BetterBlockPos> blocks, boolean peelAdvanced, boolean scaffold) {
+        Unlock(List<BetterBlockPos> blocks, boolean peelAdvanced, boolean scaffold, boolean seeded) {
             this.blocks = blocks;
             this.peelAdvanced = peelAdvanced;
             this.scaffold = scaffold;
+            this.seeded = seeded;
         }
     }
 
@@ -474,6 +476,26 @@ public class SliceManager {
     public boolean isUnlocked(BetterBlockPos block) {
         Slice slice = sliceByBlock.get(block.toLong());
         return slice != null && slice.unlocked;
+    }
+
+    /**
+     * Test-only classification of a staged pillar base. A newly selected base may be
+     * locked, but only for the open-sky reason encoded by {@link #addScaffold}: an
+     * unfinished schematic slice occupies its downward gate box. The owner's later
+     * {@link #dependSliceOnScaffold} call keeps the pillar on a peel-released critical
+     * path while that schematic prerequisite is serviced.
+     */
+    boolean isWaitingOnUnfinishedSchematicGate(BetterBlockPos block) {
+        Slice slice = sliceByBlock.get(block.toLong());
+        if (slice == null || !slice.scaffold || slice.complete || slice.unlocked) {
+            return false;
+        }
+        for (Slice gate : slice.gates) {
+            if (!gate.complete && !gate.scaffold) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -820,7 +842,8 @@ public class SliceManager {
                     next.peelReleased = true;
                 }
                 next.unlocked = true;
-                newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks), !gateJustCompleted.contains(next), next.scaffold));
+                newlyUnlocked.add(new Unlock(Collections.unmodifiableList(next.blocks),
+                        !gateJustCompleted.contains(next), next.scaffold, next.seeded));
                 if (!next.scaffold) {
                     inheritCharges(next); // a scaffold never carries charges: it ranks in no band and holds no floor
                 }
@@ -1151,7 +1174,8 @@ public class SliceManager {
         slice.gatesRemaining = gates.size();
         if (slice.gatesRemaining == 0) {
             slice.unlocked = true;
-            return Collections.singletonList(new Unlock(Collections.unmodifiableList(slice.blocks), false, true));
+            return Collections.singletonList(
+                    new Unlock(Collections.unmodifiableList(slice.blocks), false, true, false));
         }
         return Collections.emptyList();
     }

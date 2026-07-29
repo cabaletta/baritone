@@ -162,10 +162,55 @@ scaffold record is non-schematic and jump-only. `PhysicallyValid.step` proves th
 exactly enough to make either kind a real Lean `Step` once the return scheduler delivers
 the imprinted stance. `PhysicallyValid.placedRun_of_climb` composes that step with the
 common navmesh walk to produce `PlacedRun` or `PlacedPillarRun`; the action itself is
-therefore no longer an opaque refinement obligation. The still-unproved implementation
-refinement is that this
-existential set equals Java's `imprintedByHeight`, and that its connectivity result and
-slice/pillar provenance are the ones produced by Java.
+therefore no longer an opaque refinement obligation.
+
+The body of Java's registration loop is now closed at the same boundary.
+`RegistrationStance` is exactly `Work.potentialStances` (jump or four sides for schematic,
+jump only for scaffold), and `RegistrationCandidate` is its standable subset admitted by
+either a live component or `forceImprint`. `PhysicallyValid.registrationCandidate` proves
+that a live-or-forced physical witness belongs to that candidate set.
+`PhysicallyValid.ofRegistrationCandidate` proves that if Java's preference order selects
+a different eligible stance, the resulting record is still physically valid. Focused
+Java tests pin all three branches: connected imprint, work-promised imprint, and parking
+on a standable but dead component. The remaining implementation refinement is therefore
+not the loop or its stance choice: it is that Java's unlock transition supplies
+live-or-force admission for the minimum ready owner and maintains the corresponding
+record through later transitions.
+
+The above-feet peel branch is now narrowed further. `Drains.target_one_above_perch`
+proves that completing the drain leaves its target slice exactly one level above the
+player. If that target's gates are already complete, `gates_draining_release_gapseeded`
+uses the direct-support reservation to prove that it is `GapSeeded`: an unseeded target
+would still have a reserved support and would release later by proximity instead.
+`gap_seed_relocked` supplies a clean pillar option after the drain, and
+`Relocked.exists_forcedRegistrationCandidate` turns that option's lowest cell into a
+physical scaffold work that forced registration cannot park. This is an existence
+witness, not a claim that Java's reachability score selects that particular option.
+For the actual selected fit,
+`ShapeFits.lowCell_forcedRegistrationCandidate_or_waiting` gives the exact exhaustive
+split: its lowest cell is immediately a forced-registration candidate, or a concrete
+unbuilt schematic gate makes the same owner `Waiting`. The latter is Java's intentional
+staged-pillar path. `lowCell_forcedRegistrationCandidate_of_not_waiting` eliminates that
+arm for the minimum unsuspended owner, so every fitting choice there is immediately
+registrable; no pillar-score agreement is needed. None of these claims forbids an
+unrelated remote schematic stance.
+
+Access after imprinting is also stated once for both kinds. `ImprintedWork.Delivered`
+is a block-preserving run from the current player state to the record's actual stance;
+it may be a current-component climb or the common descent/reunion return.
+`PhysicallyValid.placedRun_of_delivered` appends the final action and produces
+`PlacedRun` or `PlacedPillarRun` solely from the kind's state delta. A remote standable
+schematic stance does not have to be used when a peel release occurs above the player:
+Java may instead commit a pillar; a clean base force-imprints immediately, while a dirty
+base waits behind its schematic gate and force-imprints when that gate completes. Once
+admitted, that scaffold work receives the same `Delivered` obligation as every schematic
+work. The movement trace replay already checks this literal delivery to the selected
+record's emitted stance.
+`ImprintedWork.ReturnRoute` spells the descent case without hiding movement: climb to an
+exit, take one non-ascending maneuver to a standable landing in the target component,
+then climb to the actual imprint. `Delivered.of_returnRoute` proves that certificate
+executes. Thus only production of this common certificate remains, not its physical
+composition or a scaffold-specific base route.
 
 `OperationalWorkRefinement` has one kind-neutral conclusion: every record surviving
 its candidate-specific descent simulation denotes an `OperationalWorkCell` at that
@@ -229,9 +274,14 @@ wrapper around `OperationalWorkMenu`:
    a cell-free fit gets its direct/side schematic stance, while a nonempty fit gets the
    lowest jump-only scaffold cell. `BraidSched.exists_javaGateReady_physicalWork`
    packages that record with the minimum owner's whole-slice gate theorem. Thus abstract
-   work-population nonemptiness is proved. What remains is the narrow implementation
-   refinement that Java's `registerNewlyUnlockedWork` stores one of those standable
-   records in `imprintedByHeight`.
+   work-population nonemptiness is proved. The registration loop itself is also proved
+   locally: a live-or-forced witness is a `RegistrationCandidate`, and every stance the
+   loop may choose for that block remains `PhysicallyValid`. What remains is the caller
+   transition: show that the minimum owner arrives through one of Java's three
+   routes -- peel force-imprint, proximity-connected direct/lateral imprint, or a
+   lowest pillar cell which either force-imprints or is explicitly `Waiting` on its
+   schematic gate -- and that later transitions do not withdraw the last such record
+   while the owner remains ready.
    A pillar cell may itself wait on a shifted lower
    schematic gate, as the `S1`/`S2` witness shows, but not for this minimum owner:
    `Waiting` is exactly the existence of such a fitting dirty pillar, and

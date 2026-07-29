@@ -258,6 +258,51 @@ def PhysicallyValid (schematic : Finset Pos) (σ : State) (scaffold : Prop)
     (scaffold → w.block ∉ schematic ∧ w.stance = w.block) ∧
     (¬ scaffold → w.block ∈ schematic)
 
+/-- The exact stance repertoire scanned by `Work.potentialStances`. Schematic work gets
+the jump stance and four cardinal side stances; scaffold work is restricted to the jump
+stance. The proposition-valued kind keeps this definition aligned with `PhysicallyValid`. -/
+def RegistrationStance (scaffold : Prop) (block stance : Pos) : Prop :=
+  workStance block stance ∧ (scaffold → stance = block)
+
+/-- The correctness-relevant candidate set of `Navmesh.registerNewlyUnlockedWork`.
+`live` abstracts the union of its two preferred tests: connected to the player, or in a
+component already carrying imprinted work. A live standable stance is eligible
+unconditionally; `forceImprint` additionally admits an otherwise dead standable stance.
+The loop's preference order among eligible stances is intentionally absent. -/
+def RegistrationCandidate (σ : State) (scaffold : Prop) (live : Pos → Prop)
+    (forceImprint : Prop) (block stance : Pos) : Prop :=
+  RegistrationStance scaffold block stance ∧ stanceOK σ stance ∧
+    (live stance ∨ forceImprint)
+
+/-- A physical work witness is in Java's registration candidate set whenever its stance
+is live or the caller forces imprinting. In particular, the loop cannot park a forced
+scaffold/peel work when the witness exists. -/
+theorem PhysicallyValid.registrationCandidate
+    {schematic : Finset Pos} {σ : State} {scaffold forceImprint : Prop}
+    {live : Pos → Prop} {w : ImprintedWork}
+    (h : w.PhysicallyValid schematic σ scaffold)
+    (hadmit : live w.stance ∨ forceImprint) :
+    RegistrationCandidate σ scaffold live forceImprint w.block w.stance := by
+  rcases h with ⟨hvalid, hstand, -, -, -, -, hkind, -⟩
+  exact ⟨⟨hvalid, fun hs => (hkind hs).2⟩, hstand, hadmit⟩
+
+/-- Java is free to select a different eligible stance from the same registration scan.
+That cannot invalidate the work: all block-local freshness, headroom, gate, and ownership
+facts transfer, while candidate membership supplies the selected stance's repertoire and
+standability. This is the local implementation refinement for the body of
+`registerNewlyUnlockedWork`; only its caller must establish live-or-force admission. -/
+theorem PhysicallyValid.ofRegistrationCandidate
+    {schematic : Finset Pos} {σ : State} {scaffold forceImprint : Prop}
+    {live : Pos → Prop} {w : ImprintedWork} {stance : Pos}
+    (h : w.PhysicallyValid schematic σ scaffold)
+    (hcandidate :
+      RegistrationCandidate σ scaffold live forceImprint w.block stance) :
+    (⟨w.block, stance⟩ : ImprintedWork).PhysicallyValid schematic σ scaffold := by
+  rcases h with ⟨-, -, hair, hup, huup, hgate, hkind, howner⟩
+  rcases hcandidate with ⟨⟨hvalid, hscaffoldStance⟩, hstand, -⟩
+  exact ⟨hvalid, hstand, hair, hup, huup, hgate,
+    (fun hs => ⟨(hkind hs).1, hscaffoldStance hs⟩), howner⟩
+
 /-- Read the same physical world with the player delivered to the imprinted stance. -/
 def atStance (σ : State) (w : ImprintedWork) : State :=
   ⟨σ.built, σ.scaf, w.stance⟩

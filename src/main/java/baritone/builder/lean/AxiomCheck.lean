@@ -380,6 +380,8 @@ open Proof3Splitters
 -- above it — the deep leave charge is `Drains` verbatim, derived gap-seeded, refuted
 -- by the certificate's own premise.
 #print axioms Builder.gates_dangerhold_gapseeded
+#print axioms Builder.gates_draining_release_gapseeded
+#print axioms Builder.Drains.target_one_above_perch
 
 -- The anchor-local hardening's establishment facts: gate-birth and freeze-flip pin a
 -- slice to the placement's planes, standing witnesses back-transport and bound their
@@ -536,13 +538,23 @@ open Proof3Splitters
 #print axioms Builder.OperationalWorkMenu.nonempty_after_height_filter
 #print axioms Builder.BraidSched.exists_ledger_ready
 #print axioms Builder.PillaredMint.ready_choice
+#print axioms Builder.PillaredMint.exists_physicallyValidScaffold
+#print axioms Builder.PillaredMint.exists_forcedRegistrationCandidate
+#print axioms Builder.Relocked.exists_forcedRegistrationCandidate
 #print axioms Builder.Serviceable.direct_or_ready_choice
 #print axioms Builder.ImprintedWork.PhysicallyValid.step
+#print axioms Builder.ImprintedWork.Delivered.of_climb
+#print axioms Builder.ImprintedWork.Delivered.of_returnRoute
+#print axioms Builder.ImprintedWork.PhysicallyValid.placedRun_of_delivered
 #print axioms Builder.ImprintedWork.PhysicallyValid.placedRun_of_climb
+#print axioms Builder.ImprintedWork.PhysicallyValid.registrationCandidate
+#print axioms Builder.ImprintedWork.PhysicallyValid.ofRegistrationCandidate
 #print axioms Builder.BraidSched.javaSliceGateReady_of_min
 #print axioms Builder.BraidSched.exists_ledger_ready_javaGates
 #print axioms Builder.ShapeFits.physicallyValidSchematic_of_cells_empty
 #print axioms Builder.ShapeFits.physicallyValidScaffold_of_lowCell
+#print axioms Builder.ShapeFits.lowCell_forcedRegistrationCandidate_or_waiting
+#print axioms Builder.ShapeFits.lowCell_forcedRegistrationCandidate_of_not_waiting
 #print axioms Builder.Serviceable.exists_physicallyValidWork
 #print axioms Builder.BraidSched.exists_javaGateReady_physicalWork
 #print axioms Builder.BraidConforming.residencyPost

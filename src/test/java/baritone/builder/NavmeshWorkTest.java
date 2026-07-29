@@ -75,6 +75,45 @@ public class NavmeshWorkTest {
     }
 
     @Test
+    public void nonForcedRegistrationUsesAConnectedStandableStance() {
+        Navmesh nav = new Navmesh(20, 20, 20);
+        floor(nav, 0, 9, 0);
+
+        Work work = new Work(bp(5, 1, 0));
+        nav.registerNewlyUnlockedWork(work, bp(0, 1, 0), false);
+
+        assertEquals(bp(5, 1, 0), work.playerStance);
+    }
+
+    @Test
+    public void nonForcedRegistrationUsesAWorkPromisedStandableStance() {
+        Navmesh nav = new Navmesh(20, 20, 20);
+        nav.testOnlyManualPlace(0, 0, 0);   // isolated player component
+        nav.testOnlyManualPlace(10, 1, 0);  // isolated work-bearing component
+
+        Work anchor = new Work(bp(10, 2, 0));
+        nav.registerNewlyUnlockedWork(anchor, bp(0, 1, 0), true);
+        assertEquals(bp(10, 2, 0), anchor.playerStance);
+
+        Work promised = new Work(bp(9, 1, 0));
+        nav.registerNewlyUnlockedWork(promised, bp(0, 1, 0), false);
+        assertEquals(bp(10, 2, 0), promised.playerStance);
+    }
+
+    @Test
+    public void nonForcedRegistrationParksOnAnIsolatedStandableStance() {
+        Navmesh nav = new Navmesh(20, 20, 20);
+        nav.testOnlyManualPlace(0, 0, 0);
+        nav.testOnlyManualPlace(10, 0, 0);
+
+        Work work = new Work(bp(10, 1, 0));
+        nav.registerNewlyUnlockedWork(work, bp(0, 1, 0), false);
+
+        assertNull(work.playerStance);
+        assertFalse(nav.lookupRootNodeSummary(bp(10, 1, 0)).hasWork());
+    }
+
+    @Test
     public void parkedWorkImprintsOnlyOnceItsStanceBecomesStandable() {
         Navmesh nav = new Navmesh(20, 20, 20);
         floor(nav, 0, 3, 0);

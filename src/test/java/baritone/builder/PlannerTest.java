@@ -2223,14 +2223,11 @@ public class PlannerTest {
 
     @Test
     public void peelReleasedDanglerScaffoldsAboveTheLaunchRoof() {
-        // PlannerFuzzTest broad blob seed 854170, minimized to 18 blocks. This is the maxY-invariant counterexample:
-        // the lone dangler at (3,5,9) is freed by a PEEL advance (its gate is (3,4,8), not the block the player just
-        // placed), far from the player. Its only pillar roots laterally on (3,4,8) -> a scaffold at (3,5,8), y=5 - but
-        // the player is at (5,4,7) with component maxY=4, and (3,4,8) is in a return-scheduled (not player-connected)
-        // component. So the scaffold is instantiated one course above the player's reach, serviced later by the descent
-        // return. It solves and validates fine (the return schedule reaches it); the point is that peel unlocks - unlike
-        // proximity ones, which always have a player-rooted pillar - can legitimately schedule work above the current
-        // launch altitude, which is why "maxY(player) >= every unlocked work" does not hold as a step invariant.
+        // PlannerFuzzTest broad blob seed 854170, minimized to 18 blocks. Historically the dangler at (3,5,9)
+        // peel-imprinted above the player's launch roof. The mint invariant now prevents that: the peel release first
+        // chooses the score-0 two-cell pillar rooted at (3,3,7), and completing the intermediate (3,4,8) later releases
+        // the dangler by proximity. This remains the focused regression for a disconnected peel pillar whose base is
+        // force-imprinted and reached by the return schedule rather than from the player's current component.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{"########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########"},
                 new String[]{"@.......", "........", "........", "........", "........", "........", "........", "...XXX..", "........", "........", "........"},
@@ -2634,5 +2631,57 @@ public class PlannerTest {
         assertPlacementOrder(world, plan,
                 letters('X', 221) + "AAAA-A-A" + letters('E', 11) + "DFFD-" + letters('G', 28)
                         + letters('B', 2) + "-FD" + letters('C', 76));
+    }
+
+    @Test
+    public void selectedPillarBaseMayStageBehindItsOwnSchematicGate() {
+        // PlannerFuzzTest broad blob seed 1426, minimized from 66 to 22 blocks.
+        // Java's scored pillar is geometrically usable but its base at (7,6,7)
+        // initially waits for an unfinished schematic block in its open-sky gate
+        // box. The base later force-imprints when that gate completes, and the
+        // independently replayed plan validates.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{"############", "############", "############", "############", "############",
+                        "############", "############", "############", "############", "############"},
+                new String[]{"@...........", "............", "............", "............", "............",
+                        "......X.....", "......XX.X..", ".......XXX..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....",
+                        "............", "..........X.", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", ".......X....",
+                        "............", ".......X....", "............", ".........X..", "............"},
+                new String[]{"............", "............", "............", "............", "............",
+                        "............", "............", ".......X.X..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............",
+                        "............", ".......X.X..", "........X...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............",
+                        ".........X..", "..........X.", "......X.....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............",
+                        "............", "........X...", ".........X..", "............", "............"});
+        solveAndValidate(world);
+        List<Planner.PlanStep> plan = Planner.testOnlyBlackBoxStrategy(
+                world.buildNavmesh(), world.schematic, world.start, 1).solve();
+        PlanValidator.validateWithoutTrace(world, plan);
+
+        BetterBlockPos target = new BetterBlockPos(6, 6, 7);
+        BetterBlockPos base = new BetterBlockPos(7, 6, 7);
+        BetterBlockPos gate = new BetterBlockPos(8, 5, 7);
+        int choiceIndex = -1, gateIndex = -1, baseIndex = -1;
+        for (int i = 0; i < plan.size(); i++) {
+            Planner.PlanStep step = plan.get(i);
+            for (Planner.PillarChoice choice : step.pillarChoicesAfter) {
+                if (choice.target.equals(target) && choice.cells.get(0).equals(base)) {
+                    choiceIndex = i;
+                }
+            }
+            if (step.type == Planner.PlanStep.Type.PLACE_AT && step.pos.equals(gate)) {
+                gateIndex = i;
+            }
+            if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT && step.pos.equals(base)) {
+                baseIndex = i;
+            }
+        }
+        assertTrue("the minimized world must select the staged pillar", choiceIndex >= 0);
+        assertTrue("the schematic gate must complete after pillar selection", choiceIndex < gateIndex);
+        assertTrue("the pillar base must remain gated until that completion", gateIndex < baseIndex);
     }
 }

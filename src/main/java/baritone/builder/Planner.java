@@ -887,8 +887,16 @@ public class Planner {
      * therefore born with its approach plane inside the escape plane the placement just verified.
      */
     private void handlePeelUnlock(SliceManager.Unlock freed) {
+        int releaseY = freed.blocks.get(0).y;
+        if (releaseY > playerSuperposition.y) {
+            assert releaseY == playerSuperposition.y + 1
+                    : "peel release " + freed.blocks + " is more than one level above player " + playerSuperposition;
+            assert freed.seeded
+                    : "unseeded peel release " + freed.blocks + " escaped its direct-support reservation above player "
+                    + playerSuperposition;
+        }
         boolean anyImprinted = false;
-        if (freed.blocks.get(0).y <= playerSuperposition.y) {
+        if (releaseY <= playerSuperposition.y) {
             for (BetterBlockPos block : freed.blocks) {
                 if (supportable(navmesh, block)) {
                     Work work = register(block, true);
@@ -909,8 +917,10 @@ public class Planner {
      * a gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or two
      * below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
      * and the most reachable base wins: the player's component (2), else one the return schedule already visits (1),
-     * else any standable base (0) - a dead base is a last resort, not a refusal, because the pillar's base scaffold
-     * imprints as work the moment it is minted, which is precisely what puts that component on the return schedule.
+     * else any standable base (0) - a dead base is a last resort, not a refusal. A gate-clean base force-imprints
+     * immediately; a base whose open-sky box still contains unfinished schematic work stages behind that work and
+     * force-imprints when the gate completes. In either case the owner is re-locked onto the pillar's top, retaining
+     * the whole chain until it is serviced.
      * Only a base that is geometrically impossible everywhere (-1: a corner-diagonal seed over a void, the bridging
      * problem) fails loudly. The cells are inserted bottom-up as their own scaffold slices, so an upper cell gates on
      * the one below and the pillar builds from the base up. Returns the pillar's TOP cell: the caller re-locks the
@@ -967,14 +977,27 @@ public class Planner {
         for (BetterBlockPos cell : bestPillar) {
             admitUnlocks(sliceManager.addScaffold(cell), null);
         }
+        BetterBlockPos base = bestPillar[0];
+        assert base.y <= playerSuperposition.y
+                : "pillar base " + base + " minted above player " + playerSuperposition;
+        if (sliceManager.isUnlocked(base)) {
+            assert navmesh.testOnlyImprintedWorks().stream()
+                    .anyMatch(work -> work.scaffold && work.blockPos.equals(base))
+                    : "unlocked pillar base " + base + " did not force-imprint scaffold work";
+        } else {
+            assert sliceManager.isWaitingOnUnfinishedSchematicGate(base)
+                    : "locked pillar base " + base + " has no unfinished schematic gate: "
+                    + sliceManager.describeLock(base);
+        }
         return bestPillar[bestPillar.length - 1];
     }
 
     /**
      * Rank a candidate pillar by how reachable its base cell is, the §7.3.e heuristic: prefer to pillar from where the
      * player can walk right now (2), else from a component already holding work so a scheduled return services it (1),
-     * else a dead component (0) - usable as a last resort, since the base scaffold's own work imprints there and puts
-     * the component on the return schedule. {@code -1} means geometrically impossible - no solid support, a pillar
+     * else a dead component (0) - usable as a last resort, since a gate-clean base force-imprints there immediately,
+     * while a gated base stays on its released owner's critical path until it force-imprints. {@code -1} means
+     * geometrically impossible - no solid support, a pillar
      * cell that is not clear air (never rise through a pending schematic cell), or a base the player could not even
      * stand on to jump-place. Preferring the reachable base is what stops the pillar being planted on an abandoned
      * tower the player has already returned away from when a nearer footing exists.

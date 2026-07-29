@@ -746,6 +746,90 @@ def PlacedPillarRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : S
     WalkRun Ext schematic (Inv schematic) σ es σ' ∧
     σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧ blocky es
 
+/-- The common scheduler obligation for a selected Java work: deliver the player to that
+record's actual imprinted stance without changing either block set. This deliberately
+does not mention the work kind. A current-component walk and a descent/reunion return are
+two ways to establish the same literal run endpoint. -/
+def ImprintedWork.Delivered (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (σ : State) (w : ImprintedWork) : Prop :=
+  ∃ es, WalkRun Ext schematic (Inv schematic) σ es (w.atStance σ) ∧ blocky es
+
+/-- Ordinary navmesh connectivity is the direct case of common work delivery. -/
+theorem ImprintedWork.Delivered.of_climb
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {w : ImprintedWork} (hI : Inv schematic σ)
+    (hclimb : Climb σ σ.feet w.stance) :
+    w.Delivered Ext schematic σ := by
+  obtain ⟨es, hrun, hbl⟩ := climb_run (Ext := Ext) hI hclimb
+  exact ⟨es, hrun, hbl⟩
+
+/-- The exact kind-neutral shape of a descent/reunion delivery. The player climbs to an
+exit, takes one non-ascending return maneuver to a standable landing in the target
+component, then climbs within that component to the selected work's actual imprint. -/
+def ImprintedWork.ReturnRoute (Ext : ℤ × ℤ → Prop) (σ : State)
+    (w : ImprintedWork) : Prop :=
+  ∃ exit landing,
+    Climb σ σ.feet exit ∧ landing.y ≤ exit.y ∧ stanceOK σ landing ∧
+    Maneuver Ext (⟨σ.built, σ.scaf, exit⟩ : State) exit landing ∧
+    Climb σ landing w.stance
+
+/-- A verified descent/reunion route executes to the same `Delivered` endpoint as an
+ordinary connected walk. This is the proof-side composition of Java's
+`RETURN_MANEUVER_TO` followed by `WALK_TO`; it is independent of the work kind. -/
+theorem ImprintedWork.Delivered.of_returnRoute
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {w : ImprintedWork} (hI : Inv schematic σ)
+    (hreturn : w.ReturnRoute Ext σ) :
+    w.Delivered Ext schematic σ := by
+  obtain ⟨exit, landing, hexit, hdesc, hlanding, hmaneuver, hclimb⟩ := hreturn
+  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hI hexit
+  let σexit : State := ⟨σ.built, σ.scaf, exit⟩
+  let σlanding : State := ⟨σ.built, σ.scaf, landing⟩
+  have hIexit : Inv schematic σexit := hrun₁.last_inv
+  have hteleport : Step schematic σexit (.teleport landing) σlanding :=
+    .teleport hdesc hlanding.2.1 hlanding.2.2 hlanding.1
+  have hrun₂ : WalkRun Ext schematic (Inv schematic) σexit [.teleport landing] σlanding :=
+    .cons hIexit hteleport hmaneuver (.nil (hIexit.step hteleport))
+  have hclimb' : Climb σlanding σlanding.feet w.stance :=
+    Climb.of_fields (σ := σ) (σ' := σlanding) rfl rfl hclimb
+  obtain ⟨es₃, hrun₃, hbl₃⟩ :=
+    climb_run (Ext := Ext) (hIexit.step hteleport) hclimb'
+  have hrun := hrun₁.append (hrun₂.append hrun₃)
+  refine ⟨es₁ ++ [.teleport landing] ++ es₃, ?_, ?_⟩
+  · simpa only [List.append_assoc, σlanding, ImprintedWork.atStance] using hrun
+  · exact blocky_append
+      (blocky_append hbl₁ (blocky_cons (fun _ _ => by simp) blocky_nil)) hbl₃
+
+/-- **The common Java work action, executed from its delivered imprint.** Registration,
+selection, walking, and return scheduling are kind-neutral up to this endpoint. Only the
+last event and state field distinguish schematic placement from scaffold placement. -/
+theorem ImprintedWork.PhysicallyValid.placedRun_of_delivered
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {scaffold : Prop} {w : ImprintedWork}
+    (h : w.PhysicallyValid schematic σ scaffold)
+    (hdelivered : w.Delivered Ext schematic σ) :
+    (scaffold ∧ PlacedPillarRun Ext schematic σ w.block) ∨
+    (¬ scaffold ∧ PlacedRun Ext schematic σ w.block) := by
+  obtain ⟨es, hrun, hbl⟩ := hdelivered
+  rcases h.step with ⟨hs, hstep⟩ | ⟨hs, hstep⟩
+  · left
+    refine ⟨hs, ?_⟩
+    let post : State := ⟨σ.built, insert w.block σ.scaf, w.block.up⟩
+    have htail : WalkRun Ext schematic (Inv schematic)
+        (w.atStance σ) [.scaffold] post :=
+      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
+    refine ⟨es ++ [.scaffold], post, hrun.append htail, rfl, rfl, rfl, ?_⟩
+    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
+  · right
+    refine ⟨hs, ?_⟩
+    let post : State := ⟨insert w.block σ.built, σ.scaf, w.block.up⟩
+    have htail : WalkRun Ext schematic (Inv schematic)
+        (w.atStance σ) [.placeBlock w.block] post :=
+      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
+    refine ⟨es ++ [.placeBlock w.block], post, hrun.append htail,
+      rfl, rfl, rfl, ?_⟩
+    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
+
 /-- **The common Java work action, executed.** Once the current navmesh component
 delivers the chosen imprinted stance, the state-local registry contract constructs the
 complete blocky run. The route prefix is identical for schematic and scaffold work;
@@ -757,29 +841,7 @@ theorem ImprintedWork.PhysicallyValid.placedRun_of_climb
     (hclimb : Climb σ σ.feet w.stance) :
     (scaffold ∧ PlacedPillarRun Ext schematic σ w.block) ∨
     (¬ scaffold ∧ PlacedRun Ext schematic σ w.block) := by
-  obtain ⟨es, hrun, hbl⟩ := climb_run (Ext := Ext) hI hclimb
-  rcases h.step with ⟨hs, hstep⟩ | ⟨hs, hstep⟩
-  · left
-    refine ⟨hs, ?_⟩
-    unfold ImprintedWork.atStance at hstep
-    let post : State := ⟨σ.built, insert w.block σ.scaf, w.block.up⟩
-    have htail : WalkRun Ext schematic (Inv schematic)
-        ⟨σ.built, σ.scaf, w.stance⟩
-        [.scaffold] post :=
-      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
-    refine ⟨es ++ [.scaffold], post, hrun.append htail, rfl, rfl, rfl, ?_⟩
-    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
-  · right
-    refine ⟨hs, ?_⟩
-    unfold ImprintedWork.atStance at hstep
-    let post : State := ⟨insert w.block σ.built, σ.scaf, w.block.up⟩
-    have htail : WalkRun Ext schematic (Inv schematic)
-        ⟨σ.built, σ.scaf, w.stance⟩
-        [.placeBlock w.block] post :=
-      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
-    refine ⟨es ++ [.placeBlock w.block], post, hrun.append htail,
-      rfl, rfl, rfl, ?_⟩
-    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
+  exact h.placedRun_of_delivered (ImprintedWork.Delivered.of_climb hI hclimb)
 
 /-- **The base cell of a fitting pillar shape, read off the fit alone.** The lowest cell
 of every cell-owing shape rests directly on the fit's own support and sits at the block's
@@ -911,6 +973,135 @@ theorem ShapeFits.physicallyValidScaffold_of_lowCell
   exact ⟨Or.inl rfl, ⟨hsupport, hfree.1, hup⟩, hfree.1, hup, hupup,
     hclean, (fun _ => ⟨hfree.2, rfl⟩), fun h => False.elim (h trivial)⟩
 
+/-- **Every selected pillar base has exactly Java's two outcomes.** For the bottom-up
+lowest cell of any fitting non-schematic pillar, either its own gate box is clean and
+forced registration admits a concrete physical scaffold work immediately, or one
+specific unbuilt schematic gate witnesses `Waiting` for the same owner. This theorem is
+independent of `pillarScore`: it applies to every geometric choice on Java's menu. -/
+theorem ShapeFits.lowCell_forcedRegistrationCandidate_or_waiting
+    {schematic : Finset Pos} {σ : State} {R : Finset Pos}
+    {b c : Pos} {sh : Shape}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbs : b ∈ schematic) (hbnb : b ∉ σ.built) (hbR : b ∈ R)
+    (hfit : ShapeFits schematic σ b sh) (hcm : c ∈ sh.cells b)
+    (hlow : ∀ c' ∈ sh.cells b, c.y ≤ c'.y) (live : Pos → Prop) :
+    (∃ w : ImprintedWork, w.block = c ∧
+      w.PhysicallyValid schematic σ True ∧
+      ImprintedWork.RegistrationCandidate σ True live True w.block w.stance) ∨
+      Waiting schematic σ R := by
+  classical
+  by_cases hclean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
+  · left
+    obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+      hI habove hbs hbnb hcm hlow hclean
+    exact ⟨w, hwc, hw, hw.registrationCandidate (Or.inr trivial)⟩
+  · right
+    push Not at hclean
+    obtain ⟨q, hq, hgate, hqnb⟩ := hclean
+    exact ⟨b, hbR, sh, hfit, c, hcm, q, hq, hgate, hqnb⟩
+
+/-- At an unsuspended owner the waiting arm is impossible, so *every* fitting choice,
+not merely a specially chosen clean witness, has an immediately registrable lowest
+scaffold cell. This is the form consumed by the minimum-ready-owner argument. -/
+theorem ShapeFits.lowCell_forcedRegistrationCandidate_of_not_waiting
+    {schematic : Finset Pos} {σ : State} {R : Finset Pos}
+    {b c : Pos} {sh : Shape}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbs : b ∈ schematic) (hbnb : b ∉ σ.built) (hbR : b ∈ R)
+    (hfit : ShapeFits schematic σ b sh) (hcm : c ∈ sh.cells b)
+    (hlow : ∀ c' ∈ sh.cells b, c.y ≤ c'.y) (live : Pos → Prop)
+    (hnw : ¬ Waiting schematic σ R) :
+    ∃ w : ImprintedWork, w.block = c ∧
+      w.PhysicallyValid schematic σ True ∧
+      ImprintedWork.RegistrationCandidate σ True live True w.block w.stance := by
+  rcases hfit.lowCell_forcedRegistrationCandidate_or_waiting
+      hI habove hbs hbnb hbR hcm hlow live with h | h
+  · exact h
+  · exact False.elim (hnw h)
+
+/-- The owed-mint form of the scaffold suspension: a clean fitting shape with pillar
+cells still to place — `dependSliceOnScaffold`'s re-locked chain. Declared beside the
+physical producer that consumes it. -/
+def PillaredMint (schematic : Finset Pos) (σ : State) (R : Finset Pos) : Prop :=
+  ∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧
+    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
+    sh.cells b ≠ []
+
+/-- A clean persisted pillar commitment supplies the concrete lowest scaffold work.
+This is the producer fact shared by gap, `diag1`, and `diag2`; no pillar score or
+selection order appears. -/
+theorem PillaredMint.exists_physicallyValidScaffold
+    {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hTsub : T ⊆ schematic)
+    (h : PillaredMint schematic σ (T \ σ.built)) :
+    ∃ b ∈ T, ∃ w : ImprintedWork, w.block.y ≤ b.y ∧
+      w.PhysicallyValid schematic σ True := by
+  obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := h
+  have hbT : b ∈ T := (Finset.mem_sdiff.mp hb).1
+  have hbs : b ∈ schematic := hTsub hbT
+  have hbnb : b ∉ σ.built := (Finset.mem_sdiff.mp hb).2
+  cases sh with
+  | direct => exact absurd rfl hne
+  | lateral d => exact absurd rfl hne
+  | gap =>
+    obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+      hI habove hbs hbnb (c := b.down) (by simp [Shape.cells])
+      (by
+        intro c hc
+        simp only [Shape.cells, List.mem_singleton] at hc
+        subst c
+        exact le_rfl)
+      (hclean b.down (by simp [Shape.cells]))
+    refine ⟨b, hbT, w, ?_, hw⟩
+    rw [hwc]
+    simp only [Pos.down_y]
+    omega
+  | diag1 d =>
+    obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+      hI habove hbs hbnb (c := b.side d) (by simp [Shape.cells])
+      (by
+        intro c hc
+        simp only [Shape.cells, List.mem_singleton] at hc
+        subst c
+        exact le_rfl)
+      (hclean (b.side d) (by simp [Shape.cells]))
+    refine ⟨b, hbT, w, ?_, hw⟩
+    rw [hwc]
+    simp only [Pos.side_y]
+    exact le_rfl
+  | diag2 d =>
+    obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
+      hI habove hbs hbnb (c := (b.side d).down) (by simp [Shape.cells])
+      (by
+        intro c hc
+        simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl
+        · exact le_rfl
+        · simp only [Pos.down_y, Pos.side_y]
+          omega)
+      (hclean (b.side d).down (by simp [Shape.cells]))
+    refine ⟨b, hbT, w, ?_, hw⟩
+    rw [hwc]
+    simp only [Pos.down_y, Pos.side_y]
+    omega
+
+/-- A clean persisted pillar commitment cannot be parked by Java's registration loop:
+its lowest scaffold work is physical, and scaffold admission is force-imprinted. Remote
+schematic stances are irrelevant to this candidate. -/
+theorem PillaredMint.exists_forcedRegistrationCandidate
+    {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hTsub : T ⊆ schematic)
+    (h : PillaredMint schematic σ (T \ σ.built))
+    (live : Pos → Prop) :
+    ∃ b ∈ T, ∃ w : ImprintedWork, w.block.y ≤ b.y ∧
+      w.PhysicallyValid schematic σ True ∧
+      ImprintedWork.RegistrationCandidate σ True live True w.block w.stance := by
+  obtain ⟨b, hb, w, hwb, hw⟩ :=
+    h.exists_physicallyValidScaffold hI habove hTsub
+  exact ⟨b, hb, w, hwb, hw, hw.registrationCandidate (Or.inr trivial)⟩
+
 /-- **A structurally ready owner supplies an actual physical work record.** The kind
 split is intrinsic to the selected shape. A cell-free direct/lateral fit yields a
 schematic work; a nonempty gap/diagonal fit yields its lowest scaffold work. This closes
@@ -936,50 +1127,9 @@ theorem Serviceable.exists_physicallyValidWork
         (hgates.box b hbT) hempty
     exact ⟨w, hwb ▸ hbT, hw⟩
   · right
-    cases sh with
-    | direct => exact absurd rfl hempty
-    | lateral d => exact absurd rfl hempty
-    | gap =>
-      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
-        hI habove hbs hbnb (c := b.down) (by simp [Shape.cells])
-        (by
-          intro c hc
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst c
-          exact le_rfl)
-        (hclean b.down (by simp [Shape.cells]))
-      refine ⟨b, hbT, w, ?_, hw⟩
-      rw [hwc]
-      simp only [Pos.down_y]
-      omega
-    | diag1 d =>
-      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
-        hI habove hbs hbnb (c := b.side d) (by simp [Shape.cells])
-        (by
-          intro c hc
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst c
-          exact le_rfl)
-        (hclean (b.side d) (by simp [Shape.cells]))
-      refine ⟨b, hbT, w, ?_, hw⟩
-      rw [hwc]
-      simp only [Pos.side_y]
-      exact le_rfl
-    | diag2 d =>
-      obtain ⟨w, hwc, hw⟩ := hfit.physicallyValidScaffold_of_lowCell
-        hI habove hbs hbnb (c := (b.side d).down) (by simp [Shape.cells])
-        (by
-          intro c hc
-          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
-          rcases hc with rfl | rfl
-          · exact le_rfl
-          · simp only [Pos.down_y, Pos.side_y]
-            omega)
-        (hclean (b.side d).down (by simp [Shape.cells]))
-      refine ⟨b, hbT, w, ?_, hw⟩
-      rw [hwc]
-      simp only [Pos.down_y, Pos.side_y]
-      omega
+    have hpm : PillaredMint schematic σ (T \ σ.built) :=
+      ⟨b, hb, sh, hfit, hclean, hempty⟩
+    exact hpm.exists_physicallyValidScaffold hI habove hTsub
 
 /-- **The pillar base's route, walked in from the exit.** The exit run parks the player at
 `e`, one maneuver descends onto the base cell, and the jump-place stands the player atop
@@ -1094,14 +1244,6 @@ theorem cells_mem_candidates {schematic : Finset Pos} {b c : Pos} {sh : Shape}
     · exact Or.inr ⟨d, hdir, rfl⟩
     · exact Or.inl (Or.inr ⟨d, hdir, rfl⟩)
 
-/-- The owed-mint form of the scaffold suspension: a clean fitting shape with pillar
-cells still to place — `dependSliceOnScaffold`'s re-locked chain, genuinely Java-locked
-while gated or suspended. -/
-def PillaredMint (schematic : Finset Pos) (σ : State) (R : Finset Pos) : Prop :=
-  ∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧
-    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
-    sh.cells b ≠ []
-
 /-- The owed-mint suspension survives a schematic placement: pillar cells are
 non-schematic, so the placed block never lands in one, and the owed-cell flavour is
 untouched — `Pillared.mono_insert`'s mint half, split off because the re-lock is exactly
@@ -1148,6 +1290,19 @@ contradiction with `BraidSched.begunGates`, and `mint_arm_of_gates` for the anch
 that survives it. -/
 def Relocked (schematic : Finset Pos) (σ : State) (T : Finset Pos) : Prop :=
   PillaredMint schematic σ (T \ σ.built)
+
+/-- A Java-style scaffold re-lock has a concrete lowest work that forced registration
+must imprint. This is the producer endpoint of the above-feet gap-seed branch; it says
+nothing about, and does not exclude, unrelated remote schematic stances. -/
+theorem Relocked.exists_forcedRegistrationCandidate
+    {schematic : Finset Pos} {σ : State} {T : Finset Pos}
+    (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hTsub : T ⊆ schematic) (h : Relocked schematic σ T)
+    (live : Pos → Prop) :
+    ∃ b ∈ T, ∃ w : ImprintedWork, w.block.y ≤ b.y ∧
+      w.PhysicallyValid schematic σ True ∧
+      ImprintedWork.RegistrationCandidate σ True live True w.block w.stance :=
+  PillaredMint.exists_forcedRegistrationCandidate hI habove hTsub h live
 
 /-- The re-lock transports across any placement off its slice: pillar cells are
 non-schematic, so a placement never lands in one, and the plane-free form carries no
@@ -2988,6 +3143,20 @@ theorem gates_dangerhold_gapseeded {Ext : ℤ × ℤ → Prop} {schematic : Fins
   rcases hres R hR hdh with ⟨b, hb, c, hplus, hcs, hcnb⟩ | hgs
   · exact absurd (hg.1 b hb c.down hcs ⟨c, hplus, Or.inl rfl⟩) hcnb
   · exact hgs
+
+/-- The transition-shaped form of `gates_dangerhold_gapseeded`: if the completion
+currently draining `R` is still pending and `R`'s gates are already complete, the
+reservation cannot be holding a direct support. Thus this peel release is exactly the
+gap-seeded branch, not an unserved above-feet unlock. -/
+theorem gates_draining_release_gapseeded
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {built : Finset Pos}
+    {R U : Finset Pos}
+    (hres : Reserved Ext schematic slices remaining built)
+    (hR : R ∈ remaining) (hg : Gates schematic built R)
+    (hU : U ∈ remaining) (hdrain : Drains Ext schematic slices R U) :
+    GapSeeded Ext schematic slices R :=
+  gates_dangerhold_gapseeded hres hR hg ⟨U, hU, hdrain⟩
 
 /-- A hold witnessed over a filtered pending list holds over the full list: the holder
 survives the projection. -/

@@ -431,6 +431,19 @@ def Drains (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∀ q ∈ U, q.y = lvl R - 2) ∧
     HasLeaveRank Ext schematic slices (lvl R - 1) U d ∧ r < d
 
+/-- Completing a drain parks the player exactly one level below its target slice:
+every drain cell is two below the target, and placement ends at that cell's `up`.
+This is the precise altitude behind Java's above-feet peel-release branch. -/
+theorem Drains.target_one_above_perch
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {R U : Finset Pos} {w : Pos}
+    (h : Drains Ext schematic slices R U) (hw : w ∈ U) :
+    lvl R = w.up.y + 1 := by
+  obtain ⟨r, d, hr, hlev, hd, hrd⟩ := h
+  have hwy := hlev w hw
+  simp only [Pos.up_y]
+  omega
+
 /-- A dangerous hold on pending `R`: some pending slice drains it. -/
 def DangerHold (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (R : Finset Pos) : Prop :=
