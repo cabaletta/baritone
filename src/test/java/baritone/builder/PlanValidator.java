@@ -36,8 +36,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link PlannerFuzzTest} (many generated ones) so the two can never drift.
  * <p>
  * When {@code BUILDER_TRACE_DUMP} (env) or {@code builder.traceDump} (system property) names a directory, every plan
- * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, and historical
- * pillar commitments) - the PLAN §13 conformance-harness feed, replayed by {@code lean/Conformance.lean}.
+ * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, complete imprinted
+ * work-menu snapshots, and historical pillar commitments) - the PLAN §13 conformance-harness feed, replayed by
+ * {@code lean/Conformance.lean}.
  */
 final class PlanValidator {
 
@@ -206,6 +207,15 @@ final class PlanValidator {
                     break;
                 case PLACE_AT:
                 case PLACE_SCAFFOLD_AT:
+                    sb.append("M ").append(step.workMenuBefore.size());
+                    for (Planner.ImprintedWorkSnapshot work : step.workMenuBefore) {
+                        sb.append(' ').append(work.scaffold ? 1 : 0)
+                                .append(' ').append(work.block.x).append(' ').append(work.block.y)
+                                .append(' ').append(work.block.z)
+                                .append(' ').append(work.stance.x).append(' ').append(work.stance.y)
+                                .append(' ').append(work.stance.z);
+                    }
+                    sb.append('\n');
                     sb.append(step.type == Planner.PlanStep.Type.PLACE_AT ? "P " : "C ")
                             .append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
                             .append(' ').append(step.feetHint)

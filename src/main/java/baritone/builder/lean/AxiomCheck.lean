@@ -537,6 +537,8 @@ open Proof3Splitters
 #print axioms Builder.BraidSched.exists_ledger_ready
 #print axioms Builder.PillaredMint.ready_choice
 #print axioms Builder.Serviceable.direct_or_ready_choice
+#print axioms Builder.ImprintedWork.PhysicallyValid.step
+#print axioms Builder.ImprintedWork.PhysicallyValid.placedRun_of_climb
 #print axioms Builder.BraidConforming.residencyPost
 #print axioms Builder.slice_leave_escape_pending
 #print axioms Builder.BraidSched.workReach_of_topped

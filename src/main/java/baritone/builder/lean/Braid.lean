@@ -746,6 +746,41 @@ def PlacedPillarRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : S
     WalkRun Ext schematic (Inv schematic) σ es σ' ∧
     σ'.built = σ.built ∧ σ'.scaf = insert c σ.scaf ∧ σ'.feet = c.up ∧ blocky es
 
+/-- **The common Java work action, executed.** Once the current navmesh component
+delivers the chosen imprinted stance, the state-local registry contract constructs the
+complete blocky run. The route prefix is identical for schematic and scaffold work;
+only the final event and state field differ. -/
+theorem ImprintedWork.PhysicallyValid.placedRun_of_climb
+    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {scaffold : Prop} {w : ImprintedWork}
+    (hI : Inv schematic σ) (h : w.PhysicallyValid schematic σ scaffold)
+    (hclimb : Climb σ σ.feet w.stance) :
+    (scaffold ∧ PlacedPillarRun Ext schematic σ w.block) ∨
+    (¬ scaffold ∧ PlacedRun Ext schematic σ w.block) := by
+  obtain ⟨es, hrun, hbl⟩ := climb_run (Ext := Ext) hI hclimb
+  rcases h.step with ⟨hs, hstep⟩ | ⟨hs, hstep⟩
+  · left
+    refine ⟨hs, ?_⟩
+    unfold ImprintedWork.atStance at hstep
+    let post : State := ⟨σ.built, insert w.block σ.scaf, w.block.up⟩
+    have htail : WalkRun Ext schematic (Inv schematic)
+        ⟨σ.built, σ.scaf, w.stance⟩
+        [.scaffold] post :=
+      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
+    refine ⟨es ++ [.scaffold], post, hrun.append htail, rfl, rfl, rfl, ?_⟩
+    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
+  · right
+    refine ⟨hs, ?_⟩
+    unfold ImprintedWork.atStance at hstep
+    let post : State := ⟨insert w.block σ.built, σ.scaf, w.block.up⟩
+    have htail : WalkRun Ext schematic (Inv schematic)
+        ⟨σ.built, σ.scaf, w.stance⟩
+        [.placeBlock w.block] post :=
+      .cons hrun.last_inv hstep trivial (.nil (hrun.last_inv.step hstep))
+    refine ⟨es ++ [.placeBlock w.block], post, hrun.append htail,
+      rfl, rfl, rfl, ?_⟩
+    exact blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)
+
 /-- **The base cell of a fitting pillar shape, read off the fit alone.** The lowest cell
 of every cell-owing shape rests directly on the fit's own support and sits at the block's
 plane or one under it, free, non-schematic, with both head cells clear — `Step.scaffold`'s
@@ -5970,14 +6005,23 @@ theorem OperationalWorkCell.toMenu {Ext : ℤ × ℤ → Prop}
   · exact .staged T b q d hp hbelow
   · exact .retained T b c sh hp
 
-/-- The live part of Java's one work registry. `works` contains only imprinted records:
-parked records with no chosen stance are deliberately absent. There is no work-kind
-field here because selection, splitter handling, the descent guard, and return scheduling
-all consume the same `Work`; a scaffold's jump-only stance restriction is already
-reflected by the concrete `ImprintedWork` supplied by the implementation refinement. -/
-structure LiveImprintedWorkRegistry (works : Finset ImprintedWork) : Prop where
+/-- The live part of Java's one work registry. `works` contains only imprinted records;
+parked records with no chosen stance are absent. `scaffoldWorks` classifies the pending
+transient cells without changing selection: every record has the common state-local
+physical contract, with scaffold records restricted to the jump stance. Block coordinates
+are unique exactly as in Java's registry. -/
+structure LiveImprintedWorkRegistry (schematic : Finset Pos) (σ : State)
+    (scaffoldWorks : Finset Pos) (works : Finset ImprintedWork) : Prop where
   nonempty : works.Nonempty
-  valid : ∀ iw ∈ works, iw.Valid
+  physical : ∀ iw ∈ works,
+    iw.PhysicallyValid schematic σ (iw.block ∈ scaffoldWorks)
+  blockUnique : ∀ a ∈ works, ∀ b ∈ works, a.block = b.block → a = b
+
+theorem LiveImprintedWorkRegistry.valid {schematic : Finset Pos} {σ : State}
+    {scaffoldWorks : Finset Pos} {works : Finset ImprintedWork}
+    (h : LiveImprintedWorkRegistry schematic σ scaffoldWorks works) :
+    ∀ iw ∈ works, iw.Valid :=
+  fun iw hiw => (h.physical iw hiw).1
 
 /-- The exact structural refinement still missing from the Java work registry. Every
 imprinted record that survives the common candidate-specific descent guard must denote
@@ -6002,9 +6046,9 @@ theorem OperationalWorkMenu.nonempty_of_registry
     {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
     {owed : Finset Pos → Finset Pos} {W : Finset Pos} {atop : ℤ} {σ : State}
-    {works : Finset ImprintedWork} {oldEscapeY : ℤ}
+    {scaffoldWorks : Finset Pos} {works : Finset ImprintedWork} {oldEscapeY : ℤ}
     {stillConnected : ImprintedWork → Bool}
-    (hregistry : LiveImprintedWorkRegistry works)
+    (hregistry : LiveImprintedWorkRegistry schematic σ scaffoldWorks works)
     (hrefine : OperationalWorkRefinement
       Ext schematic slices remaining owed W atop σ
       works oldEscapeY stillConnected) :
@@ -6873,9 +6917,9 @@ theorem BraidSched.complete_operational_of_registry
       OperationalReachableFrom
         Ext schematic slices origin remaining W atop σ owed →
       remaining ≠ [] →
-      ∃ (works : Finset ImprintedWork) (oldEscapeY : ℤ)
+      ∃ (scaffoldWorks : Finset Pos) (works : Finset ImprintedWork) (oldEscapeY : ℤ)
           (stillConnected : ImprintedWork → Bool),
-        LiveImprintedWorkRegistry works ∧
+        LiveImprintedWorkRegistry schematic σ scaffoldWorks works ∧
         OperationalWorkRefinement
           Ext schematic slices remaining owed W atop σ
           works oldEscapeY stillConnected) :
@@ -6910,7 +6954,7 @@ theorem BraidSched.complete_operational_of_registry
         cases hU
       exact ⟨[], σ, .nil hreach.sched.inv,
         Finset.Subset.antisymm hreach.sched.builtSub hall, blocky_nil⟩
-    · obtain ⟨works, oldEscapeY, stillConnected, hlive, hrefine⟩ :=
+    · obtain ⟨scaffoldWorks, works, oldEscapeY, stillConnected, hlive, hrefine⟩ :=
         hregistry remaining W atop σ owed hreach hne
       have hmenu : OperationalWorkMenu
           Ext schematic slices remaining owed W atop σ :=
@@ -14792,9 +14836,9 @@ theorem braid_buildable_operational_of_registry
         (extOf schematic) schematic (theSlices schematic)
         ⟨∅, ∅, start⟩ remaining W atop σ owed →
       remaining ≠ [] →
-      ∃ (works : Finset ImprintedWork) (oldEscapeY : ℤ)
+      ∃ (scaffoldWorks : Finset Pos) (works : Finset ImprintedWork) (oldEscapeY : ℤ)
           (stillConnected : ImprintedWork → Bool),
-        LiveImprintedWorkRegistry works ∧
+        LiveImprintedWorkRegistry schematic σ scaffoldWorks works ∧
         OperationalWorkRefinement
           (extOf schematic) schematic (theSlices schematic)
           remaining owed W atop σ works oldEscapeY stillConnected) :

@@ -225,6 +225,11 @@ the Java `Work.potentialStances` and the movement pass's placement repertoire. B
 forms put the entering player's feet plane at `w.y + 1`: the work's uniform approach. -/
 def workStance (w s : Pos) : Prop := s = w ∨ ∃ d ∈ dirs, s = (w.side d).up
 
+/-- A standable stance: solid footing, the feet and head cells clear. What a `Climb`
+guarantees at every step, stated for the endpoints a route needs it at. -/
+def stanceOK (σ : State) (s : Pos) : Prop :=
+  σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up
+
 /-- The part of Java's mutable `Work` record relevant to the descent guard. There is
 deliberately no schematic/scaffold tag: `imagineDescentThreatIfPlacedAt` receives only
 the work cell. A scaffold uses the jump subset of this stance repertoire, but the guard
@@ -240,6 +245,47 @@ namespace ImprintedWork
 requires that stance to be standable in the current navmesh; arithmetic guard lemmas
 below do not need that state-dependent fact. -/
 def Valid (w : ImprintedWork) : Prop := workStance w.block w.stance
+
+/-- The complete state-local validity of one Java work record. The work kind changes
+only ownership and the allowed stance subset: scaffold work is non-schematic and
+jump-only; schematic work belongs to the target. Both kinds share standability,
+freshness, landing headroom, and the ten-cell schematic gate. -/
+def PhysicallyValid (schematic : Finset Pos) (σ : State) (scaffold : Prop)
+    (w : ImprintedWork) : Prop :=
+  w.Valid ∧ stanceOK σ w.stance ∧ ¬ σ.solid w.block ∧
+    ¬ σ.solid w.block.up ∧ ¬ σ.solid w.block.up.up ∧
+    (∀ q ∈ schematic, gateBox w.block q → q ∈ σ.built) ∧
+    (scaffold → w.block ∉ schematic ∧ w.stance = w.block) ∧
+    (¬ scaffold → w.block ∈ schematic)
+
+/-- Read the same physical world with the player delivered to the imprinted stance. -/
+def atStance (σ : State) (w : ImprintedWork) : State :=
+  ⟨σ.built, σ.scaf, w.stance⟩
+
+/-- **A physically valid registry entry is a real next placement once its stance is
+delivered.** This is the exact local boundary between Java's work producer and the
+return scheduler: no route or policy is hidden here. Scaffold and schematic records
+use different state deltas but the same stance, support, headroom, and gate facts. -/
+theorem PhysicallyValid.step {schematic : Finset Pos} {σ : State}
+    {scaffold : Prop} {w : ImprintedWork}
+    (h : w.PhysicallyValid schematic σ scaffold) :
+    (scaffold ∧ Step schematic (atStance σ w) .scaffold
+      ⟨σ.built, insert w.block σ.scaf, w.block.up⟩) ∨
+    (¬ scaffold ∧ Step schematic (atStance σ w) (.placeBlock w.block)
+      ⟨insert w.block σ.built, σ.scaf, w.block.up⟩) := by
+  rcases h with ⟨hstance, hstand, hair, hup, huup, hgate, hscaf, hschem⟩
+  by_cases hs : scaffold
+  · left
+    refine ⟨hs, ?_⟩
+    have hkind := hscaf hs
+    rw [hkind.2] at hstand
+    unfold atStance
+    rw [hkind.2]
+    exact .scaffold hair hkind.1 hstand.1 hup huup hgate
+  · right
+    refine ⟨hs, ?_⟩
+    unfold atStance
+    exact .placeBlock (hschem hs) hair hstance hstand.1 hstand.2.2 hgate
 
 /-- Java's `approachOf`: both a jump stance and a side stance are entered on the
 uniform plane one above the work's block. -/
@@ -479,11 +525,6 @@ theorem exists_heightGuardSafe {works : Finset Pos} (hne : works.Nonempty)
   exact ⟨t, ht, topmost_heightGuardSafe htop oldEscapeY stillConnected⟩
 
 end WorkCell
-
-/-- A standable stance: solid footing, the feet and head cells clear. What a `Climb`
-guarantees at every step, stated for the endpoints a route needs it at. -/
-def stanceOK (σ : State) (s : Pos) : Prop :=
-  σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up
 
 /-- **Anchored future accessibility** — the stronger checker's reachability condition,
 judged from the perch a placement forces against an owed set that may include blocks

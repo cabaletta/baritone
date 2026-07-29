@@ -32,7 +32,15 @@ positional diagnostics (shapes, guard, entry) the certificate deliberately omits
 Δ3 axis. Its verdicts have screening standing; certificates come from `decide`-ing the
 menu itself.
 
-Persistent scaffolding is now included as an explicit two-stage trace. A `K` line is
+Each `M` line is Java's complete imprinted registry immediately before the following
+placement. The movement pass independently checks every record's kind-specific stance,
+standability, freshness, support, landing column, and schematic gates, then requires the
+selected block and actual stance to be exactly one of those records. The order pass checks
+every schematic record against the reconstructed gate/peel/reservation ledger and every
+scaffold record against the next residual cell of a recorded pillar choice. This is an
+exact snapshot of the Java menu, not the older inference from the chosen placement alone.
+
+Persistent scaffolding is included as an explicit two-stage trace. A `K` line is
 the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
 shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
 cells in order. Selection and each cell's own gate are checked against Java's staged
@@ -557,10 +565,16 @@ honest level at that placement, `max(escape guarantee, approach of the highest o
 work)` - the plane the descent invariant entitles the player to claim (see
 `Planner.PlanStep.feetHint`) - together with its escape certificate. `walk` and `ret`
 are the movement script the movement pass validates block-by-block. -/
+structure RecordedWork where
+  scaffold : Bool
+  block : C3
+  stance : C3
+
 inductive TStep where
   | walk (c : C3)
   | place (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
   | scaffold (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
+  | menuSnapshot (works : List RecordedWork)
   | pillarChoice (target : C3) (shape : String) (forced : Bool) (cells : List C3)
   | ret (c : C3) (descend : Bool)
 
@@ -593,6 +607,15 @@ def parseCells : List Int → Option (List C3)
   | x :: y :: z :: rest => (parseCells rest).map (⟨x, y, z⟩ :: ·)
   | _ => none
 
+def parseWorks : List Int → Option (List RecordedWork)
+  | [] => some []
+  | k :: bx :: byy :: bz :: sx :: sy :: sz :: rest =>
+    if k != 0 && k != 1 then
+      none
+    else
+      (parseWorks rest).map (⟨k == 1, ⟨bx, byy, bz⟩, ⟨sx, sy, sz⟩⟩ :: ·)
+  | _ => none
+
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
@@ -604,6 +627,13 @@ def parseTrace (text : String) : Except String Trace := Id.run do
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
+    | "M" :: count :: fields =>
+      match count.toNat?, parseInts fields >>= parseWorks with
+      | some n, some works =>
+        if works.length != n then
+          return .error s!"bad work menu count: {line}"
+        steps := steps.push (.menuSnapshot works)
+      | _, _ => return .error s!"bad work menu: {line}"
     | "K" :: x :: y :: z :: shape :: forced :: count :: coords =>
       match x.toInt?, y.toInt?, z.toInt?, forced.toInt?, count.toNat?,
           parseInts coords >>= parseCells with
@@ -889,10 +919,56 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
     return none
 
+/-- The state-local contract shared by every Java work, checked against a registry
+snapshot rather than reconstructed from the later placement order. Kind affects only
+the stance repertoire and schematic/scaffold ownership; support, headroom, gates, and
+standability are common. -/
+def checkWorkMenu (schem solid : Std.HashSet C3) (works : List RecordedWork) :
+    Option String := Id.run do
+  if works.isEmpty then
+    return some "imprinted work menu is empty before a placement"
+  let mut seen : Std.HashSet C3 := ∅
+  for work in works do
+    if seen.contains work.block then
+      return some s!"two imprinted works occupy {work.block.str}"
+    seen := seen.insert work.block
+    if solid.contains work.block then
+      return some s!"imprinted work {work.block.str} is already solid"
+    if work.scaffold then
+      if schem.contains work.block then
+        return some s!"scaffold work occupies schematic cell {work.block.str}"
+      if work.stance != work.block then
+        return some s!"scaffold work {work.block.str} has non-jump stance {work.stance.str}"
+    else
+      if !schem.contains work.block then
+        return some s!"schematic work {work.block.str} is outside the schematic"
+      if !(work.stance == work.block ||
+          (work.stance.y == work.block.y + 1 &&
+            dirs.any fun d => work.stance == MC3 work.block d.1 1 d.2)) then
+        return some s!"schematic work {work.block.str} has impossible stance {work.stance.str}"
+    if !canStand solid work.stance then
+      return some s!"work {work.block.str} has non-standable stance {work.stance.str}"
+    let faces := (dirs.map fun d => MC3 work.block d.1 0 d.2) ++
+      [MC3 work.block 0 1 0, MC3 work.block 0 (-1) 0]
+    if !(faces.any solid.contains) then
+      return some s!"work {work.block.str} has no placement support"
+    if solid.contains (MC3 work.block 0 1 0) ||
+        solid.contains (MC3 work.block 0 2 0) then
+      return some s!"work {work.block.str} has a blocked landing column"
+    for q in work.block.gateCells do
+      if schem.contains q && !solid.contains q then
+        return some s!"work {work.block.str} is live above unplaced gate {q.str}"
+    if work.scaffold &&
+        works.any fun other =>
+          other.block == MC3 work.block 0 1 0 || other.block == MC3 work.block 0 2 0 then
+      return some s!"scaffold work {work.block.str} has live work in its jump column"
+  return none
+
 /-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
 def movementReplay (t : Trace) : Option String := Id.run do
   let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
   let mut sealing : Std.HashSet C3 := ∅ -- terrain + schematic only: what seals corridors
+  let schem : Std.HashSet C3 := t.blocks.foldl (fun s c => s.insert c) ∅
   for c in t.terrain do
     solid := solid.insert c
     sealing := sealing.insert c
@@ -901,15 +977,32 @@ def movementReplay (t : Trace) : Option String := Id.run do
   let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
   let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
   let mut player := t.start
+  let mut menuBefore : Option (List RecordedWork) := none
   for step in t.steps do
     match step with
     | .walk c =>
+      if menuBefore.isSome then
+        return some "work menu snapshot is not immediately followed by a placement"
       if !canStand solid c then
         return some s!"walk target {c.str} not standable"
       if !walkConnected solid player c then
         return some s!"walk target {c.str} not reachable from {player.str}"
       player := c
+    | .menuSnapshot works =>
+      if menuBefore.isSome then
+        return some "two consecutive work menu snapshots"
+      if let some reason := checkWorkMenu schem solid works then
+        return some s!"WORK MENU: {reason}"
+      menuBefore := some works
     | .place b f es ey cert =>
+      let some works := menuBefore
+        | return some s!"schematic placement {b.str} has no work menu snapshot"
+      let some selected := works.find? fun work => !work.scaffold && work.block == b
+        | return some s!"schematic placement {b.str} is absent from Java's imprinted menu"
+      if selected.stance != player then
+        return some (s!"schematic work {b.str} is imprinted at {selected.stance.str}, " ++
+          s!"not the actual stance {player.str}")
+      menuBefore := none
       if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
         return some e
       -- the emitted escape guarantee is a verified fact: standable stance, plane at the
@@ -922,7 +1015,9 @@ def movementReplay (t : Trace) : Option String := Id.run do
         return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
       if solid.contains b then
         return some s!"placing into solid {b.str}"
-      if !(player == b || (player.y == b.y + 1 && dirs.any fun d => player == MC3 b d.1 1 d.2)) then
+      let sideStance := player.y == b.y + 1 &&
+        dirs.any fun d => player == MC3 b d.1 1 d.2
+      if !(player == b || sideStance) then
         return some s!"player at {player.str} is not a stance of {b.str}"
       let faces := (dirs.map fun d => MC3 b d.1 0 d.2) ++ [MC3 b 0 1 0, MC3 b 0 (-1) 0]
       if !(faces.any solid.contains) then
@@ -935,6 +1030,14 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !flatEscapes sealing minX maxX minZ maxZ player then
         return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
     | .scaffold b f es ey cert =>
+      let some works := menuBefore
+        | return some s!"scaffold placement {b.str} has no work menu snapshot"
+      let some selected := works.find? fun work => work.scaffold && work.block == b
+        | return some s!"scaffold placement {b.str} is absent from Java's imprinted menu"
+      if selected.stance != player then
+        return some (s!"scaffold work {b.str} is imprinted at {selected.stance.str}, " ++
+          s!"not the actual stance {player.str}")
+      menuBefore := none
       if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
         return some e
       if !canStand solid es then
@@ -951,8 +1054,12 @@ def movementReplay (t : Trace) : Option String := Id.run do
       player := MC3 b 0 1 0
       if !canStand solid player then
         return some s!"player stranded unstandable atop scaffold {b.str}"
-    | .pillarChoice _ _ _ _ => pure ()
+    | .pillarChoice _ _ _ _ =>
+      if menuBefore.isSome then
+        return some "work menu snapshot is not immediately followed by a placement"
     | .ret c descend =>
+      if menuBefore.isSome then
+        return some "work menu snapshot is not immediately followed by a placement"
       if !canStand solid c then
         return some s!"reunion cell {c.str} not standable"
       if walkConnected solid player c then
@@ -965,6 +1072,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !flatEscapes sealing minX maxX minZ maxZ corridor then
         return some s!"reunion corridor {corridor.str} cannot walk flat out of the schematic bounds"
       player := c
+  if menuBefore.isSome then
+    return some "trace ends after a work menu snapshot"
   return none
 
 inductive Verdict where
@@ -1040,6 +1149,35 @@ def replay (t : Trace) : Verdict := Id.run do
     match step with
     | .walk _ => pure ()
     | .ret _ _ => pure ()
+    | .menuSnapshot works =>
+      let pillarLocked (j : Nat) : Bool :=
+        pillarChoices.any fun active =>
+          match w.sliceOf.get? active.target with
+          | none => false
+          | some i => i == j && active.cells.any fun q => !scaffoldBuilt.contains q
+      for work in works do
+        let b := sh work.block
+        if work.scaffold then
+          let committed := pillarChoices.any fun choice =>
+            match choice.cells.find? fun q => !scaffoldBuilt.contains q with
+            | some q => q == b
+            | none => false
+          if !committed then
+            return .fail [s!"WORK MENU: scaffold {work.block.str} is not the next " ++
+              "residual cell of any recorded pillar choice"]
+        else
+          let some i := w.sliceOf.get? b
+            | return .fail [s!"WORK MENU: schematic work {work.block.str} has no slice"]
+          if !pending.contains i then
+            return .fail [s!"WORK MENU: schematic work {work.block.str} is in finished slice {i}"]
+          if !gatesOk D.w built i then
+            return .fail [s!"WORK MENU: schematic work {work.block.str} has incomplete gates"]
+          if !D.eligible i pending then
+            return .fail [s!"WORK MENU: schematic work {work.block.str} is not peel-eligible"]
+          if !D.reserveOk built i pending then
+            return .fail [s!"WORK MENU: schematic work {work.block.str} is reserve-frozen"]
+          if pillarLocked i then
+            return .fail [s!"WORK MENU: schematic work {work.block.str} is still pillar-locked"]
     | .pillarChoice target name forced cells =>
       let target' := sh target
       let cells' := cells.map sh
