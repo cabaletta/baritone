@@ -186,6 +186,10 @@ public class Planner {
     // Non-null only in tests. This deliberately scans the component and ignores every
     // ordering/cost hint so the black-box menu contract is exercised independently.
     private final Random testOnlyArbitraryChoices;
+    // The schematic's x/z bounds, the exit test of the audit's exterior flood. Immutable, so it is computed once here
+    // instead of per flood - the flood runs per reunion work per step, and re-deriving it there made the audit O(n)
+    // in the schematic on every single call.
+    private final int[] testOnlyFloodBounds; // minX, maxX, minZ, maxZ - null outside the black-box audit
     // the player's superposition (Rule C-1) tracked by a representative: the most recent exact cell the player stood
     // on - easier than holding a handle into a slippery navmesh forest that itself changes constantly. any cell of the
     // component serves; the nearest-X queries just need a from-vertex.
@@ -216,6 +220,7 @@ public class Planner {
         this.schematic = new LinkedHashSet<>(schematic);
         this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
         this.testOnlyArbitraryChoices = testOnlyArbitraryChoices;
+        this.testOnlyFloodBounds = testOnlyArbitraryChoices == null ? null : xzBounds(this.schematic);
         this.playerSuperposition = playerStart;
         this.start = playerStart;
         this.escapeStance = playerStart; // the ground margin: open to the exterior by lim-margin
@@ -589,16 +594,10 @@ public class Planner {
      * do not block this audit.
      */
     private boolean testOnlySchematicCorridorOpen(BetterBlockPos start) {
-        int minX = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE;
-        int minZ = Integer.MAX_VALUE;
-        int maxZ = Integer.MIN_VALUE;
-        for (BetterBlockPos block : schematic) {
-            minX = Math.min(minX, block.x);
-            maxX = Math.max(maxX, block.x);
-            minZ = Math.min(minZ, block.z);
-            maxZ = Math.max(maxZ, block.z);
-        }
+        int minX = testOnlyFloodBounds[0];
+        int maxX = testOnlyFloodBounds[1];
+        int minZ = testOnlyFloodBounds[2];
+        int maxZ = testOnlyFloodBounds[3];
         Deque<BetterBlockPos> frontier = new ArrayDeque<>();
         Set<Long> seen = new HashSet<>();
         frontier.push(start);
@@ -619,6 +618,17 @@ public class Planner {
             }
         }
         return false;
+    }
+
+    private static int[] xzBounds(Set<BetterBlockPos> cells) {
+        int[] bounds = {Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE};
+        for (BetterBlockPos cell : cells) {
+            bounds[0] = Math.min(bounds[0], cell.x);
+            bounds[1] = Math.max(bounds[1], cell.x);
+            bounds[2] = Math.min(bounds[2], cell.z);
+            bounds[3] = Math.max(bounds[3], cell.z);
+        }
+        return bounds;
     }
 
     /**

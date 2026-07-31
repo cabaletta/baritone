@@ -59,6 +59,7 @@ final class PlanValidator {
         BetterBlockPos player = world.start;
         Set<BetterBlockPos> scaffolds = new HashSet<>();
         EscapeAudit audit = EscapeAudit.begin(world, plan);
+        assertOpenSkyOverPendingSchematic(replay, world);
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
                 case WALK_TO:
@@ -73,7 +74,7 @@ final class PlanValidator {
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop " + step.pos);
-                    assertGateAndSkyBoxes(replay, world, step.pos);
+                    assertGateBoxBelow(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     if (audit != null) {
                         audit.onPlace(replay, world, scaffolds, player, false);
@@ -87,7 +88,7 @@ final class PlanValidator {
                     scaffolds.add(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop scaffold " + step.pos);
-                    assertGateAndSkyBoxes(replay, world, step.pos);
+                    assertGateBoxBelow(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     if (audit != null) {
                         audit.onPlace(replay, world, scaffolds, player, true);
@@ -117,11 +118,24 @@ final class PlanValidator {
         }
     }
 
-    private static void assertGateAndSkyBoxes(Navmesh replay, AsciiWorld world, BetterBlockPos placed) {
+    /**
+     * Gate order at a fresh placement - which is also, by transposition, the whole open-sky invariant "no pending
+     * schematic block has anything solid in its sky box". Because {@code b} is in {@link SliceManager#skyBoxAbove}
+     * {@code (a)} exactly when {@code a} is in {@link SliceManager#gateBoxBelow}{@code (b)}, that invariant over all
+     * pairs is literally "no solid cell has a pending schematic block in its gate box". A step only ever turns ONE
+     * more cell solid, and placing a block only shrinks the pending side, so the ten gate cells beneath the cell just
+     * placed are the entire new obligation: {@link #assertOpenSkyOverPendingSchematic} states it for the untouched
+     * terrain and this carries it, unweakened, to every later state - no per-step sweep of the schematic.
+     */
+    private static void assertGateBoxBelow(Navmesh replay, AsciiWorld world, BetterBlockPos placed) {
         for (BetterBlockPos gate : SliceManager.gateBoxBelow(placed)) {
             check(!world.schematic.contains(gate) || replay.hasBlock(gate),
                     "placed work " + placed + " precedes schematic gate " + gate);
         }
+    }
+
+    /** The open-sky invariant's base case: the bare terrain stands in no pending schematic block's airspace. */
+    private static void assertOpenSkyOverPendingSchematic(Navmesh replay, AsciiWorld world) {
         for (BetterBlockPos pending : world.schematic) {
             if (replay.hasBlock(pending)) {
                 continue;
