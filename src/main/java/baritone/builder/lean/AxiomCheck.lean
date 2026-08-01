@@ -280,6 +280,7 @@ open Proof3Splitters
 #print axioms Builder.tiePaved_iff_tiePavedB
 #print axioms Builder.deepPavedTies_iff_deepPavedTiesB
 #print axioms Builder.braid_buildable_on_foot
+#print axioms Builder.braid_buildable_from_the_plain
 #print axioms Builder.braid_buildable_operational_of_progress
 #print axioms Builder.braid_buildable_reachable_of_progress
 #print axioms Builder.braid_buildable_historical_of_progress

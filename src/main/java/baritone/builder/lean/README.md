@@ -562,10 +562,17 @@ Four files, mirroring the Java split:
 | [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched` re-anchors the span class on the **window** (the rider prefix) and the per-slice open tops (`opensTops`/`stackSep`), so slices stay open across levels while `BraidConforming` puts blocks of all top-plane slices on the menu at once; riders carry their own corridors (`ContB`, whose anchor also admits the parked-pillar pin), slices over begun blockers park as the sealed suspension (`SealedOn`/`unseals` — Java's slice-granular unlock and forced pillar connection), gap-seeded rings wake as parked riders at their last drain's completion, the reservation rides as the untouched reserve (`ReserveUntouched`), and `init`/`progress`/`step`/`complete_flat` compose into the conditional `braid_buildable_on_foot` theorem | the checker's interleaved-trace validation, in the model's vocabulary |
 
 `buildable_on_foot (schematic) (start)` assumes only physical facts: every block
-sits at `y ≥ 0` and below the start; every schematic-gateless connected slice
-rests on the floor; the start column is schematic-free. The slices, their
+sits at `y ≥ 0`; every schematic-gateless connected slice rests on the floor; the
+start column is schematic-free and the player stands on the terrain rather than
+underground (`0 ≤ start.y` — the same row as the build is fine, as in Java's
+`PlannerTest` worlds; the terrain check is what puts the first slice on the floor,
+so the walk in never has to climb). The slices, their
 structure, every band rank, and the exterior are computed and proven from the
 schematic itself. It concludes in a `WalkRun` ending with the schematic built.
+The braid twin `braid_buildable_on_foot` carries the same premises, and its
+corollary `braid_buildable_from_the_plain` discharges the start entirely: it
+*constructs* one — feet on the terrain surface, one column west of the schematic's
+western face — so nothing about the player is assumed at all.
 
 **Block granularity.** The concluded run is `blocky`: every placement in it is a
 single block (`Rules.lean`'s `Step.placeBlock`), landed against a solid face below

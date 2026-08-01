@@ -6232,7 +6232,11 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hne : slices ≠ [])
     (hstart : Ext start.col)
-    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    -- `BottomSupported schematic slices`, stated inline because the definition and the
+    -- slicer that computes it come later in the file
+    (hbottom : ∀ S ∈ slices,
+      (∀ b ∈ S, ∀ q ∈ schematic, ¬ gateBox b q) → ∀ p ∈ S, p.y = 0)
+    (hstartY : 0 ≤ start.y) :
     ∃ (T : Finset Pos) (remaining' : List (Finset Pos)) (es : List Event) (σ₁ : State),
       remaining'.length + 1 = slices.length ∧
       WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ₁ ∧ blocky es ∧
@@ -6276,6 +6280,13 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     omega
   have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
     absurd (hgT.1 b hb q hq hgb) (Finset.notMem_empty _)
+  -- the choice has no schematic gate at all, so the terrain check pins it to the floor:
+  -- the whole walk in is level, and the entry support is the terrain beneath it
+  have hlvl0T : lvl T = 0 := by
+    obtain ⟨w, hw⟩ := hTnonempty
+    have h1 := hTlev w hw
+    have h2 := hbottom T hTs hnogateT w hw
+    omega
   obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
     ground_shape habove hbsub₀ rfl hgoodT hnogateT
   have hbTy : bT.y = lvl T := hTlev bT hbT
@@ -6287,7 +6298,7 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨n, hadjn, hescn⟩ := porch_exists hGS₀ hext h0T hTsub hTlev
     (fun q _ => hun₀ q) hqT (hconnS T hTs qT hqT bT hbT) hescT
   have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
-    hescn.walk_in hstart (by have := hhigh T hTs; omega)
+    hescn.walk_in hstart (by omega)
   have hmountw : Maneuver Ext σ₀ σ₀.feet ((sh.support bT).up) :=
     mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q)
       (by omega) hadjn hwalkin
@@ -6301,7 +6312,6 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact absurd h (Finset.notMem_empty p))
     (fun p hp q hq hgq => absurd hgq (hnogateT p hp q hq)) hclean hI₀
     (by change (sh.support bT).y < start.y
-        have := hhigh T hTs
         omega)
     hmountw (hconnS T hTs)
   have hI₁ : Inv schematic σ₁ := hrun.last_inv
@@ -6363,7 +6373,6 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hc : Conforming Ext schematic slices slices σ₀ T bT sh := by
     refine ⟨hTs, hgT, heligT, hbT, hfit, hclean, Or.inl ?_, ?_, ?_⟩
     · change (sh.support bT).y < start.y
-      have := hhigh T hTs
       omega
     · -- the guard: every protected slice is ground-served beneath the landing
       intro T' hT' hne' hg' hnw' hnh' hnf'
@@ -6469,12 +6478,13 @@ theorem WalkSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact hmem_pp U h
 
 /-- **Buildability, for the whole conforming class, on foot, block by block.** From an
-exterior start above the schematic, however the black-box strategy chooses among the
+exterior start standing on the terrain, however the black-box strategy chooses among the
 conforming available entries — the reunion-served ones included — the
 physically-executed walk run — cardinal steps, descending returns, single-jump navmesh
 climbs, transient climbing scaffolds, and every placement a single block landed
 against a solid face from a legal stance (`blocky`, `placed_against_solid`) — finishes
-the schematic. -/
+the schematic. `hbottom` is the terrain check; it also puts the first choice on the
+floor, so `hstartY` asks only that the player not begin underground. -/
 theorem walk_buildable_conforming {Ext : ℤ × ℤ → Prop} (schematic : Finset Pos)
     (slices : List (Finset Pos)) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -6486,7 +6496,11 @@ theorem walk_buildable_conforming {Ext : ℤ × ℤ → Prop} (schematic : Finse
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hstart : Ext start.col)
-    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    -- `BottomSupported schematic slices`, stated inline because the definition and the
+    -- slicer that computes it come later in the file
+    (hbottom : ∀ S ∈ slices,
+      (∀ b ∈ S, ∀ q ∈ schematic, ¬ gateBox b q) → ∀ p ∈ S, p.y = 0)
+    (hstartY : 0 ≤ start.y) :
     ∃ es σ', WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
   by_cases hne : slices = []
@@ -6498,7 +6512,7 @@ theorem walk_buildable_conforming {Ext : ℤ × ℤ → Prop} (schematic : Finse
     obtain ⟨S, hS, -⟩ := hcovS q hq
     cases hS
   · obtain ⟨T, remaining', es₁, σ₁, -, hrun₁, hbl₁, hW₁⟩ := WalkSched.init habove hext
-      hgood hconnS hdisj hcovS hrkP hrkL hne hstart hhigh
+      hgood hconnS hdisj hcovS hrkP hrkL hne hstart hbottom hstartY
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := WalkSched.complete habove hext hgood hconnS
       hdisj hrkP hrkL remaining'.length remaining' T σ₁ le_rfl hW₁
     exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
@@ -6875,7 +6889,8 @@ theorem theSlices_rkL {schematic : Finset Pos} :
 their structure and every band rank are theorems, and the exterior is the canonical
 one — the open plain beyond the schematic's xz-bounds. What remains is the physical
 premise: blocks at or above the ground, every schematic-gateless connected slice on
-the floor, and a start out on the plain above the schematic's top. However the
+the floor, and a start out on the plain, standing on the terrain rather than
+underground — the same row as the build is fine. However the
 black-box strategy chooses among the conforming available entries, the walk run
 finishes the build — block by block: the run is `blocky`, every placement one block
 landed against a solid face from a legal stance. -/
@@ -6883,19 +6898,13 @@ theorem buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y) :
+    (hstartY : 0 ≤ start.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
-  have hgood := theSlices_good_of_bottom hbottom
-  refine walk_buildable_conforming schematic (theSlices schematic) start habove
+  exact walk_buildable_conforming schematic (theSlices schematic) start habove
     (fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1)
-    hgood theSlices_conn theSlices_disj
-    theSlices_cover theSlices_rkP theSlices_rkL hstart ?_
-  intro S hS
-  obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-  have h1 := (hgood S hS).lvl_lev w hw
-  have h2 := hhigh w ((hgood S hS).sub w hw)
-  omega
+    (theSlices_good_of_bottom hbottom) theSlices_conn theSlices_disj
+    theSlices_cover theSlices_rkP theSlices_rkL hstart hbottom hstartY
 
 /-! # The decidable menu
 

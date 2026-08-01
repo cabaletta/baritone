@@ -14646,7 +14646,14 @@ theorem BraidSched.firstLanding_access {Ext : ℤ × ℤ → Prop}
 the span tower, landing in the braid class: the window opens as the single placed entry,
 every other unlocked slice is ground-served beneath the landing or seeds on the fresh
 block with the fresh leave corridor carried, and the escape certificate runs down the
-served slice's own leave corridor. -/
+served slice's own leave corridor.
+
+The start need only stand on the terrain (`0 ≤ start.y`), not above the build. The
+witness has no schematic gate at all, so `hbottom` — the solve-time terrain check — pins
+it to `lvl T = 0`: the walk in is level all the way (no ascent, which the travel
+primitives do not offer), and `ground_shape`'s support is the terrain strictly beneath
+it. Nothing after this landing mentions `start`; the invariant is established at
+`bT.up`. -/
 theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {start : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -14659,7 +14666,8 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hne : slices ≠ [])
     (hstart : Ext start.col)
-    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    (hbottom : BottomSupported schematic slices)
+    (hstartY : 0 ≤ start.y) :
     ∃ (remaining' : List (Finset Pos)) (W : Finset Pos) (atop : ℤ)
       (es : List Event) (σ₁ : State) (owed : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ₁ ∧ blocky es ∧
@@ -14689,6 +14697,13 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     omega
   have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
     absurd (hgT.1 b hb q hq hgb) (Finset.notMem_empty _)
+  -- the pristine witness has no schematic gate at all, so the terrain check pins it to
+  -- the floor: the whole walk in is level, and the entry support is terrain below it
+  have hlvl0T : lvl T = 0 := by
+    obtain ⟨w, hw⟩ := hgoodT.nonempty
+    have h1 := hTlev w hw
+    have h2 := hbottom T hTs hnogateT w hw
+    omega
   obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
     ground_shape habove hbsub₀ rfl hgoodT hnogateT
   have hbTy : bT.y = lvl T := hTlev bT hbT
@@ -14699,7 +14714,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨n, hadjn, hescn⟩ := porch_exists hGS₀ hext h0T hTsub hTlev
     (fun q _ => hun₀ q) hqT (hconnT qT hqT bT hbT) hescT
   have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
-    hescn.walk_in hstart (by have := hhigh T hTs; omega)
+    hescn.walk_in hstart (by omega)
   have hmountw : Maneuver Ext σ₀ σ₀.feet ((sh.support bT).up) :=
     mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q) (by omega) hadjn hwalkin
   have hairT : ¬ σ₀.solid bT := by
@@ -14712,7 +14727,6 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     hfit.placeEntryBlock habove (hTsub bT hbT) hairT
       (fun r hr hgr => hgT.1 bT hbT r hr hgr) hclean hI₀
       (by change (sh.support bT).y < start.y
-          have := hhigh T hTs
           omega)
   have hrun : WalkRun Ext schematic (Inv schematic) σ₀ es₂ σ₁ :=
     hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) hmountw hnone
@@ -15178,7 +15192,7 @@ theorem braid_buildable_operational_of_progress (schematic : Finset Pos) (start 
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    (hstartY : 0 ≤ start.y)
     (hprogress : ∀ (remaining : List (Finset Pos)) (W : Finset Pos)
         (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
       BraidSched (extOf schematic) schematic (theSlices schematic)
@@ -15202,15 +15216,9 @@ theorem braid_buildable_operational_of_progress (schematic : Finset Pos) (start 
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
-      intro S hS
-      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-      have h1 := (hgood S hS).lvl_lev w hw
-      have h2 := hhigh w ((hgood S hS).sub w hw)
-      omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
       BraidSched.init habove hext hgood theSlices_conn theSlices_disj
-        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
       BraidSched.complete_operational_of_progress
         habove hext hgood theSlices_conn theSlices_disj theSlices_rkL hprogress
@@ -15235,7 +15243,7 @@ theorem braid_buildable_operational_of_registry
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    (hstartY : 0 ≤ start.y)
     (hregistry : ∀ (remaining : List (Finset Pos)) (W : Finset Pos)
         (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
       OperationalReachableFrom
@@ -15263,15 +15271,9 @@ theorem braid_buildable_operational_of_registry
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
-      intro S hS
-      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-      have h1 := (hgood S hS).lvl_lev w hw
-      have h2 := hhigh w ((hgood S hS).sub w hw)
-      omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
       BraidSched.init habove hext hgood theSlices_conn theSlices_disj
-        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
     have hreach₁ : OperationalReachableFrom
         (extOf schematic) schematic (theSlices schematic)
         ⟨∅, ∅, start⟩ remaining' W atop₁ σ₁ owed₁ :=
@@ -15294,7 +15296,7 @@ theorem braid_buildable_reachable_of_progress (schematic : Finset Pos) (start : 
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    (hstartY : 0 ≤ start.y)
     (hprogress : ∀ (remaining : List (Finset Pos)) (W : Finset Pos)
         (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
       ReachableBraidSched (extOf schematic) schematic (theSlices schematic)
@@ -15317,15 +15319,9 @@ theorem braid_buildable_reachable_of_progress (schematic : Finset Pos) (start : 
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
-      intro S hS
-      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-      have h1 := (hgood S hS).lvl_lev w hw
-      have h2 := hhigh w ((hgood S hS).sub w hw)
-      omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
       BraidSched.init habove hext hgood theSlices_conn theSlices_disj
-        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
       ReachableBraidSched.complete_of_progress habove hext hgood theSlices_conn
         theSlices_disj theSlices_rkL hprogress
@@ -15343,7 +15339,7 @@ theorem braid_buildable_historical_of_progress (schematic : Finset Pos) (start :
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y)
+    (hstartY : 0 ≤ start.y)
     (hprogress : ∀ (history : PillarHistory)
         (remaining : List (Finset Pos)) (W : Finset Pos)
         (atop : ℤ) (σ : State) (owed : Finset Pos → Finset Pos),
@@ -15368,15 +15364,9 @@ theorem braid_buildable_historical_of_progress (schematic : Finset Pos) (start :
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
-      intro S hS
-      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-      have h1 := (hgood S hS).lvl_lev w hw
-      have h2 := hhigh w ((hgood S hS).sub w hw)
-      omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, -, -, hW₁⟩ :=
       BraidSched.init habove hext hgood theSlices_conn theSlices_disj
-        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+        theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
       ReachableBraidSched.complete_historical_of_progress habove hext hgood
         theSlices_conn theSlices_disj theSlices_rkL hprogress
@@ -15390,12 +15380,15 @@ theorem braid_buildable_historical_of_progress (schematic : Finset Pos) (start :
 /-- **Conditional buildability for the stack-braid class.** The braid
 twin of `buildable_on_foot`: the slices are computed
 (`theSlices`), their structure and every band rank are theorems, and the exterior is
-the canonical plain. From an exterior start above the schematic, however the
+the canonical plain. From an exterior start standing on that plain, however the
 black-box strategy chooses among the braid menu's blocks — all co-open slices'
 frontiers, fresh entries at or above the stack, parked and gap-seeded slices
 re-landed at their blockers' completions — the physically executed walk run finishes
 the build, block by block. `hbottom` records the solve-time terrain check on every
-schematic-gateless slice after terrain normalization. Only one seed per connected
+schematic-gateless slice after terrain normalization; it is also what puts the first
+slice on the floor, so `hstartY` asks only that the player not begin underground —
+the same row as the build is fine, as in Java's `PlannerTest` worlds.
+`braid_buildable_from_the_plain` discharges even that. Only one seed per connected
 slice is used, so long overhangs are in scope; the constructor's unique-bottom
 restriction is stronger than this theorem needs. The driver is `complete_flat`: the
 start is scaffold-free and the class keeps it so. This retires both
@@ -15406,7 +15399,7 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
-    (hhigh : ∀ p ∈ schematic, p.y < start.y) :
+    (hstartY : 0 ≤ start.y) :
     ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ blocky es := by
   have hgood := theSlices_good_of_bottom hbottom
@@ -15420,21 +15413,38 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · have hhighS : ∀ S ∈ theSlices schematic, lvl S + 1 ≤ start.y := by
-      intro S hS
-      obtain ⟨w, hw⟩ := (hgood S hS).nonempty
-      have h1 := (hgood S hS).lvl_lev w hw
-      have h2 := hhigh w ((hgood S hS).sub w hw)
-      omega
-    obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, hscaf₁, hft₁, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, owed₁, hrun₁, hbl₁, hscaf₁, hft₁, hW₁⟩ :=
       BraidSched.init habove hext
       hgood theSlices_conn theSlices_disj
-      theSlices_cover theSlices_rkP theSlices_rkL hne hstart hhighS
+      theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
     obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ := BraidSched.complete_flat habove hext
       hgood theSlices_conn theSlices_disj
       theSlices_rkP theSlices_rkL
       (schematic \ σ₁.built).card
       remaining' W atop₁ σ₁ owed₁ le_rfl hscaf₁ hW₁.toBraidSched (Or.inl hft₁)
     exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
+
+/-- **Unconditional buildability for the stack-braid class.** `braid_buildable_on_foot`
+with the start supplied rather than assumed: the player begins with their feet on the
+terrain surface (`start.y = 0`) one column west of the schematic's western face, which is
+exterior by construction. Nothing about the world is assumed beyond the two geometric
+facts about the schematic itself — it sits at or above the floor, and Java's terrain check
+passes. -/
+theorem braid_buildable_from_the_plain (schematic : Finset Pos)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbottom : BottomSupported schematic (theSlices schematic)) :
+    ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
+      (∀ q ∈ schematic, start.x < q.x) ∧
+      ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+        σ'.built = schematic ∧ blocky es := by
+  classical
+  obtain ⟨x₀, hx₀⟩ : ∃ x₀ : ℤ, ∀ q ∈ schematic, x₀ < q.x := by
+    by_cases hne : schematic.Nonempty
+    · refine ⟨(schematic.image Pos.x).min' (hne.image _) - 1, fun q hq => ?_⟩
+      have := Finset.min'_le (schematic.image Pos.x) q.x (Finset.mem_image_of_mem _ hq)
+      omega
+    · exact ⟨0, fun q hq => absurd ⟨q, hq⟩ hne⟩
+  exact ⟨⟨x₀, 0, 0⟩, rfl, Or.inl hx₀, hx₀,
+    braid_buildable_on_foot schematic ⟨x₀, 0, 0⟩ habove hbottom (Or.inl hx₀) le_rfl⟩
 
 end Builder

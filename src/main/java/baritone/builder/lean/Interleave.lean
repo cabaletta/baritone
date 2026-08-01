@@ -1803,7 +1803,10 @@ unsuspended slice is gateless, ground-seeded, and served clean off the terrain
 corridor, mounts, and places its entry block alone. The landing state carries the full
 block-level class invariant — every other unlocked slice is ground-served beneath the
 landing, fresh unlocks rest on the placed block, and the escape certificate runs down
-the slice's own leave corridor — and `BlockSched.complete` takes it from there. -/
+the slice's own leave corridor — and `BlockSched.complete` takes it from there. The
+start need only stand on the terrain (`0 ≤ start.y`): the witness is gateless, so
+`hbottom` pins it to `lvl T = 0`, the walk in is level throughout, and the entry
+support is the terrain beneath it. -/
 theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {start : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -1817,7 +1820,8 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hne : slices ≠ [])
     (hstart : Ext start.col)
-    (hhigh : ∀ S ∈ slices, lvl S + 1 ≤ start.y) :
+    (hbottom : BottomSupported schematic slices)
+    (hstartY : 0 ≤ start.y) :
     ∃ (T : Finset Pos) (remaining' : List (Finset Pos)) (es : List Event) (σ₁ : State),
       WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ₁ ∧ blocky es ∧
       BlockSched Ext schematic slices remaining' T σ₁ := by
@@ -1847,6 +1851,13 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     omega
   have hnogateT : ∀ b ∈ T, ∀ q ∈ schematic, ¬ gateBox b q := fun b hb q hq hgb =>
     absurd (hgT.1 b hb q hq hgb) (Finset.notMem_empty _)
+  -- the pristine witness has no schematic gate at all, so the terrain check pins it to
+  -- the floor: the whole walk in is level, and the entry support is terrain below it
+  have hlvl0T : lvl T = 0 := by
+    obtain ⟨w, hw⟩ := hgoodT.nonempty
+    have h1 := hTlev w hw
+    have h2 := hbottom T hTs hnogateT w hw
+    omega
   obtain ⟨hlvlT, bT, hbT, sh, hfit, hclean, happT, hsuppT⟩ :=
     ground_shape habove hbsub₀ rfl hgoodT hnogateT
   have hbTy : bT.y = lvl T := hTlev bT hbT
@@ -1857,7 +1868,7 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨n, hadjn, hescn⟩ := porch_exists hGS₀ hext h0T hTsub hTlev
     (fun q _ => hun₀ q) hqT (hconnT qT hqT bT hbT) hescT
   have hwalkin : Walk Ext σ₀ start (colPos n (lvl T)) :=
-    hescn.walk_in hstart (by have := hhigh T hTs; omega)
+    hescn.walk_in hstart (by omega)
   have hmountw : Maneuver Ext σ₀ σ₀.feet ((sh.support bT).up) :=
     mount hI₀ habove hfit hbT hTsub hTlev (fun q _ => hun₀ q) (by omega) hadjn hwalkin
   have hairT : ¬ σ₀.solid bT := by
@@ -1870,7 +1881,6 @@ theorem BlockSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     hfit.placeEntryBlock habove (hTsub bT hbT) hairT
       (fun r hr hgr => hgT.1 bT hbT r hr hgr) hclean hI₀
       (by change (sh.support bT).y < start.y
-          have := hhigh T hTs
           omega)
   have hrun : WalkRun Ext schematic (Inv schematic) σ₀ es₂ σ₁ :=
     hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) hmountw hnone
