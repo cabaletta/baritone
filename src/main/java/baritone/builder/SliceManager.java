@@ -143,7 +143,11 @@ public class SliceManager {
         boolean unlocked;    // currently on the physical work menu: gates complete, peel-released, and not reserved
         boolean peelReleased; // peel admitted this slice once; scaffold and reserve re-locks do not revoke that fact
         boolean complete;
-        boolean scaffold; // a transient pillar cell inserted at plan time (addScaffold), not a schematic block
+        boolean scaffold; // a transient pillar cell inserted at plan time (addPillar), not a schematic block
+        // The pillar columns this cell is the BASE of, bottom-up (empty for anything that is not a pillar base). A
+        // column is placed and broken inside the single placement it serves, so its base is only eligible while some
+        // column rooted on it can be run start to finish - that is the question chainFrozen asks over this.
+        final List<List<Slice>> columns = new ArrayList<>();
         boolean seeded;   // re-enters on its own when dangerously held (decided once from the band flood): no reserve
     }
 
@@ -479,14 +483,24 @@ public class SliceManager {
     }
 
     /**
-     * Test-only classification of a staged pillar base. A newly selected base may be
-     * locked, but only for the open-sky reason encoded by {@link #addScaffold}: an
-     * unfinished schematic slice occupies its downward gate box. The owner's later
-     * {@link #dependSliceOnScaffold} call keeps the pillar on a peel-released critical
-     * path while that schematic prerequisite is serviced.
+     * Is this pillar cell held back by nothing but {@link #chainFrozen} - its own gates all complete, and only the column
+     * above it still waiting? Such a base is STAGED, not broken: it force-imprints the moment the column can be run, and
+     * the planner distinguishes the two cases when it checks a forced pillar's rootedness.
      */
-    boolean isWaitingOnUnfinishedSchematicGate(BetterBlockPos block) {
-        Slice slice = sliceByBlock.get(block.toLong());
+    public boolean pillarColumnFrozen(BetterBlockPos cell) {
+        Slice slice = sliceByBlock.get(cell.toLong());
+        return slice != null && slice.scaffold && !slice.complete && !slice.unlocked
+                && slice.gatesRemaining == 0 && chainFrozen(slice);
+    }
+
+    /**
+     * The two legitimate reasons a freshly selected pillar base is not yet on the menu: an unfinished SCHEMATIC slice in
+     * its own downward gate box (the open-sky gate, {@code lean/Rules.lean}'s {@code hgate}), or the column above it
+     * still waiting on one ({@link #chainFrozen}). Either way the base force-imprints when that prerequisite lands and
+     * the return schedule brings the player back to it; anything else would be a base nothing will ever service.
+     */
+    boolean pillarBaseStaged(BetterBlockPos cell) {
+        Slice slice = sliceByBlock.get(cell.toLong());
         if (slice == null || !slice.scaffold || slice.complete || slice.unlocked) {
             return false;
         }
@@ -495,7 +509,30 @@ public class SliceManager {
                 return true;
             }
         }
-        return false;
+        return chainFrozen(slice);
+    }
+
+    /**
+     * May this slice take a pillar re-lock right now ({@link #dependSliceOnScaffold}'s precondition, asked instead of
+     * tripped)? A peel release whose pillar decision waited for a chain to come down can find itself re-locked in the
+     * meantime - by a reserve freeze, or by another slice's detour - and a re-locked slice re-emits its own release when
+     * that lock lifts, so there is nothing to decide yet.
+     */
+    public boolean readyForScaffoldRelock(BetterBlockPos block) {
+        Slice slice = sliceByBlock.get(block.toLong());
+        return slice != null && !slice.scaffold && slice.unlocked && slice.peelReleased && slice.gatesRemaining == 0;
+    }
+
+    /**
+     * Every block of the slice {@code block} belongs to. The planner needs the whole slice when a vanished pillar leaves
+     * it with no imprinted work anywhere and it has to be pillared to a second time ({@link Planner}).
+     */
+    public List<BetterBlockPos> sliceBlocks(BetterBlockPos block) {
+        Slice slice = sliceByBlock.get(block.toLong());
+        if (slice == null) {
+            throw new IllegalStateException(block + " is in no slice");
+        }
+        return Collections.unmodifiableList(slice.blocks);
     }
 
     /**
@@ -812,6 +849,7 @@ public class SliceManager {
             int nextDepth = -1;
             for (Slice candidate : allSlices) {
                 if (candidate.unlocked || candidate.gatesRemaining > 0 || reserveFrozen(candidate)
+                        || chainFrozen(candidate)
                         || (!candidate.peelReleased && !peelEligible(candidate))) {
                     continue;
                 }
@@ -1108,76 +1146,224 @@ public class SliceManager {
     }
 
     /**
-     * Insert a transient scaffold cell as its own one-block slice, gated by every incomplete SCHEMATIC slice in its
-     * G-1 gate box, plus the one scaffold directly beneath it. The schematic gates are the open-sky protection: a
-     * scaffold cell in the plus box above a block still to be placed becomes that block's dependent and cannot be
-     * placed until it is done, so a pillar never climbs through - and seals off - a pending block's stance airspace.
-     * The scaffold-beneath gate is the S2-on-S1 edge of a two-tall pillar: the pillar builds bottom-up. It does NOT
-     * gate on sibling scaffolds elsewhere in its plus box - two unrelated transient columns must not order each other,
-     * or one can be forced (with a descent to it) ahead of the other and strand the second above the roof.
+     * Insert a transient pillar, bottom-up: one one-cell scaffold slice per cell, gated - PER CELL, at its own G-1 box -
+     * by every incomplete SCHEMATIC slice beneath it, plus the one scaffold directly beneath. The schematic gates are
+     * the open-sky protection, and they are not negotiable: they are the {@code hgate} side condition on the
+     * {@code .scaffold} event itself in {@code lean/Rules.lean}, a fact about the STEP and not merely about the states a
+     * block may be chosen at, so a jump-place over an unbuilt schematic block in its gate box is outside the model
+     * however briefly the cell stands. The scaffold-beneath gate is the S2-on-S1 edge of a two-tall pillar: the pillar
+     * builds bottom-up, which is a pillar cell's entire physics (jump-placed at the player's own feet, so it needs the
+     * support directly below and clear headroom, nothing else).
+     * <p>
+     * Per cell, never pooled over the column. Pooling looks tempting - the column runs as one burst, so why should its
+     * base be eligible before its top? - and it deadlocks: an upper cell's gate box routinely holds a slice that is
+     * reached FROM the cell below it, so pooling makes the base wait for a slice that waits for the base. The column is
+     * instead held as a whole by {@link #chainFrozen}, which asks the same question dynamically and excuses exactly
+     * those gates the column itself builds.
+     * <p>
      * A scaffold is a local, exterior pillar cell: it ranks in no band and never inherits charges, so it never holds a
-     * floor and is never held by one - its ordering is entirely its gates.
+     * floor and is never held by one - its ordering is entirely its gates. And it is never orphaned, so it cannot
+     * deadlock: the planner only pillars up to a slice it then re-locks behind the pillar's top cell
+     * ({@link #dependSliceOnScaffold}), so every scaffold sits on some slice's critical path.
      * <p>
-     * A scaffold is never orphaned, so this cannot deadlock: the planner only pillars up to a slice it then re-locks
-     * behind the pillar's top cell ({@link #dependSliceOnScaffold}), so every scaffold sits on some slice's critical
-     * path and is always eventually placed - it never lingers incomplete gating a cell a later slice needs.
-     * <p>
-     * The cell joins {@link #sliceByBlock}, so it drives {@link #blockPlaced} when placed. Returns the scaffold's own
-     * {@link Unlock} when nothing gates it (mint the work now), else nothing - it unlocks later, on the placement that
-     * finishes its last gate. Idempotent: a cell already inserted (a pillar cell two slices share) returns nothing.
+     * The cells join {@link #sliceByBlock}, so they drive {@link #blockPlaced} when placed. Returns an {@link Unlock}
+     * for each cell nothing holds back (mint its work now) and, in {@link Placement#retracted}, the blocks of any cell
+     * this insertion just froze - extending a column can un-elect a base that was live a moment ago. Idempotent per
+     * cell: one an earlier column already claimed keeps the gates it was inserted with.
      */
-    public List<Unlock> addScaffold(BetterBlockPos cell) {
-        if (sliceByBlock.containsKey(cell.toLong())) {
-            return Collections.emptyList();
+    public Placement addPillar(List<BetterBlockPos> cells) {
+        List<Slice> chain = new ArrayList<>();
+        List<Slice> fresh = new ArrayList<>();
+        for (BetterBlockPos cell : cells) {
+            Slice slice = sliceByBlock.get(cell.toLong());
+            if (slice != null) {
+                chain.add(slice);
+                continue; // a cell a live pillar already claims keeps the gates it was inserted with
+            }
+            slice = new Slice();
+            slice.scaffold = true;
+            slice.blocks.add(cell);
+            slice.level = cell.y;
+            slice.blocksRemaining = 1;
+            sliceByBlock.put(cell.toLong(), slice);
+            allSlices.add(slice);
+            Set<Slice> gates = new LinkedHashSet<>();
+            for (BetterBlockPos beneathPos : gateBoxBelow(cell)) {
+                Slice beneath = sliceByBlock.get(beneathPos.toLong());
+                if (beneath == null || beneath.complete) {
+                    continue;
+                }
+                // open-sky protection is about not sealing a pending SCHEMATIC block's stance airspace; a scaffold only
+                // gates on another scaffold when it is the one DIRECTLY beneath (the S2-on-S1 stacking edge). Gating on
+                // a sibling pillar elsewhere in the plus box is a spurious dependency between two unrelated transient
+                // columns - it can force one whole pillar (and a descent to it) before the other, stranding the second
+                // above the roof once the player has dropped down. This is safe ONLY because a scaffold is jump-placed
+                // (Work.potentialStances gives it one vertical stance): its placement needs the support directly below
+                // and clear headroom, so a diagonally-adjacent sibling never blocks it. A schematic block can be
+                // side-placed off a plus-box neighbour, so a scaffold must still wait for pending schematic blocks
+                // anywhere in the box. If scaffolds ever gain side-placement, revisit this.
+                if (beneath.scaffold && !beneathPos.equals(cell.down())) {
+                    continue;
+                }
+                gates.add(beneath);
+            }
+            for (Slice gate : gates) {
+                // The S2-on-S1 stacking edge is the ONLY scaffold-to-scaffold dependency this graph ever carries, and it
+                // is exactly the cell DIRECTLY BENEATH: a pillar builds bottom-up and orders nothing sideways or
+                // diagonal (the skip above). Asserted, because the argument that two unrelated transient columns never
+                // order each other rests on it - every OTHER gate a pillar cell takes is onto a pending SCHEMATIC slice
+                // in its plus box, which is open-sky protection, not an ordering between pillars.
+                if (gate.scaffold && !(gate.blocks.size() == 1 && gate.blocks.get(0).equals(cell.down()))) {
+                    throw new IllegalStateException("scaffold " + cell + " gated on the scaffold " + gate.blocks
+                            + " which is not the single cell directly beneath it (" + cell.down() + "): "
+                            + relationTo(gate.blocks.get(0), cell));
+                }
+                gate.dependents.add(slice);
+            }
+            slice.gates.addAll(gates);
+            slice.gatesRemaining = gates.size();
+            chain.add(slice);
+            fresh.add(slice);
         }
-        Slice slice = new Slice();
-        slice.scaffold = true;
-        slice.blocks.add(cell);
-        slice.level = cell.y;
-        slice.blocksRemaining = 1;
-        sliceByBlock.put(cell.toLong(), slice);
-        allSlices.add(slice);
-        Set<Slice> gates = new LinkedHashSet<>();
-        for (BetterBlockPos beneathPos : gateBoxBelow(cell)) {
-            Slice beneath = sliceByBlock.get(beneathPos.toLong());
-            if (beneath == null || beneath.complete) {
+        chain.get(0).columns.add(chain);
+        // Eligibility is decided only now, with the chain links in place, and re-decided for the cells that already
+        // existed: extending a column can freeze a base that was live a moment ago, exactly as the direct-support
+        // reserve can, and the same remedy applies - re-lock it and hand the caller its blocks to withdraw.
+        List<Unlock> unlocks = new ArrayList<>();
+        List<BetterBlockPos> retracted = new ArrayList<>();
+        for (Slice slice : chain) {
+            if (slice.complete) {
                 continue;
             }
-            // open-sky protection is about not sealing a pending SCHEMATIC block's stance airspace; a scaffold only
-            // gates on another scaffold when it is the one DIRECTLY beneath (the S2-on-S1 stacking edge). Gating on a
-            // sibling pillar elsewhere in the plus box is a spurious dependency between two unrelated transient
-            // columns - it can force one whole pillar (and a descent to it) before the other, stranding the second
-            // above the roof once the player has dropped down. This is safe ONLY because a scaffold is jump-placed
-            // (Work.potentialStances gives it one vertical stance): its placement needs the support directly below and
-            // clear headroom, so a diagonally-adjacent sibling never blocks it. A schematic block can be side-placed
-            // off a plus-box neighbour, so a scaffold must still wait for pending schematic blocks anywhere in the box.
-            // If scaffolds ever gain side-placement, revisit this.
-            if (beneath.scaffold && !beneathPos.equals(cell.down())) {
+            boolean eligible = slice.gatesRemaining == 0 && !chainFrozen(slice);
+            if (eligible && !slice.unlocked) {
+                // fresh, or a base an earlier column had frozen and this one just gave a runnable route
+                slice.unlocked = true;
+                unlocks.add(new Unlock(Collections.unmodifiableList(slice.blocks), false, true, false));
+            } else if (!eligible && slice.unlocked) {
+                slice.unlocked = false;
+                retracted.addAll(slice.blocks);
+            }
+        }
+        return new Placement(unlocks, retracted);
+    }
+
+    /**
+     * A pillar base stays locked while NO column rooted on it could be run start to finish. The planner places and breaks
+     * a column inside the single block placement it serves, and that run places nothing schematic before its one served
+     * block - so nothing inside the run can satisfy a gate, and every cell's open-sky gate has to be satisfied already.
+     * A base whose only column still waits on schematic work is therefore not eligible at all: placing it would leave a
+     * pillar standing across a scheduler state, which is the one thing this discipline exists to prevent.
+     * <p>
+     * Per column, not over their union, and that is what keeps it from deadlocking. Several columns share a base when
+     * several slices pillar off the same cell, and a taller one routinely waits on a slice a shorter one reaches: as long
+     * as SOME column can go, the base is live, the short column runs, and its served block is what eventually clears the
+     * tall one's gate. Like {@link #reserveFrozen} this binds by STATE and is re-asked at every {@link #settle}, so the
+     * thaw needs no bookkeeping of its own.
+     */
+    private boolean chainFrozen(Slice candidate) {
+        if (!candidate.scaffold || candidate.columns.isEmpty()) {
+            return false;
+        }
+        for (List<Slice> column : candidate.columns) {
+            if (columnRunnable(column)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean columnRunnable(List<Slice> column) {
+        for (Slice cell : column) {
+            if (cell.complete) {
+                return false; // a cell already spent: this column is history, not a plan
+            }
+            for (Slice gate : cell.gates) {
+                if (!gate.complete && !gate.scaffold) {
+                    return false; // the stacking edges are the column's own doing; a schematic gate is not
+                }
+            }
+        }
+        return true;
+    }
+
+    /** {@link #chainFrozen}'s question about one named column, for the planner choosing which one to run. */
+    public boolean pillarColumnRunnable(List<BetterBlockPos> cells) {
+        List<Slice> column = new ArrayList<>(cells.size());
+        for (BetterBlockPos cell : cells) {
+            Slice slice = sliceByBlock.get(cell.toLong());
+            if (slice == null || !slice.scaffold) {
+                return false;
+            }
+            column.add(slice);
+        }
+        return columnRunnable(column);
+    }
+
+    /**
+     * Un-commit a pillar column the planner decided not to run: drop every cell of it that was never placed, and put the
+     * slices that were re-locked behind those cells back where {@link #dependSliceOnScaffold} found them - unlocked, peel
+     * released, gates complete - so they can be pillared to again. Returns the cells it dropped, whose minted work the
+     * caller owes a withdrawal: a cell of an abandoned column is about to lose the floor under it. Cells the run DID
+     * place are already gone through {@link #forgetScaffold} and are skipped here.
+     */
+    List<BetterBlockPos> abandonPillarColumn(List<BetterBlockPos> cells) {
+        List<BetterBlockPos> dropped = new ArrayList<>();
+        for (int i = cells.size() - 1; i >= 0; i--) { // top-down: an upper cell's dependents go before its own base
+            Slice slice = sliceByBlock.get(cells.get(i).toLong());
+            if (slice == null || !slice.scaffold || slice.complete) {
                 continue;
             }
-            gates.add(beneath);
-        }
-        for (Slice gate : gates) {
-            // The S2-on-S1 stacking edge is the ONLY scaffold-to-scaffold dependency this graph ever carries, and it is
-            // exactly the cell DIRECTLY BENEATH: a pillar builds bottom-up and orders nothing sideways or diagonal (the
-            // skip above). Asserted, because the argument that two unrelated transient columns never order each other
-            // rests on it - every OTHER gate a pillar cell takes is onto a pending SCHEMATIC slice in its plus box,
-            // which is open-sky protection, not an ordering between pillars.
-            if (gate.scaffold && !(gate.blocks.size() == 1 && gate.blocks.get(0).equals(cell.down()))) {
-                throw new IllegalStateException("scaffold " + cell + " gated on the scaffold " + gate.blocks
-                        + " which is not the single cell directly beneath it (" + cell.down() + "): "
-                        + relationTo(gate.blocks.get(0), cell));
+            for (Slice dependent : new ArrayList<>(slice.dependents)) {
+                if (!dependent.gates.remove(slice)) {
+                    continue;
+                }
+                dependent.gatesRemaining--;
+                if (!dependent.scaffold && !dependent.complete && dependent.gatesRemaining == 0
+                        && dependent.peelReleased) {
+                    dependent.unlocked = true;
+                }
             }
-            gate.dependents.add(slice);
+            dropSlice(slice);
+            dropped.add(slice.blocks.get(0));
         }
-        slice.gates.addAll(gates);
-        slice.gatesRemaining = gates.size();
-        if (slice.gatesRemaining == 0) {
-            slice.unlocked = true;
-            return Collections.singletonList(
-                    new Unlock(Collections.unmodifiableList(slice.blocks), false, true, false));
+        return dropped;
+    }
+
+    /**
+     * A completed pillar cell has been broken and its air is back ({@link Navmesh#unscaffold}): drop the slice entirely,
+     * so a later pillar that wants the same cell inserts it fresh rather than re-locking its owner behind a gate that is
+     * already complete and can never fire again. The cell was on nobody's critical path any more - it was complete, so
+     * every dependent's {@code gatesRemaining} was decremented when it landed - which is exactly why the edges can go.
+     */
+    void forgetScaffold(BetterBlockPos cell) {
+        Slice slice = sliceByBlock.get(cell.toLong());
+        if (slice == null || !slice.scaffold) {
+            throw new IllegalStateException("forgetting " + cell + " which is no scaffold slice");
         }
-        return Collections.emptyList();
+        if (!slice.complete) {
+            throw new IllegalStateException("forgetting the unfinished scaffold " + cell);
+        }
+        for (Slice dependent : slice.dependents) {
+            dependent.gates.remove(slice);
+        }
+        dropSlice(slice);
+    }
+
+    /** Delete a pillar cell's slice and every edge and column that still names it. */
+    private void dropSlice(Slice slice) {
+        sliceByBlock.remove(slice.blocks.get(0).toLong());
+        allSlices.remove(slice);
+        for (Slice gate : slice.gates) {
+            gate.dependents.remove(slice);
+        }
+        for (Slice other : allSlices) {
+            for (java.util.Iterator<List<Slice>> it = other.columns.iterator(); it.hasNext(); ) {
+                if (it.next().contains(slice)) {
+                    it.remove(); // a column with a deleted cell holds nothing back any more
+                }
+            }
+        }
     }
 
     /**
@@ -1201,6 +1387,11 @@ public class SliceManager {
      * here, and what it frees - by construction, only the detour's own prerequisites - is returned for the caller to
      * admit. This is the one floor move taken outside {@link #blockPlaced}; settling at the event is what keeps a
      * slice from ever stranding eligible yet never unlocked.
+     * <p>
+     * The shed is dormant while a pillar's only prerequisite is the pillar cell beneath it ({@link #addPillar}): a
+     * scaffold ranks in no band, so no charge of the owner's can hold a floor over one, and nothing is dropped. It is
+     * kept because the argument is about pillar prerequisites in general, not about the gate set a pillar happens to
+     * carry today; give a pillar cell a schematic gate again and the contradiction is back.
      */
     public List<Unlock> dependSliceOnScaffold(BetterBlockPos sliceBlock, BetterBlockPos scaffoldCell) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());

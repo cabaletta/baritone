@@ -88,13 +88,31 @@ final class PlanValidator {
                     scaffolds.add(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop scaffold " + step.pos);
+                    // The gate box binds a scaffold exactly as it binds a schematic placement, and for a stronger
+                    // reason: it is the hgate side condition on lean/Rules.lean's .scaffold EVENT, so a jump-place over
+                    // an unbuilt schematic block in its own gate box is outside the model no matter how briefly the cell
+                    // stands. Bundling buys nothing here.
                     assertGateBoxBelow(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     if (audit != null) {
                         audit.onPlace(replay, world, scaffolds, player, true);
                     }
                     break;
+                case UNSCAFFOLD_AT:
+                    // Deliberately permissive for now: scaffolding may vanish anywhere, at any time, with no reach,
+                    // position, or line-of-sight test. The physical break happens whenever the player's body next
+                    // contacts the cell - always from a cardinally adjacent cell, so always in reach - and pinning
+                    // exactly when that is belongs to the executor, not to a schedule's legality.
+                    check(scaffolds.contains(step.pos), "unscaffolding " + step.pos + " which is no scaffold of ours");
+                    replay.testOnlyManualRemove(step.pos);
+                    scaffolds.remove(step.pos);
+                    break;
                 case RETURN_MANEUVER_TO:
+                    // The scaffold-free scheduler state, stated where it bites hardest: a maneuver is the one action
+                    // that abandons where the player stands, so a pillar left up across one is a pillar nothing will
+                    // ever come back to break.
+                    check(scaffolds.isEmpty(), "return maneuver to " + step.pos + " launches with scaffolding still"
+                            + " standing at " + scaffolds);
                     check(replay.canStand(step.pos), "reunion cell " + step.pos + " not standable");
                     check(!replay.connected(player, step.pos), "return to " + step.pos + " is not a real return: still connected to " + player);
                     // A descend-onto return travels the work's (y+1,y+2) plane and drops its last block onto pos; a flat
@@ -110,6 +128,7 @@ final class PlanValidator {
                     break;
             }
         }
+        check(scaffolds.isEmpty(), "the finished plan leaves scaffolding standing at " + scaffolds);
         for (BetterBlockPos block : world.schematic) {
             check(replay.hasBlock(block), "schematic block " + block + " never placed");
         }
@@ -214,6 +233,10 @@ final class PlanValidator {
             switch (step.type) {
                 case WALK_TO:
                     sb.append("W ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
+                    break;
+                case UNSCAFFOLD_AT:
+                    // Not in the trace format yet: teaching lean/Conformance.lean's reader to un-place a cell is its
+                    // own change. A dump taken now would replay a world with the pillar still standing.
                     break;
                 case RETURN_MANEUVER_TO:
                     sb.append("R ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)

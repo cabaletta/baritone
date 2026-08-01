@@ -20,6 +20,7 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -741,32 +742,33 @@ public class PlannerTest {
 
     @Test
     public void twoGaps() {
-        // two blocks floating over gaps, each reachable only by a two-tall diagonal pillar. The pillar cells are plain
-        // scaffold works, so both bottom cells go down first (penalty 0, they don't strand), then each upper cell is a
-        // 2-splitter that strands the player onto the block it seats - exactly a prong tip - so it defers and commits
-        // with its block: bottoms, then B, return, then the last upper + B.
+        // two blocks floating over gaps, each reachable only by a two-tall diagonal pillar. A pillar is one indivisible
+        // act, so neither cell is ever weighed on its own: the two cells go down, the block they seat is placed, and both
+        // cells vanish again - all inside one selection. So each pillar's dots sit against the B they serve, and the
+        // player is left standing on that B with nothing under them: the second prong is reached by a return.
         AsciiWorld world = AsciiWorld.parse(
                 "B   B ",
                 "      ",
                 " XXX @",
                 "######");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXX...B-.B");
+        assertPlacementOrder(world, plan, "XXX..B-..B");
     }
 
     @Test
     public void manyGaps() {
         // the comb of gaps: every prong is a floating block over a gap, reached by a scaffold pillar rather than a
-        // schematic bottom course. Because scaffold cells are ordinary works, the schedule is combManyProngs' twin -
-        // all the non-stranding scaffold cells go down first, then the stranding uppers and the prong tips spill out
-        // one at a time with a return between each.
+        // schematic bottom course. Each pillar is indivisible, so the schedule is no longer combManyProngs' twin: it is
+        // one pillar-plus-tip burst after another, a return between each, because every burst ends with the player on
+        // the tip it just seated and the pillar under them gone. The two outer B's need two cells (they overhang the
+        // slab entirely); the seven inner prongs need one apiece, and they follow the B's rather than leading.
         AsciiWorld world = AsciiWorld.parse(
                 "B  C D E F E D C  B",
                 "                   ",
                 " XXXXXXXXXXXXXXXXX @",
                 "####################");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 17) + "..........B-C-D-E-F-E-D-C-.B");
+        assertPlacementOrder(world, plan, letters('X', 17) + "..B-..B-.C-.D-.E-.F-.E-.D-.C");
     }
 
     @Test
@@ -779,9 +781,11 @@ public class PlannerTest {
                 "####");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable. C's own
-        // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from the
-        // pillar left standing under C, so a third '.' lands between the Bs and C.
-        assertPlacementOrder(world, plan, "X..BB.C");
+        // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from a pillar
+        // left standing under C, so a '.' lands between the Bs and C. Both Bs pillar off the SAME column and a burst
+        // places one block, so the column is built twice, and the second B is reached by a return: the player is left
+        // standing on the first B with nothing under them.
+        assertPlacementOrder(world, plan, "X..B-..B.C");
 
         world = AsciiWorld.parse(
                 " C ",
@@ -791,7 +795,7 @@ public class PlannerTest {
                 " X @",
                 "####");
         plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "X..BB..C"); // same here - C's two-tall pillar risen off the last B
+        assertPlacementOrder(world, plan, "X..B-..B..C"); // same here, and the same column rebuilt for the second B
 
         world = AsciiWorld.parse(
                 "  D",
@@ -800,7 +804,9 @@ public class PlannerTest {
                 "@ X ",
                 "####");
         plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "X.B.C.D");
+        // D's column is committed while C is still pending in its upper cell's gate box, so it is STAGED: the base waits,
+        // C is reached by its own one-cell column off the same base, and D's column is then rebuilt in full - two cells.
+        assertPlacementOrder(world, plan, "X.B.C..D");
     }
 
     @Test
@@ -842,7 +848,8 @@ public class PlannerTest {
         // ring. A is fully enclosed by ring C, so the peel drains it first; B rests diagonally on A, so it pillars up
         // and rides the interior drain right after A - the pillar forced from the just-completed A, one scaffold atop
         // it, which caps the walk back down into the courtyard, so when the interior (A then B) is built and the ring
-        // C releases, it is reached by a return maneuver. D rests diagonally on the ring: the peel would rank it deep
+        // C releases, it is walked back down to - the pillar is broken as soon as B stands on it, so the cap over the
+        // courtyard is gone and no return is needed. D rests diagonally on the ring: the peel would rank it deep
         // (it is interior, enclosed by C), which would demand "D before C" - but D is gated on C by proximity, so we
         // delete exactly that one peel edge. D is NOT ungated; it stays gated on C and rides in last, pillared off the
         // finished ring. Every other order holds: A before B before the ring before D, the ring never built early to
@@ -881,7 +888,7 @@ public class PlannerTest {
                         "........",
                         "........"});
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 30) + "A.B-" + letters('C', 18) + ".D");
+        assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
     }
 
     @Test
@@ -1107,7 +1114,7 @@ public class PlannerTest {
         // ring it unlocks, then the ground ring Z.
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
-                letters('X', 81) + "AAA-" + letters('B', 18) + "-C." + letters('C', 16) + "-" + letters('Z', 32));
+                letters('X', 81) + "AAA-" + letters('B', 18) + "-C." + letters('C', 15) + ".C-" + letters('Z', 32));
     }
 
     @Test
@@ -1309,7 +1316,10 @@ public class PlannerTest {
                         ".......I.J.....",
                         "............K..",
                         "..............."});
-        assertPlacementOrder(world, solveAndValidate(world), "A.BBBC.FE.DG...I.HKJ");
+        // The order is the pillars' doing, not the reservation's: one burst raises a column, places ONE block and breaks
+        // the column again, so every ring block costs its own column and the bursts that end on an island are followed by
+        // a return. Both reserves go early here, and the four rings come in one at a time.
+        assertPlacementOrder(world, solveAndValidate(world), "A.BBB.C.E.F..H-..K-.D.G.J-..I");
     }
 
     @Test
@@ -1372,7 +1382,9 @@ public class PlannerTest {
                         "....F.....",
                         "..........",
                         ".........."});
-        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.CC.BD.DD.F-.E");
+        // Each C is reached by its own column - a burst places one block, so the pair costs two - then F rides in on the
+        // next one, before the second B, and E's column closes the plan after the return.
+        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.C.C..F-BD.D.D.E");
     }
 
     @Test
@@ -2634,12 +2646,13 @@ public class PlannerTest {
     }
 
     @Test
-    public void selectedPillarBaseMayStageBehindItsOwnSchematicGate() {
-        // PlannerFuzzTest broad blob seed 1426, minimized from 66 to 22 blocks.
-        // Java's scored pillar is geometrically usable but its base at (7,6,7)
-        // initially waits for an unfinished schematic block in its open-sky gate
-        // box. The base later force-imprints when that gate completes, and the
-        // independently replayed plan validates.
+    public void aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase() {
+        // PlannerFuzzTest broad blob seed 1426, minimized from 66 to 22 blocks. The scored pillar that reaches (6,6,7)
+        // wants to root at (7,5,7) - a cell an EARLIER pillar has already built once, on its way to (7,5,6). A pillar
+        // that stood forever would be scavenged as the base and the second pillar would be a single cell; a pillar
+        // broken inside the placement it serves is simply not there, so the second one rebuilds (7,5,7) itself and
+        // climbs two. That costs a placement and strands nothing: the cell is standable-from-below again the moment it
+        // is air, which is exactly the property that lets the same column be pillared twice.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{"############", "############", "############", "############", "############",
                         "############", "############", "############", "############", "############"},
@@ -2663,25 +2676,25 @@ public class PlannerTest {
         PlanValidator.validateWithoutTrace(world, plan);
 
         BetterBlockPos target = new BetterBlockPos(6, 6, 7);
-        BetterBlockPos base = new BetterBlockPos(7, 6, 7);
-        BetterBlockPos gate = new BetterBlockPos(8, 5, 7);
-        int choiceIndex = -1, gateIndex = -1, baseIndex = -1;
-        for (int i = 0; i < plan.size(); i++) {
-            Planner.PlanStep step = plan.get(i);
+        BetterBlockPos rebuilt = new BetterBlockPos(7, 5, 7);
+        List<BetterBlockPos> twoCellChain = Arrays.asList(rebuilt, new BetterBlockPos(7, 6, 7));
+        boolean chose = false;
+        int rebuilds = 0;
+        for (Planner.PlanStep step : plan) {
             for (Planner.PillarChoice choice : step.pillarChoicesAfter) {
-                if (choice.target.equals(target) && choice.cells.get(0).equals(base)) {
-                    choiceIndex = i;
+                if (choice.target.equals(target)) {
+                    assertEquals("the pillar to " + target + " must rebuild the cell it roots on",
+                            twoCellChain, choice.cells);
+                    chose = true;
                 }
             }
-            if (step.type == Planner.PlanStep.Type.PLACE_AT && step.pos.equals(gate)) {
-                gateIndex = i;
-            }
-            if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT && step.pos.equals(base)) {
-                baseIndex = i;
+            if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT && step.pos.equals(rebuilt)) {
+                rebuilds++;
             }
         }
-        assertTrue("the minimized world must select the staged pillar", choiceIndex >= 0);
-        assertTrue("the schematic gate must complete after pillar selection", choiceIndex < gateIndex);
-        assertTrue("the pillar base must remain gated until that completion", gateIndex < baseIndex);
+        assertTrue("the minimized world must still select the scored pillar to " + target, chose);
+        assertEquals("the same column is pillared twice, once per placement it serves", 2, rebuilds);
     }
+
+
 }

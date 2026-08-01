@@ -47,6 +47,11 @@ public class Navmesh {
 
     private final Map<Long, Work> listenerByBlade = new HashMap<>(); // parked splitters' deadness subscriptions, keyed by the BLADE cell that carries the mark (one work per blade: the frozen zone keeps blades distinct)
 
+    // the transient pillar cells solid RIGHT NOW: everything placed by a scaffold Work and not yet vanished. Solidity
+    // alone cannot tell them apart from schematic and terrain, and the difference is load-bearing - a cell that is about
+    // to stop existing is no floor to build a plan on ({@link Planner}'s pillar search refuses to root on one).
+    private final LongSet standingScaffold = new LongOpenHashSet();
+
     // every imprinted work, ordered by stance height (ties broken by the work's own cell, which is unique): the return
     // schedule services the HIGHEST remaining work first, so every maneuver is a descent (§8.5/§9.5). The stance moves
     // only via {@link #reimprint} (a bottom-place upgraded to a side-place when a neighbour opens one), which removes
@@ -487,7 +492,74 @@ public class Navmesh {
             }
             fireDeadnessProbe(work.playerStance);
         });
+        if (work.scaffold) {
+            standingScaffold.add(work.blockPos.toLong());
+        }
         consume(work);
+    }
+
+    /**
+     * Is this cell solid only because a pillar currently in progress put it there? Such a cell is not a support anything
+     * may be planned against: it is gone by the end of the placement it serves.
+     */
+    public boolean isStandingScaffold(BetterBlockPos cell) {
+        return standingScaffold.contains(cell.toLong());
+    }
+
+    /**
+     * The mirror of {@link #commit} for a transient pillar cell: the scaffold at {@code cell} stops existing. The
+     * physical break is deferred to whenever the player's body next contacts the cell (always from a cardinally
+     * adjacent cell, so always in reach), but the MESH loses it right now, so nothing the planner decides afterwards
+     * can claim it as footing.
+     * <p>
+     * Removing a block only ever ADDS standability - at the cell itself, whose feet it was filling, and at the one
+     * below, whose head clearance it was filling - with exactly one exception: the cell directly ABOVE, whose floor it
+     * WAS. So that single stance is the entire repair surface. A work imprinted there loses its perch and is re-homed
+     * exactly as a fresh unlock is homed ({@link #registerNewlyUnlockedWork}: the player's component, else a component
+     * a scheduled return already visits, else any standable stance, else parked until adjacency opens one), and
+     * symmetrically the two cells that regain standability admit whatever was parked under them.
+     */
+    public List<Work> unscaffold(BetterBlockPos cell, BetterBlockPos playerPos) {
+        if (!hasBlock(cell)) {
+            throw new IllegalStateException("unscaffolding " + cell + " which is not solid");
+        }
+        setBlock(cell, false, null);
+        standingScaffold.remove(cell.toLong());
+        List<Work> orphaned = reseatWorksAt(cell.up(), playerPos);
+        for (int dy = 0; dy >= -1; dy--) {
+            BetterBlockPos freed = cell.up(dy);
+            if (canStand(freed)) {
+                imprintPendingAt(freed);
+            }
+        }
+        return orphaned;
+    }
+
+    /**
+     * A stance stopped being standable with work still imprinted on it: those works give up the perch and re-home, or
+     * park if nothing standable is left. Each work leaves {@link #imprintedByHeight} while its own key is still intact,
+     * so the sort key never shifts under the set - and no half-cleared work is ever left in it for the comparator to
+     * trip over. Returns the ones that found nowhere to go: the caller owes them a route (a slice with no imprinted work
+     * anywhere is a slice the return schedule cannot reach).
+     */
+    private List<Work> reseatWorksAt(BetterBlockPos deadStance, BetterBlockPos playerPos) {
+        List<Work> stranded = worksByStance.remove(deadStance.toLong());
+        if (stranded == null) {
+            return Collections.emptyList();
+        }
+        for (Work work : stranded) {
+            imprintedByHeight.remove(work);
+            work.playerStance = null;
+        }
+        refreshVertexAugmentation(deadStance);
+        List<Work> orphaned = new ArrayList<>();
+        for (Work work : stranded) {
+            registerNewlyUnlockedWork(work, playerPos, true);
+            if (work.playerStance == null) {
+                orphaned.add(work);
+            }
+        }
+        return orphaned;
     }
 
     private void fireDeadnessProbe(BetterBlockPos from) {
@@ -550,14 +622,7 @@ public class Navmesh {
      * case, handled by the band floors, not this). So: bottom -> side the moment a neighbour opens a side-place.
      */
     public void unlockWork(BetterBlockPos stance) {
-        List<Work> pending = pendingByStance.get(stance.toLong());
-        if (pending != null) {
-            for (Work work : new ArrayList<>(pending)) {
-                if (work.playerStance == null) {
-                    imprint(work, stance);
-                }
-            }
-        }
+        imprintPendingAt(stance);
         if (!canStand(stance)) {
             return;
         }
@@ -571,6 +636,22 @@ public class Navmesh {
                 if (!work.scaffold && work.playerStance.equals(work.blockPos)) { // imprinted on its jump-place
                     reimprint(work, stance);
                 }
+            }
+        }
+    }
+
+    /**
+     * Collapse every work parked on this stance onto it. Shared by {@link #unlockWork} (a placement gave the cell a
+     * floor) and {@link #unscaffold} (a removal gave the cell back its feet or its headroom).
+     */
+    private void imprintPendingAt(BetterBlockPos stance) {
+        List<Work> pending = pendingByStance.get(stance.toLong());
+        if (pending == null) {
+            return;
+        }
+        for (Work work : new ArrayList<>(pending)) {
+            if (work.playerStance == null) {
+                imprint(work, stance);
             }
         }
     }
@@ -808,17 +889,56 @@ public class Navmesh {
      * to miss.
      */
     public Work imagineDescentThreatIfPlacedAt(BetterBlockPos placeAt, BetterBlockPos escapeStance, int escapeY) {
-        requireAir(placeAt);
-        List<RemovedWorks> removed = removeImprintedWorksAt(placeAt);
+        return imagineDescentThreatIfPlacedAt(
+                Collections.singletonList(placeAt), Collections.<BetterBlockPos>emptyList(), escapeStance, escapeY);
+    }
+
+    /**
+     * The same judgement over a RUN of placements made back to back with no choice between them - a pillar bundle
+     * ({@link Planner}). Two lists, because a bundle does two different things to the world:
+     * <ul>
+     * <li>{@code placements} - the blocks it leaves behind, in placement order. The pillar's own cells are NOT among
+     * them: they are air before the bundle and air again after it, so they change nothing the next choice can see.
+     * <li>{@code consumed} - the pillar's cells. They change no geometry, but their WORKS are spent, and a pillar work
+     * is a landing like any other: a component whose lowest owed work was the pillar cell loses that landing when the
+     * pillar is built. Under a persistent pillar the landing survived the placement; under a transient one the whole
+     * point is that it does not, and the guard has to see the difference.
+     * </ul>
+     * The escape guarantee is threaded through the placements exactly as the real ones thread it, and the threat is
+     * judged from the last perch - which, the pillar having vanished, may well be an island, and that is precisely what
+     * needs judging.
+     */
+    public Work imagineDescentThreatIfPlacedAt(List<BetterBlockPos> placements, List<BetterBlockPos> consumed,
+                                               BetterBlockPos escapeStance, int escapeY) {
+        List<List<RemovedWorks>> removed = new ArrayList<>(placements.size() + consumed.size());
+        List<BetterBlockPos> laid = new ArrayList<>(placements.size());
         try {
-            setBlock(placeAt, true, null);
-            BetterBlockPos perch = placeAt.up();
-            int escapeAfter = perch.y >= escapeY ? perch.y
-                    : connGraph.connected(escapeStance.toLong(), perch.toLong()) ? escapeY : perch.y;
-            return descentThreat(perch, escapeAfter);
+            for (BetterBlockPos cell : consumed) {
+                removed.add(removeImprintedWorksAt(cell));
+            }
+            BetterBlockPos perch = null;
+            for (BetterBlockPos placeAt : placements) {
+                requireAir(placeAt);
+                removed.add(removeImprintedWorksAt(placeAt));
+                setBlock(placeAt, true, null);
+                laid.add(placeAt);
+                perch = placeAt.up();
+                if (perch.y >= escapeY) {
+                    escapeStance = perch;
+                    escapeY = perch.y;
+                } else if (!connGraph.connected(escapeStance.toLong(), perch.toLong())) {
+                    escapeStance = perch;
+                    escapeY = perch.y;
+                }
+            }
+            return descentThreat(perch, escapeY);
         } finally {
-            setBlock(placeAt, false, null);
-            restoreImprintedWorks(removed);
+            for (int i = laid.size() - 1; i >= 0; i--) {
+                setBlock(laid.get(i), false, null);
+            }
+            for (int i = removed.size() - 1; i >= 0; i--) {
+                restoreImprintedWorks(removed.get(i));
+            }
         }
     }
 
