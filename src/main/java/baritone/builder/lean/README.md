@@ -325,18 +325,17 @@ launch is connected to and no higher than that retained escape. A 10,000-world r
 validated 18,454 plans, 12,868 returns, and 579 escape re-bases with zero failures; the
 post-change fail-fast rerun covered all 56 focused tests plus 1,000 worlds.
 
-Trace conformance now records the complete Java registry, not just the work eventually
-chosen. An `M` line precedes every placement and lists every imprinted block, kind, and
-stance. The Lean executable independently checks the full population against physical
-work validity and the reconstructed gate/peel/reservation or historical-pillar menu,
-then requires the following `P`/`C` to select exactly one listed record at its listed
-stance. It also checks the producer direction: a reconstructed cell-ready owner or
-gate-clean next pillar residual may be absent only when a gate-box cell belongs to a
-strictly lower pending slice, reflecting Java's conservative whole-slice gate map.
-All 67 focused traces pass this two-way population check. This is concrete evidence for
-the producer/refinement boundary; a separate 200-world fuzz generation produced 181
-accepted traces and all passed as well. This remains executable trace validation rather
-than a universal theorem about Java mutation.
+Trace conformance is a **soundness** harness and nothing else: every check answers "was
+this ACTION on the proven menu". It does not answer "did Java offer everything it could
+have", and it no longer tries. Completeness is a claim about Java's chooser, and there is
+no proposition in the model for it to reflect — the menu theorems quantify over conforming
+items; they do not assert that an implementation enumerates them. The operative
+completeness check is Java's own and always was: `Planner.solve` throws
+`plan ended with N blocks unplaced` the instant its menu dries up, which every fuzz run
+exercises across ~100k worlds. Accordingly the trace carries actions and the world only —
+no snapshot of the planner's registry — so no verdict can rest on Java's bookkeeping being
+faithful to Java's own ledger. What survives is stronger for being narrower: everything the
+checker asserts, it re-derives from the built set.
 
 One deliberately stronger experiment was refuted in 15 existing tests: all simultaneous
 works do **not** form a ten-cell plus antichain. Every violation necessarily involves a
@@ -881,31 +880,22 @@ the movement pass, the `addScaffold` gate (never a schematic cell, gate box
 built) in the order pass; scaffolds then count as footing for the guard's
 climbs but never seal a corridor — the model's exact semantics.
 
-Immediately before it, an `M` line carries Java's whole imprinted work menu. This
-metadata is collected only when trace dumping is enabled, so it does not change the
-production planner's complexity. The movement pass verifies each record's fresh cell,
-legal standable stance, placement support, landing headroom, kind, and gate box. The
-order pass then verifies each schematic record's slice gates, peel eligibility, and direct
-support reservation, and requires each scaffold record to be the next
-cell of an active `K` commitment. Finally, the actual placement must be a member of the
-snapshot at its exact recorded stance. The **pillar lock** is read on the record only at
-scaffold-free instants, and unconditionally at every placement: a burst's cells make their
-landing stance standable and `Navmesh.unlockWork` collapses every work parked there onto
-it without consulting the slice ledger, so a locked slice with a side-place over the column
-holds a momentary imprint that the vanishing takes back. Java's own loop-top audit
-(`auditBlackBoxMenu`) states the invariant at exactly the states where the schedule
-chooses; what the checker never scopes is the prohibition that carries it — no block of a
-pillar-locked slice may be placed.
+The trace carries no snapshot of Java's registry. What the passes check instead is the
+action itself, re-derived: the movement pass takes the actual player position as the
+stance and re-tests the stance repertoire, support face, landing headroom and gate box
+from the world; the order pass tests the placed block's slice gates, peel eligibility,
+direct-support reservation and pillar lock against the reconstructed ledger. The
+**pillar lock** — no block of a pillar-locked slice may be placed — is tested at every
+placement, unscoped.
 
-The **ready population** both the producer direction and the guard below are stated over
-is reconstructed on Java's grain wherever Java's ledger is stricter than the model's: its
-gate map is whole-slice, so a slice is owed only once every slice owning one of its gate
-cells has finished (`Data.javaGatesOk`), not merely once the individual cells land; and its
-peel floor is a mutable aggregate that charge inheritance up the gate chain can raise above
-every static charge (`Data.inheritedHold`), so a statically peel-eligible owner may
-legitimately still be floor-held. `Data.eligible` itself stays the exact port of
-`PeelEligibleB` — the inheritance closure is read only where it EXCUSES Java from offering
-work, never where it would forbid Java something.
+The **owed population** the guard below quantifies over is likewise reconstructed from
+the built set, never read off Java: every unbuilt block of an admitted slice is in,
+whether or not Java has minted work for it, which is what makes the guard stronger than
+Java's own imprinted-work descent check. One narrowing is deliberate and provisional —
+`Data.javaGatesOk`, Java's whole-slice reading of the gate map, where the model's own
+quantifier (`Gates`, in `PillarOperational.guard`) is per block. That is flagged in the
+source as a phase-2 adjudication point: if the model demands the wider domain, dropping
+it strengthens the guard and gets its own corpus re-run.
 
 The menu also carries the **anchored no-strand guard** (`strandReason`): every
 placement must leave the player — atop the fresh block, by the placement's own
@@ -915,7 +905,20 @@ verified plane), the emitted escape retained only while its stance stays
 climb-reachable from the new perch. It is judged once the placement's own `K`
 lines have been read, because Java records the commitments of the unlock sweep
 synchronously inside `placeWork`: a slice this very placement re-locked behind a
-fresh column is not work the placement had to keep reachable. `conformance --menu <trace> <k>` evaluates
+fresh column is not work the placement had to keep reachable. And it is judged at
+**burst boundaries**: a `placePillarBundle` run raises a column, serves one block
+and hands the scaffold set back unchanged, with no scheduler decision anywhere
+inside — Java has no loop top there, and the model presents no such state
+(`complete_flat` visits only `σ.scaf = ∅`; the interior lives inside
+`placeEntryBlock`'s run, where `Inv` physics holds and menu judgments do not).
+The guard is therefore held across the burst and discharged the instant the
+scaffold set empties, against that closing state, from the perch atop the block
+the burst served. Only the trace offers the interior instants at all, because
+`dumpTrace` snapshots every placement; interior *physics* is not deferred, the
+movement pass walks every cell of every burst. A guard still outstanding at the
+end of a trace is its own failure, so a torn burst — a deleted or truncated-away
+vanishing — is rejected by the order pass on its own, not only by the movement
+pass's standing-scaffold check. `conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent

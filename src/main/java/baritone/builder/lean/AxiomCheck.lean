@@ -2,6 +2,7 @@ import Proof3Splitters
 import Progress
 import Interleave
 import Braid
+import Reflect
 
 open Proof3Splitters
 
@@ -648,3 +649,915 @@ open Proof3Splitters
 -- The escape certificate: the flat exit at the stance's own plane — the validator's
 -- ambient assert as a class invariant — executed by the climb alone.
 #print axioms Builder.EscapeCert.exit_run
+
+-- ## Phase-2 reflection (Reflect.lean): the checker's booleans ARE the model's
+-- propositions. Each of these is a `boolPredicate = true ↔ modelProposition` bridge
+-- lemma, parameterized over the hash-set/Finset and slice-family correspondences.
+#print axioms Reflect.toPos_injective
+#print axioms Reflect.dirs_eq
+#print axioms Reflect.mem_plusCells_iff
+#print axioms Reflect.mem_gateCells_iff
+#print axioms Reflect.bool_of_not
+#print axioms Reflect.c3_beq_iff
+#print axioms Reflect.solid_iff
+#print axioms Reflect.canStand_iff
+#print axioms Reflect.shapes_sound
+#print axioms Reflect.shapes_complete
+#print axioms Reflect.fits_iff
+#print axioms Reflect.cleanSh_iff
+#print axioms Reflect.cleanSh_false_iff
+#print axioms Reflect.gatesOk_iff
+#print axioms Reflect.gates_owed_empty
+#print axioms Reflect.gates_owed_not_vacuous
+#print axioms Reflect.gates_scaf_empty
+#print axioms Reflect.waiting_iff
+#print axioms Reflect.sealed_iff
+#print axioms Reflect.walkReach_iff
+#print axioms Reflect.bandBlocked_iff
+
+-- The flood row: `Conformance.floodBy`'s seeding pass and fuel-bounded scan against
+-- `Strategy.lean`'s `FloodReach`, stated over an abstract blocker so that the static band
+-- flood and the live walk are two instantiations of one induction.
+#print axioms Reflect.id_bind_eq
+#print axioms Reflect.ite_pure_yield
+#print axioms Reflect.forIn_id_foldl
+#print axioms Reflect.floodBy_eq
+#print axioms Reflect.seedIns_contains
+#print axioms Reflect.seedIns_mono
+#print axioms Reflect.seedIns_self
+#print axioms Reflect.inBox_iff
+#print axioms Reflect.mem_intRange
+#print axioms Reflect.seedIns_inv
+#print axioms Reflect.foldl_seed_mono
+#print axioms Reflect.foldl_seed_hit
+#print axioms Reflect.foldl_seed_inv
+#print axioms Reflect.seedRow_mono
+#print axioms Reflect.seedCol_mono
+#print axioms Reflect.seedRow_inv
+#print axioms Reflect.seedCol_inv
+#print axioms Reflect.seedInv_empty
+#print axioms Reflect.seedSt_inv
+#print axioms Reflect.seedSt_complete
+#print axioms Reflect.length_le_boxVolume
+#print axioms Reflect.floodAbsorb_eq
+#print axioms Reflect.absorb_fold_spec
+#print axioms Reflect.floodAbsorb_spec
+#print axioms Reflect.floodAbsorb_contains_iff
+#print axioms Reflect.floodScan_spec
+#print axioms Reflect.ext_of_not_inBox
+#print axioms Reflect.ext_of_adj_out
+#print axioms Reflect.floodBy_iff
+#print axioms Reflect.flood_iff
+#print axioms Reflect.liveBlocked_iff
+#print axioms Reflect.liveReach_iff
+#print axioms Reflect.floodReach_of_escape
+#print axioms Reflect.liveReach_of_escape
+
+-- The charge cluster's first contact and the escape-plane rank search: `Touched` and
+-- `LeaveTouched` against the checker's per-slice tests (this is where `mkWld`'s padding
+-- is load-bearing), and `leaveRankOf` against `HasLeaveRank` over a hypothesised
+-- rendering of the band's erasure rounds.
+#print axioms Reflect.colAdj_symm
+#print axioms Reflect.inBox_nbr
+#print axioms Reflect.contact_iff
+#print axioms Reflect.touched_iff
+#print axioms Reflect.leaveTouched_iff
+#print axioms Reflect.forIn_id_early
+#print axioms Reflect.find?_range_eq_some
+#print axioms Reflect.leaveRankOf_eq
+#print axioms Reflect.erasedUpTo_sat
+#print axioms Reflect.leaveRankOf_iff
+#print axioms Reflect.leaveRankOf_none_iff
+
+-- The corridor gap closed: with the wake arm's `0 ≤ y` guard and the padding fact, the
+-- checker's live walk is exactly the model's `Escape` in the box.
+#print axioms Reflect.ext_not_built
+#print axioms Reflect.escape_of_floodReach
+#print axioms Reflect.liveReach_iff_escape
+
+-- Round 5: the erasure face. Lawful `BEq`/`Hashable` for the checker's cell (which
+-- `deriving` does not supply and every accumulator argument needs), the checker's
+-- per-round candidate filter against `Touched`, and the step identity saying one
+-- `bandRound` and one `erasedUpTo` step add the same cells.
+#print axioms Reflect.c3LawfulBEq
+#print axioms Reflect.c3LawfulHashable
+#print axioms Reflect.mem_bandCand_iff
+#print axioms Reflect.mem_bandRound_iff
+#print axioms Reflect.not_touched_of_level
+#print axioms Reflect.foldl_peel_contains
+#print axioms Reflect.foldl_cellsL_contains
+#print axioms Reflect.foldl_cells_contains
+#print axioms Reflect.foldl_eras_contains
+#print axioms Reflect.erasedUpTo_step
+
+-- Round 6: the erasure face. `eras_iff` renders the checker's band erasure array as the
+-- model's `erasedUpTo` at every index, which discharges the hypothesis the leave-rank row
+-- was banked over.
+#print axioms Reflect.erasedUpTo_const
+#print axioms Reflect.bandCand_nodup
+#print axioms Reflect.bandRound_nodup
+#print axioms Reflect.mem_bandRound_raw
+#print axioms Reflect.getElem!_push_lt
+#print axioms Reflect.getElem!_push_eq
+#print axioms Reflect.bandScan_spec
+#print axioms Reflect.eras_iff
+#print axioms Reflect.leaveRankOf_mkBand_iff
+#print axioms Reflect.leaveRankOf_mkBand_none_iff
+#print axioms Reflect.hasPeel_band
+
+-- Round 7: the charge row. The peel map's values, the registry-parameterised ledger
+-- reflections, and `eligible` — the gate on every placement the order pass admits.
+#print axioms Reflect.foldl_peel_get
+#print axioms Reflect.cand_of_touched
+#print axioms Reflect.mkBand_spec
+#print axioms Reflect.peel_mkBand_iff
+#print axioms Reflect.hasPeel_iff
+#print axioms Reflect.level_iff
+#print axioms Reflect.chargeOf_iff
+#print axioms Reflect.chargeBlocks_iff
+#print axioms Reflect.hasPeel_unique
+#print axioms Reflect.eligible_iff
+
+-- Round 8 (ingestion): the model slice family named as the image of the checker's own
+-- slices, which makes three roster entries definitional rather than obligations.
+#print axioms Reflect.mem_TofOf
+#print axioms Reflect.TofOf_empty
+#print axioms Reflect.bandCorr_of
+
+-- Round 9, the empty slice: `Touched`/`LeaveTouched` assert a cell of the slice, so an
+-- empty one is ranked and charges nowhere. This is what retires the charge row's
+-- nonemptiness hypothesis instead of guarding it away.
+#print axioms Reflect.touched_empty
+#print axioms Reflect.leaveTouched_empty
+#print axioms Reflect.hasPeel_empty
+#print axioms Reflect.hasLeaveRank_empty
+#print axioms Reflect.charges_empty
+
+-- Round 9, ingestion 1 (`mkWld`): the schematic set as the cell list inserted, the four
+-- padded bounds as `foldl`-min/max over it. `BandCorr.schem` and `BandCorr.pad`.
+#print axioms Reflect.mem_SchemOf
+#print axioms Reflect.exists_of_mem_SchemOf
+#print axioms Reflect.mkWld_schem_eq
+#print axioms Reflect.mkWld_x0
+#print axioms Reflect.mkWld_x1
+#print axioms Reflect.mkWld_z0
+#print axioms Reflect.mkWld_z1
+#print axioms Reflect.mkWld_slices
+#print axioms Reflect.mkWld_lvl
+#print axioms Reflect.mkWld_schem
+#print axioms Reflect.foldl_min_le
+#print axioms Reflect.foldl_min_le_of_mem
+#print axioms Reflect.le_foldl_max
+#print axioms Reflect.le_foldl_max_of_mem
+#print axioms Reflect.mkWld_pad
+
+-- Round 9, ingestion 2 (`mkData`): the level set, the band registry (order-free: every
+-- insertion writes the same value at its key) and the leaf registry (one key per index).
+-- The `Std.Range` loop reduces by core's `forIn_eq_forIn_range'`; `forIn_id_foldl'` is
+-- the pointwise-equality form of the fold recipe, for a body that is a `match`.
+#print axioms Reflect.forIn_id_foldl'
+#print axioms Reflect.forIn_range_id_foldl
+#print axioms Reflect.leafBody
+#print axioms Reflect.mkData_w
+#print axioms Reflect.mkData_bands_eq
+#print axioms Reflect.mkData_leaves_eq
+#print axioms Reflect.foldl_ys_mono
+#print axioms Reflect.foldl_ys_hit
+#print axioms Reflect.ysOf_contains
+#print axioms Reflect.foldl_bands_get
+#print axioms Reflect.bandsOf_get
+#print axioms Reflect.mkData_bands
+#print axioms Reflect.foldl_leaf_miss
+#print axioms Reflect.foldl_leaf_hit
+#print axioms Reflect.mkData_leaves_in
+#print axioms Reflect.mkData_leaves_out
+
+-- Round 9, ingestion 3 (`components`): one `compScan` invariant carrying all four slicer
+-- facts — schematic cells only, one level only, contained in `seen`, and fresh against
+-- the `seen` the outer loop held at seeding, which is disjointness from every component
+-- emitted earlier — plus the outer loop's own indexed invariant.
+#print axioms Reflect.compAbsorb_eq
+#print axioms Reflect.compIns_inv
+#print axioms Reflect.foldl_compIns_inv
+#print axioms Reflect.compAbsorb_inv
+#print axioms Reflect.compScan_inv
+#print axioms Reflect.not_mem_default
+#print axioms Reflect.components_eq
+#print axioms Reflect.compStep_inv
+#print axioms Reflect.foldl_compStep_inv
+#print axioms Reflect.outInv_init
+#print axioms Reflect.components_outInv
+#print axioms Reflect.components_sub
+#print axioms Reflect.components_lev
+#print axioms Reflect.components_ne
+#print axioms Reflect.components_disj
+
+-- Round 9, the slicer's facts at `mkWld`, and the band correspondence assembled with no
+-- hypotheses at all.
+#print axioms Reflect.mkWld_seed
+#print axioms Reflect.mkWld_slices_sub
+#print axioms Reflect.mkWld_slices_lev
+#print axioms Reflect.mkWld_slices_ne
+#print axioms Reflect.mkWld_slices_disj
+#print axioms Reflect.mkWld_lvl_size
+#print axioms Reflect.mkWld_lvl_get
+#print axioms Reflect.mem_slices_of_mem_TofOf
+#print axioms Reflect.lt_size_of_mem_TofOf
+#print axioms Reflect.mkWld_subT
+#print axioms Reflect.mkWld_lvl_of
+#print axioms Reflect.mkWld_TofOf_nonempty
+#print axioms Reflect.mkWld_TofOf_disj
+#print axioms Reflect.bandCorr_mkWld
+
+-- Round 9, the charge row unconditionally: the registry facts at the two bands the row
+-- reads, and the ledger reflections against the data `mkWld`/`mkData` actually build.
+-- The only surviving hypothesis is that the placed slice exists.
+#print axioms Reflect.hbands_mkWld
+#print axioms Reflect.hleaves_mkWld
+#print axioms Reflect.hasPeel_iff_mkWld
+#print axioms Reflect.chargeOf_iff_mkWld
+#print axioms Reflect.eligible_iff_mkWld
+
+-- Round 10, the family identification. Soundness first: every cell the scan pushes is one
+-- `sliceAdj` step from the cell being scanned (`compAbsorb` moves by `C3.side` and pushes
+-- only under `schem.contains`, which is exactly what `sliceAdj` demands), so `CompFix.conn`
+-- carries `ReflTransGen`-reachability from the seed.
+#print axioms Reflect.ofPos_side
+#print axioms Reflect.compIns_mono
+#print axioms Reflect.foldl_compIns_mono
+#print axioms Reflect.compIns_self
+#print axioms Reflect.foldl_compIns_hit
+#print axioms Reflect.compIns_prefix
+#print axioms Reflect.foldl_compIns_prefix
+#print axioms Reflect.prefix_getElem
+#print axioms Reflect.prefix_size
+#print axioms Reflect.compIns_fix
+#print axioms Reflect.foldl_compIns_fix
+#print axioms Reflect.compAbsorb_fix
+#print axioms Reflect.compScan_seen_mono
+#print axioms Reflect.array_size_le_card
+
+-- Round 10, the fixed point: the one place `compScan`'s fuel is used. A duplicate-free
+-- array of schematic cells cannot outgrow the schematic, so the seeded fuel forces the
+-- scan to exit by exhausting its index, and the emitted component is closed under
+-- schematic side-adjacency — which inverts `ReflTransGen`.
+#print axioms Reflect.compScan_sat_of_proc
+#print axioms Reflect.compScan_fix
+
+-- Round 10, the outer loop: `seen` is exactly the union of the components emitted so far,
+-- so a schematic neighbour that is seen but not in this component would belong to an
+-- earlier one — which, being closed and `sliceAdj`-symmetric, would already hold this
+-- component's seed, contradicting the outer loop's `continue` guard.
+#print axioms Reflect.compAbsorb_size_mono
+#print axioms Reflect.compScan_size_mono
+#print axioms Reflect.closed_rtg
+#print axioms Reflect.compStep_fix
+#print axioms Reflect.foldl_compStep_fix
+#print axioms Reflect.outFix_init
+#print axioms Reflect.compStep_seen_mono
+#print axioms Reflect.compStep_self
+#print axioms Reflect.foldl_compStep_seen_mono
+#print axioms Reflect.foldl_compStep_covered
+#print axioms Reflect.components_fix
+#print axioms Reflect.components_connj
+#print axioms Reflect.components_closed
+#print axioms Reflect.components_covered
+
+-- Round 10, the identification: each emitted slice is the model's component through its
+-- own seed, and the emitted list is `theSlices` up to order. `theSlices_perm` is what
+-- transports `Braid.lean`'s premise stack — including the list-shaped `theSlices_disj`
+-- and `hne` — to the checker's own family.
+#print axioms Reflect.schemOf_card_le
+#print axioms Reflect.mkWld_fuel
+#print axioms Reflect.mkWld_slices_connj
+#print axioms Reflect.mkWld_slices_closed
+#print axioms Reflect.mkWld_slices_covered
+#print axioms Reflect.mkWld_seedOf_mem
+#print axioms Reflect.TofOf_eq_component
+#print axioms Reflect.toPos_seed_mem_SchemOf
+#print axioms Reflect.mem_theSlices_iff
+#print axioms Reflect.TofOf_nodup_map
+#print axioms Reflect.theSlices_perm
+#print axioms Reflect.mkWld_sliceConn
+#print axioms Reflect.mkWld_pairwise_disjoint
+
+-- Round 11, the two exteriors. `ExtOf w` (complement of the padded box, what the checker
+-- floods from) and `extOf schematic` (beyond the schematic's bounds, what `Braid.lean` is
+-- stated at) are different predicates but induce the SAME flood: a beyond-bounds column
+-- sits on an axis-aligned ray to the box edge whose every column is beyond the same bound,
+-- hence never `bandBlocked`. `floodReach_of_extOf` needs no hypothesis at all;
+-- `floodReach_extMono` is the `Ext`-monotonicity the model lacks (`FloodReach.mono` is
+-- monotone in the erasure `E`, not the exterior).
+#print axioms Reflect.extOf_of_ExtOf
+#print axioms Reflect.floodReach_extMono
+#print axioms Reflect.floodReach_ray
+#print axioms Reflect.floodReach_of_ray
+#print axioms Reflect.floodReach_of_extOf
+#print axioms Reflect.floodReach_ext_iff
+
+-- Round 11, the transfer: two independent swaps at once — the exterior predicate and the
+-- slice list — so the same congruence pass moves the rows onto `theSlices` via round 10's
+-- permutation.
+#print axioms Reflect.touched_congr
+#print axioms Reflect.leaveTouched_congr
+#print axioms Reflect.erasedUpTo_congr
+#print axioms Reflect.hasPeel_congr
+#print axioms Reflect.hasLeaveRank_congr
+#print axioms Reflect.charges_congr
+#print axioms Reflect.peelEligibleB_congr
+
+-- Round 11, the consumption forms: the charge row as `Braid.lean` reads it — at
+-- `extOf (SchemOf cells)` over `theSlices (SchemOf cells)`, with `i < slices.size` the only
+-- surviving hypothesis.
+#print axioms Reflect.slices_mem_iff
+#print axioms Reflect.hasPeel_iff_end
+#print axioms Reflect.leaveRankOf_iff_end
+#print axioms Reflect.chargeOf_iff_end
+#print axioms Reflect.eligible_iff_end
+
+-- Round 11, the corridor: `Escape` carries the same `Ext` parameter, and the swap comes
+-- back through `escape_of_floodReach` rather than a second ray argument.
+#print axioms Reflect.extOf_antitone
+#print axioms Reflect.escape_extMono
+#print axioms Reflect.escape_of_extOf
+#print axioms Reflect.escape_ext_iff
+#print axioms Reflect.liveReach_iff_escape_end
+
+-- Round 13, THE TABLE CHECK. Before any invariant: the checker's twelve-move guard chain
+-- and `Climb.step`'s seven side conditions are the same relation, cell for cell. The two
+-- conditional guards are the load-bearing entries — the checker states them as
+-- conjunctions with the Δy test, the model as implications from the Δy fact, and they
+-- agree only because the move determines the destination's Δy.
+#print axioms Reflect.toPos_MC3_down
+#print axioms Reflect.toPos_MC3_up
+#print axioms Reflect.toPos_MC3_upup
+#print axioms Reflect.mem_walkMoves
+#print axioms Reflect.climb_of_step
+#print axioms Reflect.moveOK_iff
+
+-- Round 13, the absorb step: the guard chain as a fold over the twelve moves, with the
+-- `hit` lemma saying a legal move's destination is in `seen` afterwards either way.
+#print axioms Reflect.climbAbsorb_eq
+#print axioms Reflect.climbIns_mono
+#print axioms Reflect.foldl_climbIns_mono
+#print axioms Reflect.climbIns_prefix
+#print axioms Reflect.foldl_climbIns_prefix
+#print axioms Reflect.climbIns_self
+#print axioms Reflect.foldl_climbIns_hit
+#print axioms Reflect.climbAbsorb_hit
+
+-- Round 13, the invariant and the SEMANTIC fuel: `canStand` puts a solid cell under every
+-- queued stance, `c ↦ c.down` is injective, the queue is duplicate-free — so the queue
+-- injects into `solid` and cannot exceed `solid.size`. `array_size_le_card`'s argument
+-- with the injection made explicit.
+#print axioms Reflect.climbIns_fix
+#print axioms Reflect.foldl_climbIns_fix
+#print axioms Reflect.climbAbsorb_fix
+#print axioms Reflect.mem_SolidOf
+#print axioms Reflect.solidOf_card_le
+#print axioms Reflect.array_size_le_card_inj
+#print axioms Reflect.MC3_down_inj
+#print axioms Reflect.climbFix_queue_le
+
+-- Round 13, the fourth BFS-computes-an-inductive-closure row: the navmesh BFS computes
+-- exactly the model's climb component of its seed.
+#print axioms Reflect.climbScan_spec
+#print axioms Reflect.climb_closed
+#print axioms Reflect.climbSet_iff
+#print axioms Reflect.climbSet_empty
+
+-- Round 14, `walkConnected` against `Climb`: the same graph as `climbSet`, hunted instead
+-- of enumerated. `walkIns_cases` is the splice — either the exit clause did not fire, and
+-- the walk step IS the climb step (so every climb-side lemma is reusable verbatim), or it
+-- did, and its four predecessors are `MoveOK`'s guards at `to_`. The `to_ ∉ seen` bit
+-- rides along as a hypothesis rather than a `ClimbFix` field, and it is what makes the
+-- `false` verdict mean something.
+#print axioms Reflect.climbFix_seed
+#print axioms Reflect.walkAbsorb_eq
+#print axioms Reflect.foldl_walkIns_none
+#print axioms Reflect.walkIns_cases
+#print axioms Reflect.foldl_walkIns_cases
+#print axioms Reflect.walkAbsorb_some
+#print axioms Reflect.walkAbsorb_none
+#print axioms Reflect.walkScan_leaf
+#print axioms Reflect.walkScan_spec
+#print axioms Reflect.walkConnected_iff
+#print axioms Reflect.walkConnected_of_notStand
+
+-- Round 14, the corridor: `flatEscapes` against `Escape`. The fifth flood and the first
+-- that is not `floodBy` — seeded at one column, exiting by leaving the extents, so the
+-- direction of travel is reversed relative to `Escape`'s chains. The reversal is carried
+-- in implication form (`hback`: a queued column's escape is the seed's escape), which is
+-- why no path-symmetry lemma appears; the completeness half reverses the same way, with
+-- `R.contains c = true → False` as the induction's motive and `colAdj.symm` as its step.
+-- `extOf_iff_outOfBounds` is the exterior reconciliation: the raw-extent test IS `extOf`
+-- whenever the four extents are attained, so no ray argument is needed here.
+#print axioms Reflect.out_test_iff
+#print axioms Reflect.extOf_iff_outOfBounds
+#print axioms Reflect.flat_sealed_iff
+#print axioms Reflect.flat_open_iff
+#print axioms Reflect.flatAbsorb_eq
+#print axioms Reflect.flat_absorb_fold_spec
+#print axioms Reflect.flatAbsorb_spec
+#print axioms Reflect.flat_queue_le
+#print axioms Reflect.flatScan_leaf
+#print axioms Reflect.flatScan_spec
+#print axioms Reflect.flatEscapes_iff
+
+-- Round 14, the other corridor: `openRegion`'s soundness half, and the tie-together. The
+-- documented "a cell flatEscapes iff its column is in openRegion" is HALF TRUE:
+-- `openRegion_flatEscapes` is unconditional, and the converse is false whenever a sealing
+-- cell at the plane's two rows sits outside the raw extents (a fence in the annulus
+-- between the unpadded extents and the ring padded by three separates them). The true
+-- direction is the load-bearing one — `strandReason` reads `openAt` as a POSITIVE witness,
+-- so the discrepancy can only make its guard stricter than the model, never looser.
+-- Soundness needs neither the seeding-completeness pass nor a fuel bound: it holds at
+-- every fuel, exhaustion included.
+#print axioms Reflect.ringExt_of_onRing
+#print axioms Reflect.openAbsorb_eq
+#print axioms Reflect.open_absorb_fold_prefix
+#print axioms Reflect.openAbsorb_prefix
+#print axioms Reflect.openSeed_eq
+#print axioms Reflect.ringIns_all
+#print axioms Reflect.foldl_ring_all
+#print axioms Reflect.openSeed_onRing
+#print axioms Reflect.openScan_sound
+#print axioms Reflect.openRegion_sound
+#print axioms Reflect.openRegion_flatEscapes
+
+-- Round 15, the movement pass's two invariants. The standing fact is NOT a loop invariant:
+-- `.unscaffold` can break it (the erase can take the block under the feet — `canStand_erase`
+-- names the exact side condition, `c ≠ player.down`) and the loop never tests it at
+-- `t.start`. What is true, and what the handler rows consume, is that every arm that NEEDS
+-- standability re-derives it from its own certificate, since both `Cert` arms open with
+-- `walkConnected … vPlayer …` and so force `canStand vSolid vPlayer`. `Live` is the set
+-- discipline the writes really maintain, three-part and inseparable: `.place`'s preservation
+-- of `sealing ⊆ solid` needs `scafStanding ⊆ solid`, and `.unscaffold`'s needs disjointness.
+-- `openCol_of_canStand` is the bridge the `.ret` drop obligation wanted — `hseal` read in
+-- the other direction, with `0 ≤ y` the clause `openCol` adds on its own account.
+#print axioms Reflect.contains_insert_iff
+#print axioms Reflect.contains_erase_iff
+#print axioms Reflect.live_place
+#print axioms Reflect.live_scaffold
+#print axioms Reflect.live_unscaffold
+#print axioms Reflect.openCol_of_canStand
+#print axioms Reflect.canStand_erase
+#print axioms Reflect.canStand_insert
+#print axioms Reflect.canStand_insert_head
+#print axioms Reflect.nonneg_of_air
+
+-- Round 15, the three world-editing handlers against `Step` (`Rules.lean:66-103`). Each is
+-- "the arm's own tests + the standing fact ⟹ the constructor's premises, minus the order
+-- pass's". `hgate` is the order pass's for both placing arms; `hschem` is the order pass's
+-- too — `Conformance.lean:1387` is the FIRST test of its `.scaffold` arm, unconditional on
+-- every path to `.pass`, so the Round-14 scout's suspected premise gap is not one. The
+-- checker's support-face test has no premise to discharge (`Rules.lean` derives it from the
+-- stance), and `scaffold_step` asks only for the footing conjunct because that is the one
+-- that survives the burst world's `burstSolid ⊆ solid`.
+#print axioms Reflect.place_step
+#print axioms Reflect.scaffold_step
+#print axioms Reflect.unscaffold_step
+#print axioms Reflect.hsolid_place
+#print axioms Reflect.hseal_place
+#print axioms Reflect.hsolid_scaffold
+#print axioms Reflect.hsolid_unscaffold
+#print axioms Reflect.hscaf_unscaffold
+
+-- Round 15, the escape certificate. Round 14 suspected the replay never establishes
+-- `EscapeCert`. The observations were right and the conclusion wrong: `Planner.claimNow`
+-- emits `escapeStanceAt`/`escapeYAt` (the maintained guarantee, for `strandReason`'s
+-- COUNTERFACTUAL rule) and `feetHint`/`escapeCert` (the superposition claim) as two
+-- DIFFERENT facts — in the owed-work branch the cert deliberately names the owed work's
+-- stance, not the escape stance. `EscapeCert` comes from neither: the `.place` arm's closing
+-- "ambiently stuck" test is `flatEscapes` at the POST-placement player, i.e. the corridor at
+-- the new feet's own column and plane, and `e := σ.feet` discharges all three conjuncts by
+-- `Climb.refl` and `le_refl`. The ambient assert IS the invariant — which is also why
+-- `EscapeCert` was narrowed to the flat form.
+#print axioms Reflect.escapeCert_of_feetEscape
+#print axioms Reflect.escapeCert_of_flatEscapes
+
+-- Round 16, the fold's invariant. Two things the arm rows do not show. The invariant is
+-- TWO-STATE: `sealing` is written by `.place`, a burst may contain a `.place`, and `Escape`
+-- is ANTI-monotone in the blocker — so a corridor verified against the smaller
+-- `burstSealing` is a claim about a more permissive world and does not transfer forward. A
+-- mid-burst certificate is a fact about the state that CHOSE the burst, which is what
+-- `BlockSched.scafEmpty` and the held-and-discharged no-strand guard already arrange. And of
+-- the burst world's `canStand`, exactly one conjunct survives to the live world —
+-- `burst_footing` — which is why `scaffold_step` asks for the bare footing.
+#print axioms Reflect.burst_footing
+#print axioms Reflect.hseal_rows
+
+-- Round 16, `.ret` against `Maneuver`/`Justified`. `Escape.walk_out` walks the launch
+-- corridor out; `Escape.walk_in` walks the landing corridor back in AND folds the descent
+-- into its own `.ext` base case, so the arm's `corridor.y ≤ player.y` test IS `Walk.free`'s
+-- `hy`. At a `descend` arrival the verified corridor sits one plane above the target, so the
+-- case split is on the landing `Escape`'s own derivation: exterior target column ⇒ a plain
+-- `Walk.free` down onto it, otherwise the derivation hands back the adjacent column the
+-- chain came through — `Maneuver.drop`'s exact shape. Two checker tests stay unmatched and
+-- neither is a missing premise: `!walkConnected` (nothing asks a teleport to be genuine) and
+-- `scafStanding.isEmpty` (`BlockSched.scafEmpty`, a schedule field, not a `Step` premise).
+#print axioms Reflect.ret_maneuver
+#print axioms Reflect.ret_step
+#print axioms Reflect.ret_justified
+
+-- Round 16, the shift — the ONLY place in this file where it is reasoned about. `sh` is a
+-- translation in `y`, and every geometric predicate the two passes share (`inPlus`,
+-- `gateBox`) is defined by OFFSETS from its argument, never by an absolute level, so each
+-- commutes with translation on the nose. `gate_transport`/`schem_transport` are the assembly
+-- point where the order pass's shifted-frame half of `Step`'s premises meets the movement
+-- pass's raw half. The `0 ≤ y` clauses are the exception — `openCol` names an absolute
+-- plane, which is why the corridor rows carry `hy` rather than deriving it.
+#print axioms Reflect.shiftPos_unshift
+#print axioms Reflect.unshift_shiftPos
+#print axioms Reflect.shiftPos_injective
+#print axioms Reflect.shiftPos_down
+#print axioms Reflect.shiftPos_up
+#print axioms Reflect.shiftPos_side
+#print axioms Reflect.inPlus_shift
+#print axioms Reflect.gateBox_shift
+#print axioms Reflect.mem_image_shift
+#print axioms Reflect.gate_transport
+#print axioms Reflect.schem_transport
+#print axioms Reflect.SchemOf_map_shift
+
+-- Round 17, `solidLive` against the model, per y-sign. The order pass's set decomposes as
+-- ground ∪ built ∪ scaf, and the model's `σ.solid` differs in exactly one place: it is solid
+-- on the WHOLE `y < 0` half-space where the checker is solid only where its ground part is.
+-- At `0 ≤ y` the two agree exactly; below, inclusion only, and the converse is not
+-- repairable. `:616`'s support test — the reader that supplies `Step.scaffold.hstand` —
+-- wants inclusion and is therefore safe at every `y`; `:618`'s air test and `strandReason`'s
+-- `climbSet` want the direction that fails below ground and carry no `y` bound. That is an
+-- unverified INGESTION assumption ("terrain fills the half-space below the shift"), not a
+-- checker bug: the SKIP filter checks `tmax < smin` and never that terrain FILLS anything.
+-- `shift_terrain_neg` proves the one part that is a theorem — the ground part really is
+-- below zero, from the fold-max alone, with no help from the SKIP filter.
+#print axioms Reflect.foldl_maxY_eq
+#print axioms Reflect.shift_terrain_neg
+#print axioms Reflect.solid_of_neg
+#print axioms Reflect.solidLive_sound
+#print axioms Reflect.solidLive_iff_of_nonneg
+#print axioms Reflect.solidLive_air_of_nonneg
+#print axioms Reflect.stanceOK_of_canStand
+
+-- Round 17, the fold's loop helper — a NEW-HELPER verdict from the probe. `forIn_id_foldl`
+-- and `forIn_id_early` state the body as `fun a b => pure (g a b)` and so need higher-order
+-- unification to solve `?g`; that works only when the body has no `match` at its head, which
+-- is why they covered the flood seeding and `leaveRankOf` and cannot cover
+-- `movementReplay`'s seven-arm `match` on `TStep`. `forIn_id_step` keeps the body OPAQUE and
+-- relates it to a readable `g` pointwise, discharged by `cases a <;> rfl`. Verified
+-- end-to-end on a toy with two mutable variables and early returns in two different arms:
+-- `unfold; simp only [Id.run, id_bind_eq]; rw [forIn_id_step g _ (by intro a b; cases a <;>
+-- rfl)]; rfl`.
+#print axioms Reflect.forIn_id_step
+
+-- Round 18, the per-arm assembly's three missing pieces. Two are shape mismatches
+-- (`hseal_place` was two-row where `ReplayInv.hseal` is uniform; `hscaf` had an erase
+-- companion but no insert one). The third is a new invariant: `burstSub` is the one
+-- `ReplayInv` field `.unscaffold` does not preserve for free, because it is the only arm
+-- that SHRINKS `solid`. It cannot actually break, and the reason is about bursts rather than
+-- sets — `burstSolid` is snapshotted only at a `.scaffold` taken while `scafStanding` is
+-- empty, so every cell standing during a burst was placed during it and is absent from the
+-- snapshot. `hfresh` (`scafStanding ∩ burstSolid = ∅`) is therefore a seventh `ReplayInv`
+-- field the successor must carry, and `burstSub_erase` is the preservation it buys.
+#print axioms Reflect.hseal_place_uniform
+#print axioms Reflect.hscaf_scaffold
+#print axioms Reflect.burstSub_erase
+
+-- Round 19, `movementReplay` as a structural recursion. The whole `do` block — terrain
+-- prefix fold, seven-arm loop with early returns, closing check — is
+-- `mtail (stepRun mbody …)`, proved arm by arm by `rfl`. Three facts about the elaborated
+-- term cost the round's time and none is guessable from the source: the threaded state's
+-- field order is NEAR-reverse declaration order but with `player` and `scafStanding`
+-- swapped, so it must be read off the term; `if let some x := e then` desugars to a
+-- catch-all second alternative, and a `| none =>` transcription is NOT definitionally
+-- equal to it (two distinct matcher constants, both stuck on a non-constructor scrutinee);
+-- and the terrain loop must be folded by `forIn_id_foldl` BEFORE `forIn_id_step'` — the
+-- unconditional form that fires under the `do` block's leftover binders — turns the
+-- remaining `forIn` into a `stepRun`. `stepRun_congr` is what makes the closing defeq
+-- check one goal per arm instead of one opaque `rfl` over a 200-line body.
+#print axioms Reflect.forIn_id_step'
+#print axioms Reflect.stepRun_congr
+#print axioms Reflect.movementReplay_eq
+
+-- Round 19, the per-arm table run and the induction over it. `replayInv_yield` is the
+-- eight-field correspondence at every accepted arm; the eighth field is the round's own
+-- finding. `hsolid_unscaffold` carries `0 ≤ c.y` as a side condition and the erase cannot
+-- supply it: `nonneg_of_air` reads a cell's ABSENCE from `solid`, and a standing scaffold is
+-- exactly a cell that is in it. The level is a fact about the `.scaffold` that placed the
+-- cell, so it rides as `scafPos`. Its companion side condition needs no new invariant —
+-- `Live.scafClean` puts a standing scaffold outside `sealing` and `hseal` reads that across
+-- at the cell's own level, which `scafPos` now licenses.
+#print axioms Reflect.contains_false_of_isEmpty
+#print axioms Reflect.burstSub_insert
+#print axioms Reflect.hfresh_snapshot
+#print axioms Reflect.hfresh_scaffold
+#print axioms Reflect.scafPos_scaffold
+#print axioms Reflect.hfresh_erase
+#print axioms Reflect.scafPos_erase
+#print axioms Reflect.unscaffold_unbuilt
+#print axioms Reflect.replayInv_yield
+
+-- Round 19, the run. Every `ForInStep.done` an arm emits carries `some (some msg)`, so the
+-- pass answering `none` IS "no arm exited": `stepRun_accept` turns that into a chain of
+-- yields covering the whole step list, and `movementReplay_induct` is the induction
+-- principle it buys — general in the carried predicate, because the successor will want to
+-- carry a `WalkRun` alongside the correspondence over the same recursion.
+-- `movementReplay_replayInv` is the instance available now: the correspondence survives an
+-- accepting run. The `Step` sequence is NOT here, and the obstacle is not plumbing —
+-- `place_step`'s `hstand` comes from the certificate, mid-burst the certificate is checked
+-- against `burstSolid`, only its footing conjunct transfers (`burst_footing`), and
+-- `checkCert` has no reflection row yet.
+#print axioms Reflect.mbody_done_msg
+#print axioms Reflect.mbody_yield_slot
+#print axioms Reflect.stepRun_accept
+#print axioms Reflect.movementReplay_induct
+#print axioms Reflect.movementReplay_replayInv
+
+-- Round 20, the certificate's soundness row — the file's standing prose made a theorem.
+-- Both `Cert` arms walk FROM the player and `walkConnected` opens by testing the player's
+-- own stance, so a certificate that returns `none` was not checked at a floorless player.
+-- `checkCert_direct_climb` is the feet-hint content in the model's words: `stanceOK` at the
+-- claimed stance, `Climb`-reachable from the feet, and the hinted plane is the stance's own
+-- level plus the jump bonus. Two `do`-elaboration facts cost a build each: with no loop,
+-- `simp only [Id.run, id_bind_eq]` leaves `pure (some msg)` at every exit and simp does NOT
+-- see through `Id`'s `pure` (`id_pure_eq` is the companion); and `split` takes the INNER
+-- `ite` when an `ite`'s condition contains one, so the `if j then 1 else 0` bonus becomes
+-- its own case split.
+#print axioms Reflect.id_pure_eq
+#print axioms Reflect.checkCert_walk
+#print axioms Reflect.checkCert_stance
+#print axioms Reflect.checkCert_direct
+#print axioms Reflect.checkCert_maneuver
+#print axioms Reflect.checkCert_direct_climb
+
+-- Round 20, the mid-burst verdict — and it CORRECTS the handler-row prose. "Every arm that
+-- consumes standability is handed it by its own certificate" holds only at a scaffold-free
+-- state: mid-burst the `.place` arm checks its certificate at `vPlayer = burstPlayer`, the
+-- base of the pillar, while `Step.placeBlock`'s premises are about the LIVE player atop it.
+-- The arm's own tests do not close it either — `canStand_insert_head` recovers the head cell
+-- at a jump stance, but nothing recovers the footing (`faces.any` is an existential over six
+-- faces, not a test of `b.down`), and at a side stance neither is recovered. So standability
+-- is CARRIED (`MStand`), and it is not an invariant: `.unscaffold` can erase the floor and
+-- the arm does not test that it does not. `NoSelfFloor` names that side condition and
+-- `mstand_yield` is the preservation. This is a checker gap, recorded not repaired: one test
+-- in the `.unscaffold` arm discharges it. `Along` carries such a condition along the states
+-- the run actually reaches; `climb_run_gen` is `Progress.climb_run` with the run invariant
+-- abstracted, since `Inv.gateSound` is still owed.
+#print axioms Reflect.mstand_yield
+#print axioms Reflect.stepRun_accept'
+#print axioms Reflect.climb_run_gen
+
+-- Round 20, the run-level composition — the physics end theorem's own row.
+-- `replay_events` is the per-event lemma: every accepted arm is a walk-justified `WalkRun`
+-- fragment from the correspondence's model state to `mstep`'s successor. `.walk` is a whole
+-- chain of `Step.climb` (`walkConnected_iff` then `climb_run_gen`); `.place`, `.scaffold`,
+-- `.unscaffold` are single events through the handler rows; `.ret` is one justified teleport
+-- (`ret_events`); the two pillar-bookkeeping arms contribute no events.
+-- `movementReplay_walkRun` runs it over `stepRun` through `stepRun_accept'`, gluing with
+-- `WalkRun.append`. Three things stay parameters and each is honest about what it owes: the
+-- run invariant `I` (any `Step`-closed predicate, so `Inv.gateSound` is deferred rather than
+-- forced), `OrderSide`/`OrderAlong` (the order pass's premise supply), and `NoSelfFloor`
+-- (the checker gap). Two `do`-proof lessons: `first | ⟨proof⟩ | simp at h` hides which arm
+-- broke, because `simp at h` also succeeds on the SURVIVING branch — kill the exit branches
+-- with `injection` first and leave the survivors to `all_goals`; and `simpa` on a Boolean
+-- disjunction normalizes `A ∨ B` to `¬A → B` in the hypothesis but not the goal, which is
+-- what `bool_of_not_not` exists to avoid.
+#print axioms Reflect.bool_of_not_not
+#print axioms Reflect.walkRun_single
+#print axioms Reflect.blocky_single
+#print axioms Reflect.ret_events
+#print axioms Reflect.replay_events
+#print axioms Reflect.movementReplay_walkRun
+
+-- Round 21, the end theorem at the model's real invariant. What round 20's skeleton listed
+-- as an owed cumulative induction was never owed: `Progress.Inv.step` has been in the tree
+-- since the order-free-invariants layer, every `Step` constructor carries its own `hgate`,
+-- `built` only grows so `GateSound`'s conclusion is monotone the right way, and `WalkRun`'s
+-- own `cons` is the induction. `movementReplay_physics` is `movementReplay_walkRun` at
+-- `I := Inv schematic`, i.e. the physics end theorem in final shape modulo four hypotheses:
+-- the order pass's premise supply, the `NoSelfFloor` checker gap, the ingestion assumption
+-- `hfill`, and the correspondence at the start state.
+#print axioms Reflect.movementReplay_physics
+
+-- Round 22, the order pass decomposed. `orderReplay_eq` is `replay`'s order phase — at
+-- `t.terrain ≠ #[]`, the branch that skips the implicit-ground `while` nest — as
+-- `oprologue (otail (stepRun obody …))`: one outer `stepRun` over the sentinel-pushed step
+-- list, `stepRun`s nested inside it for the owed sweep (two levels), the unlock sweeps and
+-- the tail's pillar-residual loop. Four transcription findings the movement round did not
+-- have. The threaded state's field order is ALPHABETICAL by variable name (fifteen
+-- variables here, and every inner loop too) — which also re-explains the movement loop's
+-- "near-reverse with a swap". Every `if` followed by further statements duplicates them:
+-- three copies of the seven-arm match, eight of `.place`'s writing tail, and since
+-- `ite c (k a) (k b)` is not defeq to `k (ite c a b)` the transcription duplicates too,
+-- through a local `fun` per join point. Naming `.place`'s four layers is what makes the arm
+-- provable about at all: inlined, `split at h` dies inside its own `simp` on
+-- `Simp.Config.maxSteps`, which no `set_option` reaches from a `split` call. And the skip
+-- test must be spelled `if decide (oTop t ≥ oBot t)`, because the source's condition is a
+-- BOOLEAN conjunction and the `Prop`-instance `ite` is not defeq to the `= true` one.
+#print axioms Reflect.option_eq_none_of_forall
+#print axioms Reflect.orderReplay_eq
+#print axioms Reflect.orderReplay_pass
+#print axioms Reflect.oFail_slot
+#print axioms Reflect.oGo_slot
+#print axioms Reflect.oPlaceCommit_slot
+#print axioms Reflect.oPlaceLedger_slot
+#print axioms Reflect.oPlaceServe_slot
+#print axioms Reflect.oPlaceLock_slot
+#print axioms Reflect.oarms_slot
+#print axioms Reflect.obody_slot
+#print axioms Reflect.obody_done_fail
+#print axioms Reflect.obody_yield_slot
+#print axioms Reflect.otail_of_fail
+
+-- Round 22, the `sliceOf` registry — `mkWld`'s last loop, the one nothing had needed. A
+-- `Std.Range` loop with an `Array` loop inside it; `forIn_range_id_foldl` (banked by the
+-- `mkData` round) and the usual array recipe turn it into a nested fold, and the single
+-- fact the order pass reads off it is soundness: a key answers the index of a slice that
+-- really contains it.
+#print axioms Reflect.mkWld_sliceOf
+#print axioms Reflect.foldl_insert_sliceOf_sound
+#print axioms Reflect.sliceOfFold_sound
+#print axioms Reflect.mkWld_sliceOf_mem
+
+-- Round 22, the three `OrderAlong` obligations, extracted. `hb` and `hgate` for `.place`
+-- ride the slice registry (`mkWld_sliceOf_mem` → `mkWld_slices_sub` → `mkWld_schem`, and
+-- `gatesOk_iff` at `TofOf w i`); `hschem` and `hgate` for `.scaffold` are the arm's own two
+-- opening tests through `mkWld_schem` and `mem_gateCells_iff`. All four are stated at the
+-- order pass's own shifted frame, which `schem_transport`/`gate_transport` carry to the
+-- movement pass's raw one. What is NOT here, and is a job of its own, is the index-level
+-- synchronization of the two passes' states — a joint induction over two different loops.
+#print axioms Reflect.oPlaceLedger_gates
+#print axioms Reflect.oPlaceServe_gates
+#print axioms Reflect.oPlaceLock_gates
+#print axioms Reflect.oarms_place_tests
+#print axioms Reflect.oarms_scaffold_tests
+#print axioms Reflect.obody_place_tests
+#print axioms Reflect.obody_scaffold_tests
+#print axioms Reflect.obody_place_hb
+#print axioms Reflect.obody_place_hgate
+#print axioms Reflect.obody_scaffold_hschem
+#print axioms Reflect.obody_scaffold_hgate
+
+-- Round 23, the two-pass synchronization — the joint induction that hands the order pass's
+-- obligations to the movement pass, and the physics end theorem it completes.
+-- `along_of_sync` is the generic step: a relation `R` between the two loops' states, an
+-- obligation read off the order body's `.yield`, and a joint preservation give `Along P` for
+-- the movement loop; the order pass's extra sentinel is absorbed by stating its list as
+-- `l ++ sfx`. `OSync` is the invariant and it is ONE-DIRECTIONAL — every cell the order pass
+-- has built is in the movement pass's `sealing` — because that is the only direction
+-- `gatesOk`'s sound reading uses, and because an inclusion out of `oBuilt` is vacuous at
+-- `oinit t`, so the seed is free rather than an appeal to the SKIP filter. The two passes'
+-- built sets are NOT equal: `mSealing` also holds the terrain.
+#print axioms Reflect.along_and
+#print axioms Reflect.along_of_sync
+#print axioms Reflect.contains_insert_of_contains
+#print axioms Reflect.contains_insert_self
+#print axioms Reflect.mbody_sealing_mono
+#print axioms Reflect.mbody_place_sealing
+#print axioms Reflect.oPlaceCommit_built
+#print axioms Reflect.oPlaceLedger_built
+#print axioms Reflect.oPlaceServe_built
+#print axioms Reflect.oPlaceLock_built
+#print axioms Reflect.oarms_built_place
+#print axioms Reflect.oarms_built_other
+#print axioms Reflect.obody_built_place
+#print axioms Reflect.obody_built_other
+#print axioms Reflect.oUn_oSh
+#print axioms Reflect.SchemOf_oSh
+#print axioms Reflect.toPos_oSh
+#print axioms Reflect.oSh_inj
+#print axioms Reflect.osync_init
+#print axioms Reflect.osync_yield
+#print axioms Reflect.gatesOk_sound
+#print axioms Reflect.gateCells_sound
+#print axioms Reflect.orderSide_of_sync
+#print axioms Reflect.orderAlong_of_pass
+
+-- The `.unscaffold` guard, and what it retires. `movementReplay`'s arm now refuses to erase
+-- the cell under the player's own feet — the one conjunct of `Step.placeBlock`'s footing
+-- premise the loop could otherwise lose, and the one the arm's downstream tests provably do
+-- not recover at a side stance. `mbody_noSelfFloor` reads it off any accepted arm;
+-- `along_noSelfFloor` lifts it to the run, and needs the run's ACCEPTANCE because `Along`
+-- asks for the property at every visited state including one the loop would reject from.
+#print axioms Reflect.mbody_noSelfFloor
+#print axioms Reflect.along_noSelfFloor
+
+-- **The physics end theorem.** A trace the checker answers `.pass` on is a legal,
+-- walk-justified, blocky `WalkRun` of the model from the correspondence's start state, with
+-- `Inv (SchemOf t.blocks)` holding throughout. Stated at the RAW frame — the movement pass's
+-- own, and the only one consistent with `MReplay σ₀ (minit t)`, whose `hfeet` pins the start
+-- at `toPos t.start`; the shift lives entirely inside `SchemOf_oSh`/`schem_transport`/
+-- `gate_transport`. Every remaining hypothesis is INGESTION or SCOPE — `hterr`, `hpos`, and
+-- the `MReplay`/`MStand`/`Inv` triple at the start; nothing is owed to the order pass and
+-- nothing is a statement about the checker, `NoSelfFloor` having become the `.unscaffold`
+-- arm's own second test (`mbody_noSelfFloor`, `along_noSelfFloor`). What this theorem does
+-- not say is what the run BUILT; that is `replay_physics_complete` below.
+#print axioms Reflect.replay_physics
+
+-- Round 24, the completeness tail's machinery. `sync_final` is `along_of_sync`'s sibling
+-- (the joint induction concluding the RELATION at the two final states rather than `Along`
+-- along the way); `stepRun_append_of_accept` splits the order pass's sentinel off the end.
+-- The counting argument's crux is that `remCount` reaching zero only means "slice fully
+-- built" if no cell is placed twice, and the order pass never tests that — the MOVEMENT
+-- pass does (`mbody_place_fresh`), so distinctness is a third thing the two passes must be
+-- synchronized about, and `OSync` plus `MLiveEx` already carry exactly what it needs.
+-- `countP_lt_of_mem` is why the counting invariant can be an INEQUALITY and so needs no
+-- `Nodup` on the slice. `OStep`'s chain is the order pass's write table for
+-- `built`/`remCount`/`pending`, the round-22 layers paying off a third time.
+#print axioms Reflect.countP_lt_of_mem
+#print axioms Reflect.stepRun_append_of_accept
+#print axioms Reflect.sync_final
+#print axioms Reflect.mbody_place_fresh
+#print axioms Reflect.mliveEx_yield
+#print axioms Reflect.getElem!_set!_self
+#print axioms Reflect.getElem!_set!_ne
+#print axioms Reflect.oPlaceCommit_step
+#print axioms Reflect.oPlaceLedger_step
+#print axioms Reflect.oPlaceServe_step
+#print axioms Reflect.oPlaceLock_step
+#print axioms Reflect.oarms_place_step
+#print axioms Reflect.obody_place_step
+#print axioms Reflect.oarms_fields_other
+#print axioms Reflect.obody_fields_other
+
+-- Round 25, the completeness tail assembled. `stepRun_inv` reads an invariant off a loop
+-- whose body the source leaves anonymous — `g` is implicit and recovered by unification, so
+-- `otail`'s pillar-residual lambda never has to be transcribed and `otail` itself did not
+-- move (`orderReplay_eq`'s seven `rfl`s were never at risk). `otail_pass_pending` is the
+-- tail's five checks read for the one fact completeness needs. `OFull` is the joint
+-- invariant: `OSync` and `MLiveEx` for distinctness (`oplace_fresh` — the order pass never
+-- tests that a cell is placed twice, the movement pass's `.place` arm does), `ORemSz` for
+-- writing `remCount` in bounds, `OCnt` for the count (an INEQUALITY, so no `Nodup` is ever
+-- proved), `ODone` for what leaving `pending` means. `ofull_final` runs `sync_final` at it;
+-- `opending_final` walks the sentinel by hand, where the `.done` branch dies and
+-- `obody_yield_slot` supplies `otail_pass_pending`'s premise.
+#print axioms Reflect.stepRun_inv
+#print axioms Reflect.mkWld_sliceOf_lt
+#print axioms Reflect.otail_pass_pending
+#print axioms Reflect.oremSz_init
+#print axioms Reflect.ocnt_init
+#print axioms Reflect.odone_init
+#print axioms Reflect.ofull_init
+#print axioms Reflect.oplace_fresh
+#print axioms Reflect.ofull_yield
+#print axioms Reflect.ofull_final
+#print axioms Reflect.opending_final
+
+-- **The completeness end theorems.** `walkRun_built_sub` is the model's own upper bound —
+-- of `Step`'s six constructors only `place` and `placeBlock` write `built`, and both write
+-- into the schematic — and `schemOf_sub_built` is the lower one, `pending = []` plus `ODone`
+-- plus `mkWld_slices_covered` plus `ReplayInv.hseal`. `replay_physics_complete` is
+-- `replay_physics` with both: the run builds every schematic cell and nothing else beyond
+-- what `σ₀` already held. The bare equality `σ.built = SchemOf t.blocks` is NOT a theorem in
+-- general — `Inv` has no `built ⊆ schematic`, and `MReplay σ₀ (minit t)` forces raw terrain
+-- at `0 ≤ y` into `σ₀.built` — so it is `replay_physics_exact`, under `σ₀.built = ∅`, which
+-- at the raw frame says exactly that the trace's terrain lies below `y = 0`.
+#print axioms Reflect.walkRun_built_sub
+#print axioms Reflect.schemOf_sub_built
+#print axioms Reflect.replay_physics_complete
+#print axioms Reflect.replay_physics_exact
+
+-- Round 26, Track B tranche 1: the reservation cluster. `lvl_TofOf` is the hinge — the
+-- model's `min'` over a slice is the checker's array entry, because a component never
+-- leaves its level and is never empty — and it is what puts `mkData`'s leave-rank key
+-- `(lvl k + 1, k)` under `drains`' own `lvl R - 1` lookup, so the arm's level test IS the
+-- range proof and `iU` needs no hypothesis. `drains` and `gapSeeded` come out as
+-- BICONDITIONALS by necessity, not luxury: `frozen` reads `!gapSeeded` and `reserveOk`
+-- reads `!(… drains …)`, and a negated Boolean is a model fact only if the row is complete
+-- too. `dataErasedUpTo_iff` makes the checker's clamped erasure array a set the flood row
+-- can eat; `inBox_plus` pays `flood_iff`'s box side-condition out of `mkWld`'s two-cell
+-- padding. `reserveOk_sound` lands `Reserved` at the POST-slice state (`remaining` minus
+-- `T`, `built` plus `T`) — the checker's three extra strictnesses (`iR == i` exempt,
+-- `iU != i` ignored, reserve outside `T`) are exactly that shift, and the one exclusion
+-- that is not a strengthening (`iU != iR`) costs nothing because `Drains R R` is
+-- impossible for nonempty `R` (`drains_ne`).
+#print axioms Reflect.lvl_TofOf
+#print axioms Reflect.dataErasedUpTo_iff
+#print axioms Reflect.lt_size_of_leaves_some
+#print axioms Reflect.drains_iff_end
+#print axioms Reflect.inBox_plus
+#print axioms Reflect.gapSeeded_congr
+#print axioms Reflect.gapSeeded_iff_mkWld
+#print axioms Reflect.gapSeeded_iff_end
+#print axioms Reflect.unbuiltGate_iff
+#print axioms Reflect.mem_arr_iff_mem_TofOf
+#print axioms Reflect.TofOf_ne
+#print axioms Reflect.drains_ne
+#print axioms Reflect.frozen_sound
+#print axioms Reflect.reserveOk_sound
+
+-- Round 27, Track B tranche 2: the positional cluster. `preemptOk_sound` is stated at the
+-- CHECKER's plane (`feetY + 1`), which is what makes the old "plane mismatch" vanish:
+-- `WalkReach` is monotone in its plane, so the checker's arm gives `Conforming.preempt`'s
+-- first disjunct whenever `feetY ≤ bT.y`, and above that it is the model's `AccessAll`
+-- disjunct — the no-strand guard the order pass checks at P3 — that carries it. Its five
+-- hypotheses are each consumed in the direction that exists: `Gates`/`PeelEligibleB` pushed
+-- forward through biconditionals, `¬ Waiting`/`¬ Frozen` by contradiction against positive
+-- disjuncts, so tranche 1's SOUND `frozen_sound` is enough and `frozen`'s completeness half
+-- is still unspent. `enterable_sound` reads the three arms as `DeliveredB`'s three
+-- disjuncts, stating what the arms actually give: the `last` arm is `Cont`'s support
+-- condition, not `ContB`'s (the checker never tests `ContB`'s `Escape`), and every corridor
+-- stops at `FloodReach`, since `Escape` additionally wants `openCol` and
+-- `escape_of_floodReach` charges ingestion for it.
+#print axioms Reflect.preemptOk_sound
+#print axioms Reflect.enterable_sound

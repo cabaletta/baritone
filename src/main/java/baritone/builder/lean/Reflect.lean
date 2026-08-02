@@ -1,0 +1,10289 @@
+import Conformance
+import Braid
+
+/-!
+# Reflection: the checker's booleans are the model's propositions
+
+`Conformance.lean` is an executable over hash sets; `Strategy.lean`/`Rules.lean`/`Braid.lean`
+are propositions over `Finset Pos`. The conformance sweep is only evidence about the model
+if those two agree, and "agree" has to be a theorem, not a reading. This file proves the
+agreement, one predicate at a time, as `boolPredicate = true ↔ modelProposition`.
+
+**Where the shift lives.** `Conformance.replay` maps the whole trace through `sh` once —
+`w := mkWld (t.blocks.map sh)`, and `built`, `solidLive`, `w.schem`, `w.slices` are all
+filled with already-shifted cells — so every predicate in the checker is evaluated in
+post-shift coordinates. The bridge is therefore coordinate-IDENTITY (`toPos ⟨x,y,z⟩ =
+⟨x,y,z⟩`) and every lemma here is stated post-shift. Nothing in this file needs to know
+the shift exists; reconciling the trace's raw coordinates with the model's ground plane is
+`replay`'s ingestion, checked separately by the `SKIP` filter.
+
+**What is assumed rather than proved.** The correspondences between the checker's
+concrete state and the model's are hypotheses, named at each lemma:
+
+* `hschem`/`hbuilt`/`hsolid` — hash-set membership against `Finset`/`State.solid`
+  membership. `hsolid` is stated against the model's `State.solid` PREDICATE, not against
+  `σ.built`, because the checker materializes the ground rows into `solidLive` where the
+  model has a `p.y < 0` disjunct.
+* `hslice` — the checker's slice array against a model slice family `Tof`. Proving the
+  checker's connected-components slicer equals `theSlices` is deliberately out of scope
+  here; every lemma that needs slices is parameterized over the correspondence instead.
+* `hinj` — distinct slice indices name distinct slices, which the model states as `C ≠ T`
+  and the checker as `j != i`.
+* `hbegun` — the replay's `begun` bookkeeping against `Begun`.
+
+Each is a real proof obligation for the eventual end-to-end theorem, and each is written
+so that discharging it is a separate, self-contained job. One of those jobs is done: the
+band correspondence's roster — `hschem`, `hslice`, `hinj` and the two registry facts the
+charge row reads — is discharged against `mkWld`/`mkData`/`components` below, so the
+charge row's headline rows are stated unconditionally at the data the checker builds
+(`eligible_iff_mkWld`). See "The hypothesis roster, spent".
+-/
+
+namespace Reflect
+
+open Builder
+open Conformance (C3 Shp Wld Data Col)
+
+/-! ## The data bridge -/
+
+/-- The checker's cell as a model cell. Coordinate-identity: see the shift note above. -/
+def toPos (c : C3) : Pos := ⟨c.x, c.y, c.z⟩
+
+/-- The model's cell as a checker cell. -/
+def ofPos (p : Pos) : C3 := ⟨p.x, p.y, p.z⟩
+
+@[simp] theorem toPos_ofPos (p : Pos) : toPos (ofPos p) = p := rfl
+
+@[simp] theorem ofPos_toPos (c : C3) : ofPos (toPos c) = c := rfl
+
+theorem toPos_injective : Function.Injective toPos := by
+  intro a b h
+  have hx : a.x = b.x := congrArg Pos.x h
+  have hy : a.y = b.y := congrArg Pos.y h
+  have hz : a.z = b.z := congrArg Pos.z h
+  cases a; cases b; simp_all
+
+@[simp] theorem toPos_eq_iff (a b : C3) : toPos a = toPos b ↔ a = b :=
+  ⟨fun h => toPos_injective h, fun h => by rw [h]⟩
+
+@[simp] theorem toPos_x (c : C3) : (toPos c).x = c.x := rfl
+@[simp] theorem toPos_y (c : C3) : (toPos c).y = c.y := rfl
+@[simp] theorem toPos_z (c : C3) : (toPos c).z = c.z := rfl
+
+@[simp] theorem toPos_down_one (c : C3) : toPos (c.down 1) = (toPos c).down := rfl
+
+@[simp] theorem toPos_down_two (c : C3) : toPos (c.down 2) = (toPos c).down.down := by
+  apply Pos.ext <;> simp [toPos, Conformance.C3.down, Pos.down]
+  ring
+
+@[simp] theorem toPos_side (c : C3) (d : ℤ × ℤ) : toPos (c.side d) = (toPos c).side d := rfl
+
+/-- The two direction lists are the same literal. -/
+theorem dirs_eq : Conformance.dirs = Builder.dirs := rfl
+
+/-! ## `plusCells` / `gateCells` — the plus-shaped boxes -/
+
+theorem mem_plusCells_iff (b c : C3) :
+    c ∈ b.plusCells ↔ inPlus (toPos b) (toPos c) := by
+  simp only [Conformance.C3.plusCells, inPlus, List.mem_cons, List.mem_map, ← dirs_eq]
+  constructor
+  · rintro (rfl | ⟨d, hd, rfl⟩)
+    · exact Or.inl rfl
+    · exact Or.inr ⟨d, hd, rfl⟩
+  · rintro (h | ⟨d, hd, h⟩)
+    · exact Or.inl (toPos_injective h)
+    · exact Or.inr ⟨d, hd, (toPos_injective h).symm⟩
+
+theorem mem_gateCells_iff (b q : C3) :
+    q ∈ b.gateCells ↔ gateBox (toPos b) (toPos q) := by
+  simp only [Conformance.C3.gateCells, gateBox, List.mem_flatMap, List.mem_cons,
+    List.not_mem_nil, or_false]
+  constructor
+  · rintro ⟨c, hc, (rfl | rfl)⟩
+    · exact ⟨toPos c, (mem_plusCells_iff b c).mp hc, Or.inl (by simp)⟩
+    · exact ⟨toPos c, (mem_plusCells_iff b c).mp hc, Or.inr (by simp)⟩
+  · rintro ⟨c, hc, hq⟩
+    refine ⟨ofPos c, (mem_plusCells_iff b (ofPos c)).mpr (by simpa using hc), ?_⟩
+    rcases hq with h | h
+    · exact Or.inl (toPos_injective (by simpa using h))
+    · exact Or.inr (toPos_injective (by simpa using h))
+
+/-! ## Boolean plumbing
+
+Two helpers, so that no proof below ever case-splits on a hash-set lookup (which is a
+`match` on a bucket probe, not on a `Bool` variable, and defeats dependent elimination). -/
+
+theorem bool_of_not {b : Bool} (h : ¬ (b = true)) : b = false := by
+  cases b with
+  | false => rfl
+  | true => exact absurd rfl h
+
+/-- The checker compares cells with the derived `BEq`; the model with `Eq`. -/
+theorem c3_beq_iff (a b : C3) : (a == b) = true ↔ a = b := by
+  cases a; cases b
+  simp only [BEq.beq, Conformance.instBEqC3.beq, Bool.and_eq_true, decide_eq_true_eq,
+    Conformance.C3.mk.injEq]
+
+/-- The derived `BEq` on the checker's cell is lawful — `C3` is three `Int`s — and its
+derived `Hashable` respects it. `deriving BEq, Hashable` supplies neither fact, and
+without them none of the `Std.HashSet`/`Std.HashMap` lemmas fire on a cell-keyed
+structure, which is what every erasure-accumulator argument below needs. -/
+instance c3LawfulBEq : LawfulBEq C3 where
+  eq_of_beq h := (c3_beq_iff _ _).mp h
+  rfl := (c3_beq_iff _ _).mpr rfl
+
+instance c3LawfulHashable : LawfulHashable C3 where
+  hash_eq a b h := by rw [eq_of_beq h]
+
+/-! ## Solidity and stances -/
+
+/-- `Conformance.solid` against `State.solid`, at a scaffold-free state. The checker's
+`built` carries schematic placements only, so the model's scaffold disjunct has to be
+empty for the two to agree — which is exactly the state class the no-strand deferral now
+judges at, and exactly what `Gates`'s owed conjunct turns on (see `gates_owed_empty`). -/
+theorem solid_iff {built : Std.HashSet C3} {σ : State} (p : C3)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hscaf : σ.scaf = ∅) :
+    Conformance.solid built p = true ↔ σ.solid (toPos p) := by
+  have hno : toPos p ∉ σ.scaf := by rw [hscaf]; simp
+  simp only [Conformance.solid, State.solid, Bool.or_eq_true, decide_eq_true_eq, hbuilt,
+    toPos_y]
+  tauto
+
+/-- `canStand` against `Rules.lean`'s `stanceOK`. The hypothesis is about the model's
+solid PREDICATE because the checker materializes the ground rows into its set. -/
+theorem canStand_iff {solidSet : Std.HashSet C3} {σ : State} (s : C3)
+    (hsolid : ∀ c : C3, solidSet.contains c = true ↔ σ.solid (toPos c)) :
+    Conformance.canStand solidSet s = true ↔ stanceOK σ (toPos s) := by
+  have hd : toPos (Conformance.MC3 s 0 (-1) 0) = (toPos s).down := by
+    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.down]
+    ring
+  have hu : toPos (Conformance.MC3 s 0 1 0) = (toPos s).up := by
+    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
+  have hfree : ∀ c : C3, (!solidSet.contains c) = true ↔ ¬ σ.solid (toPos c) := by
+    intro c
+    simp only [Bool.not_eq_true', Bool.eq_false_iff, ne_eq, hsolid]
+  simp only [Conformance.canStand, stanceOK, Bool.and_eq_true, hsolid, hfree, hd, hu]
+  tauto
+
+/-! ## Shapes -/
+
+/-- The checker's `Shp` record renders the model's `Shape` at `b`: same support, same
+pillar cells in the same order, same approach band. -/
+def ShpOf (b : C3) (s : Shp) (S : Shape) : Prop :=
+  S.dirOK ∧ toPos s.supp = S.support (toPos b) ∧
+    s.cells.map toPos = S.cells (toPos b) ∧ s.approach = approachY S (toPos b)
+
+/-- Every record the checker enumerates renders some model shape. -/
+theorem shapes_sound (b : C3) {s : Shp} (hs : s ∈ Conformance.shapes b) :
+    ∃ S, ShpOf b s S := by
+  simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap] at hs
+  rcases hs with rfl | rfl | ⟨d, hd, hmem⟩
+  · exact ⟨Shape.direct, trivial, rfl, rfl, rfl⟩
+  · exact ⟨Shape.gap, trivial, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+  · simp only [List.not_mem_nil, or_false] at hmem
+    rw [dirs_eq] at hd
+    rcases hmem with rfl | rfl | rfl
+    · exact ⟨Shape.lateral d, hd, rfl, rfl, rfl⟩
+    · exact ⟨Shape.diag1 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+    · exact ⟨Shape.diag2 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+
+/-- Every model shape with a legal direction is enumerated. -/
+theorem shapes_complete (b : C3) (S : Shape) (hd : S.dirOK) :
+    ∃ s ∈ Conformance.shapes b, ShpOf b s S := by
+  cases S with
+  | direct =>
+    refine ⟨⟨"direct", b.down 1, [], b.y⟩, ?_, trivial, rfl, rfl, rfl⟩
+    simp [Conformance.shapes]
+  | gap =>
+    refine ⟨⟨"gap", b.down 2, [b.down 1], b.y⟩, ?_, trivial, by simp [Shape.support],
+      by simp [Shape.cells], rfl⟩
+    simp [Conformance.shapes]
+  | lateral d =>
+    have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
+    refine ⟨⟨"lateral", b.side d, [], b.y + 1⟩, ?_, hd, rfl, rfl, rfl⟩
+    simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
+    exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
+  | diag1 d =>
+    have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
+    refine ⟨⟨"diag1", (b.side d).down 1, [b.side d], b.y⟩, ?_, hd, rfl, rfl, rfl⟩
+    simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
+    exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
+  | diag2 d =>
+    have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
+    refine ⟨⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩, ?_, hd,
+      by simp [Shape.support], by simp [Shape.cells], rfl⟩
+    simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
+    exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
+
+/-- `fits` against `Strategy.lean`'s `ShapeFits`. -/
+theorem fits_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hscaf : σ.scaf = ∅) :
+    Conformance.fits w built s = true ↔ ShapeFits schematic σ (toPos b) S := by
+  obtain ⟨hdir, hsupp, hcells, -⟩ := hcorr
+  constructor
+  · intro h
+    simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true] at h
+    refine ⟨hdir, hsupp ▸ (solid_iff _ hbuilt hscaf).mp h.1, ?_⟩
+    intro c hc
+    rw [← hcells, List.mem_map] at hc
+    obtain ⟨c', hc', rfl⟩ := hc
+    have hb := h.2 c' hc'
+    simp only [Bool.not_eq_true', Bool.eq_false_iff, ne_eq] at hb
+    exact ⟨fun hsl => hb.1 ((solid_iff (built := built) c' hbuilt hscaf).mpr hsl),
+      fun hsc => hb.2 ((hschem c').mpr hsc)⟩
+  · rintro ⟨-, hsu, hce⟩
+    simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true]
+    refine ⟨(solid_iff _ hbuilt hscaf).mpr (hsupp ▸ hsu), ?_⟩
+    intro c' hc'
+    have hc : toPos c' ∈ S.cells (toPos b) := by
+      rw [← hcells, List.mem_map]; exact ⟨c', hc', rfl⟩
+    obtain ⟨h1, h2⟩ := hce _ hc
+    simp only [Bool.not_eq_true']
+    exact ⟨bool_of_not fun hh => h1 ((solid_iff (built := built) c' hbuilt hscaf).mp hh),
+      bool_of_not fun hh => h2 ((hschem c').mp hh)⟩
+
+/-! ## Cleanliness and gates -/
+
+/-- `cleanSh` against `Conforming.clean`'s clause: every pillar cell's own gate box built. -/
+theorem cleanSh_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built) :
+    Conformance.cleanSh w built s = true ↔
+      ∀ c ∈ S.cells (toPos b), ∀ q ∈ schematic, gateBox c q → q ∈ σ.built := by
+  obtain ⟨-, -, hcells, -⟩ := hcorr
+  simp only [Conformance.cleanSh, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+    Bool.eq_false_iff, ne_eq]
+  constructor
+  · intro h c hc q hq hgb
+    rw [← hcells, List.mem_map] at hc
+    obtain ⟨c', hc', rfl⟩ := hc
+    have hx := h c' hc' (ofPos q) ((mem_gateCells_iff c' (ofPos q)).mpr (by simpa using hgb))
+    rcases hx with hn | hy
+    · exact absurd ((hschem (ofPos q)).mpr (by simpa using hq)) hn
+    · simpa using (hbuilt (ofPos q)).mp hy
+  · intro h c' hc' q hq
+    have hc : toPos c' ∈ S.cells (toPos b) := by
+      rw [← hcells, List.mem_map]; exact ⟨c', hc', rfl⟩
+    by_cases hs : w.schem.contains q = true
+    · exact Or.inr ((hbuilt q).mpr
+        (h _ hc _ ((hschem q).mp hs) ((mem_gateCells_iff c' q).mp hq)))
+    · exact Or.inl hs
+
+/-- The refutation form, spelled out so no proof below needs `push_neg`. -/
+theorem cleanSh_false_iff {w : Wld} {built : Std.HashSet C3} {σ : State}
+    {schematic : Finset Pos} {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built) :
+    Conformance.cleanSh w built s = false ↔
+      ∃ c ∈ S.cells (toPos b), ∃ q ∈ schematic, gateBox c q ∧ q ∉ σ.built := by
+  rw [Bool.eq_false_iff, ne_eq, cleanSh_iff hcorr hschem hbuilt]
+  constructor
+  · intro h
+    by_contra hcon
+    exact h fun c hc q hq hgb => by
+      by_contra hnq
+      exact hcon ⟨c, hc, q, hq, hgb, hnq⟩
+  · rintro ⟨c, hc, q, hq, hgb, hnq⟩ hall
+    exact hnq (hall c hc q hq hgb)
+
+/-- `gatesOk` against `Gates`'s SCHEMATIC conjunct. The owed/pillar conjunct has no
+checker counterpart; `gates_owed_empty` and `gates_owed_not_vacuous` say exactly when
+that omission is sound. -/
+theorem gatesOk_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {i : Nat} {T : Finset Pos}
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hslice : ∀ c : C3, c ∈ w.slices[i]! ↔ toPos c ∈ T) :
+    Conformance.gatesOk w built i = true ↔
+      ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ σ.built := by
+  simp only [Conformance.gatesOk, Array.all_eq_true', List.all_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true', Bool.eq_false_iff, ne_eq]
+  constructor
+  · intro h b hb q hq hgb
+    have hb' : ofPos b ∈ w.slices[i]! := (hslice (ofPos b)).mpr (by simpa using hb)
+    have hx := h _ hb' (ofPos q) ((mem_gateCells_iff (ofPos b) (ofPos q)).mpr (by simpa using hgb))
+    rcases hx with hn | hy
+    · exact absurd ((hschem (ofPos q)).mpr (by simpa using hq)) hn
+    · simpa using (hbuilt (ofPos q)).mp hy
+  · intro h b hb q hq
+    by_cases hs : w.schem.contains q = true
+    · exact Or.inr ((hbuilt q).mpr
+        (h _ ((hslice b).mp hb) _ ((hschem q).mp hs) ((mem_gateCells_iff b q).mp hq)))
+    · exact Or.inl hs
+
+/-! ## The `Gates` owed conjunct: what the checker's omission costs
+
+The inventory listed `Gates`'s second conjunct as having no checker counterpart — the
+first candidate UNDER-strictness the harness has produced. These three lemmas settle when
+that is sound. -/
+
+/-- With nothing owed, `Gates` IS the schematic conjunct — for any scaffold set. This is
+the sound case, and it is the case the checker judges: a slice with a committed pillar
+cell is `pillarLocked`, and no block of a pillar-locked slice is admitted. -/
+theorem gates_owed_empty (schematic built T scaf : Finset Pos) :
+    Gates schematic built T ∅ scaf ↔ ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built := by
+  simp [Gates]
+
+/-- `σ.scaf = ∅` alone does NOT make the owed conjunct vacuous — it makes it maximally
+demanding: no owed cell may lie in any block's pillar box. Concretely, one block owing
+the cell directly beneath it already fails, with an empty schematic and nothing built. -/
+theorem gates_owed_not_vacuous :
+    ¬ Gates (∅ : Finset Pos) ∅ {(⟨0, 0, 0⟩ : Pos)} {(⟨0, -1, 0⟩ : Pos)} ∅ := by
+  intro h
+  have hx := h.2 ⟨0, 0, 0⟩ (by simp) ⟨0, -1, 0⟩ (by simp) (Or.inl (by simp [Pos.down]))
+  simp at hx
+
+/-- And with an empty scaffold set the owed conjunct is exactly a pillar-box exclusion. -/
+theorem gates_scaf_empty (schematic built T owed : Finset Pos) :
+    Gates schematic built T owed ∅ ↔
+      (∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built) ∧
+        ∀ b ∈ T, ∀ c ∈ owed, ¬ pillarBox b c := by
+  simp only [Gates]
+  constructor
+  · rintro ⟨h1, h2⟩
+    refine ⟨h1, fun b hb c hc hp => ?_⟩
+    have hx := h2 b hb c hc hp
+    simp at hx
+  · rintro ⟨h1, h2⟩
+    exact ⟨h1, fun b hb c hc hp => absurd hp (h2 b hb c hc)⟩
+
+/-! ## Waiting -/
+
+/-- `Data.waiting` against `Strategy.lean`'s `Waiting`, at the population
+`BraidConforming` uses it at (`T \ σ.built`) — which is what the checker's own
+`!built.contains b` filter renders. -/
+theorem waiting_iff {D : Data} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {i : Nat} {T : Finset Pos}
+    (hschem : ∀ c : C3, D.w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hslice : ∀ c : C3, c ∈ D.w.slices[i]! ↔ toPos c ∈ T)
+    (hscaf : σ.scaf = ∅) :
+    Data.waiting D built i = true ↔ Waiting schematic σ (T \ σ.built) := by
+  simp only [Data.waiting, Array.any_eq_true', Bool.and_eq_true, Bool.not_eq_true',
+    Bool.eq_false_iff, ne_eq, List.any_eq_true, Waiting, Finset.mem_sdiff]
+  constructor
+  · rintro ⟨b, hb, hnb, s, hs, hfit, hcl⟩
+    obtain ⟨S, hcorr⟩ := shapes_sound b hs
+    obtain ⟨c, hc, q, hq, hgb, hnq⟩ :=
+      (cleanSh_false_iff hcorr hschem hbuilt).mp (bool_of_not hcl)
+    exact ⟨toPos b, ⟨(hslice b).mp hb, fun hcb => hnb ((hbuilt b).mpr hcb)⟩,
+      S, (fits_iff hcorr hschem hbuilt hscaf).mp hfit, c, hc, q, hq, hgb, hnq⟩
+  · rintro ⟨b, ⟨hbT, hbB⟩, S, hfit, c, hc, q, hq, hgb, hnq⟩
+    obtain ⟨s, hs, hcorr⟩ := shapes_complete (ofPos b) S hfit.hdir
+    refine ⟨ofPos b, (hslice (ofPos b)).mpr (by simpa using hbT),
+      fun hcb => hbB (by simpa using (hbuilt (ofPos b)).mp hcb), s, hs, ?_, ?_⟩
+    · exact (fits_iff hcorr hschem hbuilt hscaf).mpr (by simpa using hfit)
+    · exact fun hcl =>
+        hnq ((cleanSh_iff hcorr hschem hbuilt).mp hcl c (by simpa using hc) q hq hgb)
+
+/-! ## Sealing -/
+
+/-- `Data.sealed` against `Braid.lean`'s `SealedOn`. `hinj` is where the checker's index
+inequality `j != i` meets the model's set inequality `C ≠ T`. -/
+theorem sealed_iff {D : Data} {σ : State} {begun : Std.HashSet Nat} {i : Nat}
+    {pending : List Nat} {Tof : Nat → Finset Pos}
+    (hslice : ∀ j : Nat, ∀ c : C3, c ∈ D.w.slices[j]! ↔ toPos c ∈ Tof j)
+    (hinj : ∀ j k : Nat, j ≠ k → Tof j ≠ Tof k)
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔ Begun σ (Tof j)) :
+    Data.sealed D begun i pending = true ↔ SealedOn σ (pending.map Tof) (Tof i) := by
+  simp only [Data.sealed, List.any_eq_true, Bool.and_eq_true, bne_iff_ne, ne_eq,
+    Array.any_eq_true', Bool.or_eq_true, c3_beq_iff, SealedOn, List.mem_map]
+  constructor
+  · rintro ⟨j, hj, ⟨hne, hbeg⟩, p, hp, q, hq, hpq⟩
+    refine ⟨Tof j, ⟨j, hj, rfl⟩, hinj j i hne, (hbegun j).mp hbeg,
+      toPos p, (hslice i p).mp hp, ?_⟩
+    rcases hpq with rfl | rfl
+    · exact Or.inl (by simpa using (hslice j (p.down 1)).mp hq)
+    · exact Or.inr (by simpa using (hslice j (p.down 2)).mp hq)
+  · rintro ⟨C, ⟨j, hj, rfl⟩, hne, hbeg, p, hp, hpd⟩
+    refine ⟨j, hj, ⟨fun hji => hne (by rw [hji]), (hbegun j).mpr hbeg⟩, ofPos p,
+      (hslice i (ofPos p)).mpr (by simpa using hp), ?_⟩
+    rcases hpd with h | h
+    · exact ⟨ofPos p.down, (hslice j (ofPos p.down)).mpr (by simpa using h),
+        Or.inl (toPos_injective (by simp))⟩
+    · exact ⟨ofPos p.down.down, (hslice j (ofPos p.down.down)).mpr (by simpa using h),
+        Or.inr (toPos_injective (by simp))⟩
+
+/-! ## Walk-reachability -/
+
+/-- `Data.walkReach` against `Strategy.lean`'s `WalkReach`, again at `T \ σ.built`. -/
+theorem walkReach_iff {D : Data} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {i : Nat} {T : Finset Pos} {h : ℤ}
+    (hschem : ∀ c : C3, D.w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hslice : ∀ c : C3, c ∈ D.w.slices[i]! ↔ toPos c ∈ T)
+    (hscaf : σ.scaf = ∅) :
+    Data.walkReach D built i h = true ↔ WalkReach schematic σ (T \ σ.built) h := by
+  simp only [Data.walkReach, Array.any_eq_true', Bool.and_eq_true, Bool.not_eq_true',
+    Bool.eq_false_iff, ne_eq, List.any_eq_true, WalkReach, Finset.mem_sdiff,
+    decide_eq_true_eq]
+  constructor
+  · rintro ⟨b, hb, hnb, s, hs, ⟨hfit, hcl⟩, happ⟩
+    obtain ⟨S, hcorr⟩ := shapes_sound b hs
+    have hap := hcorr.2.2.2
+    exact ⟨toPos b, ⟨(hslice b).mp hb, fun hcb => hnb ((hbuilt b).mpr hcb)⟩, S,
+      (fits_iff hcorr hschem hbuilt hscaf).mp hfit,
+      (cleanSh_iff hcorr hschem hbuilt).mp hcl, hap ▸ happ⟩
+  · rintro ⟨b, ⟨hbT, hbB⟩, S, hfit, hcl, happ⟩
+    obtain ⟨s, hs, hcorr⟩ := shapes_complete (ofPos b) S hfit.hdir
+    have hap := hcorr.2.2.2
+    refine ⟨ofPos b, (hslice (ofPos b)).mpr (by simpa using hbT),
+      fun hcb => hbB (by simpa using (hbuilt (ofPos b)).mp hcb), s, hs,
+      ⟨(fits_iff hcorr hschem hbuilt hscaf).mpr (by simpa using hfit), ?_⟩, ?_⟩
+    · exact (cleanSh_iff hcorr hschem hbuilt).mpr (by simpa using hcl)
+    · rw [hap]; simpa using happ
+
+/-! ## The band-flood blocker
+
+`bandBlocked` is the one part of the flood cluster that is state-free and mechanical, so
+it is proved here; the flood itself is round 2 (see the scouting note below). -/
+
+/-- The checker's `blocked` argument to `flood` against `Strategy.lean`'s `bandBlocked`. -/
+theorem bandBlocked_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos}
+    {E : Set Pos} {y : ℤ} (c : Conformance.Col)
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E) :
+    ([y, y + 1].any fun yy =>
+        w.schem.contains ⟨c.1, yy, c.2⟩ && !erased.contains ⟨c.1, yy, c.2⟩) = true ↔
+      bandBlocked schematic y E c := by
+  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, Bool.and_eq_true,
+    Bool.not_eq_true', Bool.eq_false_iff, ne_eq, hschem, hE, bandBlocked, colPos]
+  rfl
+
+/-! ## The flood row: the checker's BFS is the model's `FloodReach`
+
+`floodBy` is two passes over the padded box: a seeding walk of the boundary ring, then
+`floodScan`, a fuel-bounded BFS that never dequeues. Both are proved here against
+`Strategy.lean`'s `FloodReach`, and the result is stated once over an abstract blocker, so
+`flood` and `liveReach` are two instantiations of one induction rather than two proofs.
+
+Three things the statement has to get right:
+
+1. **`Ext` is the padded ring, not "the exterior".** `FloodReach.ext` admits an `Ext`
+   column unconditionally, and `floodBy` seeds exactly the padded box's boundary ring.
+   `ExtOf` below is "on or beyond the ring", which makes the seeds `ext`-reachable.
+2. **No padding hypothesis is needed.** `mkWld` pads the schematic's bounds by 2, and one
+   might expect that to be a premise — the reason no ring column is blocked. It is not:
+   both sides admit ring columns *without consulting the blocker* (`FloodReach.ext` takes
+   no freeness argument; the seeding loops' only guard is `!reached.contains`). Padding is
+   a fact about the checker's inputs, not a hypothesis of the bridge.
+3. **`hin` is not optional.** The model's flood leaves the box freely; the checker's
+   cannot. Outside the box the two disagree trivially (`ExtOf` holds, `reached` does not),
+   so the biconditional is in-box only and every downstream consumer inherits the bound.
+   That the disagreement is harmless is `ext_of_not_inBox` and `ext_of_adj_out`: an
+   out-of-box column is `Ext` anyway, and a step back into the box lands on a seed.
+-/
+
+/-- The model's `Ext` for a checker world: on or beyond the padded box's boundary ring. -/
+def ExtOf (w : Wld) : ℤ × ℤ → Prop :=
+  fun c => ¬ (w.x0 < c.1 ∧ c.1 < w.x1 ∧ w.z0 < c.2 ∧ c.2 < w.z1)
+
+/-- `Id`'s bind is application. The `do` blocks in `floodBy` are pure state threading, and
+this is what lets `simp` collapse them to the `forIn` skeleton. -/
+theorem id_bind_eq {α β : Type} (x : Id α) (f : α → Id β) : (x >>= f) = f x := rfl
+
+/-- And `Id`'s `pure` is the identity. `id_bind_eq`'s companion: a `do` block with early
+`return`s but no loop leaves `pure (some msg)` in front of every exit, and `simp` does not
+see through it on its own. -/
+theorem id_pure_eq {α : Type} (a : α) : (pure a : Id α) = a := rfl
+
+/-- Push a loop body's `if` inside the `ForInStep.yield`, so the body reaches the
+`fun a b => pure (yield (g a b))` shape `forIn_id_foldl` matches. -/
+theorem ite_pure_yield {β : Type} (c : Prop) [Decidable c] (A B : β) :
+    (if c then (pure (ForInStep.yield A) : Id (ForInStep β)) else pure (ForInStep.yield B))
+      = pure (ForInStep.yield (if c then A else B)) := by
+  split <;> rfl
+
+/-- A `for` loop in `Id` whose body always yields is a `List.foldl`. -/
+theorem forIn_id_foldl {α β : Type} (l : List α) (g : α → β → β) (init : β) :
+    (forIn (m := Id) l init (fun a b => pure (ForInStep.yield (g a b))))
+      = l.foldl (fun b a => g a b) init := by
+  induction l generalizing init with
+  | nil => rfl
+  | cons a t ih =>
+    simp only [List.forIn_cons, pure_bind, List.foldl_cons]
+    exact ih _
+
+/-- The seeding pass's accumulator: the queue and the reached set, in the field order the
+`do` elaborator gives `floodBy`'s two mutable variables. -/
+abbrev SeedSt := MProd (Array Col) (Std.HashSet Col)
+
+/-- One seeding insertion — `floodBy`'s `if !reached.contains (x, z)` guard, pushing the
+column onto the queue and into the reached set together. -/
+def seedIns (st : SeedSt) (c : Col) : SeedSt :=
+  if (!st.snd.contains c) = true then ⟨st.fst.push c, st.snd.insert c⟩ else ⟨st.fst, st.snd⟩
+
+/-- One `x` of the first seeding loop: the two columns `(x, z0)` and `(x, z1)`. -/
+def seedRow (w : Wld) (st : SeedSt) (x : ℤ) : SeedSt :=
+  seedIns (seedIns st (x, w.z0)) (x, w.z1)
+
+/-- One `z` of the second seeding loop: the two columns `(x0, z)` and `(x1, z)`. -/
+def seedCol (w : Wld) (st : SeedSt) (z : ℤ) : SeedSt :=
+  seedIns (seedIns st (w.x0, z)) (w.x1, z)
+
+/-- `floodBy`'s seeding pass as a fold. -/
+def seedSt (w : Wld) : SeedSt :=
+  (Conformance.intRange w.z0 w.z1).foldl (seedCol w)
+    ((Conformance.intRange w.x0 w.x1).foldl (seedRow w) ⟨#[], ∅⟩)
+
+/-- `floodBy` is its seeding fold followed by `floodScan`. This is the whole content of
+the `do` block: the two nested `for`s carry no control flow beyond the fold. -/
+theorem floodBy_eq (w : Wld) (blocked : Col → Bool) :
+    Conformance.floodBy w blocked =
+      Conformance.floodScan w blocked (Conformance.boxVolume w + 1)
+        (seedSt w).snd (seedSt w).fst 0 := by
+  unfold Conformance.floodBy seedSt
+  simp only [Id.run, id_bind_eq, ite_pure_yield, forIn_id_foldl]
+  rfl
+
+/-! ### The seeded ring
+
+`floodBy` seeds by walking the padded box's boundary ring, guarding each insertion on
+`!reached.contains`. The pass is characterised by one running invariant (`SeedInv`) plus
+one completeness fact (`seedSt_complete`); the fold helpers below are what let both be
+one induction over `intRange` rather than four. -/
+
+theorem seedIns_contains (st : SeedSt) (c n : Col) :
+    (seedIns st c).snd.contains n = true ↔ st.snd.contains n = true ∨ n = c := by
+  unfold seedIns
+  cases hc : st.snd.contains c with
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, if_false]
+    refine ⟨Or.inl, ?_⟩
+    rintro (h | rfl)
+    · exact h
+    · exact hc
+  | false =>
+    simp only [Bool.not_false, if_true, Std.HashSet.contains_insert, Bool.or_eq_true,
+      beq_iff_eq]
+    refine ⟨?_, ?_⟩
+    · rintro (rfl | h)
+      · exact Or.inr rfl
+      · exact Or.inl h
+    · rintro (h | rfl)
+      · exact Or.inr h
+      · exact Or.inl rfl
+
+theorem seedIns_mono {st : SeedSt} {c n : Col} (h : st.snd.contains n = true) :
+    (seedIns st c).snd.contains n = true := (seedIns_contains st c n).mpr (Or.inl h)
+
+theorem seedIns_self (st : SeedSt) (c : Col) : (seedIns st c).snd.contains c = true :=
+  (seedIns_contains st c c).mpr (Or.inr rfl)
+
+/-- The checker's box test, in arithmetic. -/
+theorem inBox_iff {w : Wld} {c : Col} :
+    w.inBox c = true ↔ w.x0 ≤ c.1 ∧ c.1 ≤ w.x1 ∧ w.z0 ≤ c.2 ∧ c.2 ≤ w.z1 := by
+  simp only [Conformance.Wld.inBox, Bool.and_eq_true, decide_eq_true_eq, and_assoc]
+
+theorem mem_intRange {a b x : ℤ} : x ∈ Conformance.intRange a b ↔ a ≤ x ∧ x ≤ b := by
+  simp [Conformance.intRange]
+  constructor
+  · rintro ⟨k, hk, rfl⟩
+    omega
+  · rintro ⟨h1, h2⟩
+    exact ⟨(x - a).toNat, by omega, by omega⟩
+
+/-- The seeding pass's running invariant. -/
+def SeedInv (w : Wld) (st : SeedSt) : Prop :=
+  (∀ m ∈ st.fst.toList, st.snd.contains m = true) ∧
+    (∀ n, st.snd.contains n = true → n ∈ st.fst.toList) ∧ st.fst.toList.Nodup ∧
+    (∀ n, st.snd.contains n = true → w.inBox n = true ∧ ExtOf w n)
+
+theorem seedIns_inv {w : Wld} {st : SeedSt} {c : Col} (hin : w.inBox c = true)
+    (hext : ExtOf w c) (h : SeedInv w st) : SeedInv w (seedIns st c) := by
+  obtain ⟨hq, hrq, hnd, hr⟩ := h
+  unfold seedIns
+  cases hc : st.snd.contains c with
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, if_false]
+    exact ⟨hq, hrq, hnd, hr⟩
+  | false =>
+    simp only [Bool.not_false, if_true]
+    have hnotq : c ∉ st.fst.toList := by
+      intro hm
+      rw [hq c hm] at hc
+      exact absurd hc (by decide)
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro m hm
+      rw [Array.toList_push, List.mem_append] at hm
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+      rcases hm with hm | hm
+      · exact Or.inr (hq m hm)
+      · simp only [List.mem_singleton] at hm
+        exact Or.inl hm.symm
+    · intro n hn
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq] at hn
+      rw [Array.toList_push, List.mem_append]
+      rcases hn with rfl | hn
+      · exact Or.inr (by simp)
+      · exact Or.inl (hrq n hn)
+    · rw [Array.toList_push]
+      refine List.nodup_append.mpr ⟨hnd, List.nodup_singleton c, ?_⟩
+      rintro a ha b hb rfl
+      simp only [List.mem_singleton] at hb
+      exact hnotq (hb ▸ ha)
+    · intro n hn
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq] at hn
+      rcases hn with rfl | hn
+      · exact ⟨hin, hext⟩
+      · exact hr n hn
+
+
+
+
+theorem foldl_seed_mono {α : Type} (f : SeedSt → α → SeedSt)
+    (hf : ∀ st a n, st.snd.contains n = true → (f st a).snd.contains n = true) :
+    ∀ (l : List α) (st : SeedSt) {n : Col}, st.snd.contains n = true →
+      (l.foldl f st).snd.contains n = true := by
+  intro l
+  induction l with
+  | nil => intro st n h; exact h
+  | cons a t ih => intro st n h; exact ih _ (hf _ _ _ h)
+
+theorem foldl_seed_hit {α : Type} (f : SeedSt → α → SeedSt)
+    (hf : ∀ st a n, st.snd.contains n = true → (f st a).snd.contains n = true)
+    {a : α} {n : Col} (hn : ∀ st, (f st a).snd.contains n = true) :
+    ∀ (l : List α), a ∈ l → ∀ st : SeedSt, (l.foldl f st).snd.contains n = true := by
+  intro l
+  induction l with
+  | nil => intro h; simp at h
+  | cons b t ih =>
+    intro ha st
+    rcases List.mem_cons.mp ha with rfl | hmem
+    · exact foldl_seed_mono f hf t _ (hn st)
+    · exact ih hmem _
+
+theorem foldl_seed_inv {α : Type} (f : SeedSt → α → SeedSt) (w : Wld) :
+    ∀ (l : List α), (∀ a ∈ l, ∀ st, SeedInv w st → SeedInv w (f st a)) →
+      ∀ st, SeedInv w st → SeedInv w (l.foldl f st) := by
+  intro l
+  induction l with
+  | nil => intro _ st h; exact h
+  | cons a t ih =>
+    intro hall st h
+    exact ih (fun b hb => hall b (List.mem_cons_of_mem a hb)) _ (hall a (by simp) _ h)
+
+theorem seedRow_mono {w : Wld} (st : SeedSt) (x : ℤ) {n : Col}
+    (h : st.snd.contains n = true) : (seedRow w st x).snd.contains n = true :=
+  seedIns_mono (seedIns_mono h)
+
+theorem seedCol_mono {w : Wld} (st : SeedSt) (z : ℤ) {n : Col}
+    (h : st.snd.contains n = true) : (seedCol w st z).snd.contains n = true :=
+  seedIns_mono (seedIns_mono h)
+
+theorem seedRow_inv {w : Wld} {x : ℤ} (hx : w.x0 ≤ x) (hx' : x ≤ w.x1) (hz : w.z0 ≤ w.z1)
+    {st : SeedSt} (h : SeedInv w st) : SeedInv w (seedRow w st x) := by
+  refine seedIns_inv (inBox_iff.mpr ⟨hx, hx', hz, le_refl _⟩) (fun hcon => ?_)
+    (seedIns_inv (inBox_iff.mpr ⟨hx, hx', le_refl _, hz⟩) (fun hcon => ?_) h)
+  · exact absurd hcon.2.2.2 (lt_irrefl _)
+  · exact absurd hcon.2.2.1 (lt_irrefl _)
+
+theorem seedCol_inv {w : Wld} {z : ℤ} (hz : w.z0 ≤ z) (hz' : z ≤ w.z1) (hx : w.x0 ≤ w.x1)
+    {st : SeedSt} (h : SeedInv w st) : SeedInv w (seedCol w st z) := by
+  refine seedIns_inv (inBox_iff.mpr ⟨hx, le_refl _, hz, hz'⟩) (fun hcon => ?_)
+    (seedIns_inv (inBox_iff.mpr ⟨le_refl _, hx, hz, hz'⟩) (fun hcon => ?_) h)
+  · exact absurd hcon.2.1 (lt_irrefl _)
+  · exact absurd hcon.1 (lt_irrefl _)
+
+theorem seedInv_empty (w : Wld) : SeedInv w (⟨#[], ∅⟩ : SeedSt) := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> simp
+
+theorem seedSt_inv (w : Wld) (hx : w.x0 ≤ w.x1) (hz : w.z0 ≤ w.z1) : SeedInv w (seedSt w) := by
+  refine foldl_seed_inv (seedCol w) w _ (fun z hz' st hst => ?_) _
+    (foldl_seed_inv (seedRow w) w _ (fun x hx' st hst => ?_) _ (seedInv_empty w))
+  · exact seedCol_inv (mem_intRange.mp hz').1 (mem_intRange.mp hz').2 hx hst
+  · exact seedRow_inv (mem_intRange.mp hx').1 (mem_intRange.mp hx').2 hz hst
+
+/-- Every in-box `Ext` column is seeded. In-box plus `ExtOf` says the column sits *on* the
+ring — one of its coordinates is at a box edge — and the two seeding loops enumerate
+exactly those. No padding hypothesis appears: the seeding never consults `blocked`, so a
+ring column is reached whether or not it carries a schematic cell. -/
+theorem seedSt_complete (w : Wld) {n : Col}
+    (hin : w.inBox n = true) (hext : ExtOf w n) : (seedSt w).snd.contains n = true := by
+  obtain ⟨nx, nz⟩ := n
+  simp only [Conformance.Wld.inBox, Bool.and_eq_true, decide_eq_true_eq] at hin
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := hin
+  have hcase : nx = w.x0 ∨ nx = w.x1 ∨ nz = w.z0 ∨ nz = w.z1 := by
+    by_contra hcon
+    exact hext ⟨by omega, by omega, by omega, by omega⟩
+  unfold seedSt
+  have hmonoC : ∀ st z m, st.snd.contains m = true → (seedCol w st z).snd.contains m = true :=
+    fun st z m h => seedCol_mono st z h
+  have hmonoR : ∀ st x m, st.snd.contains m = true → (seedRow w st x).snd.contains m = true :=
+    fun st x m h => seedRow_mono st x h
+  rcases hcase with h | h | h | h
+  · subst h
+    exact foldl_seed_hit (seedCol w) hmonoC (a := nz) (n := (w.x0, nz))
+      (fun st => seedIns_mono (seedIns_self _ _)) _ (mem_intRange.mpr ⟨h3, h4⟩) _
+  · subst h
+    exact foldl_seed_hit (seedCol w) hmonoC (a := nz) (n := (w.x1, nz))
+      (fun st => seedIns_self _ _) _ (mem_intRange.mpr ⟨h3, h4⟩) _
+  · subst h
+    refine foldl_seed_mono (seedCol w) hmonoC _ _ ?_
+    exact foldl_seed_hit (seedRow w) hmonoR (a := nx) (n := (nx, w.z0))
+      (fun st => seedIns_mono (seedIns_self _ _)) _ (mem_intRange.mpr ⟨h1, h2⟩) _
+  · subst h
+    refine foldl_seed_mono (seedCol w) hmonoC _ _ ?_
+    exact foldl_seed_hit (seedRow w) hmonoR (a := nx) (n := (nx, w.z1))
+      (fun st => seedIns_self _ _) _ (mem_intRange.mpr ⟨h1, h2⟩) _
+
+/-- The queue's length is bounded by the box, which is `floodBy`'s fuel. A duplicate-free
+list of in-box columns injects into the box's `Finset`. -/
+theorem length_le_boxVolume {w : Wld} {l : List Col} (hnd : l.Nodup)
+    (hbox : ∀ m ∈ l, w.inBox m = true) : l.length ≤ Conformance.boxVolume w := by
+  have hsub : l.toFinset ⊆ (Finset.Icc w.x0 w.x1) ×ˢ (Finset.Icc w.z0 w.z1) := by
+    intro m hm
+    rw [List.mem_toFinset] at hm
+    have hb := inBox_iff.mp (hbox m hm)
+    simp only [Finset.mem_product, Finset.mem_Icc]
+    exact ⟨⟨hb.1, hb.2.1⟩, hb.2.2.1, hb.2.2.2⟩
+  have hcard := Finset.card_le_card hsub
+  rw [List.toFinset_card_of_nodup hnd, Finset.card_product, Int.card_Icc, Int.card_Icc] at hcard
+  have e1 : w.x1 + 1 - w.x0 = w.x1 - w.x0 + 1 := by ring
+  have e2 : w.z1 + 1 - w.z0 = w.z1 - w.z0 + 1 := by ring
+  rw [e1, e2] at hcard
+  exact hcard
+
+
+/-! ### Absorbing one scanned column's neighbours
+
+`floodAbsorb` is a `foldl` over `dirs`, and the four directions are *not* independent:
+each reads the `reached` its predecessor left. So the induction is on the direction list,
+and it carries the queue tail explicitly — `absorb_fold_spec`'s `t` is exactly the block
+of columns this call appended, which is what the scan needs to know that a newly reached
+column is still pending. -/
+
+/-- `floodAbsorb`'s body as a `foldl` step over the direction list. -/
+def absorbF (w : Wld) (blocked : Col → Bool) (c : Col)
+    (acc : Std.HashSet Col × Array Col) (d : ℤ × ℤ) : Std.HashSet Col × Array Col :=
+  if !acc.1.contains (c.1 + d.1, c.2 + d.2) && w.inBox (c.1 + d.1, c.2 + d.2) &&
+      !blocked (c.1 + d.1, c.2 + d.2) then
+    (acc.1.insert (c.1 + d.1, c.2 + d.2), acc.2.push (c.1 + d.1, c.2 + d.2))
+  else acc
+
+theorem floodAbsorb_eq (w : Wld) (blocked : Col → Bool) (c : Col)
+    (st : Std.HashSet Col × Array Col) :
+    Conformance.floodAbsorb w blocked c st = Conformance.dirs.foldl (absorbF w blocked c) st :=
+  rfl
+
+theorem absorb_fold_spec (w : Wld) (blocked : Col → Bool) (c : Col) :
+    ∀ (ds : List (ℤ × ℤ)) (R : Std.HashSet Col) (Q : Array Col),
+      ∃ t : List Col,
+        (ds.foldl (absorbF w blocked c) (R, Q)).2.toList = Q.toList ++ t ∧
+        (∀ m, (ds.foldl (absorbF w blocked c) (R, Q)).1.contains m = true ↔
+            R.contains m = true ∨ m ∈ t) ∧
+        (∀ m ∈ t, w.inBox m = true ∧ blocked m = false ∧
+            (∃ d ∈ ds, m = (c.1 + d.1, c.2 + d.2)) ∧ R.contains m = false) ∧
+        t.Nodup ∧
+        (∀ d ∈ ds, w.inBox (c.1 + d.1, c.2 + d.2) = true →
+            blocked (c.1 + d.1, c.2 + d.2) = false →
+            (ds.foldl (absorbF w blocked c) (R, Q)).1.contains (c.1 + d.1, c.2 + d.2) = true) := by
+  intro ds
+  induction ds with
+  | nil =>
+    intro R Q
+    exact ⟨[], by simp, by simp, by simp, by simp, by simp⟩
+  | cons d ds ih =>
+    intro R Q
+    rw [List.foldl_cons]
+    by_cases hg : (!R.contains (c.1 + d.1, c.2 + d.2) && w.inBox (c.1 + d.1, c.2 + d.2) &&
+        !blocked (c.1 + d.1, c.2 + d.2)) = true
+    · have habs : absorbF w blocked c (R, Q) d =
+          (R.insert (c.1 + d.1, c.2 + d.2), Q.push (c.1 + d.1, c.2 + d.2)) := if_pos hg
+      rw [habs]
+      obtain ⟨t1, hq1, hc1, hp1, hnd1, hh1⟩ :=
+        ih (R.insert (c.1 + d.1, c.2 + d.2)) (Q.push (c.1 + d.1, c.2 + d.2))
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hg
+      obtain ⟨⟨hgR, hgB⟩, hgb⟩ := hg
+      have hins : ∀ m, (R.insert (c.1 + d.1, c.2 + d.2)).contains m = true ↔
+          m = (c.1 + d.1, c.2 + d.2) ∨ R.contains m = true := by
+        intro m
+        simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+        exact ⟨fun h => h.imp Eq.symm id, fun h => h.imp Eq.symm id⟩
+      have hnotmem : (c.1 + d.1, c.2 + d.2) ∉ t1 := by
+        intro hm
+        have := (hp1 _ hm).2.2.2
+        rw [(hins _).mpr (Or.inl rfl)] at this
+        exact absurd this (by decide)
+      refine ⟨(c.1 + d.1, c.2 + d.2) :: t1, ?_, ?_, ?_, ?_, ?_⟩
+      · rw [hq1, Array.toList_push, List.append_assoc, List.cons_append, List.nil_append]
+      · intro m
+        rw [hc1 m, hins m]
+        constructor
+        · rintro ((rfl | h) | h)
+          · exact Or.inr (by simp)
+          · exact Or.inl h
+          · exact Or.inr (List.mem_cons_of_mem _ h)
+        · rintro (h | h)
+          · exact Or.inl (Or.inr h)
+          · rcases List.mem_cons.mp h with rfl | h
+            · exact Or.inl (Or.inl rfl)
+            · exact Or.inr h
+      · intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact ⟨hgB, hgb, ⟨d, by simp, rfl⟩, hgR⟩
+        · obtain ⟨p1, p2, ⟨d', hd', p3⟩, p4⟩ := hp1 m hm
+          refine ⟨p1, p2, ⟨d', List.mem_cons_of_mem _ hd', p3⟩, ?_⟩
+          by_contra hcon
+          rw [Bool.not_eq_false] at hcon
+          rw [(hins m).mpr (Or.inr hcon)] at p4
+          exact absurd p4 (by decide)
+      · exact List.nodup_cons.mpr ⟨hnotmem, hnd1⟩
+      · intro d' hd' hbox hblk
+        rcases List.mem_cons.mp hd' with rfl | hd'
+        · exact (hc1 _).mpr (Or.inl ((hins _).mpr (Or.inl rfl)))
+        · exact hh1 d' hd' hbox hblk
+    · have habs : absorbF w blocked c (R, Q) d = (R, Q) := if_neg hg
+      rw [habs]
+      obtain ⟨t1, hq1, hc1, hp1, hnd1, hh1⟩ := ih R Q
+      refine ⟨t1, hq1, hc1, ?_, hnd1, ?_⟩
+      · intro m hm
+        obtain ⟨p1, p2, ⟨d', hd', p3⟩, p4⟩ := hp1 m hm
+        exact ⟨p1, p2, ⟨d', List.mem_cons_of_mem _ hd', p3⟩, p4⟩
+      · intro d' hd' hbox hblk
+        rcases List.mem_cons.mp hd' with rfl | hd'
+        · have hR : R.contains (c.1 + d'.1, c.2 + d'.2) = true := by
+            by_contra hcon
+            rw [Bool.not_eq_true] at hcon
+            exact hg (by simp [hcon, hbox, hblk])
+          exact (hc1 _).mpr (Or.inl hR)
+        · exact hh1 d' hd' hbox hblk
+
+
+
+
+theorem floodAbsorb_spec (w : Wld) (blocked : Col → Bool) (c : Col)
+    (R : Std.HashSet Col) (Q : Array Col) :
+    ∃ t : List Col,
+      (Conformance.floodAbsorb w blocked c (R, Q)).2.toList = Q.toList ++ t ∧
+      (∀ m, (Conformance.floodAbsorb w blocked c (R, Q)).1.contains m = true ↔
+          R.contains m = true ∨ m ∈ t) ∧
+      (∀ m ∈ t, w.inBox m = true ∧ blocked m = false ∧ colAdj c m ∧ R.contains m = false) ∧
+      t.Nodup ∧
+      (∀ n, colAdj c n → w.inBox n = true → blocked n = false →
+          (Conformance.floodAbsorb w blocked c (R, Q)).1.contains n = true) := by
+  rw [floodAbsorb_eq]
+  obtain ⟨t, h1, h2, h3, h4, h5⟩ := absorb_fold_spec w blocked c Conformance.dirs R Q
+  refine ⟨t, h1, h2, ?_, h4, ?_⟩
+  · intro m hm
+    obtain ⟨p1, p2, ⟨d, hd, p3⟩, p4⟩ := h3 m hm
+    exact ⟨p1, p2, ⟨d, hd, p3⟩, p4⟩
+  · rintro n ⟨d, hd, rfl⟩ hbox hblk
+    exact h5 d hd hbox hblk
+
+/-- The absorb step's membership characterisation, standalone: one call adds exactly the
+unblocked in-box cardinal neighbours of `c`. -/
+theorem floodAbsorb_contains_iff (w : Wld) (blocked : Col → Bool) (c : Col)
+    (R : Std.HashSet Col) (Q : Array Col) (n : Col) :
+    (Conformance.floodAbsorb w blocked c (R, Q)).1.contains n = true ↔
+      R.contains n = true ∨ (colAdj c n ∧ w.inBox n = true ∧ blocked n = false) := by
+  obtain ⟨t, -, hc1, hp1, -, hh1⟩ := floodAbsorb_spec w blocked c R Q
+  constructor
+  · intro h
+    rcases (hc1 n).mp h with h1 | h1
+    · exact Or.inl h1
+    · obtain ⟨p1, p2, p3, -⟩ := hp1 n h1
+      exact Or.inr ⟨p3, p1, p2⟩
+  · rintro (h | ⟨h1, h2, h3⟩)
+    · exact (hc1 n).mpr (Or.inl h)
+    · exact hh1 n h1 h2 h3
+
+/-- The scan's three-part invariant, over an abstract blocker, and what it yields at exit.
+
+The invariant is `sound` (everything reached is `FloodReach`), `qsub` (the queue is inside
+the reached set — the scan never dequeues, so this is one half of "the queue IS the reached
+set"), `nodup`/`inbox` (which bound the queue by the box, hence by the fuel), and `expand`:
+every reached column is either still pending — in `queue.drop i` — or already expanded.
+At exit `drop i` is empty, so `expand` says the reached set is closed under one unblocked
+in-box step, which is exactly what inverts `FloodReach.step`.
+
+`boxVolume w ≤ fuel + i` is the fuel accounting: the sum is constant along the recursion,
+so reaching `fuel = 0` forces `i ≥ boxVolume w ≥ queue.size` and the scan really is done. -/
+theorem floodScan_spec (w : Wld) (blocked : Col → Bool) {S : Finset Pos} {y : ℤ} {E : Set Pos}
+    (hblk : ∀ n : Col, blocked n = true ↔ bandBlocked S y E n) :
+    ∀ (fuel : ℕ) (R : Std.HashSet Col) (Q : Array Col) (i : ℕ),
+      (∀ n, R.contains n = true → FloodReach (ExtOf w) S y E n) →
+      (∀ m ∈ Q.toList, R.contains m = true) →
+      Q.toList.Nodup →
+      (∀ n, R.contains n = true → w.inBox n = true) →
+      (∀ m, R.contains m = true → m ∈ Q.toList.drop i ∨
+        ∀ n, colAdj m n → w.inBox n = true → blocked n = false → R.contains n = true) →
+      Conformance.boxVolume w ≤ fuel + i →
+      (∀ n, R.contains n = true →
+          (Conformance.floodScan w blocked fuel R Q i).contains n = true) ∧
+      (∀ n, (Conformance.floodScan w blocked fuel R Q i).contains n = true →
+          FloodReach (ExtOf w) S y E n) ∧
+      (∀ m n, (Conformance.floodScan w blocked fuel R Q i).contains m = true → colAdj m n →
+          w.inBox n = true → blocked n = false →
+          (Conformance.floodScan w blocked fuel R Q i).contains n = true) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro R Q i hsound hqsub hnd hbox hexp hfuel
+    have hlen : Q.toList.length ≤ Conformance.boxVolume w :=
+      length_le_boxVolume hnd (fun m hm => hbox m (hqsub m hm))
+    have hdrop : Q.toList.drop i = [] := List.drop_eq_nil_iff.mpr (by omega)
+    refine ⟨fun n h => h, hsound, ?_⟩
+    intro m n hm hadj hbox' hblk'
+    rcases hexp m hm with h | h
+    · rw [hdrop] at h; exact absurd h (by simp)
+    · exact h n hadj hbox' hblk'
+  | succ fuel ih =>
+    intro R Q i hsound hqsub hnd hbox hexp hfuel
+    rw [Conformance.floodScan]
+    by_cases hlt : i < Q.size
+    · rw [dif_pos hlt]
+      have hbq : Q[i]'hlt ∈ Q.toList := by
+        rw [← Array.getElem_toList hlt]
+        exact List.getElem_mem _
+      obtain ⟨t, hq1, hc1, hp1, hnd1, hh1⟩ := floodAbsorb_spec w blocked (Q[i]'hlt) R Q
+      rcases hab : Conformance.floodAbsorb w blocked (Q[i]'hlt) (R, Q) with ⟨R', Q'⟩
+      simp only [hab] at hq1 hc1 hh1
+      dsimp only
+      have hRR' : ∀ n, R.contains n = true → R'.contains n = true :=
+        fun n h => (hc1 n).mpr (Or.inl h)
+      have hfree : ∀ n, blocked n = false → ¬ bandBlocked S y E n := by
+        intro n h hcon
+        rw [← hblk n] at hcon
+        rw [hcon] at h
+        exact absurd h (by decide)
+      have hsound' : ∀ n, R'.contains n = true → FloodReach (ExtOf w) S y E n := by
+        intro n hn
+        rcases (hc1 n).mp hn with h | h
+        · exact hsound n h
+        · obtain ⟨-, hb, hadj, -⟩ := hp1 n h
+          exact FloodReach.step (hsound _ (hqsub _ hbq)) hadj (hfree n hb)
+      have hqsub' : ∀ m ∈ Q'.toList, R'.contains m = true := by
+        intro m hm
+        rw [hq1, List.mem_append] at hm
+        rcases hm with hm | hm
+        · exact hRR' m (hqsub m hm)
+        · exact (hc1 m).mpr (Or.inr hm)
+      have hdisj : ∀ m ∈ Q.toList, m ∉ t := by
+        intro m hm hmt
+        have := (hp1 m hmt).2.2.2
+        rw [hqsub m hm] at this
+        exact absurd this (by decide)
+      have hnd' : Q'.toList.Nodup := by
+        rw [hq1]
+        refine List.nodup_append.mpr ⟨hnd, hnd1, ?_⟩
+        rintro a ha b hb rfl
+        exact hdisj a ha hb
+      have hbox' : ∀ n, R'.contains n = true → w.inBox n = true := by
+        intro n hn
+        rcases (hc1 n).mp hn with h | h
+        · exact hbox n h
+        · exact (hp1 n h).1
+      have hilen : i + 1 ≤ Q.toList.length := by
+        rw [Array.length_toList]; omega
+      have hdropQ' : Q'.toList.drop (i + 1) = Q.toList.drop (i + 1) ++ t := by
+        rw [hq1, List.drop_append_of_le_length hilen]
+      have hexp' : ∀ m, R'.contains m = true → m ∈ Q'.toList.drop (i + 1) ∨
+          ∀ n, colAdj m n → w.inBox n = true → blocked n = false → R'.contains n = true := by
+        intro m hm
+        rcases (hc1 m).mp hm with h | h
+        · rcases hexp m h with hd | hd
+          · rw [List.drop_eq_getElem_cons (by omega : i < Q.toList.length)] at hd
+            rcases List.mem_cons.mp hd with hd | hd
+            · refine Or.inr ?_
+              rw [Array.getElem_toList hlt] at hd
+              subst hd
+              exact fun n hadj hb hbl => hh1 n hadj hb hbl
+            · exact Or.inl (by rw [hdropQ']; exact List.mem_append_left _ hd)
+          · exact Or.inr (fun n hadj hb hbl => hRR' n (hd n hadj hb hbl))
+        · exact Or.inl (by rw [hdropQ']; exact List.mem_append_right _ h)
+      obtain ⟨m1, m2, m3⟩ := ih R' Q' (i + 1) hsound' hqsub' hnd' hbox' hexp' (by omega)
+      exact ⟨fun n hn => m1 n (hRR' n hn), m2, m3⟩
+    · rw [dif_neg hlt]
+      have hdrop : Q.toList.drop i = [] := by
+        refine List.drop_eq_nil_iff.mpr ?_
+        rw [Array.length_toList]
+        omega
+      refine ⟨fun n h => h, hsound, ?_⟩
+      intro m n hm hadj hbox' hblk'
+      rcases hexp m hm with h | h
+      · rw [hdrop] at h; exact absurd h (by simp)
+      · exact h n hadj hbox' hblk'
+
+
+/-! ### The two floods
+
+Everything above is stated over an abstract checker-side `blocked : Col → Bool` matched
+to a model-side `bandBlocked S y E`, so `flood` and `liveReach` are two instantiations of
+one induction. `liveReach`'s blocker is literally `bandBlocked σ.built y ∅` — the built
+set in the schematic slot, nothing erased — so it needs no separate machinery. -/
+
+/-- Outside the box is `Ext`. This is why the model's flood may leave the box freely while
+the checker's may not, and hence why `hin` is not optional: off the box the two disagree
+trivially, and every consumer of `flood_iff` inherits the bound. -/
+theorem ext_of_not_inBox {w : Wld} {c : Col} (h : ¬ w.inBox c = true) : ExtOf w c := by
+  rw [inBox_iff] at h
+  intro hcon
+  exact h ⟨le_of_lt hcon.1, le_of_lt hcon.2.1, le_of_lt hcon.2.2.1, le_of_lt hcon.2.2.2⟩
+
+/-- A step from outside the box into it lands on the ring. This is the case of
+`FloodReach.step` the checker cannot follow — it never left — and it does not have to:
+the landing column is a seed. -/
+theorem ext_of_adj_out {w : Wld} {c c' : Col} (hc : ¬ w.inBox c = true) (hadj : colAdj c c')
+    (hc' : w.inBox c' = true) : ExtOf w c' := by
+  rw [inBox_iff] at hc hc'
+  obtain ⟨d, hd, rfl⟩ := hadj
+  intro hcon
+  simp only [Builder.dirs, List.mem_cons, List.not_mem_nil, or_false] at hd
+  refine hc ?_
+  rcases hd with rfl | rfl | rfl | rfl <;> dsimp only at hcon hc' ⊢ <;> omega
+
+/-- The flood row's theorem: inside the box, the checker's BFS is the model's
+`FloodReach`. Soundness is the scan invariant read off at exit; completeness is an
+induction on the `FloodReach` derivation, whose two cases are the seeding pass
+(`seedSt_complete`, for `ext` and for re-entry from outside) and the scan's closure. -/
+theorem floodBy_iff {w : Wld} {blocked : Col → Bool} {S : Finset Pos} {y : ℤ} {E : Set Pos}
+    (hblk : ∀ n : Col, blocked n = true ↔ bandBlocked S y E n)
+    {c : Col} (hin : w.inBox c = true) :
+    (Conformance.floodBy w blocked).contains c = true ↔ FloodReach (ExtOf w) S y E c := by
+  have hb := inBox_iff.mp hin
+  obtain ⟨hqs, hrqs, hnds, hrs⟩ := seedSt_inv w (le_trans hb.1 hb.2.1)
+    (le_trans hb.2.2.1 hb.2.2.2)
+  rw [floodBy_eq]
+  obtain ⟨hmono, hsound, hclosed⟩ :=
+    floodScan_spec w blocked hblk (Conformance.boxVolume w + 1) (seedSt w).snd (seedSt w).fst 0
+      (fun n hn => FloodReach.ext (hrs n hn).2) hqs hnds (fun n hn => (hrs n hn).1)
+      (fun m hm => Or.inl (by rw [List.drop_zero]; exact hrqs m hm)) (by omega)
+  refine ⟨fun h => hsound c h, ?_⟩
+  have key : ∀ c' : Col, FloodReach (ExtOf w) S y E c' → w.inBox c' = true →
+      (Conformance.floodScan w blocked (Conformance.boxVolume w + 1) (seedSt w).snd
+        (seedSt w).fst 0).contains c' = true := by
+    intro c' h
+    induction h with
+    | ext hc => exact fun hin' => hmono _ (seedSt_complete w hin' hc)
+    | @step a b hprev hadj hfree ihp =>
+      intro hin'
+      by_cases hain : w.inBox a = true
+      · have hbl : blocked b = false := by
+          by_contra hcon
+          rw [Bool.not_eq_false] at hcon
+          exact hfree ((hblk b).mp hcon)
+        exact hclosed a b (ihp hain) hadj hin' hbl
+      · exact hmono _ (seedSt_complete w hin' (ext_of_adj_out hain hadj hin'))
+  exact fun h => key c h hin
+
+/-- The static band flood (`Conformance.flood`) against `FloodReach` at the schematic
+blocker. -/
+theorem flood_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos} {E : Set Pos}
+    {y : ℤ} (c : Col)
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E)
+    (hin : w.inBox c = true) :
+    (Conformance.flood w y erased).contains c = true ↔ FloodReach (ExtOf w) schematic y E c :=
+  floodBy_iff (fun n => bandBlocked_iff n hschem hE) hin
+
+/-- `liveReach`'s blocker is `bandBlocked` with the built set in the schematic slot and
+nothing erased. -/
+theorem liveBlocked_iff {built : Std.HashSet C3} {B : Finset Pos} {y : ℤ} (c : Col)
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B) :
+    ([y, y + 1].any fun yy => built.contains (⟨c.1, yy, c.2⟩ : C3)) = true ↔
+      bandBlocked B y ∅ c := by
+  simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true, hbuilt, bandBlocked,
+    colPos, Set.mem_empty_iff_false, not_false_eq_true, and_true]
+  rfl
+
+/-- The live walk (`Conformance.liveReach`) against `FloodReach` over the built set. Note
+what this is *not*: `Rules.lean`'s `Escape` additionally demands `openCol` at the seed and
+`0 ≤ y` at every column, neither of which the checker's ring seeding imposes. The gap is a
+checker relaxation, not a difference in the flood, and closing it is a separate lemma. -/
+theorem liveReach_iff {w : Wld} {built : Std.HashSet C3} {B : Finset Pos} {y : ℤ} (c : Col)
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    (hin : w.inBox c = true) :
+    (Conformance.liveReach w built y).contains c = true ↔ FloodReach (ExtOf w) B y ∅ c :=
+  floodBy_iff (fun n => liveBlocked_iff n hbuilt) hin
+
+/-- The live walk is a *relaxation* of the model's corridor, not a rendering of it: every
+`Escape` column is a `FloodReach` column of the built set at the same feet height. -/
+theorem floodReach_of_escape {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : ℤ × ℤ}
+    (h : Escape Ext σ y c) : FloodReach Ext σ.built y ∅ c := by
+  induction h with
+  | ext hc _ => exact FloodReach.ext hc
+  | step _ hadj hopen ih =>
+    refine FloodReach.step ih hadj ?_
+    rintro (⟨h1, -⟩ | ⟨h1, -⟩)
+    · exact hopen.2.1 h1
+    · exact hopen.2.2 h1
+
+/-- So `liveReach` over-approximates `Escape` in the box. The converse — what a consumer
+of `Data.enterable` actually needs — fails by exactly the two clauses `Escape` carries and
+the flood does not: `openCol` at the *seed* (the flood admits a ring column whatever sits
+in it), and `openCol`'s `0 ≤ y` at every column (the checker's blocker never looks at `y`,
+and `Data.enterable`'s wake arm floods at `b.y - 1`, which is `-1` for a ground-level
+block). The first is discharged by `mkWld`'s padding — with `σ.built ⊆ schematic` and the
+bounds padded by 2, no ring column is ever built — and the second is a side condition the
+checker does not impose. Both are separate lemmas, not part of the flood. -/
+theorem liveReach_of_escape {w : Wld} {built : Std.HashSet C3} {σ : State} {y : ℤ} (c : Col)
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hin : w.inBox c = true) (h : Escape (ExtOf w) σ y c) :
+    (Conformance.liveReach w built y).contains c = true :=
+  (liveReach_iff c hbuilt hin).mpr (floodReach_of_escape h)
+
+/-! ### The corridor gap, closed
+
+Round 3 left `liveReach` proved a *relaxation* of `Escape`, separated by exactly two
+clauses: `openCol`'s `0 ≤ y`, and `openCol` at the seed. Both are now discharged. The
+first is a hypothesis the caller supplies — `Data.enterable`'s wake arm now carries it,
+which is what makes the checker's only sub-ground flood impossible. The second is the
+padding fact: with `σ.built ⊆ schematic` and the box padded by 2, no exterior column
+holds a built cell at any height, so every `Ext` seed is open for free. -/
+
+/-- Under padding, an exterior column carries no built cell at any height: `mkWld`'s box
+is padded past the schematic's bounds, and nothing outside the schematic is ever built. -/
+theorem ext_not_built {w : Wld} {schematic : Finset Pos} {σ : State}
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hbs : ∀ p ∈ σ.built, p ∈ schematic) {e : ℤ × ℤ} (he : ExtOf w e) (h : ℤ) :
+    colPos e h ∉ σ.built := by
+  intro hmem
+  obtain ⟨h1, h2, h3, h4⟩ := hpad _ (hbs _ hmem)
+  dsimp only at h1 h2 h3 h4
+  exact he ⟨by omega, by omega, by omega, by omega⟩
+
+/-- The converse of `floodReach_of_escape`: above ground and with the exterior open, the
+built-set flood IS the model's corridor. Every stepped-to column is unblocked, which is
+`openCol` minus the ground clause; the seed is open by hypothesis. -/
+theorem escape_of_floodReach {w : Wld} {σ : State} {y : ℤ} {c : Col} (hy : 0 ≤ y)
+    (hext : ∀ e : ℤ × ℤ, ExtOf w e → colPos e y ∉ σ.built ∧ colPos e (y + 1) ∉ σ.built)
+    (h : FloodReach (ExtOf w) σ.built y ∅ c) : Escape (ExtOf w) σ y c := by
+  induction h with
+  | ext hc => exact Escape.ext hc ⟨hy, (hext _ hc).1, (hext _ hc).2⟩
+  | @step a b hprev hadj hfree ih =>
+    exact Escape.step ih hadj ⟨hy, fun hb => hfree (Or.inl ⟨hb, by simp⟩),
+      fun hb => hfree (Or.inr ⟨hb, by simp⟩)⟩
+
+/-- So in the box, above ground, with the exterior open, `liveReach` is exactly `Escape`.
+The checker's live walk is no longer a relaxation — it is the model's corridor. -/
+theorem liveReach_iff_escape {w : Wld} {built : Std.HashSet C3} {σ : State} {y : ℤ}
+    (c : Col) (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hin : w.inBox c = true) (hy : 0 ≤ y)
+    (hext : ∀ e : ℤ × ℤ, ExtOf w e → colPos e y ∉ σ.built ∧ colPos e (y + 1) ∉ σ.built) :
+    (Conformance.liveReach w built y).contains c = true ↔ Escape (ExtOf w) σ y c :=
+  ⟨fun h => escape_of_floodReach hy hext ((liveReach_iff c hbuilt hin).mp h),
+    fun h => liveReach_of_escape c hbuilt hin h⟩
+
+/-! ## The charge cluster: first contact
+
+`Touched` and `LeaveTouched` are the atoms both faces of the band are built from —
+`bandRound`'s per-round filter and `leaveRankOf`'s search test are literally these two
+tests at a given erasure. Both are proved here against the flood row.
+
+This is where `mkWld`'s two-cell padding finally earns its keep. `flood_iff` is in-box
+only, and the column these tests query is a *neighbour* of a schematic column; it is in
+the box precisely because the box was padded past the schematic's bounds. The round-3
+finding stands — padding is not a premise of the flood — but it is a premise here. -/
+
+/-- Cardinal adjacency of columns is symmetric. The checker looks outward from a slice
+cell to a flooded neighbour; the model looks inward from the flood to the cell. -/
+theorem colAdj_symm {c c' : Col} (h : colAdj c c') : colAdj c' c := by
+  obtain ⟨d, hd, rfl⟩ := h
+  simp only [Builder.dirs, List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl | rfl | rfl
+  · exact ⟨(-1, 0), by simp [Builder.dirs], by simp⟩
+  · exact ⟨(1, 0), by simp [Builder.dirs], by simp⟩
+  · exact ⟨(0, -1), by simp [Builder.dirs], by simp⟩
+  · exact ⟨(0, 1), by simp [Builder.dirs], by simp⟩
+
+/-- `mkWld` pads the schematic's xz-bounds by 2, so a cardinal neighbour of a schematic
+column is still in the box — which is what lets `flood_iff` be applied to it. -/
+theorem inBox_nbr {w : Wld} {schematic : Finset Pos} {q : Pos} {d : ℤ × ℤ}
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hq : q ∈ schematic) (hd : d ∈ Builder.dirs) :
+    w.inBox (q.x + d.1, q.z + d.2) = true := by
+  obtain ⟨h1, h2, h3, h4⟩ := hpad q hq
+  obtain ⟨b1, b2, b3, b4⟩ := dirs_bound hd
+  refine inBox_iff.mpr ⟨?_, ?_, ?_, ?_⟩ <;> dsimp only <;> omega
+
+/-- The shared body of `Touched` and `LeaveTouched`: a flooded column cardinally
+adjacent to a column of `T`, with an arbitrary side condition on the cell. -/
+theorem contact_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos}
+    {E : Set Pos} {y : ℤ} {S : Array C3} {T : Finset Pos} {row : C3 → Bool}
+    {Row : Pos → Prop} (hrow : ∀ q : C3, row q = true ↔ Row (toPos q))
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hslice : ∀ c : C3, c ∈ S ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
+    (S.any fun q => row q &&
+        Conformance.dirs.any fun d =>
+          (Conformance.flood w y erased).contains (q.x + d.1, q.z + d.2)) = true ↔
+      ∃ c c', FloodReach (ExtOf w) schematic y E c ∧ colAdj c c' ∧
+        ∃ q ∈ T, q.col = c' ∧ Row q := by
+  simp only [Array.any_eq_true', Bool.and_eq_true, List.any_eq_true]
+  constructor
+  · rintro ⟨q, hq, hr, d, hd, hcon⟩
+    have hqT : toPos q ∈ T := (hslice q).mp hq
+    have hin := inBox_nbr hpad (hsub _ hqT) hd
+    refine ⟨(q.x + d.1, q.z + d.2), (q.x, q.z), (flood_iff _ hschem hE hin).mp hcon, ?_,
+      toPos q, hqT, rfl, (hrow q).mp hr⟩
+    exact colAdj_symm ⟨d, hd, rfl⟩
+  · rintro ⟨c, c', hreach, hadj, q, hqT, rfl, hr⟩
+    obtain ⟨d, hd, hc⟩ := colAdj_symm hadj
+    have hin : w.inBox (q.x + d.1, q.z + d.2) = true := inBox_nbr hpad (hsub _ hqT) hd
+    refine ⟨ofPos q, (hslice (ofPos q)).mpr (by simpa using hqT), (hrow (ofPos q)).mpr
+      (by simpa using hr), d, hd, ?_⟩
+    exact (flood_iff _ hschem hE hin).mpr (hc ▸ hreach)
+
+/-- `bandRound`'s per-round test against `Touched` (`Strategy.lean`'s first-contact
+predicate for a band slice): the flood laps a column of the slice in one of the band's
+two rows. -/
+theorem touched_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos}
+    {E : Set Pos} {y : ℤ} {S : Array C3} {T : Finset Pos}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hslice : ∀ c : C3, c ∈ S ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
+    (S.any fun q => (q.y == y || q.y == y + 1) &&
+        Conformance.dirs.any fun d =>
+          (Conformance.flood w y erased).contains (q.x + d.1, q.z + d.2)) = true ↔
+      Touched (ExtOf w) schematic y E T :=
+  contact_iff (Row := fun q => q.y = y ∨ q.y = y + 1)
+    (fun q => by simp only [Bool.or_eq_true, beq_iff_eq]; rfl)
+    hschem hE hpad hslice hsub
+
+/-- `leaveRankOf`'s search test against `LeaveTouched` (`Strategy.lean`'s escape-plane
+contact): the same first contact with the row constraint dropped — the slice sits one
+below the band's rows and never blocks the walk. -/
+theorem leaveTouched_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos}
+    {E : Set Pos} {y : ℤ} {S : Array C3} {T : Finset Pos}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hslice : ∀ c : C3, c ∈ S ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
+    (S.any fun q =>
+        Conformance.dirs.any fun d =>
+          (Conformance.flood w y erased).contains (q.x + d.1, q.z + d.2)) = true ↔
+      LeaveTouched (ExtOf w) schematic y E T := by
+  have h := contact_iff (y := y) (Row := fun _ => True) (row := fun _ => true)
+    (fun q => by simp) hschem hE hpad hslice hsub
+  simpa [LeaveTouched] using h
+
+/-! ### The escape-plane rank search
+
+`leaveRankOf` is a bounded upward scan with an early `return`: the first erasure round
+whose flood laps the slice's footprint. `HasLeaveRank` is "least such round". They agree
+once the checker's `eras` array is known to render the model's `erasedUpTo` — which is
+the band's other face, taken as a hypothesis here exactly as `hslice` is, and discharged
+by the `mkBand` correspondence (see the scouting note below).
+
+`hEras` bundles two facts: per-index agreement, and *saturation* — the array clamps at
+its last entry, so the hypothesis forces the model's erasure to be constant from there
+on. Saturation is what makes the bounded scan complete. -/
+
+/-- A `for` loop over a list with an early `return` finds the first passing element. -/
+theorem forIn_id_early {α : Type} (test : α → Bool) :
+    ∀ (l : List α),
+      (forIn (m := Id) l (⟨none, PUnit.unit⟩ : MProd (Option (Option α)) PUnit)
+        (fun d _ => if test d = true
+          then (pure (ForInStep.done ⟨some (some d), PUnit.unit⟩) : Id _)
+          else pure (ForInStep.yield ⟨none, PUnit.unit⟩))).fst
+      = (l.find? test).map some := by
+  intro l
+  induction l with
+  | nil => rfl
+  | cons a t ih =>
+    simp only [List.forIn_cons, List.find?_cons]
+    cases hb : test a with
+    | true => rfl
+    | false => exact ih
+
+/-- The first index of `List.range n` passing `P`, spelled as "least, and in range". -/
+theorem find?_range_eq_some {P : ℕ → Bool} : ∀ {n d : ℕ},
+    (List.range n).find? P = some d ↔ d < n ∧ P d = true ∧ ∀ k < d, P k = false := by
+  intro n
+  induction n with
+  | zero => intro d; simp
+  | succ n ih =>
+    intro d
+    rw [List.range_succ, List.find?_append]
+    cases hf : (List.range n).find? P with
+    | some e =>
+      obtain ⟨he1, he2, he3⟩ := ih.mp hf
+      change some e = some d ↔ _
+      constructor
+      · intro hh
+        obtain rfl : e = d := Option.some.inj hh
+        exact ⟨by omega, he2, he3⟩
+      · rintro ⟨-, hd2, hd3⟩
+        obtain rfl : e = d := by
+          rcases lt_trichotomy d e with hlt | heq | hgt
+          · rw [he3 d hlt] at hd2; exact absurd hd2 (by simp)
+          · exact heq.symm
+          · rw [hd3 e hgt] at he2; exact absurd he2 (by simp)
+        rfl
+    | none =>
+      have hn : ∀ k < n, P k = false := by
+        intro k hk
+        have hx := List.find?_eq_none.mp hf k (List.mem_range.mpr hk)
+        simpa using hx
+      change List.find? P [n] = some d ↔ _
+      rw [List.find?_cons, List.find?_nil]
+      by_cases hpn : P n = true
+      · simp only [hpn]
+        constructor
+        · intro hh
+          obtain rfl : n = d := Option.some.inj hh
+          exact ⟨by omega, hpn, hn⟩
+        · rintro ⟨hd1, hd2, -⟩
+          obtain rfl : d = n := by
+            by_contra hne
+            rw [hn d (by omega)] at hd2
+            exact absurd hd2 (by simp)
+          rfl
+      · have hpn' : P n = false := by simpa using hpn
+        simp only [hpn', reduceCtorEq, false_iff, not_and]
+        intro hd1 hd2
+        exfalso
+        rcases Nat.lt_or_ge d n with hlt | hge
+        · rw [hn d hlt] at hd2
+          exact absurd hd2 (by simp)
+        · rw [show d = n by omega, hpn'] at hd2
+          exact absurd hd2 (by simp)
+
+/-- `leaveRankOf` is the first-hit search over the erasure rounds. -/
+theorem leaveRankOf_eq (w : Wld) (b : Conformance.Band) (y : ℤ) (i : ℕ) :
+    Conformance.leaveRankOf w b y i =
+      (List.range (b.eras.size + 1)).find? (fun d =>
+        (w.slices[i]!).any fun q => Conformance.dirs.any fun dd =>
+          (Conformance.flood w y (b.eras[min d (b.eras.size - 1)]!)).contains
+            (q.x + dd.1, q.z + dd.2)) := by
+  unfold Conformance.leaveRankOf
+  simp only [Id.run, id_bind_eq, forIn_id_early]
+  cases (List.range (b.eras.size + 1)).find? (fun d =>
+    (w.slices[i]!).any fun q => Conformance.dirs.any fun dd =>
+      (Conformance.flood w y (b.eras[min d (b.eras.size - 1)]!)).contains
+        (q.x + dd.1, q.z + dd.2)) <;> rfl
+
+/-- Saturation: `eras` clamps at its last entry, so `hEras` forces the model's erasure to
+be constant from `eras.size - 1` on. This is what makes the bounded scan complete. -/
+theorem erasedUpTo_sat {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {y : ℤ} {b : Conformance.Band}
+    (hEras : ∀ k : ℕ, ∀ q : C3, (b.eras[min k (b.eras.size - 1)]!).contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y k)
+    {k : ℕ} (hk : b.eras.size - 1 ≤ k) :
+    erasedUpTo (ExtOf w) schematic slices y k
+      = erasedUpTo (ExtOf w) schematic slices y (b.eras.size - 1) := by
+  ext p
+  have h1 := hEras k (ofPos p)
+  have h2 := hEras (b.eras.size - 1) (ofPos p)
+  rw [min_eq_right hk] at h1
+  rw [min_self] at h2
+  rw [toPos_ofPos] at h1 h2
+  rw [← h1, ← h2]
+
+/-- `leaveRankOf` against `Strategy.lean`'s `HasLeaveRank`: the checker's first-hit scan
+is the model's least first-contact round. -/
+theorem leaveRankOf_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {y : ℤ} {b : Conformance.Band} {i : ℕ} {T : Finset Pos} {d : ℕ}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hEras : ∀ k : ℕ, ∀ q : C3, (b.eras[min k (b.eras.size - 1)]!).contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y k)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hslice : ∀ c : C3, c ∈ w.slices[i]! ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
+    Conformance.leaveRankOf w b y i = some d ↔
+      HasLeaveRank (ExtOf w) schematic slices y T d := by
+  have hstep : ∀ k : ℕ,
+      ((w.slices[i]!).any fun q => Conformance.dirs.any fun dd =>
+          (Conformance.flood w y (b.eras[min k (b.eras.size - 1)]!)).contains
+            (q.x + dd.1, q.z + dd.2)) = true ↔
+        LeaveTouched (ExtOf w) schematic y
+          (erasedUpTo (ExtOf w) schematic slices y k) T :=
+    fun k => leaveTouched_iff hschem (hEras k) hpad hslice hsub
+  rw [leaveRankOf_eq, find?_range_eq_some]
+  constructor
+  · rintro ⟨-, h2, h3⟩
+    refine ⟨(hstep d).mp h2, fun k hk hcon => ?_⟩
+    exact absurd ((hstep k).mpr hcon) (by rw [h3 k hk]; simp)
+  · rintro ⟨h1, h2⟩
+    have hbound : d < b.eras.size + 1 := by
+      by_contra hcon
+      have hge : b.eras.size - 1 ≤ d := by omega
+      exact h2 (b.eras.size - 1) (by omega)
+        (erasedUpTo_sat hEras hge ▸ h1)
+    exact ⟨hbound, (hstep d).mpr h1, fun k hk => by
+      by_contra hcon
+      exact h2 k hk ((hstep k).mp (by simpa using hcon))⟩
+
+/-- And the `none` case: no round ever laps the footprint. -/
+theorem leaveRankOf_none_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {y : ℤ} {b : Conformance.Band} {i : ℕ} {T : Finset Pos}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hEras : ∀ k : ℕ, ∀ q : C3, (b.eras[min k (b.eras.size - 1)]!).contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y k)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hslice : ∀ c : C3, c ∈ w.slices[i]! ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
+    Conformance.leaveRankOf w b y i = none ↔
+      ∀ k : ℕ, ¬ LeaveTouched (ExtOf w) schematic y
+        (erasedUpTo (ExtOf w) schematic slices y k) T := by
+  have hstep : ∀ k : ℕ,
+      ((w.slices[i]!).any fun q => Conformance.dirs.any fun dd =>
+          (Conformance.flood w y (b.eras[min k (b.eras.size - 1)]!)).contains
+            (q.x + dd.1, q.z + dd.2)) = true ↔
+        LeaveTouched (ExtOf w) schematic y
+          (erasedUpTo (ExtOf w) schematic slices y k) T :=
+    fun k => leaveTouched_iff hschem (hEras k) hpad hslice hsub
+  rw [leaveRankOf_eq, List.find?_eq_none]
+  constructor
+  · intro h k hcon
+    rcases Nat.lt_or_ge k (b.eras.size + 1) with hk | hk
+    · exact h k (List.mem_range.mpr hk) ((hstep k).mpr hcon)
+    · refine h (b.eras.size - 1) (List.mem_range.mpr (by omega)) ((hstep _).mpr ?_)
+      exact erasedUpTo_sat hEras (by omega : b.eras.size - 1 ≤ k) ▸ hcon
+  · intro h k _
+    exact fun hcon => h k ((hstep k).mp hcon)
+
+/-! ### Towards the erasure face
+
+The pieces of `eras_iff` that stand alone: the checker's per-round candidate filter
+against `Touched`, the level argument that keeps non-candidates out of the model's
+union, and the two accumulator characterisations the round's step needs. -/
+
+/-- The band's candidates, spelled out. -/
+theorem mem_bandCand_iff {w : Wld} {y : ℤ} {i : ℕ} :
+    i ∈ Conformance.bandCand w y ↔
+      i < w.slices.size ∧ (w.lvl[i]! = y ∨ w.lvl[i]! = y + 1) := by
+  simp [Conformance.bandCand, List.mem_filter, List.mem_range]
+
+/-- `bandRound` stamps exactly the unstamped candidates the model's `Touched` picks out at
+the same erasure. This is the bridge between one checker round and one `erasedUpTo` step. -/
+theorem mem_bandRound_iff {w : Wld} {erased : Std.HashSet C3} {schematic : Finset Pos}
+    {E : Set Pos} {y : ℤ} {Tof : ℕ → Finset Pos} {cand : List ℕ}
+    {peel : Std.HashMap ℕ ℕ} (i : ℕ)
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hE : ∀ q : C3, erased.contains q = true ↔ toPos q ∈ E)
+    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
+    (hTof : ∀ j, ∀ c : C3, c ∈ w.slices[j]! ↔ toPos c ∈ Tof j)
+    (hsubT : ∀ j, ∀ q ∈ Tof j, q ∈ schematic) :
+    i ∈ Conformance.bandRound w y cand peel erased ↔
+      i ∈ cand ∧ peel.contains i = false ∧
+        Touched (ExtOf w) schematic y E (Tof i) := by
+  simp only [Conformance.bandRound, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true']
+  constructor
+  · rintro ⟨hc, hnp, ht⟩
+    exact ⟨hc, hnp, (touched_iff hschem hE hpad (hTof i) (hsubT i)).mp ht⟩
+  · rintro ⟨hc, hnp, ht⟩
+    exact ⟨hc, hnp, (touched_iff hschem hE hpad (hTof i) (hsubT i)).mpr ht⟩
+
+/-- A slice off the band's two rows is never `Touched`. This is the whole content of the
+checker restricting its rounds to `bandCand` while the model's `erasedUpTo` unions over
+every slice — and it is what `hlvl` (slices are single-level) is for. -/
+theorem not_touched_of_level {w : Wld} {schematic : Finset Pos} {E : Set Pos} {y : ℤ}
+    {Tof : ℕ → Finset Pos} {j : ℕ} (hlvl : ∀ q ∈ Tof j, q.y = w.lvl[j]!)
+    (hoff : ¬ (w.lvl[j]! = y ∨ w.lvl[j]! = y + 1)) :
+    ¬ Touched (ExtOf w) schematic y E (Tof j) := by
+  rintro ⟨c, c', -, -, q, hq, -, hrow⟩
+  rw [hlvl q hq] at hrow
+  exact hoff hrow
+
+/-- The peel map after one round: the old domain plus this round's stamps. -/
+theorem foldl_peel_contains (l : List ℕ) (m : Std.HashMap ℕ ℕ) (p i : ℕ) :
+    (l.foldl (fun m i => m.insert i p) m).contains i = true ↔ m.contains i = true ∨ i ∈ l := by
+  induction l generalizing m with
+  | nil => simp
+  | cons a t ih =>
+    simp only [List.foldl_cons, ih, Std.HashMap.contains_insert, Bool.or_eq_true, beq_iff_eq,
+      List.mem_cons]
+    constructor
+    · rintro ((rfl | h) | h)
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+    · rintro (h | rfl | h)
+      · exact Or.inl (Or.inr h)
+      · exact Or.inl (Or.inl rfl)
+      · exact Or.inr h
+
+/-- Inserting a list of cells. -/
+theorem foldl_cellsL_contains (l : List C3) (s : Std.HashSet C3) (q : C3) :
+    (l.foldl (fun s q => s.insert q) s).contains q = true ↔ s.contains q = true ∨ q ∈ l := by
+  induction l generalizing s with
+  | nil => simp
+  | cons b t ih =>
+    simp only [List.foldl_cons, ih, Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq,
+      List.mem_cons]
+    constructor
+    · rintro ((rfl | h) | h)
+      · exact Or.inr (Or.inl rfl)
+      · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+    · rintro (h | rfl | h)
+      · exact Or.inl (Or.inr h)
+      · exact Or.inl (Or.inl rfl)
+      · exact Or.inr h
+
+/-- Inserting a whole slice's cells. -/
+theorem foldl_cells_contains (a : Array C3) (s : Std.HashSet C3) (q : C3) :
+    (a.foldl (fun s q => s.insert q) s).contains q = true ↔ s.contains q = true ∨ q ∈ a := by
+  rw [← Array.foldl_toList, foldl_cellsL_contains, Array.mem_toList_iff]
+
+/-- The erasure after one round: the old erasure plus every cell of every slice stamped
+this round. -/
+theorem foldl_eras_contains (w : Wld) (l : List ℕ) (s : Std.HashSet C3) (q : C3) :
+    ((l.foldl (fun s i => (w.slices[i]!).foldl (fun s q => s.insert q) s) s).contains q = true)
+      ↔ s.contains q = true ∨ ∃ i ∈ l, q ∈ w.slices[i]! := by
+  induction l generalizing s with
+  | nil => simp
+  | cons a t ih =>
+    simp only [List.foldl_cons, ih, foldl_cells_contains, List.mem_cons]
+    constructor
+    · rintro ((h | h) | ⟨i, hi, hq⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨a, Or.inl rfl, h⟩
+      · exact Or.inr ⟨i, Or.inr hi, hq⟩
+    · rintro (h | ⟨i, (rfl | hi), hq⟩)
+      · exact Or.inl (Or.inl h)
+      · exact Or.inl (Or.inr hq)
+      · exact Or.inr ⟨i, hi, hq⟩
+
+/-- **One erasure round.** The model's `erasedUpTo` step and the checker's `bandRound`
+add the same cells: the model unions the cells of every slice `Touched` at the current
+erasure, the checker unions the cells of the *unstamped candidates* it stamps, and the
+difference is absorbed on both sides — a slice off the band's rows is never `Touched`
+(`not_touched_of_level`), and an already-stamped one is already erased (`hstamped`).
+
+This is the mathematical content of the band's erasure face; what remains for `eras_iff`
+is the bookkeeping induction that carries `hE` and `hstamped` from round to round. -/
+theorem erasedUpTo_step {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} {p : ℕ} {peel : Std.HashMap ℕ ℕ} {E : Std.HashSet C3}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hpad : ∀ q ∈ schematic, w.x0 + 2 ≤ q.x ∧ q.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ q.z ∧ q.z ≤ w.z1 - 2)
+    (hTof : ∀ j, ∀ c : C3, c ∈ w.slices[j]! ↔ toPos c ∈ Tof j)
+    (hsubT : ∀ j, ∀ q ∈ Tof j, q ∈ schematic)
+    (hslices : slices = (List.range w.slices.size).map Tof)
+    (hlvl : ∀ j, ∀ q ∈ Tof j, q.y = w.lvl[j]!)
+    (hE : ∀ q : C3, E.contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y p)
+    (hstamped : ∀ i, peel.contains i = true →
+      ∀ q ∈ Tof i, q ∈ erasedUpTo (ExtOf w) schematic slices y p) :
+    erasedUpTo (ExtOf w) schematic slices y (p + 1)
+      = erasedUpTo (ExtOf w) schematic slices y p ∪
+        {q | ∃ i ∈ Conformance.bandRound w y (Conformance.bandCand w y) peel E,
+          q ∈ Tof i} := by
+  ext q
+  simp only [erasedUpTo, Set.mem_union, Set.mem_setOf_eq]
+  constructor
+  · rintro (h | ⟨S, hS, htch, hqS⟩)
+    · exact Or.inl h
+    · rw [hslices, List.mem_map] at hS
+      obtain ⟨j, hj, rfl⟩ := hS
+      rw [List.mem_range] at hj
+      by_cases hpj : peel.contains j = true
+      · exact Or.inl (hstamped j hpj q hqS)
+      · refine Or.inr ⟨j, ?_, hqS⟩
+        refine (mem_bandRound_iff j hschem hE hpad hTof hsubT).mpr ⟨?_, by simpa using hpj, htch⟩
+        refine mem_bandCand_iff.mpr ⟨hj, ?_⟩
+        by_contra hoff
+        exact not_touched_of_level (hlvl j) hoff htch
+  · rintro (h | ⟨i, hi, hqi⟩)
+    · exact Or.inl h
+    · obtain ⟨hcand, -, htch⟩ := (mem_bandRound_iff i hschem hE hpad hTof hsubT).mp hi
+      refine Or.inr ⟨Tof i, ?_, htch, hqi⟩
+      rw [hslices, List.mem_map]
+      exact ⟨i, List.mem_range.mpr (mem_bandCand_iff.mp hcand).1, rfl⟩
+
+/-! ### The erasure face
+
+`erasedUpTo_step` carries the mathematics of one round; what follows is the bookkeeping
+that runs it from round to round, and the fuel argument that says the scan really does
+reach its fixed point. -/
+
+/-- The correspondence between the checker's world and a model slice family. Six facts
+that always travel together; `list` and `lvl` are slicer facts in the same family as
+`tof` — weaker than the full slicer-vs-`theSlices` correspondence mathematically, but the
+same plumbing, so they are hypotheses on the same terms. -/
+structure BandCorr (w : Wld) (schematic : Finset Pos) (slices : List (Finset Pos))
+    (Tof : ℕ → Finset Pos) : Prop where
+  schem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic
+  pad : ∀ q ∈ schematic, w.x0 + 2 ≤ q.x ∧ q.x ≤ w.x1 - 2 ∧ w.z0 + 2 ≤ q.z ∧ q.z ≤ w.z1 - 2
+  tof : ∀ j, ∀ c : C3, c ∈ w.slices[j]! ↔ toPos c ∈ Tof j
+  subT : ∀ j, ∀ q ∈ Tof j, q ∈ schematic
+  list : slices = (List.range w.slices.size).map Tof
+  lvl : ∀ j, ∀ q ∈ Tof j, q.y = w.lvl[j]!
+  emp : ∀ j, w.slices.size ≤ j → Tof j = ∅
+
+/-- Once a round adds nothing the model's erasure is stuck for good. -/
+theorem erasedUpTo_const {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {p : ℕ}
+    (h : erasedUpTo Ext schematic slices y (p + 1) = erasedUpTo Ext schematic slices y p) :
+    ∀ k, p ≤ k → erasedUpTo Ext schematic slices y k
+      = erasedUpTo Ext schematic slices y p := by
+  intro k hk
+  induction k, hk using Nat.le_induction with
+  | base => rfl
+  | succ k hk ih =>
+    have e1 : erasedUpTo Ext schematic slices y (k + 1)
+        = erasedUpTo Ext schematic slices y k ∪
+          {q | ∃ S ∈ slices,
+            Touched Ext schematic y (erasedUpTo Ext schematic slices y k) S ∧ q ∈ S} := rfl
+    have e2 : erasedUpTo Ext schematic slices y (p + 1)
+        = erasedUpTo Ext schematic slices y p ∪
+          {q | ∃ S ∈ slices,
+            Touched Ext schematic y (erasedUpTo Ext schematic slices y p) S ∧ q ∈ S} := rfl
+    rw [e1, ih, ← e2, h]
+
+/-- The band's candidate list is duplicate-free — it is a filter of `List.range`. -/
+theorem bandCand_nodup (w : Wld) (y : ℤ) : (Conformance.bandCand w y).Nodup :=
+  List.Nodup.filter _ List.nodup_range
+
+theorem bandRound_nodup {w : Wld} {y : ℤ} {cand : List ℕ} {peel : Std.HashMap ℕ ℕ}
+    {E : Std.HashSet C3} (h : cand.Nodup) :
+    (Conformance.bandRound w y cand peel E).Nodup := by
+  unfold Conformance.bandRound
+  exact List.Nodup.filter _ h
+
+/-- A stamped-this-round index is a candidate and was not stamped before. -/
+theorem mem_bandRound_raw {w : Wld} {y : ℤ} {cand : List ℕ} {peel : Std.HashMap ℕ ℕ}
+    {E : Std.HashSet C3} {i : ℕ} (h : i ∈ Conformance.bandRound w y cand peel E) :
+    i ∈ cand ∧ peel.contains i = false := by
+  simp only [Conformance.bandRound, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact ⟨h.1, h.2.1⟩
+
+/-- The peel map's *values* after a round, given that this round's stamps are fresh and
+duplicate-free. Stated with `get? = none` rather than `contains = false` so that the
+step needs no `contains`-to-`get?` bridge. -/
+theorem foldl_peel_get : ∀ (l : List ℕ) (m : Std.HashMap ℕ ℕ) (p i r : ℕ),
+    (∀ j ∈ l, m.get? j = none) → l.Nodup →
+    ((l.foldl (fun m i => m.insert i p) m).get? i = some r ↔
+      ((i ∈ l ∧ r = p) ∨ m.get? i = some r)) := by
+  intro l
+  induction l with
+  | nil => intro m p i r _ _; simp
+  | cons a t ih =>
+    intro m p i r hdisj hnd
+    obtain ⟨hant, hndt⟩ := List.nodup_cons.mp hnd
+    have hins : ∀ j ∈ t, (m.insert a p).get? j = none := by
+      intro j hj
+      rw [Std.HashMap.get?_insert, if_neg]
+      · exact hdisj j (List.mem_cons_of_mem _ hj)
+      · intro hb
+        exact hant ((by simpa using hb : a = j) ▸ hj)
+    rw [List.foldl_cons, ih _ _ _ _ hins hndt, Std.HashMap.get?_insert]
+    by_cases hai : a = i
+    · rw [if_pos (by simpa using hai)]
+      constructor
+      · rintro (⟨hi, rfl⟩ | h)
+        · exact Or.inl ⟨List.mem_cons_of_mem _ hi, rfl⟩
+        · exact Or.inl ⟨List.mem_cons.mpr (Or.inl hai.symm), (Option.some.inj h).symm⟩
+      · rintro (⟨hi, rfl⟩ | h)
+        · exact Or.inr rfl
+        · rw [← hai, hdisj a (by simp)] at h
+          exact absurd h (by simp)
+    · rw [if_neg (by simpa using hai)]
+      constructor
+      · rintro (⟨hi, rfl⟩ | h)
+        · exact Or.inl ⟨List.mem_cons_of_mem _ hi, rfl⟩
+        · exact Or.inr h
+      · rintro (⟨hi, rfl⟩ | h)
+        · rcases List.mem_cons.mp hi with heq | hi
+          · exact absurd heq.symm hai
+          · exact Or.inl ⟨hi, rfl⟩
+        · exact Or.inr h
+
+theorem getElem!_push_lt {α : Type} [Inhabited α] {a : Array α} {x : α} {i : ℕ}
+    (h : i < a.size) : (a.push x)[i]! = a[i]! := by
+  have h2 : i < (a.push x).size := by rw [Array.size_push]; omega
+  rw [getElem!_pos (a.push x) i h2, Array.getElem_push_lt h, ← getElem!_pos a i h]
+
+theorem getElem!_push_eq {α : Type} [Inhabited α] (a : Array α) (x : α) :
+    (a.push x)[a.size]! = x := by
+  have h2 : a.size < (a.push x).size := by rw [Array.size_push]; omega
+  rw [getElem!_pos (a.push x) a.size h2, Array.getElem_push_eq]
+
+/-- What the scan delivers: its `eras` array renders `erasedUpTo` index by index, and the
+model's erasure is constant from the last entry on. -/
+def ErasSpec (w : Wld) (schematic : Finset Pos) (slices : List (Finset Pos)) (y : ℤ)
+    (Tof : ℕ → Finset Pos) (B : Conformance.Band) : Prop :=
+  1 ≤ B.eras.size ∧
+  (∀ j, j < B.eras.size → ∀ q : C3, (B.eras[j]!).contains q = true ↔
+    toPos q ∈ erasedUpTo (ExtOf w) schematic slices y j) ∧
+  (∀ k, B.eras.size - 1 ≤ k → erasedUpTo (ExtOf w) schematic slices y k
+    = erasedUpTo (ExtOf w) schematic slices y (B.eras.size - 1)) ∧
+  (∀ i r, B.peel.get? i = some r ↔ HasPeel (ExtOf w) schematic slices y (Tof i) r)
+
+/-- A `Touched` slice is one of the band's candidates: it has a cell, so its index is in
+range, and that cell sits in one of the band's two rows. -/
+theorem cand_of_touched {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {E : Set Pos} {y : ℤ} {i : ℕ}
+    (hc : BandCorr w schematic slices Tof)
+    (h : Touched (ExtOf w) schematic y E (Tof i)) : i ∈ Conformance.bandCand w y := by
+  refine mem_bandCand_iff.mpr ⟨?_, ?_⟩
+  · by_contra hge
+    obtain ⟨-, -, -, -, q, hq, -, -⟩ := h
+    rw [hc.emp i (by omega)] at hq
+    simp at hq
+  · by_contra hoff
+    exact not_touched_of_level (hc.lvl i) hoff h
+
+/-- The peel loop's bookkeeping induction. The invariants are: `eras` has one entry per
+completed round and each renders its own `erasedUpTo`; `E` is the last entry; every
+stamped slice is already erased (what `erasedUpTo_step` consumes); and a duplicate-free
+list of the stamped candidates at least as long as the round counter — which, with
+`fuel + p` fixed at `cand.length + 1`, makes the out-of-fuel branch unreachable. -/
+theorem bandScan_spec {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr w schematic slices Tof) :
+    ∀ (fuel : ℕ) (peel : Std.HashMap ℕ ℕ) (eras : Array (Std.HashSet C3))
+      (E : Std.HashSet C3) (p : ℕ),
+      eras.size = p + 1 →
+      (∀ j, j ≤ p → ∀ q : C3, (eras[j]!).contains q = true ↔
+        toPos q ∈ erasedUpTo (ExtOf w) schematic slices y j) →
+      (∀ q : C3, E.contains q = true ↔
+        toPos q ∈ erasedUpTo (ExtOf w) schematic slices y p) →
+      (∀ i, peel.contains i = true → ∀ q ∈ Tof i,
+        q ∈ erasedUpTo (ExtOf w) schematic slices y p) →
+      (∀ i, peel.contains i = true ↔ (i ∈ Conformance.bandCand w y ∧
+        ∃ j < p, Touched (ExtOf w) schematic y
+          (erasedUpTo (ExtOf w) schematic slices y j) (Tof i))) →
+      (∀ i r, peel.get? i = some r ↔
+        (r < p ∧ HasPeel (ExtOf w) schematic slices y (Tof i) r)) →
+      (∃ st : List ℕ, st.Nodup ∧ (∀ i, i ∈ st ↔ peel.contains i = true) ∧
+        (∀ i ∈ st, i ∈ Conformance.bandCand w y) ∧ p ≤ st.length) →
+      fuel + p = (Conformance.bandCand w y).length + 1 →
+      ErasSpec w schematic slices y Tof
+        (Conformance.bandScan w y (Conformance.bandCand w y) fuel peel eras E p) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro peel eras E p h1 h2 h3 h5 h4a h4b hst hfuel
+    exfalso
+    obtain ⟨st, hnd, hmem, hsub, hlen⟩ := hst
+    have hcard : st.length ≤ (Conformance.bandCand w y).length := by
+      have hss : st.toFinset ⊆ (Conformance.bandCand w y).toFinset := by
+        intro i hi
+        rw [List.mem_toFinset] at hi ⊢
+        exact hsub i hi
+      calc st.length = st.toFinset.card := (List.toFinset_card_of_nodup hnd).symm
+        _ ≤ (Conformance.bandCand w y).toFinset.card := Finset.card_le_card hss
+        _ ≤ (Conformance.bandCand w y).length := List.toFinset_card_le _
+    omega
+  | succ fuel ih =>
+    intro peel eras E p h1 h2 h3 h5 h4a h4b hst hfuel
+    have hstep := erasedUpTo_step (peel := peel) (E := E) hc.schem hc.pad hc.tof hc.subT
+      hc.list hc.lvl h3 h5
+    rw [Conformance.bandScan]
+    by_cases hemp : (Conformance.bandRound w y (Conformance.bandCand w y) peel E).isEmpty = true
+    · rw [if_pos hemp]
+      have hnil : Conformance.bandRound w y (Conformance.bandCand w y) peel E = [] :=
+        List.isEmpty_iff.mp hemp
+      have hfix : erasedUpTo (ExtOf w) schematic slices y (p + 1)
+          = erasedUpTo (ExtOf w) schematic slices y p := by
+        rw [hstep, hnil]
+        simp
+      have hsz : (⟨peel, eras⟩ : Conformance.Band).eras = eras := rfl
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · rw [hsz, h1]; omega
+      · rw [hsz]
+        intro j hj q
+        rw [h1] at hj
+        exact h2 j (by omega) q
+      · rw [hsz, h1]
+        intro k hk
+        simp only [Nat.add_sub_cancel] at hk ⊢
+        exact erasedUpTo_const hfix k hk
+      · intro i r
+        refine ⟨fun h => ((h4b i r).mp h).2, fun h => (h4b i r).mpr ⟨?_, h⟩⟩
+        by_contra hge
+        have hgep : p ≤ r := by omega
+        have htp : Touched (ExtOf w) schematic y
+            (erasedUpTo (ExtOf w) schematic slices y p) (Tof i) :=
+          erasedUpTo_const hfix r hgep ▸ h.1
+        rcases Nat.lt_or_ge p r with hlt | hle
+        · exact h.2 p hlt htp
+        · by_cases hcc : peel.contains i = true
+          · obtain ⟨-, j, hj, ht⟩ := (h4a i).mp hcc
+            exact h.2 j (by omega) ht
+          · have hin : i ∈ Conformance.bandRound w y (Conformance.bandCand w y) peel E :=
+              (mem_bandRound_iff i hc.schem h3 hc.pad hc.tof hc.subT).mpr
+                ⟨cand_of_touched hc htp, by simpa using hcc, htp⟩
+            rw [hnil] at hin
+            simp at hin
+    · rw [if_neg hemp]
+      set newly := Conformance.bandRound w y (Conformance.bandCand w y) peel E with hnewly
+      have hne : newly ≠ [] := fun h => hemp (by rw [h]; rfl)
+      obtain ⟨st, hnd, hmem, hsub, hlen⟩ := hst
+      have hfresh : ∀ j ∈ newly, peel.get? j = none := by
+        intro j hj
+        rcases hgj : peel.get? j with _ | rj
+        · rfl
+        · exact absurd ((h4a j).mpr ⟨(mem_bandRound_raw hj).1,
+            ⟨rj, ((h4b j rj).mp hgj).1, ((h4b j rj).mp hgj).2.1⟩⟩)
+            (by simp [(mem_bandRound_raw hj).2])
+      refine ih _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ (by omega)
+      · rw [Array.size_push, h1]
+      · intro j hj q
+        rcases Nat.lt_or_ge j (p + 1) with hjp | hjp
+        · rw [getElem!_push_lt (by omega : j < eras.size)]
+          exact h2 j (by omega) q
+        · have hjeq : j = eras.size := by omega
+          subst hjeq
+          rw [getElem!_push_eq, h1]
+          rw [foldl_eras_contains, hstep]
+          simp only [Set.mem_union, Set.mem_setOf_eq, h3]
+          constructor
+          · rintro (h | ⟨i, hi, hq⟩)
+            · exact Or.inl h
+            · exact Or.inr ⟨i, hi, (hc.tof i q).mp hq⟩
+          · rintro (h | ⟨i, hi, hq⟩)
+            · exact Or.inl h
+            · exact Or.inr ⟨i, hi, (hc.tof i q).mpr hq⟩
+      · intro q
+        rw [foldl_eras_contains, hstep]
+        simp only [Set.mem_union, Set.mem_setOf_eq, h3]
+        constructor
+        · rintro (h | ⟨i, hi, hq⟩)
+          · exact Or.inl h
+          · exact Or.inr ⟨i, hi, (hc.tof i q).mp hq⟩
+        · rintro (h | ⟨i, hi, hq⟩)
+          · exact Or.inl h
+          · exact Or.inr ⟨i, hi, (hc.tof i q).mpr hq⟩
+      · intro i hi q hq
+        rcases (foldl_peel_contains newly peel p i).mp hi with hold | hnew
+        · exact erasedUpTo_mono (Nat.le_succ p) (h5 i hold q hq)
+        · rw [hstep]
+          exact Or.inr ⟨i, hnew, hq⟩
+      · intro i
+        rw [foldl_peel_contains]
+        constructor
+        · rintro (h | h)
+          · obtain ⟨hcd, j, hj, ht⟩ := (h4a i).mp h
+            exact ⟨hcd, j, by omega, ht⟩
+          · obtain ⟨hcd, -, ht⟩ :=
+              (mem_bandRound_iff i hc.schem h3 hc.pad hc.tof hc.subT).mp h
+            exact ⟨hcd, p, by omega, ht⟩
+        · rintro ⟨hcd, j, hj, ht⟩
+          by_cases hcc : peel.contains i = true
+          · exact Or.inl hcc
+          · refine Or.inr ((mem_bandRound_iff i hc.schem h3 hc.pad hc.tof hc.subT).mpr
+              ⟨hcd, by simpa using hcc, ?_⟩)
+            rcases Nat.lt_or_ge j p with hjp | hjp
+            · exact absurd ((h4a i).mpr ⟨hcd, j, hjp, ht⟩) hcc
+            · exact (by omega : j = p) ▸ ht
+      · intro i r
+        rw [foldl_peel_get _ _ _ _ _ hfresh (bandRound_nodup (bandCand_nodup w y))]
+        constructor
+        · rintro (⟨hi, rfl⟩ | h)
+          · obtain ⟨hcd, hnc, ht⟩ :=
+              (mem_bandRound_iff i hc.schem h3 hc.pad hc.tof hc.subT).mp hi
+            refine ⟨by omega, ht, fun k hk htk => ?_⟩
+            exact absurd ((h4a i).mpr ⟨hcd, k, hk, htk⟩) (by simp [hnc])
+          · exact ⟨by have := ((h4b i r).mp h).1; omega, ((h4b i r).mp h).2⟩
+        · rintro ⟨hrp, hhp⟩
+          rcases Nat.lt_or_ge r p with hlt | hge
+          · exact Or.inr ((h4b i r).mpr ⟨hlt, hhp⟩)
+          · have hrp' : r = p := by omega
+            subst hrp'
+            refine Or.inl ⟨(mem_bandRound_iff i hc.schem h3 hc.pad hc.tof hc.subT).mpr
+              ⟨cand_of_touched hc hhp.1, ?_, hhp.1⟩, rfl⟩
+            by_contra hcc
+            obtain ⟨-, j, hj, ht⟩ := (h4a i).mp (by simpa using hcc)
+            exact hhp.2 j hj ht
+      · refine ⟨newly ++ st, ?_, ?_, ?_, ?_⟩
+        · refine List.nodup_append.mpr ⟨bandRound_nodup (bandCand_nodup w y), hnd, ?_⟩
+          intro a ha b hb heq
+          subst heq
+          exact absurd ((hmem _).mp hb) (by simp [(mem_bandRound_raw ha).2])
+        · intro i
+          rw [foldl_peel_contains, List.mem_append]
+          constructor
+          · rintro (h | h)
+            · exact Or.inr h
+            · exact Or.inl ((hmem i).mp h)
+          · rintro (h | h)
+            · exact Or.inr ((hmem i).mpr h)
+            · exact Or.inl h
+        · intro i hi
+          rcases List.mem_append.mp hi with h | h
+          · exact (mem_bandRound_raw h).1
+          · exact hsub i h
+        · rw [List.length_append]
+          have : 1 ≤ newly.length := List.length_pos_iff.mpr hne
+          omega
+
+/-- **`eras_iff`.** The checker's band erasure array renders the model's `erasedUpTo`, at
+every index, with the array's clamp matching the model's fixed point. -/
+theorem eras_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr w schematic slices Tof) (k : ℕ) (q : C3) :
+    ((Conformance.mkBand w y).eras[min k ((Conformance.mkBand w y).eras.size - 1)]!).contains q
+        = true ↔
+      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y k := by
+  obtain ⟨hsz, hidx, hsat, -⟩ :=
+    bandScan_spec (y := y) hc ((Conformance.bandCand w y).length + 1) ∅ #[∅] ∅ 0
+      rfl (by intro j hj q; interval_cases j; simp [erasedUpTo])
+      (by intro q; simp [erasedUpTo]) (by intro i hi; simp at hi)
+      (by intro i; simp) (by intro i r; simp)
+      ⟨[], List.nodup_nil, by intro i; simp, by intro i hi; simp at hi, by simp⟩ (by omega)
+  have hmk : Conformance.mkBand w y
+      = Conformance.bandScan w y (Conformance.bandCand w y)
+        ((Conformance.bandCand w y).length + 1) ∅ #[∅] ∅ 0 := rfl
+  rw [hmk]
+  rcases Nat.lt_or_ge k
+      ((Conformance.bandScan w y (Conformance.bandCand w y)
+        ((Conformance.bandCand w y).length + 1) ∅ #[∅] ∅ 0).eras.size - 1) with hk | hk
+  · rw [min_eq_left (by omega)]
+    exact hidx k (by omega) q
+  · rw [min_eq_right hk]
+    rw [hidx _ (by omega) q, hsat k hk]
+
+/-- `leaveRankOf` against `HasLeaveRank`, unconditionally: `eras_iff` discharges the
+`hEras` hypothesis at the band the checker actually builds. -/
+theorem leaveRankOf_mkBand_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} {i d : ℕ} (hc : BandCorr w schematic slices Tof) :
+    Conformance.leaveRankOf w (Conformance.mkBand w y) y i = some d ↔
+      HasLeaveRank (ExtOf w) schematic slices y (Tof i) d :=
+  leaveRankOf_iff hc.schem (fun k q => eras_iff hc k q) hc.pad (hc.tof i) (hc.subT i)
+
+/-- And its `none` case. -/
+theorem leaveRankOf_mkBand_none_iff {w : Wld} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {Tof : ℕ → Finset Pos} {y : ℤ} {i : ℕ}
+    (hc : BandCorr w schematic slices Tof) :
+    Conformance.leaveRankOf w (Conformance.mkBand w y) y i = none ↔
+      ∀ k : ℕ, ¬ LeaveTouched (ExtOf w) schematic y
+        (erasedUpTo (ExtOf w) schematic slices y k) (Tof i) :=
+  leaveRankOf_none_iff hc.schem (fun k q => eras_iff hc k q) hc.pad (hc.tof i) (hc.subT i)
+
+/-- A slice carries a peel only in the two bands its own level meets. So
+`Data.eligible`'s restriction to `[lvl i, lvl i - 1]` is *not* a narrowing of
+`PeelEligibleB`'s unrestricted `∀ y`: outside those two bands the model's hypothesis is
+unsatisfiable. -/
+theorem hasPeel_band {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} {j r : ℕ} (hlvl : ∀ q ∈ Tof j, q.y = w.lvl[j]!)
+    (h : HasPeel (ExtOf w) schematic slices y (Tof j) r) :
+    y = w.lvl[j]! ∨ y = w.lvl[j]! - 1 := by
+  by_contra hcon
+  refine not_touched_of_level hlvl (fun hoff => hcon ?_) h.1
+  rcases hoff with h1 | h1
+  · exact Or.inl h1.symm
+  · exact Or.inr (by omega)
+
+/-! ### The empty slice
+
+`Touched` and `LeaveTouched` both assert *a cell of the slice* cardinally adjacent to the
+flood, so a slice with no cells is touched in no round of any band: it carries no peel, no
+leave rank, and charges nothing anywhere. That is the whole content of the five lemmas
+below, and it is what lets the charge row drop the nonemptiness hypothesis the band round
+banked. The checker agrees at an empty slice for its own reasons — its band scan stamps
+only candidates, its leaf loop writes only in-range keys — but the agreement is *derived*
+here, out of the correspondences already proved, rather than assumed; so the row stays
+true of whatever family the slicer produces, out-of-range tail included. -/
+
+/-- An empty slice is never touched. -/
+theorem touched_empty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ} {E : Set Pos} :
+    ¬ Touched Ext schematic y E (∅ : Finset Pos) := by
+  rintro ⟨-, -, -, -, q, hq, -, -⟩
+  simp at hq
+
+/-- Nor does an empty slice ever have an escape-plane contact. -/
+theorem leaveTouched_empty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
+    {E : Set Pos} : ¬ LeaveTouched Ext schematic y E (∅ : Finset Pos) := by
+  rintro ⟨-, -, -, -, q, hq, -⟩
+  simp at hq
+
+/-- So it carries no peel in any band … -/
+theorem hasPeel_empty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {r : ℕ} :
+    ¬ HasPeel Ext schematic slices y (∅ : Finset Pos) r := fun h => touched_empty h.1
+
+/-- … no escape-plane rank … -/
+theorem hasLeaveRank_empty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {d : ℕ} :
+    ¬ HasLeaveRank Ext schematic slices y (∅ : Finset Pos) d := fun h => leaveTouched_empty h.1
+
+/-- … and charges no band at any depth. -/
+theorem charges_empty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {d : ℕ} :
+    ¬ Charges Ext schematic slices y (∅ : Finset Pos) d := by
+  rintro (⟨-, h⟩ | ⟨-, h⟩)
+  · exact hasPeel_empty h
+  · exact hasLeaveRank_empty h
+
+/-! ### The charge row
+
+`Data.hasPeel` and `Data.chargeOf` read the map `mkData` builds, so they take the registry
+facts `hbands`/`hleaves` as hypotheses in the standing family; `hne` is the empty-`U` gap.
+See the roster below. -/
+
+/-- The scan's spec at the band the checker actually builds. -/
+theorem mkBand_spec {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr w schematic slices Tof) :
+    ErasSpec w schematic slices y Tof (Conformance.mkBand w y) :=
+  bandScan_spec (y := y) hc ((Conformance.bandCand w y).length + 1) ∅ #[∅] ∅ 0
+    rfl (by intro j hj q; interval_cases j; simp [erasedUpTo])
+    (by intro q; simp [erasedUpTo]) (by intro i hi; simp at hi)
+    (by intro i; simp) (by intro i r; simp)
+    ⟨[], List.nodup_nil, by intro i; simp, by intro i hi; simp at hi, by simp⟩ (by omega)
+
+/-- The band's peel map against `HasPeel` (`Strategy.lean:223`). -/
+theorem peel_mkBand_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr w schematic slices Tof) (i r : ℕ) :
+    (Conformance.mkBand w y).peel.get? i = some r ↔
+      HasPeel (ExtOf w) schematic slices y (Tof i) r :=
+  (mkBand_spec hc).2.2.2 i r
+
+/-- **`hasPeel ↔ HasPeel`.** -/
+theorem hasPeel_iff {D : Data} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr D.w schematic slices Tof)
+    (hbands : D.bands.get? y = some (Conformance.mkBand D.w y)) (i r : ℕ) :
+    D.hasPeel y i = some r ↔ HasPeel (ExtOf D.w) schematic slices y (Tof i) r := by
+  rw [Conformance.Data.hasPeel, hbands]
+  exact peel_mkBand_iff hc i r
+
+/-- With a nonempty slice, the model's level conjunct is the checker's `lvl` test. This is
+where `hne` is spent: for an empty `U` the model's conjunct is vacuous at every `y`. -/
+theorem level_iff {w : Wld} {Tof : ℕ → Finset Pos} {j : ℕ} {y : ℤ}
+    (hlvl : ∀ q ∈ Tof j, q.y = w.lvl[j]!) (hne : (Tof j).Nonempty) :
+    (∀ q ∈ Tof j, q.y = y) ↔ w.lvl[j]! = y := by
+  obtain ⟨q0, hq0⟩ := hne
+  constructor
+  · intro h; rw [← hlvl q0 hq0]; exact h q0 hq0
+  · intro h q hq; rw [hlvl q hq, h]
+
+/-- **`chargeOf ↔ Charges`** (`Strategy.lean:264`).
+
+Two registry hypotheses, both narrowed to what the row actually reads: the band at `y`,
+and the leaf entry at `(y, j)` *only in the branch that reads it* — the checker consults
+`leaves` exactly when `j` sits one level below the band, which is exactly the key
+`mkData`'s leaf loop writes.
+
+The empty slice is not assumed away. Where the band round took `(Tof j).Nonempty` — the
+model's level conjunct being vacuous at an empty `U` while the checker dispatches on the
+single band `w.lvl[j]!` — the two sides are now shown to agree there: the model charges
+nothing (`charges_empty`), and the checker's registries answer `none`, which `hasPeel_iff`
+and `leaveRankOf_mkBand_iff` deliver out of the same correspondence rather than out of a
+fact about which keys `mkData` happens to write. -/
+theorem chargeOf_iff {D : Data} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} {j d : ℕ} (hc : BandCorr D.w schematic slices Tof)
+    (hbands : D.bands.get? y = some (Conformance.mkBand D.w y))
+    (hleaves : D.w.lvl[j]! = y - 1 → D.leaves.get? (y, j)
+      = Conformance.leaveRankOf D.w (Conformance.mkBand D.w y) y j) :
+    (∃ b, D.chargeOf y j = some (d, b)) ↔
+      Charges (ExtOf D.w) schematic slices y (Tof j) d := by
+  by_cases hne : (Tof j).Nonempty
+  · have hlev := level_iff (y := y) (hc.lvl j) hne
+    have hlev2 := level_iff (y := y - 1) (hc.lvl j) hne
+    rw [Conformance.Data.chargeOf, Charges]
+    by_cases h1 : D.w.lvl[j]! = y
+    · rw [if_pos (by simpa using h1)]
+      cases hp : D.hasPeel y j with
+      | none =>
+        constructor
+        · rintro ⟨b, hb⟩; simp at hb
+        · rintro (⟨-, hhp⟩ | ⟨h2, -⟩)
+          · rw [(hasPeel_iff hc hbands j d).mpr hhp] at hp; simp at hp
+          · exact absurd (hlev2.mp h2) (by omega)
+      | some r =>
+        constructor
+        · rintro ⟨b, hb⟩
+          simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hb
+          exact Or.inl ⟨hlev.mpr h1, hb.1 ▸ (hasPeel_iff hc hbands j r).mp hp⟩
+        · rintro (⟨-, hhp⟩ | ⟨h2, -⟩)
+          · refine ⟨false, ?_⟩
+            rw [(hasPeel_iff hc hbands j d).mpr hhp] at hp
+            simp [Option.some.inj hp]
+          · exact absurd (hlev2.mp h2) (by omega)
+    · rw [if_neg (by simpa using h1)]
+      by_cases h2 : D.w.lvl[j]! = y - 1
+      · rw [if_pos (by simpa using h2), hleaves h2]
+        cases hl : Conformance.leaveRankOf D.w (Conformance.mkBand D.w y) y j with
+        | none =>
+          constructor
+          · rintro ⟨b, hb⟩; simp at hb
+          · rintro (⟨ha, -⟩ | ⟨-, hhl⟩)
+            · exact absurd (hlev.mp ha) h1
+            · rw [(leaveRankOf_mkBand_iff hc).mpr hhl] at hl; simp at hl
+        | some r =>
+          constructor
+          · rintro ⟨b, hb⟩
+            simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hb
+            exact Or.inr ⟨hlev2.mpr h2, hb.1 ▸ (leaveRankOf_mkBand_iff hc).mp hl⟩
+          · rintro (⟨ha, -⟩ | ⟨-, hhl⟩)
+            · exact absurd (hlev.mp ha) h1
+            · refine ⟨true, ?_⟩
+              rw [(leaveRankOf_mkBand_iff hc).mpr hhl] at hl
+              simp [Option.some.inj hl]
+      · rw [if_neg (by simpa using h2)]
+        constructor
+        · rintro ⟨b, hb⟩; simp at hb
+        · rintro (⟨ha, -⟩ | ⟨ha, -⟩)
+          · exact absurd (hlev.mp ha) h1
+          · exact absurd (hlev2.mp ha) h2
+  · have hemp : Tof j = ∅ := Finset.not_nonempty_iff_eq_empty.mp hne
+    have hpnone : D.hasPeel y j = none := by
+      cases hp : D.hasPeel y j with
+      | none => rfl
+      | some r => exact absurd (hemp ▸ (hasPeel_iff hc hbands j r).mp hp) hasPeel_empty
+    constructor
+    · rintro ⟨b, hb⟩
+      exfalso
+      rw [Conformance.Data.chargeOf] at hb
+      by_cases h1 : (D.w.lvl[j]! == y) = true
+      · rw [if_pos h1, hpnone] at hb
+        simp at hb
+      · rw [if_neg h1] at hb
+        by_cases h2 : (D.w.lvl[j]! == y - 1) = true
+        · rw [if_pos h2, hleaves (by simpa using h2)] at hb
+          cases hl : Conformance.leaveRankOf D.w (Conformance.mkBand D.w y) y j with
+          | none => rw [hl] at hb; simp at hb
+          | some e =>
+            exact absurd (hemp ▸ (leaveRankOf_mkBand_iff hc).mp hl) hasLeaveRank_empty
+        · rw [if_neg h2] at hb
+          simp at hb
+    · intro h
+      exact absurd (hemp ▸ h) charges_empty
+
+/-- **`chargeBlocks`** is "some charge is strictly deeper than `r`". -/
+theorem chargeBlocks_iff {D : Data} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} {j r : ℕ} (hc : BandCorr D.w schematic slices Tof)
+    (hbands : D.bands.get? y = some (Conformance.mkBand D.w y))
+    (hleaves : D.w.lvl[j]! = y - 1 → D.leaves.get? (y, j)
+      = Conformance.leaveRankOf D.w (Conformance.mkBand D.w y) y j) :
+    D.chargeBlocks y j r = false ↔
+      ∀ d, Charges (ExtOf D.w) schematic slices y (Tof j) d → d ≤ r := by
+  rw [Conformance.Data.chargeBlocks]
+  cases hco : D.chargeOf y j with
+  | none =>
+    constructor
+    · intro _ d hd
+      obtain ⟨b, hb⟩ := (chargeOf_iff hc hbands hleaves).mpr hd
+      rw [hco] at hb
+      simp at hb
+    · intro _
+      rfl
+  | some dp =>
+    obtain ⟨d0, b0⟩ := dp
+    simp only [decide_eq_false_iff_not, Nat.not_lt]
+    constructor
+    · intro h d hd
+      obtain ⟨b, hb⟩ := (chargeOf_iff hc hbands hleaves).mpr hd
+      rw [hco] at hb
+      have : d = d0 := congrArg Prod.fst (Option.some.inj hb).symm
+      omega
+    · intro h
+      exact h d0 ((chargeOf_iff hc hbands hleaves).mp ⟨b0, hco⟩)
+
+/-- A slice's peel in a band is unique — it is a least element. -/
+theorem hasPeel_unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices : List (Finset Pos)} {y : ℤ} {S : Finset Pos} {r r' : ℕ}
+    (h : HasPeel Ext schematic slices y S r) (h' : HasPeel Ext schematic slices y S r') :
+    r = r' := by
+  rcases lt_trichotomy r r' with hlt | heq | hgt
+  · exact absurd h.1 (h'.2 r hlt)
+  · exact heq
+  · exact absurd h'.1 (h.2 r' hgt)
+
+/-- **`eligible ↔ PeelEligibleB`** (`Strategy.lean:369`) — the row the charge cluster
+serves, and the gate on every placement the order pass admits.
+
+Three quantifier differences are absorbed rather than assumed. The checker tests only the
+two bands `[lvl i, lvl i - 1]` while the model quantifies over all `y`, which is sound
+because `hasPeel_band` makes the model's hypothesis unsatisfiable elsewhere — and it is
+also why the registry hypotheses are asked for at those two bands only, which is all
+`mkData`'s `ys` set can supply. The checker's `j == i` meets the model's `U ≠ T` through
+`hdisj`: distinct slices share no cell, so a *nonempty* pending slice differs from `T`,
+and an empty one charges nothing and needs no separation at all. And the leaf hypothesis
+is asked for only in the branch that reads it, matching the single key the leaf loop
+writes for each index. -/
+theorem eligible_iff {D : Data} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {i : ℕ} {pending : List ℕ}
+    (hc : BandCorr D.w schematic slices Tof)
+    (hbands : ∀ y : ℤ, (y = D.w.lvl[i]! ∨ y = D.w.lvl[i]! - 1) →
+      D.bands.get? y = some (Conformance.mkBand D.w y))
+    (hleaves : ∀ (y : ℤ) (k : ℕ), (y = D.w.lvl[i]! ∨ y = D.w.lvl[i]! - 1) →
+      D.w.lvl[k]! = y - 1 →
+      D.leaves.get? (y, k) = Conformance.leaveRankOf D.w (Conformance.mkBand D.w y) y k)
+    (hdisj : ∀ a b : ℕ, a ≠ b → ∀ q ∈ Tof a, q ∉ Tof b) :
+    D.eligible i pending = true ↔
+      PeelEligibleB (ExtOf D.w) schematic slices (pending.map Tof) (Tof i) := by
+  have key : ∀ y : ℤ, (y = D.w.lvl[i]! ∨ y = D.w.lvl[i]! - 1) →
+      (((match D.hasPeel y i with
+        | none => true
+        | some r => pending.all fun j => j == i || !D.chargeBlocks y j r) = true)
+      ↔ (∀ r, HasPeel (ExtOf D.w) schematic slices y (Tof i) r →
+          ∀ U ∈ pending.map Tof, U ≠ Tof i →
+            ∀ d, Charges (ExtOf D.w) schematic slices y U d → d ≤ r)) := by
+    intro y hy
+    cases hp : D.hasPeel y i with
+    | none =>
+      simp only [true_iff]
+      intro r hhp
+      rw [(hasPeel_iff hc (hbands y hy) i r).mpr hhp] at hp
+      simp at hp
+    | some r0 =>
+      constructor
+      · intro hall r hhp U hU hUT d hd
+        obtain rfl : r = r0 := hasPeel_unique hhp ((hasPeel_iff hc (hbands y hy) i r0).mp hp)
+        obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hU
+        have hjc := List.all_eq_true.mp hall j hj
+        simp only [Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at hjc
+        rcases hjc with heq | hcb
+        · exact absurd (by rw [heq] : Tof j = Tof i) hUT
+        · exact (chargeBlocks_iff hc (hbands y hy) (hleaves y j hy)).mp hcb d hd
+      · intro hall
+        refine List.all_eq_true.mpr fun j hj => ?_
+        simp only [Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true']
+        by_cases hji : j = i
+        · exact Or.inl hji
+        · refine Or.inr ((chargeBlocks_iff hc (hbands y hy) (hleaves y j hy)).mpr ?_)
+          by_cases hnej : (Tof j).Nonempty
+          · obtain ⟨q, hq⟩ := hnej
+            exact hall r0 ((hasPeel_iff hc (hbands y hy) i r0).mp hp) (Tof j)
+              (List.mem_map.mpr ⟨j, hj, rfl⟩) (fun heq => hdisj j i hji q hq (heq ▸ hq))
+          · intro d hd
+            exact absurd ((Finset.not_nonempty_iff_eq_empty.mp hnej) ▸ hd) charges_empty
+  rw [Conformance.Data.eligible]
+  simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, PeelEligibleB]
+  constructor
+  · rintro ⟨k1, k2⟩ y r hhp U hU hUT d hd
+    rcases hasPeel_band (hc.lvl i) hhp with h | h
+    · subst h; exact (key _ (Or.inl rfl)).mp k1 r hhp U hU hUT d hd
+    · subst h; exact (key _ (Or.inr rfl)).mp k2 r hhp U hU hUT d hd
+  · intro h
+    exact ⟨(key _ (Or.inl rfl)).mpr fun r hhp => h _ r hhp,
+      (key _ (Or.inr rfl)).mpr fun r hhp => h _ r hhp⟩
+
+/-! ### Ingestion: the family the slicer names
+
+Three roster entries turn out not to be obligations at all. `BandCorr.tof` and
+`BandCorr.list` are correspondences between the checker's slices and *a* model family —
+and nothing forces that family to be quantified over. Constructing it as the image of the
+checker's own slices under the coordinate bridge makes both definitional, and
+`BandCorr.emp` falls out of the out-of-range `getElem!` default.
+
+What this does *not* do is identify the checker's slices with `theSlices`. The rows are
+stated over an abstract family and consume it only through membership, so they are true
+of whatever family the slicer produces; a full `theSlices` equality would additionally
+need the slicer proved to compute 4-connected components of the schematic, which is a
+statement about `compScan`'s fixed point, not about the bridge. The distinction matters:
+`eligible_iff` at `TofOf` says *the checker's Boolean is the model's proposition at the
+checker's own slice family*, which is exactly what a conformance sweep needs, and is
+strictly weaker than saying the family is the right one. -/
+
+/-- The model slice family the checker's slicer actually names. -/
+def TofOf (w : Wld) (j : ℕ) : Finset Pos := ((w.slices[j]!).toList.map toPos).toFinset
+
+@[simp] theorem mem_TofOf {w : Wld} {j : ℕ} {c : C3} :
+    toPos c ∈ TofOf w j ↔ c ∈ w.slices[j]! := by
+  simp only [TofOf, List.mem_toFinset, List.mem_map, Array.mem_toList_iff]
+  constructor
+  · rintro ⟨c', hc', he⟩
+    exact toPos_injective he ▸ hc'
+  · intro h
+    exact ⟨c, h, rfl⟩
+
+/-- Out of range the slicer's array is the `getElem!` default, so the family is empty. -/
+theorem TofOf_empty {w : Wld} {j : ℕ} (h : w.slices.size ≤ j) : TofOf w j = ∅ := by
+  have hd : w.slices[j]! = (#[] : Array C3) := getElem!_neg w.slices j (by omega)
+  ext q
+  constructor
+  · intro hq
+    have hm : ofPos q ∈ w.slices[j]! := mem_TofOf.mp (by simpa using hq)
+    rw [hd] at hm
+    simp at hm
+  · intro hq
+    simp at hq
+
+/-- **The roster, shrunk.** With the family constructed rather than quantified,
+`BandCorr` needs four facts, not seven: two about `mkWld` (`schem`, `pad`) and two about
+the slicer (`subT`, `lvl`). -/
+theorem bandCorr_of {w : Wld} {schematic : Finset Pos}
+    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
+    (hpad : ∀ q ∈ schematic, w.x0 + 2 ≤ q.x ∧ q.x ≤ w.x1 - 2 ∧
+      w.z0 + 2 ≤ q.z ∧ q.z ≤ w.z1 - 2)
+    (hsubT : ∀ j, ∀ q ∈ TofOf w j, q ∈ schematic)
+    (hlvl : ∀ j, ∀ q ∈ TofOf w j, q.y = w.lvl[j]!) :
+    BandCorr w schematic ((List.range w.slices.size).map (TofOf w)) (TofOf w) where
+  schem := hschem
+  pad := hpad
+  tof := fun _ _ => mem_TofOf.symm
+  subT := hsubT
+  list := rfl
+  lvl := hlvl
+  emp := fun _ h => TofOf_empty h
+
+/-! ## Ingestion 1: `mkWld`
+
+The world record the checker builds from a trace's cell list. Its `schem` field is one
+`for`-loop's fold and its four bounds are `foldl`-min/max over the same list, so the two
+`BandCorr` facts that are *not* about the slicer fall straight out.
+
+The `do` blocks come apart by the recipe: `Id`'s bind is application (`id_bind_eq`), an
+`Array` loop is its `toList` loop (`Array.forIn_toList`, backwards), and a body that
+always yields is a fold (`forIn_id_foldl`). What is left is a structure literal under a
+`pure`, and a field projection through it is `rfl` — which is why the `sliceOf` loop, the
+one field nothing here reads, never has to be reduced at all. -/
+
+/-- The model schematic the checker's ingestion names: the image of its own cell list,
+exactly as `TofOf` names the slice family. -/
+def SchemOf (cells : Array C3) : Finset Pos := (cells.toList.map toPos).toFinset
+
+@[simp] theorem mem_SchemOf {cells : Array C3} {q : C3} :
+    toPos q ∈ SchemOf cells ↔ q ∈ cells := by
+  simp only [SchemOf, List.mem_toFinset, List.mem_map, Array.mem_toList_iff]
+  constructor
+  · rintro ⟨c', hc', he⟩
+    exact toPos_injective he ▸ hc'
+  · intro h
+    exact ⟨q, h, rfl⟩
+
+theorem exists_of_mem_SchemOf {cells : Array C3} {q : Pos} (hq : q ∈ SchemOf cells) :
+    ∃ c ∈ cells, toPos c = q := by
+  simpa only [SchemOf, List.mem_toFinset, List.mem_map, Array.mem_toList_iff] using hq
+
+theorem mkWld_schem_eq (cells : Array C3) :
+    (Conformance.mkWld cells).schem = cells.foldl (fun s c => s.insert c) ∅ := by
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_x0 (cells : Array C3) :
+    (Conformance.mkWld cells).x0
+      = (cells.map (·.x)).foldl min ((cells.map (·.x))[0]!) - 2 := by
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_x1 (cells : Array C3) :
+    (Conformance.mkWld cells).x1
+      = (cells.map (·.x)).foldl max ((cells.map (·.x))[0]!) + 2 := by
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_z0 (cells : Array C3) :
+    (Conformance.mkWld cells).z0
+      = (cells.map (·.z)).foldl min ((cells.map (·.z))[0]!) - 2 := by
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_z1 (cells : Array C3) :
+    (Conformance.mkWld cells).z1
+      = (cells.map (·.z)).foldl max ((cells.map (·.z))[0]!) + 2 := by
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_slices (cells : Array C3) :
+    (Conformance.mkWld cells).slices
+      = Conformance.components cells (Conformance.mkWld cells).schem := by
+  rw [mkWld_schem_eq]
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+theorem mkWld_lvl (cells : Array C3) :
+    (Conformance.mkWld cells).lvl
+      = (Conformance.mkWld cells).slices.map (fun S => S[0]!.y) := by
+  rw [mkWld_slices, mkWld_schem_eq]
+  unfold Conformance.mkWld
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+/-- **`BandCorr.schem`, discharged.** The schematic set is the cell list, inserted. -/
+theorem mkWld_schem (cells : Array C3) (q : C3) :
+    (Conformance.mkWld cells).schem.contains q = true ↔ toPos q ∈ SchemOf cells := by
+  rw [mkWld_schem_eq, ← Array.foldl_toList, foldl_cellsL_contains, mem_SchemOf,
+    ← Array.mem_toList_iff]
+  simp
+
+theorem foldl_min_le : ∀ (l : List ℤ) (a : ℤ), l.foldl min a ≤ a := by
+  intro l
+  induction l with
+  | nil => intro a; exact le_refl a
+  | cons b t ih => intro a; exact le_trans (ih (min a b)) (min_le_left a b)
+
+theorem foldl_min_le_of_mem : ∀ (l : List ℤ) (a x : ℤ), x ∈ l → l.foldl min a ≤ x := by
+  intro l
+  induction l with
+  | nil => intro a x hx; simp at hx
+  | cons b t ih =>
+    intro a x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact le_trans (foldl_min_le t (min a x)) (min_le_right a x)
+    · exact ih (min a b) x hx
+
+theorem le_foldl_max : ∀ (l : List ℤ) (a : ℤ), a ≤ l.foldl max a := by
+  intro l
+  induction l with
+  | nil => intro a; exact le_refl a
+  | cons b t ih => intro a; exact le_trans (le_max_left a b) (ih (max a b))
+
+theorem le_foldl_max_of_mem : ∀ (l : List ℤ) (a x : ℤ), x ∈ l → x ≤ l.foldl max a := by
+  intro l
+  induction l with
+  | nil => intro a x hx; simp at hx
+  | cons b t ih =>
+    intro a x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact le_trans (le_max_right a x) (le_foldl_max t (max a x))
+    · exact ih (max a b) x hx
+
+/-- **`BandCorr.pad`, discharged.** The box is the schematic's own extent, padded by two
+in each horizontal direction, so every schematic cell sits two inside the boundary ring —
+the fact `contact_iff` spends to know a neighbour of a schematic column is still in the
+box. The empty cell list needs no special case: the bounds degenerate to `[-2, 2]` and
+the claim is vacuous. -/
+theorem mkWld_pad (cells : Array C3) : ∀ q ∈ SchemOf cells,
+    (Conformance.mkWld cells).x0 + 2 ≤ q.x ∧ q.x ≤ (Conformance.mkWld cells).x1 - 2 ∧
+    (Conformance.mkWld cells).z0 + 2 ≤ q.z ∧ q.z ≤ (Conformance.mkWld cells).z1 - 2 := by
+  intro q hq
+  obtain ⟨c, hc, rfl⟩ := exists_of_mem_SchemOf hq
+  have hx : c.x ∈ (cells.map (·.x)).toList := by
+    rw [Array.toList_map]
+    exact List.mem_map_of_mem (Array.mem_toList_iff.mpr hc)
+  have hz : c.z ∈ (cells.map (·.z)).toList := by
+    rw [Array.toList_map]
+    exact List.mem_map_of_mem (Array.mem_toList_iff.mpr hc)
+  rw [mkWld_x0, mkWld_x1, mkWld_z0, mkWld_z1]
+  rw [← Array.foldl_toList, ← Array.foldl_toList, ← Array.foldl_toList, ← Array.foldl_toList]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · have := foldl_min_le_of_mem _ ((cells.map (·.x))[0]!) _ hx
+    simp only [toPos]
+    omega
+  · have := le_foldl_max_of_mem _ ((cells.map (·.x))[0]!) _ hx
+    simp only [toPos]
+    omega
+  · have := foldl_min_le_of_mem _ ((cells.map (·.z))[0]!) _ hz
+    simp only [toPos]
+    omega
+  · have := le_foldl_max_of_mem _ ((cells.map (·.z))[0]!) _ hz
+    simp only [toPos]
+    omega
+
+/-! ## Ingestion 2: `mkData`
+
+The two registries. `mkData` runs three loops: a `HashSet` fill collecting every level and
+its two neighbours, a `HashMap` fill banding each collected level, and a `Std.Range` loop
+that ranks each slice in the band one above it.
+
+Two shapes are new here. The `Std.Range` loop is core's `Std.Legacy.Range`, whose
+`forIn_eq_forIn_range'` rewrites it to a `List.range'` loop — so the existing recipe
+extends, needing only `forIn_range_id_foldl` to package the arithmetic. And the leaf
+loop's body is a nested `match` rather than a bare yield, which `forIn_id_foldl` cannot
+match syntactically; `forIn_id_foldl'` takes the pointwise equality instead, and
+`leafBody` supplies it by `split`.
+
+The `bands` loop iterates a hash set, so its order is not known — and does not need to be:
+every insertion writes the *same* value at its key, so `foldl_bands_get` reads the map
+after the fold without knowing which insertion won. -/
+
+/-- `mkData`'s level set: every slice level and its two neighbours. -/
+def ysOf (w : Wld) : Std.HashSet ℤ :=
+  w.lvl.toList.foldl (fun b a => ((b.insert (a - 1)).insert a).insert (a + 1)) ∅
+
+/-- `mkData`'s band registry: one `mkBand` per collected level. -/
+def bandsOf (w : Wld) : Std.HashMap ℤ Conformance.Band :=
+  (ysOf w).toList.foldl (fun b a => b.insert a (Conformance.mkBand w a)) ∅
+
+/-- One iteration of `mkData`'s leaf loop. -/
+def leafStep (w : Wld) (bands : Std.HashMap ℤ Conformance.Band)
+    (m : Std.HashMap (ℤ × ℕ) ℕ) (i : ℕ) : Std.HashMap (ℤ × ℕ) ℕ :=
+  match bands.get? (w.lvl[i]! + 1) with
+  | none => m
+  | some b =>
+    match Conformance.leaveRankOf w b (w.lvl[i]! + 1) i with
+    | some d => m.insert (w.lvl[i]! + 1, i) d
+    | none => m
+
+/-- `forIn_id_foldl` when the body only *equals* a yield pointwise — the shape a loop body
+with a `match` in it has. -/
+theorem forIn_id_foldl' {α β : Type} (l : List α) (g : α → β → β) (init : β)
+    (f : α → β → Id (ForInStep β)) (hf : ∀ a b, f a b = pure (ForInStep.yield (g a b))) :
+    (forIn (m := Id) l init f) = l.foldl (fun b a => g a b) init := by
+  have : f = fun a b => pure (ForInStep.yield (g a b)) := funext fun a => funext fun b => hf a b
+  rw [this, forIn_id_foldl]
+
+/-- A `for i in [:n]` loop in `Id` is a fold over `List.range n`. Core rewrites the range
+loop to a `List.range' start size step` loop; at `[:n]` that list is `List.range n`. -/
+theorem forIn_range_id_foldl {β : Type} {n : ℕ} {g : ℕ → β → β} {init : β}
+    {f : ℕ → β → Id (ForInStep β)} (hf : ∀ a b, f a b = pure (ForInStep.yield (g a b))) :
+    (forIn (m := Id) [:n] init f) = (List.range n).foldl (fun b a => g a b) init := by
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  have hr : List.range' (0 : ℕ) (Std.Legacy.Range.size [:n]) 1 = List.range n := by
+    simp [List.range_eq_range']
+  rw [show ([:n] : Std.Legacy.Range).start = 0 from rfl,
+    show ([:n] : Std.Legacy.Range).step = 1 from rfl, hr]
+  exact forIn_id_foldl' _ g init f hf
+
+theorem leafBody (w : Wld) (bands : Std.HashMap ℤ Conformance.Band)
+    (i : ℕ) (r : Std.HashMap (ℤ × ℕ) ℕ) :
+    (match bands.get? (w.lvl[i]! + 1) with
+      | none => (pure (ForInStep.yield r) : Id (ForInStep (Std.HashMap (ℤ × ℕ) ℕ)))
+      | some b =>
+        match Conformance.leaveRankOf w b (w.lvl[i]! + 1) i with
+        | some d => pure (ForInStep.yield (r.insert (w.lvl[i]! + 1, i) d))
+        | none => pure (ForInStep.yield r))
+      = pure (ForInStep.yield (leafStep w bands r i)) := by
+  unfold leafStep
+  split
+  · rfl
+  · split <;> rfl
+
+theorem mkData_w (w : Wld) : (Conformance.mkData w).w = w := rfl
+
+theorem mkData_bands_eq (w : Wld) : (Conformance.mkData w).bands = bandsOf w := by
+  unfold Conformance.mkData
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl,
+    Std.HashSet.forIn_eq_forIn_toList]
+  rfl
+
+theorem mkData_leaves_eq (w : Wld) :
+    (Conformance.mkData w).leaves
+      = (List.range w.slices.size).foldl (leafStep w (bandsOf w)) ∅ := by
+  unfold Conformance.mkData
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl,
+    Std.HashSet.forIn_eq_forIn_toList]
+  exact forIn_range_id_foldl (leafBody w (bandsOf w))
+
+theorem foldl_ys_mono : ∀ (l : List ℤ) (s : Std.HashSet ℤ) (q : ℤ), s.contains q = true →
+    (l.foldl (fun b a => ((b.insert (a - 1)).insert a).insert (a + 1)) s).contains q = true := by
+  intro l
+  induction l with
+  | nil => intro s q h; exact h
+  | cons a t ih =>
+    intro s q h
+    exact ih _ q (by simp [Std.HashSet.contains_insert, h])
+
+theorem foldl_ys_hit : ∀ (l : List ℤ) (s : Std.HashSet ℤ) (x q : ℤ), x ∈ l →
+    (q = x - 1 ∨ q = x ∨ q = x + 1) →
+    (l.foldl (fun b a => ((b.insert (a - 1)).insert a).insert (a + 1)) s).contains q = true := by
+  intro l
+  induction l with
+  | nil => intro s x q hx; simp at hx
+  | cons a t ih =>
+    intro s x q hx hq
+    rcases List.mem_cons.mp hx with rfl | hx
+    · refine foldl_ys_mono t _ q ?_
+      rcases hq with rfl | rfl | rfl <;> simp [Std.HashSet.contains_insert]
+    · exact ih _ x q hx hq
+
+/-- Every slice's own band and its two neighbours are collected. -/
+theorem ysOf_contains (w : Wld) {k : ℕ} (hk : k < w.lvl.size) {q : ℤ}
+    (hq : q = w.lvl[k]! - 1 ∨ q = w.lvl[k]! ∨ q = w.lvl[k]! + 1) :
+    (ysOf w).contains q = true := by
+  have hm : w.lvl[k]! ∈ w.lvl.toList := by
+    rw [getElem!_pos w.lvl k hk]
+    exact Array.mem_toList_iff.mpr (Array.getElem_mem hk)
+  exact foldl_ys_hit _ _ _ _ hm hq
+
+/-- Order-free: every insertion writes `mkBand w y` at key `y`, so whichever one the hash
+set's iteration order puts last, the map reads the same. -/
+theorem foldl_bands_get (w : Wld) :
+    ∀ (l : List ℤ) (m : Std.HashMap ℤ Conformance.Band) (y : ℤ),
+      (m.get? y = some (Conformance.mkBand w y) ∨ y ∈ l) →
+      (l.foldl (fun b a => b.insert a (Conformance.mkBand w a)) m).get? y
+        = some (Conformance.mkBand w y) := by
+  intro l
+  induction l with
+  | nil =>
+    intro m y h
+    rcases h with h | h
+    · exact h
+    · simp at h
+  | cons a t ih =>
+    intro m y h
+    rw [List.foldl_cons]
+    refine ih _ y ?_
+    by_cases hy : y ∈ t
+    · exact Or.inr hy
+    · refine Or.inl ?_
+      rw [Std.HashMap.get?_insert]
+      by_cases hay : a = y
+      · rw [if_pos (by simpa using hay), hay]
+      · rw [if_neg (by simpa using hay)]
+        rcases h with h | h
+        · exact h
+        · rcases List.mem_cons.mp h with rfl | h
+          · exact absurd rfl hay
+          · exact absurd h hy
+
+theorem bandsOf_get (w : Wld) {y : ℤ} (hy : (ysOf w).contains y = true) :
+    (bandsOf w).get? y = some (Conformance.mkBand w y) :=
+  foldl_bands_get w _ ∅ y (Or.inr (Std.HashSet.mem_toList.mpr
+    (Std.HashSet.mem_iff_contains.mpr hy)))
+
+/-- **`hbands`, discharged** — at the three bands a slice's level puts on the registry,
+which covers the two the charge row reads. -/
+theorem mkData_bands (w : Wld) {k : ℕ} (hk : k < w.lvl.size) {y : ℤ}
+    (hy : y = w.lvl[k]! - 1 ∨ y = w.lvl[k]! ∨ y = w.lvl[k]! + 1) :
+    (Conformance.mkData w).bands.get? y = some (Conformance.mkBand w y) := by
+  rw [mkData_bands_eq]
+  exact bandsOf_get w (ysOf_contains w hk hy)
+
+/-- The leaf loop writes one key per index, so an index the loop never visits — or a key
+whose second component is another index — is untouched. -/
+theorem foldl_leaf_miss (w : Wld) (bands : Std.HashMap ℤ Conformance.Band) :
+    ∀ (l : List ℕ) (m : Std.HashMap (ℤ × ℕ) ℕ) (k : ℕ) (y : ℤ), k ∉ l →
+      (l.foldl (leafStep w bands) m).get? (y, k) = m.get? (y, k) := by
+  intro l
+  induction l with
+  | nil => intro m k y _; rfl
+  | cons a t ih =>
+    intro m k y hk
+    have hak : a ≠ k := fun h => hk (List.mem_cons.mpr (Or.inl h.symm))
+    rw [List.foldl_cons, ih _ k y (fun h => hk (List.mem_cons_of_mem _ h))]
+    unfold leafStep
+    split
+    · rfl
+    · split
+      · rw [Std.HashMap.get?_insert, if_neg (by simp [hak])]
+      · rfl
+
+theorem foldl_leaf_hit (w : Wld) (bands : Std.HashMap ℤ Conformance.Band) :
+    ∀ (l : List ℕ) (m : Std.HashMap (ℤ × ℕ) ℕ) (k : ℕ) (b : Conformance.Band),
+      k ∈ l → l.Nodup → bands.get? (w.lvl[k]! + 1) = some b →
+      m.get? (w.lvl[k]! + 1, k) = none →
+      (l.foldl (leafStep w bands) m).get? (w.lvl[k]! + 1, k)
+        = Conformance.leaveRankOf w b (w.lvl[k]! + 1) k := by
+  intro l
+  induction l with
+  | nil => intro m k b hk; simp at hk
+  | cons a t ih =>
+    intro m k b hk hnd hbb hm
+    obtain ⟨hant, hndt⟩ := List.nodup_cons.mp hnd
+    rw [List.foldl_cons]
+    by_cases hak : a = k
+    · subst hak
+      rw [foldl_leaf_miss w bands t _ a _ hant]
+      simp only [leafStep, hbb]
+      cases hl : Conformance.leaveRankOf w b (w.lvl[a]! + 1) a with
+      | none => exact hm
+      | some d => rw [Std.HashMap.get?_insert, if_pos (by simp)]
+    · refine ih _ k b ?_ hndt hbb ?_
+      · rcases List.mem_cons.mp hk with h | h
+        · exact absurd h.symm hak
+        · exact h
+      · unfold leafStep
+        split
+        · exact hm
+        · split
+          · rw [Std.HashMap.get?_insert, if_neg (by simp [hak]), hm]
+          · exact hm
+
+/-- **`hleaves`, discharged** — in range. The key is `(lvl k + 1, k)`, which is exactly
+the band the charge row's leave arm reads for `k`. -/
+theorem mkData_leaves_in (w : Wld) {k : ℕ} (hk : k < w.slices.size) (hk2 : k < w.lvl.size) :
+    (Conformance.mkData w).leaves.get? (w.lvl[k]! + 1, k)
+      = Conformance.leaveRankOf w (Conformance.mkBand w (w.lvl[k]! + 1)) (w.lvl[k]! + 1) k := by
+  rw [mkData_leaves_eq]
+  exact foldl_leaf_hit w _ _ ∅ k _ (List.mem_range.mpr hk) List.nodup_range
+    (bandsOf_get w (ysOf_contains w hk2 (Or.inr (Or.inr rfl)))) (by simp)
+
+/-- … and out of range the registry is silent. -/
+theorem mkData_leaves_out (w : Wld) {k : ℕ} (hk : w.slices.size ≤ k) (y : ℤ) :
+    (Conformance.mkData w).leaves.get? (y, k) = none := by
+  rw [mkData_leaves_eq, foldl_leaf_miss w _ _ ∅ k y (by simp; omega)]
+  simp
+
+/-! ## Ingestion 3: `components`
+
+The slicer. One `compScan` invariant carries all four slicer facts at once, because they
+are all statements about what a component's growth can add: `compAbsorb` pushes only cells
+`schem` contains (`subT`), moves only by `C3.side` so never changes level (`lvl`), pushes
+into `seen` and the component together (so a component is contained in the seen set), and
+pushes only cells `seen` did not already hold — which, since `seen` starts as the outer
+loop's own seen set plus the seed, is exactly disjointness from every component emitted
+earlier (`hinj`). The seed itself is the sixth field: a component is never empty (`hne`).
+
+`CompInv`'s `old` parameter is what makes the last of these work. It is the `seen` the
+outer loop held when the component was seeded; `oldsub` says the scan's `seen` only ever
+grows past it, and `fresh` says nothing in the component was in it. Both halves of
+`seen`'s content are modelled — schematic cells the scan reached, and the outer loop's own
+start cells — because `components` seeds from `cells`, not from `schem`. -/
+
+/-- `compAbsorb`'s body as a fold step: absorb one neighbour. -/
+def compIns (schem : Std.HashSet C3) (st : Std.HashSet C3 × Array C3) (n : C3) :
+    Std.HashSet C3 × Array C3 :=
+  if schem.contains n && !st.1.contains n then (st.1.insert n, st.2.push n) else st
+
+theorem compAbsorb_eq (schem : Std.HashSet C3) (q : C3) (st : Std.HashSet C3 × Array C3) :
+    Conformance.compAbsorb schem q st
+      = (Conformance.dirs.map (q.side ·)).foldl (compIns schem) st := by
+  simp only [List.foldl_map]
+  rfl
+
+/-- What one component's growth preserves. -/
+structure CompInv (schem old : Std.HashSet C3) (y : ℤ) (st : Std.HashSet C3 × Array C3) :
+    Prop where
+  sub : ∀ q ∈ st.2, schem.contains q = true
+  lev : ∀ q ∈ st.2, q.y = y
+  incl : ∀ q ∈ st.2, st.1.contains q = true
+  fresh : ∀ q ∈ st.2, old.contains q = false
+  oldsub : ∀ q : C3, old.contains q = true → st.1.contains q = true
+  ne : 0 < st.2.size
+
+theorem compIns_inv {schem old : Std.HashSet C3} {y : ℤ} {st : Std.HashSet C3 × Array C3}
+    {n : C3} (hn : n.y = y) (h : CompInv schem old y st) :
+    CompInv schem old y (compIns schem st n) := by
+  unfold compIns
+  by_cases hg : (schem.contains n && !st.1.contains n) = true
+  · rw [if_pos hg]
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hg
+    obtain ⟨hsn, hns⟩ := hg
+    have hnold : old.contains n = false := by
+      cases ho : old.contains n with
+      | false => rfl
+      | true => rw [h.oldsub n ho] at hns; exact absurd hns (by simp)
+    have hins : ∀ q : C3, (st.1.insert n).contains q = true ↔ n = q ∨ st.1.contains q = true := by
+      intro q
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact h.sub q hq
+      · exact hsn
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact h.lev q hq
+      · exact hn
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact (hins q).mpr (Or.inr (h.incl q hq))
+      · exact (hins q).mpr (Or.inl rfl)
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact h.fresh q hq
+      · exact hnold
+    · intro q hq
+      exact (hins q).mpr (Or.inr (h.oldsub q hq))
+    · rw [Array.size_push]
+      omega
+  · rw [if_neg hg]
+    exact h
+
+theorem foldl_compIns_inv {schem old : Std.HashSet C3} {y : ℤ} :
+    ∀ (l : List C3) (st : Std.HashSet C3 × Array C3), (∀ n ∈ l, n.y = y) →
+      CompInv schem old y st → CompInv schem old y (l.foldl (compIns schem) st) := by
+  intro l
+  induction l with
+  | nil => intro st _ h; exact h
+  | cons a t ih =>
+    intro st hl h
+    exact ih _ (fun n hn => hl n (List.mem_cons_of_mem _ hn))
+      (compIns_inv (hl a (List.mem_cons_self ..)) h)
+
+/-- The four side neighbours are at the scanned cell's own level: this is where `lvl`
+comes from, and it is the whole reason a component is single-level. -/
+theorem compAbsorb_inv {schem old : Std.HashSet C3} {y : ℤ} {st : Std.HashSet C3 × Array C3}
+    {q : C3} (hq : q.y = y) (h : CompInv schem old y st) :
+    CompInv schem old y (Conformance.compAbsorb schem q st) := by
+  rw [compAbsorb_eq]
+  refine foldl_compIns_inv _ st ?_ h
+  intro n hn
+  simp only [List.mem_map] at hn
+  obtain ⟨d, -, rfl⟩ := hn
+  exact hq
+
+theorem compScan_inv {schem old : Std.HashSet C3} {y : ℤ} :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (comp : Array C3) (i : ℕ),
+      CompInv schem old y (seen, comp) →
+      CompInv schem old y (Conformance.compScan schem fuel seen comp i) := by
+  intro fuel
+  induction fuel with
+  | zero => intro seen comp i h; exact h
+  | succ f ih =>
+    intro seen comp i h
+    rw [Conformance.compScan]
+    by_cases hlt : i < comp.size
+    · rw [dif_pos hlt]
+      have hmem : comp[i]'hlt ∈ comp := Array.getElem_mem hlt
+      have habs := compAbsorb_inv (h.lev _ hmem) h
+      rcases hab : Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp) with ⟨seen', comp'⟩
+      rw [hab] at habs
+      dsimp only
+      exact ih seen' comp' (i + 1) habs
+    · rw [dif_neg hlt]
+      exact h
+
+theorem not_mem_default (q : C3) : q ∉ (default : Array C3) := by
+  intro hq
+  rw [show (default : Array C3) = #[] from rfl] at hq
+  simp at hq
+
+/-- The slicer's accumulator: the component array and the seen set, in the field order the
+`do` elaborator gives `components`'s two mutable variables. -/
+abbrev CompSt := MProd (Array (Array C3)) (Std.HashSet C3)
+
+/-- One iteration of `components`'s outer loop; the `continue` is a yield of the state
+unchanged. -/
+def compStep (schem : Std.HashSet C3) (fuel : ℕ) (st : CompSt) (c : C3) : CompSt :=
+  if st.snd.contains c = true then ⟨st.fst, st.snd⟩
+  else ⟨st.fst.push (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2,
+        (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).1⟩
+
+theorem components_eq (cells : Array C3) (schem : Std.HashSet C3) :
+    Conformance.components cells schem
+      = (cells.toList.foldl (compStep schem (schem.size + cells.size + 1)) ⟨#[], ∅⟩).fst := by
+  unfold Conformance.components
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, ite_pure_yield, forIn_id_foldl]
+  rfl
+
+/-- What the outer loop preserves: the four slicer facts, indexed. Out-of-range indices
+read the `getElem!` default `#[]`, so all but `ne` are unconditional. -/
+structure OutInv (schem : Std.HashSet C3) (st : CompSt) : Prop where
+  sub : ∀ (j : ℕ), ∀ q ∈ st.fst[j]!, schem.contains q = true
+  lev : ∀ (j : ℕ), ∀ q ∈ st.fst[j]!, q.y = (st.fst[j]!)[0]!.y
+  ne : ∀ (j : ℕ), j < st.fst.size → 0 < (st.fst[j]!).size
+  incl : ∀ (j : ℕ), ∀ q ∈ st.fst[j]!, st.snd.contains q = true
+  disj : ∀ (a b : ℕ), a ≠ b → ∀ q ∈ st.fst[a]!, q ∉ st.fst[b]!
+
+theorem compStep_inv {schem : Std.HashSet C3} {fuel : ℕ} {st : CompSt} {c : C3}
+    (hc : schem.contains c = true) (h : OutInv schem st) :
+    OutInv schem (compStep schem fuel st c) := by
+  unfold compStep
+  by_cases hs : st.snd.contains c = true
+  · rw [if_pos hs]
+    exact h
+  · rw [if_neg hs]
+    have hsf : st.snd.contains c = false := bool_of_not hs
+    have hinv : CompInv schem st.snd c.y
+        (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0) := by
+      refine compScan_inv fuel _ _ 0 ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+      · intro q hq; rw [show q = c from by simpa using hq]; exact hc
+      · intro q hq; rw [show q = c from by simpa using hq]
+      · intro q hq
+        rw [show q = c from by simpa using hq]
+        simp [Std.HashSet.contains_insert]
+      · intro q hq; rw [show q = c from by simpa using hq]; exact hsf
+      · intro q hq; simp [Std.HashSet.contains_insert, hq]
+      · simp
+    have hP0 : (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2[0]!
+        ∈ (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2 := by
+      rw [getElem!_pos _ 0 hinv.ne]
+      exact Array.getElem_mem hinv.ne
+    have hlev0 := hinv.lev _ hP0
+    have key : ∀ j, ∀ r : C3,
+        r ∈ (st.fst.push (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2)[j]! →
+        (j < st.fst.size ∧ r ∈ st.fst[j]!) ∨
+        (j = st.fst.size ∧ r ∈ (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2) := by
+      intro j r hr
+      by_cases h1 : j < st.fst.size
+      · rw [getElem!_push_lt h1] at hr
+        exact Or.inl ⟨h1, hr⟩
+      · by_cases h2 : j = st.fst.size
+        · subst h2
+          rw [getElem!_push_eq] at hr
+          exact Or.inr ⟨rfl, hr⟩
+        · rw [getElem!_neg _ _ (by rw [Array.size_push]; omega)] at hr
+          exact absurd hr (not_mem_default r)
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro j q hq
+      rcases key j q hq with ⟨-, hq'⟩ | ⟨-, hq'⟩
+      · exact h.sub j q hq'
+      · exact hinv.sub q hq'
+    · intro j q hq
+      by_cases h1 : j < st.fst.size
+      · rw [getElem!_push_lt h1] at hq ⊢
+        exact h.lev j q hq
+      · by_cases h2 : j = st.fst.size
+        · subst h2
+          rw [getElem!_push_eq] at hq ⊢
+          rw [hinv.lev q hq, hlev0]
+        · rw [getElem!_neg _ _ (by rw [Array.size_push]; omega)] at hq
+          exact absurd hq (not_mem_default q)
+    · intro j hj
+      rw [Array.size_push] at hj
+      by_cases h1 : j < st.fst.size
+      · rw [getElem!_push_lt h1]
+        exact h.ne j h1
+      · have h2 : j = st.fst.size := by omega
+        subst h2
+        rw [getElem!_push_eq]
+        exact hinv.ne
+    · intro j q hq
+      rcases key j q hq with ⟨-, hq'⟩ | ⟨-, hq'⟩
+      · exact hinv.oldsub q (h.incl j q hq')
+      · exact hinv.incl q hq'
+    · intro a b hab q hqa hqb
+      rcases key a q hqa with ⟨-, hqa'⟩ | ⟨ha, hqa'⟩ <;>
+        rcases key b q hqb with ⟨-, hqb'⟩ | ⟨hb, hqb'⟩
+      · exact h.disj a b hab q hqa' hqb'
+      · have h1 := h.incl a q hqa'
+        rw [hinv.fresh q hqb'] at h1
+        simp at h1
+      · have h1 := h.incl b q hqb'
+        rw [hinv.fresh q hqa'] at h1
+        simp at h1
+      · exact hab (ha.trans hb.symm)
+
+theorem foldl_compStep_inv {schem : Std.HashSet C3} {fuel : ℕ} :
+    ∀ (l : List C3) (st : CompSt), (∀ c ∈ l, schem.contains c = true) →
+      OutInv schem st → OutInv schem (l.foldl (compStep schem fuel) st) := by
+  intro l
+  induction l with
+  | nil => intro st _ h; exact h
+  | cons a t ih =>
+    intro st hl h
+    exact ih _ (fun c hc => hl c (List.mem_cons_of_mem _ hc))
+      (compStep_inv (hl a (List.mem_cons_self ..)) h)
+
+theorem outInv_init (schem : Std.HashSet C3) : OutInv schem (⟨#[], ∅⟩ : CompSt) := by
+  have hemp : ∀ j : ℕ, ∀ q : C3, q ∉ (#[] : Array (Array C3))[j]! := by
+    intro j q
+    rw [getElem!_neg _ _ (by simp)]
+    exact not_mem_default q
+  exact ⟨fun j q hq => absurd hq (hemp j q), fun j q hq => absurd hq (hemp j q),
+    fun j hj => absurd hj (by simp), fun j q hq => absurd hq (hemp j q),
+    fun a b _ q hq => absurd hq (hemp a q)⟩
+
+theorem components_outInv (cells : Array C3) (schem : Std.HashSet C3)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) :
+    OutInv schem
+      (cells.toList.foldl (compStep schem (schem.size + cells.size + 1)) ⟨#[], ∅⟩) :=
+  foldl_compStep_inv _ _ (fun c hc => hseed c (Array.mem_toList_iff.mp hc)) (outInv_init schem)
+
+theorem components_sub (cells : Array C3) (schem : Std.HashSet C3)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (j : ℕ) :
+    ∀ q ∈ (Conformance.components cells schem)[j]!, schem.contains q = true := by
+  rw [components_eq]
+  exact (components_outInv cells schem hseed).sub j
+
+theorem components_lev (cells : Array C3) (schem : Std.HashSet C3)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (j : ℕ) :
+    ∀ q ∈ (Conformance.components cells schem)[j]!,
+      q.y = ((Conformance.components cells schem)[j]!)[0]!.y := by
+  rw [components_eq]
+  exact (components_outInv cells schem hseed).lev j
+
+theorem components_ne (cells : Array C3) (schem : Std.HashSet C3)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (j : ℕ)
+    (hj : j < (Conformance.components cells schem).size) :
+    0 < ((Conformance.components cells schem)[j]!).size := by
+  rw [components_eq] at hj ⊢
+  exact (components_outInv cells schem hseed).ne j hj
+
+theorem components_disj (cells : Array C3) (schem : Std.HashSet C3)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (a b : ℕ) (hab : a ≠ b) :
+    ∀ q ∈ (Conformance.components cells schem)[a]!,
+      q ∉ (Conformance.components cells schem)[b]! := by
+  rw [components_eq]
+  exact (components_outInv cells schem hseed).disj a b hab
+
+/-! ### The slicer's facts at `mkWld`
+
+`components` is seeded from the cell list and filtered by the schematic set, and at
+`mkWld` those are the same cells — which is the one input hypothesis the invariant needs
+(`mkWld_seed`). The level array is the components' first cells' levels, so `lvl` reads off
+`components_lev` once the component is known nonempty. -/
+
+theorem mkWld_seed (cells : Array C3) :
+    ∀ c ∈ cells, (Conformance.mkWld cells).schem.contains c = true :=
+  fun c hc => (mkWld_schem cells c).mpr (mem_SchemOf.mpr hc)
+
+theorem mkWld_slices_sub (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ (Conformance.mkWld cells).slices[j]!,
+      (Conformance.mkWld cells).schem.contains q = true := by
+  rw [mkWld_slices]
+  exact components_sub cells _ (mkWld_seed cells) j
+
+theorem mkWld_slices_lev (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ (Conformance.mkWld cells).slices[j]!,
+      q.y = ((Conformance.mkWld cells).slices[j]!)[0]!.y := by
+  rw [mkWld_slices]
+  exact components_lev cells _ (mkWld_seed cells) j
+
+theorem mkWld_slices_ne (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    0 < ((Conformance.mkWld cells).slices[j]!).size := by
+  rw [mkWld_slices] at hj ⊢
+  exact components_ne cells _ (mkWld_seed cells) j hj
+
+theorem mkWld_slices_disj (cells : Array C3) {a b : ℕ} (hab : a ≠ b) :
+    ∀ q ∈ (Conformance.mkWld cells).slices[a]!, q ∉ (Conformance.mkWld cells).slices[b]! := by
+  rw [mkWld_slices]
+  exact components_disj cells _ (mkWld_seed cells) a b hab
+
+theorem mkWld_lvl_size (cells : Array C3) :
+    (Conformance.mkWld cells).lvl.size = (Conformance.mkWld cells).slices.size := by
+  rw [mkWld_lvl, Array.size_map]
+
+theorem mkWld_lvl_get (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkWld cells).lvl[j]! = ((Conformance.mkWld cells).slices[j]!)[0]!.y := by
+  rw [mkWld_lvl, getElem!_pos _ j (by rw [Array.size_map]; exact hj), Array.getElem_map,
+    ← getElem!_pos _ j hj]
+
+theorem mem_slices_of_mem_TofOf {cells : Array C3} {j : ℕ} {q : Pos}
+    (hq : q ∈ TofOf (Conformance.mkWld cells) j) :
+    ofPos q ∈ (Conformance.mkWld cells).slices[j]! :=
+  mem_TofOf.mp (by simpa using hq)
+
+theorem lt_size_of_mem_TofOf {cells : Array C3} {j : ℕ} {q : Pos}
+    (hq : q ∈ TofOf (Conformance.mkWld cells) j) :
+    j < (Conformance.mkWld cells).slices.size := by
+  by_contra hge
+  have hm := mem_slices_of_mem_TofOf hq
+  rw [getElem!_neg (Conformance.mkWld cells).slices j hge] at hm
+  rw [show (default : Array C3) = #[] from rfl] at hm
+  simp at hm
+
+/-- **`BandCorr.subT`, discharged.** -/
+theorem mkWld_subT (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ TofOf (Conformance.mkWld cells) j, q ∈ SchemOf cells := by
+  intro q hq
+  have h := mkWld_slices_sub cells j _ (mem_slices_of_mem_TofOf hq)
+  rw [mkWld_schem] at h
+  simpa using h
+
+/-- **`BandCorr.lvl`, discharged.** -/
+theorem mkWld_lvl_of (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ TofOf (Conformance.mkWld cells) j, q.y = (Conformance.mkWld cells).lvl[j]! := by
+  intro q hq
+  rw [mkWld_lvl_get cells (lt_size_of_mem_TofOf hq)]
+  exact mkWld_slices_lev cells j _ (mem_slices_of_mem_TofOf hq)
+
+/-- **`hne`, discharged** — in range. A component always holds its seed. Out of range the
+family is empty by `TofOf_empty`, which is why the charge row asks for disjointness rather
+than nonemptiness: `charges_empty` covers the tail. -/
+theorem mkWld_TofOf_nonempty (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    (TofOf (Conformance.mkWld cells) j).Nonempty := by
+  have h := mkWld_slices_ne cells hj
+  refine ⟨toPos (((Conformance.mkWld cells).slices[j]!)[0]!), mem_TofOf.mpr ?_⟩
+  rw [getElem!_pos _ 0 h]
+  exact Array.getElem_mem h
+
+/-- **`hinj`, discharged**, in the form the row consumes: distinct components share no
+cell. Out of range both sides are empty, and empty is disjoint from everything, so this
+needs no range guard at all. -/
+theorem mkWld_TofOf_disj (cells : Array C3) {a b : ℕ} (hab : a ≠ b) :
+    ∀ q ∈ TofOf (Conformance.mkWld cells) a, q ∉ TofOf (Conformance.mkWld cells) b := by
+  intro q hqa hqb
+  exact mkWld_slices_disj cells hab _ (mem_slices_of_mem_TofOf hqa)
+    (mem_slices_of_mem_TofOf hqb)
+
+/-- **The band correspondence, unconditionally**, at the world the checker builds and the
+schematic and slice family it names. -/
+theorem bandCorr_mkWld (cells : Array C3) :
+    BandCorr (Conformance.mkWld cells) (SchemOf cells)
+      ((List.range (Conformance.mkWld cells).slices.size).map (TofOf (Conformance.mkWld cells)))
+      (TofOf (Conformance.mkWld cells)) :=
+  bandCorr_of (mkWld_schem cells) (mkWld_pad cells) (mkWld_subT cells) (mkWld_lvl_of cells)
+
+/-! ## Ingestion 4: the family identified
+
+Round 9 stopped at "the checker's Boolean is the model's proposition at the checker's own
+slice family" and recorded, as the honest limit, that identifying that family with
+`theSlices` would need `compScan`'s fixed point — a *completeness* statement, where every
+fact so far had been fuel-monotone soundness. This section pays that. The model's
+`component schematic p` is `schematic.filter (ReflTransGen (sliceAdj schematic) p)`, an
+inductive closure, which is the shape `floodScan_spec` and `bandScan_spec` already bridge;
+what is new is only that the scan must be shown to have *finished*.
+
+Two halves, and they are the two directions of the identification.
+
+*Soundness* (`CompFix.conn`): every cell the scan pushes is one `sliceAdj` step from the
+cell being scanned, so by induction everything in the component is `ReflTransGen`-reachable
+from the seed. `compAbsorb` moves by `C3.side` and pushes only under `schem.contains`,
+which is exactly `sliceAdj`'s two demands.
+
+*Completeness* (`compScan_fix`'s second conjunct): at exit the component is closed under
+schematic side-adjacency, which inverts `ReflTransGen`. This is where the fuel is spent.
+The scan's index advances by one per step and the component is duplicate-free and
+schematic, so it can never outgrow `schematic.card`; passing `schematic.card ≤ i + fuel`
+therefore forces the scan to exit by exhausting its index rather than its fuel, and the
+"processed prefix" invariant then covers the whole component.
+
+Closure is a fact about the *outer* loop, not the scan alone: the scan only learns that a
+schematic neighbour is in `seen`, and `seen` is the new component *plus* everything earlier
+components took. Ruling out the second case is `OutFix.closed`'s own preservation step —
+an earlier component containing a neighbour of this one would, being closed and
+`sliceAdj`-symmetric, already contain this component's seed, contradicting the outer
+loop's `continue` guard. -/
+
+@[simp] theorem ofPos_side (p : Pos) (d : ℤ × ℤ) : ofPos (p.side d) = (ofPos p).side d := rfl
+
+theorem compIns_mono {schem : Std.HashSet C3} {st : Std.HashSet C3 × Array C3} {n m : C3}
+    (h : st.1.contains m = true) : (compIns schem st n).1.contains m = true := by
+  unfold compIns
+  split
+  · simp [Std.HashSet.contains_insert, h]
+  · exact h
+
+theorem foldl_compIns_mono {schem : Std.HashSet C3} :
+    ∀ (l : List C3) (st : Std.HashSet C3 × Array C3) (m : C3), st.1.contains m = true →
+      (l.foldl (compIns schem) st).1.contains m = true := by
+  intro l
+  induction l with
+  | nil => intro st m h; exact h
+  | cons a t ih => intro st m h; exact ih _ m (compIns_mono h)
+
+theorem compIns_self {schem : Std.HashSet C3} {st : Std.HashSet C3 × Array C3} {n : C3}
+    (hn : schem.contains n = true) : (compIns schem st n).1.contains n = true := by
+  unfold compIns
+  by_cases hg : (schem.contains n && !st.1.contains n) = true
+  · rw [if_pos hg]
+    simp [Std.HashSet.contains_insert]
+  · rw [if_neg hg]
+    simp only [Bool.and_eq_true, Bool.not_eq_true', hn, true_and] at hg
+    cases hc : st.1.contains n with
+    | true => rfl
+    | false => exact absurd hc hg
+
+theorem foldl_compIns_hit {schem : Std.HashSet C3} :
+    ∀ (l : List C3) (st : Std.HashSet C3 × Array C3) (n : C3), n ∈ l →
+      schem.contains n = true → (l.foldl (compIns schem) st).1.contains n = true := by
+  intro l
+  induction l with
+  | nil => intro st n hn; simp at hn
+  | cons a t ih =>
+    intro st n hn hs
+    rcases List.mem_cons.mp hn with rfl | hn
+    · exact foldl_compIns_mono t _ n (compIns_self hs)
+    · exact ih _ n hn hs
+
+theorem compIns_prefix (schem : Std.HashSet C3) (st : Std.HashSet C3 × Array C3) (n : C3) :
+    ∃ t : List C3, (compIns schem st n).2.toList = st.2.toList ++ t := by
+  unfold compIns
+  split
+  · exact ⟨[n], by simp⟩
+  · exact ⟨[], by simp⟩
+
+theorem foldl_compIns_prefix {schem : Std.HashSet C3} :
+    ∀ (l : List C3) (st : Std.HashSet C3 × Array C3),
+      ∃ t : List C3, (l.foldl (compIns schem) st).2.toList = st.2.toList ++ t := by
+  intro l
+  induction l with
+  | nil => intro st; exact ⟨[], by simp⟩
+  | cons a t ih =>
+    intro st
+    obtain ⟨t1, h1⟩ := compIns_prefix schem st a
+    obtain ⟨t2, h2⟩ := ih (compIns schem st a)
+    exact ⟨t1 ++ t2, by rw [List.foldl_cons, h2, h1, List.append_assoc]⟩
+
+theorem prefix_getElem {A B : Array C3} {t : List C3} (h : B.toList = A.toList ++ t)
+    (k : ℕ) (hk : k < A.size) (hk' : k < B.size) : B[k]'hk' = A[k]'hk := by
+  have e1 : B[k]'hk' = B.toList[k]'(by simpa using hk') := (Array.getElem_toList _).symm
+  have e2 : A[k]'hk = A.toList[k]'(by simpa using hk) := (Array.getElem_toList _).symm
+  rw [e1, e2]
+  simp only [h]
+  exact List.getElem_append_left (by simpa using hk)
+
+theorem prefix_size {A B : Array C3} {t : List C3} (h : B.toList = A.toList ++ t) :
+    A.size ≤ B.size := by
+  have : B.toList.length = A.toList.length + t.length := by rw [h, List.length_append]
+  simpa using Nat.le.intro this.symm
+
+/-! ### The scan's connectivity half
+
+`CompFix` is a companion to `CompInv` rather than more fields on it: it needs the model
+schematic and the seed as parameters, and keeping the two apart leaves round 9's slicer
+row untouched. `seenEq` is the sharper form of `CompInv`'s `incl`/`oldsub` — `seen` is
+*exactly* the outer loop's own seen set plus this component — and it is what turns the
+scan's "the neighbour is in `seen`" into a two-case split at the outer loop. -/
+
+structure CompFix (schem : Std.HashSet C3) (schematic : Finset Pos) (seed : C3)
+    (old : Std.HashSet C3) (st : Std.HashSet C3 × Array C3) : Prop where
+  sub : ∀ q ∈ st.2, schem.contains q = true
+  conn : ∀ q ∈ st.2, Relation.ReflTransGen (sliceAdj schematic) (toPos seed) (toPos q)
+  seenEq : ∀ q : C3, st.1.contains q = true ↔ old.contains q = true ∨ q ∈ st.2
+  nd : st.2.toList.Nodup
+
+theorem compIns_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    {seed : C3} {old : Std.HashSet C3} {st : Std.HashSet C3 × Array C3} {n : C3}
+    (hn : schem.contains n = true →
+      Relation.ReflTransGen (sliceAdj schematic) (toPos seed) (toPos n))
+    (h : CompFix schem schematic seed old st) :
+    CompFix schem schematic seed old (compIns schem st n) := by
+  unfold compIns
+  by_cases hg : (schem.contains n && !st.1.contains n) = true
+  · rw [if_pos hg]
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hg
+    obtain ⟨hsn, hns⟩ := hg
+    have hnc : n ∉ st.2 := by
+      intro hm
+      rw [(h.seenEq n).mpr (Or.inr hm)] at hns
+      exact absurd hns (by simp)
+    have hins : ∀ m : C3, (st.1.insert n).contains m = true ↔ n = m ∨ st.1.contains m = true := by
+      intro m
+      simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact h.sub q hq
+      · exact hsn
+    · intro q hq
+      rcases Array.mem_push.mp hq with hq | rfl
+      · exact h.conn q hq
+      · exact hn hsn
+    · intro m
+      rw [hins m, Array.mem_push]
+      constructor
+      · rintro (rfl | hm)
+        · exact Or.inr (Or.inr rfl)
+        · rcases (h.seenEq m).mp hm with hm | hm
+          · exact Or.inl hm
+          · exact Or.inr (Or.inl hm)
+      · rintro (hm | hm | rfl)
+        · exact Or.inr ((h.seenEq m).mpr (Or.inl hm))
+        · exact Or.inr ((h.seenEq m).mpr (Or.inr hm))
+        · exact Or.inl rfl
+    · rw [Array.toList_push, List.nodup_append]
+      refine ⟨h.nd, List.nodup_singleton n, ?_⟩
+      intro a ha b hb
+      rw [List.mem_singleton] at hb
+      subst hb
+      intro hab
+      exact hnc (Array.mem_toList_iff.mp (hab ▸ ha))
+  · rw [if_neg hg]
+    exact h
+
+theorem foldl_compIns_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    {seed : C3} {old : Std.HashSet C3} :
+    ∀ (l : List C3) (st : Std.HashSet C3 × Array C3),
+      (∀ n ∈ l, schem.contains n = true →
+        Relation.ReflTransGen (sliceAdj schematic) (toPos seed) (toPos n)) →
+      CompFix schem schematic seed old st →
+      CompFix schem schematic seed old (l.foldl (compIns schem) st) := by
+  intro l
+  induction l with
+  | nil => intro st _ h; exact h
+  | cons a t ih =>
+    intro st hl h
+    exact ih _ (fun n hn => hl n (List.mem_cons_of_mem _ hn))
+      (compIns_fix (hl a (List.mem_cons_self ..)) h)
+
+theorem compAbsorb_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    {seed : C3} {old : Std.HashSet C3} {st : Std.HashSet C3 × Array C3} {q : C3}
+    (hq : q ∈ st.2) (h : CompFix schem schematic seed old st) :
+    CompFix schem schematic seed old (Conformance.compAbsorb schem q st) := by
+  rw [compAbsorb_eq]
+  refine foldl_compIns_fix _ st ?_ h
+  intro n hn hsn
+  simp only [List.mem_map] at hn
+  obtain ⟨d, hd, rfl⟩ := hn
+  refine (h.conn q hq).tail ⟨(hschem _).mp hsn, d, ?_, ?_⟩
+  · rw [← dirs_eq]; exact hd
+  · simp
+
+theorem compScan_seen_mono {schem : Std.HashSet C3} :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (comp : Array C3) (i : ℕ) (m : C3),
+      seen.contains m = true →
+      (Conformance.compScan schem fuel seen comp i).1.contains m = true := by
+  intro fuel
+  induction fuel with
+  | zero => intro seen comp i m h; exact h
+  | succ f ih =>
+    intro seen comp i m h
+    rw [Conformance.compScan]
+    by_cases hlt : i < comp.size
+    · rw [dif_pos hlt]
+      rcases hab : Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp) with ⟨seen', comp'⟩
+      dsimp only
+      refine ih seen' comp' (i + 1) m ?_
+      have : (Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp)).1.contains m = true := by
+        rw [compAbsorb_eq]
+        exact foldl_compIns_mono _ (seen, comp) m h
+      rw [hab] at this
+      exact this
+    · rw [dif_neg hlt]
+      exact h
+
+/-- A duplicate-free array of schematic cells injects into the schematic. -/
+theorem array_size_le_card {A : Array C3} {schematic : Finset Pos}
+    (hnd : A.toList.Nodup) (hsub : ∀ q ∈ A, toPos q ∈ schematic) : A.size ≤ schematic.card := by
+  have hnd' : (A.toList.map toPos).Nodup := hnd.map toPos_injective
+  have hsub' : (A.toList.map toPos).toFinset ⊆ schematic := by
+    intro x hx
+    simp only [List.mem_toFinset, List.mem_map, Array.mem_toList_iff] at hx
+    obtain ⟨c, hc, rfl⟩ := hx
+    exact hsub c hc
+  have := Finset.card_le_card hsub'
+  rw [List.toFinset_card_of_nodup hnd', List.length_map] at this
+  simpa using this
+
+/-! ### The fixed point
+
+The first use of `compScan`'s fuel. Everything round 9 proved about the slicer was
+preserved at every fuel, exhaustion included; closure is not, and needs the scan to have
+run out of *index* rather than fuel. `array_size_le_card` is the bound that makes that
+happen: a duplicate-free array of schematic cells injects into the schematic. -/
+
+theorem compScan_sat_of_proc {schem seen : Std.HashSet C3} {comp : Array C3} {i : ℕ}
+    (hproc : ∀ (k : ℕ) (hk : k < comp.size), k < i → ∀ d ∈ Conformance.dirs,
+      schem.contains ((comp[k]'hk).side d) = true →
+      seen.contains ((comp[k]'hk).side d) = true)
+    (hle : comp.size ≤ i) :
+    ∀ q ∈ comp, ∀ d ∈ Conformance.dirs, schem.contains (q.side d) = true →
+      seen.contains (q.side d) = true := by
+  intro q hq d hd hs
+  obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hq
+  exact hproc k hk (by omega) d hd hs
+
+theorem compScan_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    {seed : C3} {old : Std.HashSet C3} :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (comp : Array C3) (i : ℕ),
+      CompFix schem schematic seed old (seen, comp) →
+      (∀ (k : ℕ) (hk : k < comp.size), k < i → ∀ d ∈ Conformance.dirs,
+        schem.contains ((comp[k]'hk).side d) = true →
+        seen.contains ((comp[k]'hk).side d) = true) →
+      schematic.card ≤ i + fuel →
+      CompFix schem schematic seed old (Conformance.compScan schem fuel seen comp i) ∧
+      (∀ q ∈ (Conformance.compScan schem fuel seen comp i).2, ∀ d ∈ Conformance.dirs,
+        schem.contains (q.side d) = true →
+        (Conformance.compScan schem fuel seen comp i).1.contains (q.side d) = true) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro seen comp i hfix hproc hfuel
+    have hcard : comp.size ≤ schematic.card :=
+      array_size_le_card hfix.nd (fun q hq => (hschem q).mp (hfix.sub q hq))
+    exact ⟨hfix, compScan_sat_of_proc (seen := seen) (comp := comp) hproc (by omega)⟩
+  | succ f ih =>
+    intro seen comp i hfix hproc hfuel
+    rw [Conformance.compScan]
+    by_cases hlt : i < comp.size
+    · rw [dif_pos hlt]
+      have hmem : comp[i]'hlt ∈ comp := Array.getElem_mem hlt
+      have hfix' := compAbsorb_fix hschem hmem hfix
+      obtain ⟨t, hpre0⟩ :=
+        foldl_compIns_prefix (schem := schem)
+          (Conformance.dirs.map ((comp[i]'hlt).side ·)) (seen, comp)
+      have hpre : (Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp)).2.toList
+          = comp.toList ++ t := by rw [compAbsorb_eq]; exact hpre0
+      have hmono : ∀ m : C3, seen.contains m = true →
+          (Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp)).1.contains m = true := by
+        intro m hm
+        rw [compAbsorb_eq]
+        exact foldl_compIns_mono _ (seen, comp) m hm
+      have hhit : ∀ d ∈ Conformance.dirs, schem.contains ((comp[i]'hlt).side d) = true →
+          (Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp)).1.contains
+            ((comp[i]'hlt).side d) = true := by
+        intro d hd hs
+        rw [compAbsorb_eq]
+        exact foldl_compIns_hit _ (seen, comp) _ (List.mem_map_of_mem hd) hs
+      rcases hab : Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp) with ⟨seen', comp'⟩
+      simp only [hab] at hfix' hpre hmono hhit
+      dsimp only
+      refine ih seen' comp' (i + 1) hfix' ?_ (by omega)
+      intro k hk hki d hd hs
+      have hkc : k < comp.size := by omega
+      have heq : comp'[k]'hk = comp[k]'hkc := prefix_getElem hpre k hkc hk
+      rw [heq] at hs ⊢
+      by_cases hki2 : k < i
+      · exact hmono _ (hproc k hkc hki2 d hd hs)
+      · have : k = i := by omega
+        subst this
+        exact hhit d hd hs
+    · rw [dif_neg hlt]
+      have hcard : comp.size ≤ schematic.card :=
+        array_size_le_card hfix.nd (fun q hq => (hschem q).mp (hfix.sub q hq))
+      exact ⟨hfix, compScan_sat_of_proc (seen := seen) (comp := comp) hproc (by omega)⟩
+
+/-! ### The outer loop's closure
+
+`OutFix.seenUnion` is the bookkeeping that makes the two-case split decidable: `seen` is
+exactly the union of the components emitted so far. `closed_rtg` is the inversion — a
+`sliceAdj` chain out of a closed array stays inside it — and it is used twice: once here,
+to derive the contradiction that rules out a neighbour belonging to an earlier component,
+and once below, for the `⊇` half of the identification. -/
+
+theorem compAbsorb_size_mono (schem : Std.HashSet C3) (q : C3)
+    (st : Std.HashSet C3 × Array C3) :
+    st.2.size ≤ (Conformance.compAbsorb schem q st).2.size := by
+  rw [compAbsorb_eq]
+  obtain ⟨t, h⟩ := foldl_compIns_prefix (schem := schem) _ st
+  exact prefix_size h
+
+theorem compScan_size_mono {schem : Std.HashSet C3} :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (comp : Array C3) (i : ℕ),
+      comp.size ≤ (Conformance.compScan schem fuel seen comp i).2.size := by
+  intro fuel
+  induction fuel with
+  | zero => intro seen comp i; exact le_refl _
+  | succ f ih =>
+    intro seen comp i
+    rw [Conformance.compScan]
+    by_cases hlt : i < comp.size
+    · rw [dif_pos hlt]
+      have h1 := compAbsorb_size_mono schem (comp[i]'hlt) (seen, comp)
+      rcases hab : Conformance.compAbsorb schem (comp[i]'hlt) (seen, comp) with ⟨seen', comp'⟩
+      simp only [hab] at h1
+      dsimp only
+      exact le_trans h1 (ih seen' comp' (i + 1))
+    · rw [dif_neg hlt]
+
+theorem closed_rtg {schem : Std.HashSet C3} {schematic : Finset Pos} {A : Array C3}
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    (hclosed : ∀ q ∈ A, ∀ d ∈ Conformance.dirs, schem.contains (q.side d) = true →
+      (q.side d) ∈ A)
+    {n : C3} (hn : n ∈ A) :
+    ∀ x, Relation.ReflTransGen (sliceAdj schematic) (toPos n) x → ofPos x ∈ A := by
+  intro x hx
+  induction hx with
+  | refl => simpa using hn
+  | tail hchain hstep ih =>
+    obtain ⟨hz, d, hd, rfl⟩ := hstep
+    refine hclosed _ ih d (by rw [dirs_eq]; exact hd) ?_
+    rw [hschem]
+    simpa using hz
+
+structure OutFix (schem : Std.HashSet C3) (schematic : Finset Pos) (st : CompSt) : Prop where
+  seenUnion : ∀ q : C3, st.snd.contains q = true ↔ ∃ j, j < st.fst.size ∧ q ∈ st.fst[j]!
+  connj : ∀ (j : ℕ), ∀ q ∈ st.fst[j]!, Relation.ReflTransGen (sliceAdj schematic)
+    (toPos ((st.fst[j]!)[0]!)) (toPos q)
+  closed : ∀ (j : ℕ), ∀ q ∈ st.fst[j]!, ∀ d ∈ Conformance.dirs,
+    schem.contains (q.side d) = true → (q.side d) ∈ st.fst[j]!
+
+theorem compStep_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    {fuel : ℕ} (hfuel : schematic.card ≤ fuel) {st : CompSt} {c : C3}
+    (hc : schem.contains c = true) (h : OutFix schem schematic st) :
+    OutFix schem schematic (compStep schem fuel st c) := by
+  unfold compStep
+  by_cases hs : st.snd.contains c = true
+  · rw [if_pos hs]
+    exact h
+  · rw [if_neg hs]
+    have hsf : st.snd.contains c = false := bool_of_not hs
+    have hcs : toPos c ∈ schematic := (hschem c).mp hc
+    have hinit : CompFix schem schematic c st.snd (st.snd.insert c, #[c]) := by
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · intro q hq; rw [show q = c from by simpa using hq]; exact hc
+      · intro q hq; rw [show q = c from by simpa using hq]
+      · intro m
+        simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+        constructor
+        · rintro (rfl | hm)
+          · exact Or.inr (by simp)
+          · exact Or.inl hm
+        · rintro (hm | hm)
+          · exact Or.inr hm
+          · refine Or.inl ?_
+            have hmc : m = c := by simpa using hm
+            exact hmc.symm
+      · simp
+    have hproc0 : ∀ (k : ℕ) (hk : k < (#[c] : Array C3).size), k < 0 →
+        ∀ d ∈ Conformance.dirs,
+        schem.contains (((#[c] : Array C3)[k]'hk).side d) = true →
+        (st.snd.insert c).contains (((#[c] : Array C3)[k]'hk).side d) = true :=
+      fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)
+    have hf0 : schematic.card ≤ 0 + fuel := by omega
+    obtain ⟨hfx, hnbr⟩ :=
+      compScan_fix hschem fuel (st.snd.insert c) #[c] 0 hinit hproc0 hf0
+    have hne0 : 0 < (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2.size :=
+      compScan_size_mono (schem := schem) fuel (st.snd.insert c) #[c] 0
+    have h0 : (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2[0]!
+        ∈ (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2 := by
+      rw [getElem!_pos _ 0 hne0]
+      exact Array.getElem_mem hne0
+    have hback : Relation.ReflTransGen (sliceAdj schematic)
+        (toPos ((Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2[0]!)) (toPos c) :=
+      sliceAdj_rtg_symm hcs (hfx.conn _ h0)
+    have hkey : ∀ q ∈ (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2,
+        ∀ d ∈ Conformance.dirs, schem.contains (q.side d) = true →
+        (q.side d) ∈ (Conformance.compScan schem fuel (st.snd.insert c) #[c] 0).2 := by
+      intro q hq d hd hsd
+      rcases (hfx.seenEq _).mp (hnbr q hq d hd hsd) with hold | hin
+      · exfalso
+        obtain ⟨j0, hj0, hmem0⟩ := (h.seenUnion _).mp hold
+        have hchain : Relation.ReflTransGen (sliceAdj schematic) (toPos (q.side d)) (toPos c) :=
+          sliceAdj_rtg_symm hcs
+            ((hfx.conn q hq).tail ⟨(hschem _).mp hsd, d, by rw [← dirs_eq]; exact hd, by simp⟩)
+        have := closed_rtg hschem (h.closed j0) hmem0 (toPos c) hchain
+        rw [ofPos_toPos] at this
+        rw [(h.seenUnion c).mpr ⟨j0, hj0, this⟩] at hsf
+        exact absurd hsf (by simp)
+      · exact hin
+    refine ⟨?_, ?_, ?_⟩
+    · intro q
+      dsimp only
+      rw [(hfx.seenEq q)]
+      constructor
+      · rintro (hq | hq)
+        · obtain ⟨j0, hj0, hm0⟩ := (h.seenUnion q).mp hq
+          exact ⟨j0, by rw [Array.size_push]; omega, by rw [getElem!_push_lt hj0]; exact hm0⟩
+        · exact ⟨st.fst.size, by rw [Array.size_push]; omega, by rw [getElem!_push_eq]; exact hq⟩
+      · rintro ⟨j0, hj0, hm0⟩
+        rw [Array.size_push] at hj0
+        by_cases h1 : j0 < st.fst.size
+        · rw [getElem!_push_lt h1] at hm0
+          exact Or.inl ((h.seenUnion q).mpr ⟨j0, h1, hm0⟩)
+        · have : j0 = st.fst.size := by omega
+          subst this
+          rw [getElem!_push_eq] at hm0
+          exact Or.inr hm0
+    · intro j q hq
+      dsimp only at hq ⊢
+      by_cases h1 : j < st.fst.size
+      · rw [getElem!_push_lt h1] at hq ⊢
+        exact h.connj j q hq
+      · by_cases h2 : j = st.fst.size
+        · subst h2
+          rw [getElem!_push_eq] at hq ⊢
+          exact hback.trans (hfx.conn q hq)
+        · rw [getElem!_neg _ _ (by rw [Array.size_push]; omega)] at hq
+          exact absurd hq (not_mem_default q)
+    · intro j q hq d hd hsd
+      dsimp only at hq ⊢
+      by_cases h1 : j < st.fst.size
+      · rw [getElem!_push_lt h1] at hq ⊢
+        exact h.closed j q hq d hd hsd
+      · by_cases h2 : j = st.fst.size
+        · subst h2
+          rw [getElem!_push_eq] at hq ⊢
+          exact hkey q hq d hd hsd
+        · rw [getElem!_neg _ _ (by rw [Array.size_push]; omega)] at hq
+          exact absurd hq (not_mem_default q)
+
+/-! ### What the slicer computes
+
+Coverage closes the loop: the outer pass visits every cell of the input, so every cell is
+seen, and `seenUnion` places it in some emitted component. -/
+
+theorem foldl_compStep_fix {schem : Std.HashSet C3} {schematic : Finset Pos}
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    {fuel : ℕ} (hfuel : schematic.card ≤ fuel) :
+    ∀ (l : List C3) (st : CompSt), (∀ c ∈ l, schem.contains c = true) →
+      OutFix schem schematic st → OutFix schem schematic (l.foldl (compStep schem fuel) st) := by
+  intro l
+  induction l with
+  | nil => intro st _ h; exact h
+  | cons a t ih =>
+    intro st hl h
+    exact ih _ (fun c hc => hl c (List.mem_cons_of_mem _ hc))
+      (compStep_fix hschem hfuel (hl a (List.mem_cons_self ..)) h)
+
+theorem outFix_init (schem : Std.HashSet C3) (schematic : Finset Pos) :
+    OutFix schem schematic (⟨#[], ∅⟩ : CompSt) := by
+  have hemp : ∀ j : ℕ, ∀ q : C3, q ∉ (#[] : Array (Array C3))[j]! := by
+    intro j q
+    rw [getElem!_neg _ _ (by simp)]
+    exact not_mem_default q
+  refine ⟨?_, fun j q hq => absurd hq (hemp j q), fun j q hq => absurd hq (hemp j q)⟩
+  intro q
+  constructor
+  · intro h; simp at h
+  · rintro ⟨j, hj, -⟩; simp at hj
+
+theorem compStep_seen_mono {schem : Std.HashSet C3} {fuel : ℕ} {st : CompSt} {c m : C3}
+    (h : st.snd.contains m = true) : (compStep schem fuel st c).snd.contains m = true := by
+  unfold compStep
+  split
+  · exact h
+  · exact compScan_seen_mono fuel _ _ 0 m (by simp [Std.HashSet.contains_insert, h])
+
+theorem compStep_self {schem : Std.HashSet C3} {fuel : ℕ} {st : CompSt} {c : C3} :
+    (compStep schem fuel st c).snd.contains c = true := by
+  unfold compStep
+  by_cases hs : st.snd.contains c = true
+  · rw [if_pos hs]; exact hs
+  · rw [if_neg hs]
+    exact compScan_seen_mono fuel _ _ 0 c (by simp [Std.HashSet.contains_insert])
+
+theorem foldl_compStep_seen_mono {schem : Std.HashSet C3} {fuel : ℕ} :
+    ∀ (l : List C3) (st : CompSt) (m : C3), st.snd.contains m = true →
+      (l.foldl (compStep schem fuel) st).snd.contains m = true := by
+  intro l
+  induction l with
+  | nil => intro st m h; exact h
+  | cons a t ih => intro st m h; exact ih _ m (compStep_seen_mono h)
+
+theorem foldl_compStep_covered {schem : Std.HashSet C3} {fuel : ℕ} :
+    ∀ (l : List C3) (st : CompSt) (c : C3), c ∈ l →
+      (l.foldl (compStep schem fuel) st).snd.contains c = true := by
+  intro l
+  induction l with
+  | nil => intro st c hc; simp at hc
+  | cons a t ih =>
+    intro st c hc
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact foldl_compStep_seen_mono t _ c compStep_self
+    · exact ih _ c hc
+
+theorem components_fix (cells : Array C3) (schem : Std.HashSet C3) (schematic : Finset Pos)
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    (hfuel : schematic.card ≤ schem.size + cells.size + 1)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) :
+    OutFix schem schematic
+      (cells.toList.foldl (compStep schem (schem.size + cells.size + 1)) ⟨#[], ∅⟩) :=
+  foldl_compStep_fix hschem hfuel _ _ (fun c hc => hseed c (Array.mem_toList_iff.mp hc))
+    (outFix_init schem schematic)
+
+theorem components_connj (cells : Array C3) (schem : Std.HashSet C3) (schematic : Finset Pos)
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    (hfuel : schematic.card ≤ schem.size + cells.size + 1)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (j : ℕ) :
+    ∀ q ∈ (Conformance.components cells schem)[j]!,
+      Relation.ReflTransGen (sliceAdj schematic)
+        (toPos (((Conformance.components cells schem)[j]!)[0]!)) (toPos q) := by
+  rw [components_eq]
+  exact (components_fix cells schem schematic hschem hfuel hseed).connj j
+
+theorem components_closed (cells : Array C3) (schem : Std.HashSet C3) (schematic : Finset Pos)
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    (hfuel : schematic.card ≤ schem.size + cells.size + 1)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) (j : ℕ) :
+    ∀ q ∈ (Conformance.components cells schem)[j]!, ∀ d ∈ Conformance.dirs,
+      schem.contains (q.side d) = true → (q.side d) ∈ (Conformance.components cells schem)[j]! := by
+  rw [components_eq]
+  exact (components_fix cells schem schematic hschem hfuel hseed).closed j
+
+theorem components_covered (cells : Array C3) (schem : Std.HashSet C3) (schematic : Finset Pos)
+    (hschem : ∀ q : C3, schem.contains q = true ↔ toPos q ∈ schematic)
+    (hfuel : schematic.card ≤ schem.size + cells.size + 1)
+    (hseed : ∀ c ∈ cells, schem.contains c = true) {c : C3} (hc : c ∈ cells) :
+    ∃ j, j < (Conformance.components cells schem).size ∧
+      c ∈ (Conformance.components cells schem)[j]! := by
+  have hseen := foldl_compStep_covered (schem := schem)
+    (fuel := schem.size + cells.size + 1) cells.toList ⟨#[], ∅⟩ c (Array.mem_toList_iff.mpr hc)
+  have h := ((components_fix cells schem schematic hschem hfuel hseed).seenUnion c).mp hseen
+  rw [components_eq]
+  exact h
+
+/-! ### The identification
+
+`TofOf w j` is the component through its own seed, and the emitted family is `theSlices`
+up to order. Both directions of `mem_theSlices_iff` run through
+`component_eq_of_mem` (`Progress.lean`): a component is named by any of its members, so
+the model's per-cell components collapse onto the checker's per-index ones. -/
+
+theorem schemOf_card_le (cells : Array C3) : (SchemOf cells).card ≤ cells.size := by
+  have h := List.toFinset_card_le (cells.toList.map toPos)
+  simpa [SchemOf] using h
+
+theorem mkWld_fuel (cells : Array C3) :
+    (SchemOf cells).card ≤ (Conformance.mkWld cells).schem.size + cells.size + 1 :=
+  le_trans (schemOf_card_le cells) (by omega)
+
+theorem mkWld_slices_connj (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ (Conformance.mkWld cells).slices[j]!,
+      Relation.ReflTransGen (sliceAdj (SchemOf cells))
+        (toPos (((Conformance.mkWld cells).slices[j]!)[0]!)) (toPos q) := by
+  rw [mkWld_slices]
+  exact components_connj cells _ (SchemOf cells) (mkWld_schem cells) (mkWld_fuel cells)
+    (mkWld_seed cells) j
+
+theorem mkWld_slices_closed (cells : Array C3) (j : ℕ) :
+    ∀ q ∈ (Conformance.mkWld cells).slices[j]!, ∀ d ∈ Conformance.dirs,
+      (Conformance.mkWld cells).schem.contains (q.side d) = true →
+        (q.side d) ∈ (Conformance.mkWld cells).slices[j]! := by
+  rw [mkWld_slices]
+  exact components_closed cells _ (SchemOf cells) (mkWld_schem cells) (mkWld_fuel cells)
+    (mkWld_seed cells) j
+
+theorem mkWld_slices_covered (cells : Array C3) {c : C3} (hc : c ∈ cells) :
+    ∃ j, j < (Conformance.mkWld cells).slices.size ∧ c ∈ (Conformance.mkWld cells).slices[j]! := by
+  rw [mkWld_slices]
+  exact components_covered cells _ (SchemOf cells) (mkWld_schem cells) (mkWld_fuel cells)
+    (mkWld_seed cells) hc
+
+theorem mkWld_seedOf_mem (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    ((Conformance.mkWld cells).slices[j]!)[0]! ∈ (Conformance.mkWld cells).slices[j]! := by
+  rw [getElem!_pos _ 0 (mkWld_slices_ne cells hj)]
+  exact Array.getElem_mem (mkWld_slices_ne cells hj)
+
+/-- **Per-slice identification.** -/
+theorem TofOf_eq_component (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    TofOf (Conformance.mkWld cells) j
+      = component (SchemOf cells) (toPos (((Conformance.mkWld cells).slices[j]!)[0]!)) := by
+  ext q
+  rw [mem_component]
+  constructor
+  · intro hq
+    refine ⟨mkWld_subT cells j q hq, ?_⟩
+    have h := mkWld_slices_connj cells j _ (mem_slices_of_mem_TofOf hq)
+    simpa using h
+  · rintro ⟨-, hchain⟩
+    have h := closed_rtg (mkWld_schem cells) (mkWld_slices_closed cells j)
+      (mkWld_seedOf_mem cells hj) q hchain
+    have := mem_TofOf (w := Conformance.mkWld cells) (j := j) (c := ofPos q)
+    rw [toPos_ofPos] at this
+    exact this.mpr h
+
+theorem toPos_seed_mem_SchemOf (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    toPos (((Conformance.mkWld cells).slices[j]!)[0]!) ∈ SchemOf cells :=
+  mkWld_subT cells j _ (mem_TofOf.mpr (mkWld_seedOf_mem cells hj))
+
+/-- **The family, identified.** -/
+theorem mem_theSlices_iff (cells : Array C3) (S : Finset Pos) :
+    S ∈ theSlices (SchemOf cells) ↔
+      ∃ j, j < (Conformance.mkWld cells).slices.size ∧ S = TofOf (Conformance.mkWld cells) j := by
+  constructor
+  · intro hS
+    obtain ⟨p, hp, rfl⟩ := mem_theSlices.mp hS
+    obtain ⟨c, hc, rfl⟩ := exists_of_mem_SchemOf hp
+    obtain ⟨j, hj, hcj⟩ := mkWld_slices_covered cells hc
+    refine ⟨j, hj, ?_⟩
+    rw [TofOf_eq_component cells hj]
+    refine component_eq_of_mem ?_ (toPos_seed_mem_SchemOf cells hj)
+    rw [← TofOf_eq_component cells hj]
+    exact mem_TofOf.mpr hcj
+  · rintro ⟨j, hj, rfl⟩
+    rw [TofOf_eq_component cells hj]
+    exact mem_theSlices.mpr ⟨_, toPos_seed_mem_SchemOf cells hj, rfl⟩
+
+theorem TofOf_nodup_map (cells : Array C3) :
+    ((List.range (Conformance.mkWld cells).slices.size).map
+      (TofOf (Conformance.mkWld cells))).Nodup := by
+  refine List.Nodup.map_on ?_ List.nodup_range
+  intro a ha b hb hab
+  by_contra hne
+  obtain ⟨q, hq⟩ := mkWld_TofOf_nonempty cells (List.mem_range.mp ha)
+  exact mkWld_TofOf_disj cells hne q hq (hab ▸ hq)
+
+/-- **The family, as a list.** -/
+theorem theSlices_perm (cells : Array C3) :
+    (theSlices (SchemOf cells)).Perm
+      ((List.range (Conformance.mkWld cells).slices.size).map
+        (TofOf (Conformance.mkWld cells))) := by
+  refine (List.perm_ext_iff_of_nodup (Finset.nodup_toList _) (TofOf_nodup_map cells)).mpr ?_
+  intro S
+  constructor
+  · intro hS
+    obtain ⟨j, hj, rfl⟩ := (mem_theSlices_iff cells S).mp hS
+    exact List.mem_map.mpr ⟨j, List.mem_range.mpr hj, rfl⟩
+  · intro hS
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hS
+    exact (mem_theSlices_iff cells _).mpr ⟨j, List.mem_range.mp hj, rfl⟩
+
+/-! ### The payoff
+
+`theSlices_conn`, `theSlices_disj`, `theSlices_cover`, `theSlices_good_of_bottom`,
+`theSlices_rkP`, `theSlices_rkL` — the entire premise stack `BraidSched.init` and
+`braid_buildable_on_foot` consume (`Braid.lean:15398`) — are proven *about* `theSlices`.
+`theSlices_perm` transports all of them to the checker's own list, and the two corollaries
+below are the pattern: a `∀ S ∈ …` premise goes through `mem_theSlices_iff` alone, a
+`List.Pairwise` or a `≠ []` needs the permutation. (The briefing's claim that membership
+suffices for everything is not quite right: `theSlices_disj` is a `List.Pairwise` and
+`BraidSched.init` also takes `hne : theSlices schematic ≠ []`. Both are list-shaped, and
+both are why the permutation was worth taking.)
+
+What the end-theorem round still owes, and this round does not touch: the two exteriors.
+`ExtOf w` is the complement of the open padded box, `extOf schematic` is "strictly beyond
+the schematic's bounds in some direction". `mkWld`'s two-cell padding puts the former's
+boundary ring inside the latter, but the latter is strictly larger — a column one step
+outside the schematic's x-range but well inside the padded box is `extOf` and not
+`ExtOf` — so the ledger rows proved here at `ExtOf` and the strategy theorems stated at
+`extOf` are still two different statements. That reconciliation, not the slice family, is
+now the gap. -/
+
+theorem mkWld_sliceConn (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    SliceConn (TofOf (Conformance.mkWld cells) j) :=
+  theSlices_conn _ ((mem_theSlices_iff cells _).mpr ⟨j, hj, rfl⟩)
+
+theorem mkWld_pairwise_disjoint (cells : Array C3) :
+    ((List.range (Conformance.mkWld cells).slices.size).map
+      (TofOf (Conformance.mkWld cells))).Pairwise (fun A B => Disjoint A B) :=
+  ((theSlices_perm cells).pairwise_iff (fun {_ _} h => h.symm)).mp theSlices_disj
+
+/-! ## The charge row, unconditionally
+
+The roster is spent. What the three ingestion jobs buy is that the charge row's remaining
+hypotheses are now *theorems about the checker's own ingestion*, so the headline rows can
+be restated with nothing assumed but `i < slices.size` — the slice being placed exists,
+which is a fact about the trace and not about the bridge, and the one place a range guard
+survives (the band registry only carries the levels some slice put there, so at a
+nonexistent `i` the checker reads an empty registry and the model an empty slice; both
+answer "eligible", but by different routes and the equality would need its own argument). -/
+
+theorem hbands_mkWld (cells : Array C3) {i : ℕ}
+    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
+    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1) :
+    (Conformance.mkData (Conformance.mkWld cells)).bands.get? y
+      = some (Conformance.mkBand (Conformance.mkWld cells) y) := by
+  refine mkData_bands _ (by rw [mkWld_lvl_size]; exact hi) ?_
+  rcases hy with rfl | rfl
+  · exact Or.inr (Or.inl rfl)
+  · exact Or.inl rfl
+
+theorem hleaves_mkWld (cells : Array C3) (y : ℤ) (k : ℕ)
+    (hk : (Conformance.mkWld cells).lvl[k]! = y - 1) :
+    (Conformance.mkData (Conformance.mkWld cells)).leaves.get? (y, k)
+      = Conformance.leaveRankOf (Conformance.mkWld cells)
+          (Conformance.mkBand (Conformance.mkWld cells) y) y k := by
+  by_cases hks : k < (Conformance.mkWld cells).slices.size
+  · have hy : y = (Conformance.mkWld cells).lvl[k]! + 1 := by omega
+    subst hy
+    exact mkData_leaves_in _ hks (by rw [mkWld_lvl_size]; exact hks)
+  · have hge : (Conformance.mkWld cells).slices.size ≤ k := by omega
+    rw [mkData_leaves_out _ hge y]
+    cases hl : Conformance.leaveRankOf (Conformance.mkWld cells)
+        (Conformance.mkBand (Conformance.mkWld cells) y) y k with
+    | none => rfl
+    | some e =>
+      exact absurd ((TofOf_empty hge) ▸
+        (leaveRankOf_mkBand_iff (bandCorr_mkWld cells)).mp hl) hasLeaveRank_empty
+
+/-- **`hasPeel ↔ HasPeel` at the checker's own data.** -/
+theorem hasPeel_iff_mkWld (cells : Array C3) {i : ℕ}
+    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
+    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
+    (j r : ℕ) :
+    (Conformance.mkData (Conformance.mkWld cells)).hasPeel y j = some r ↔
+      HasPeel (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
+        ((List.range (Conformance.mkWld cells).slices.size).map
+          (TofOf (Conformance.mkWld cells)))
+        y (TofOf (Conformance.mkWld cells) j) r :=
+  hasPeel_iff (bandCorr_mkWld cells) (hbands_mkWld cells hi y hy) j r
+
+/-- **`chargeOf ↔ Charges` at the checker's own data.** -/
+theorem chargeOf_iff_mkWld (cells : Array C3) {i : ℕ}
+    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
+    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
+    (j d : ℕ) :
+    (∃ b, (Conformance.mkData (Conformance.mkWld cells)).chargeOf y j = some (d, b)) ↔
+      Charges (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
+        ((List.range (Conformance.mkWld cells).slices.size).map
+          (TofOf (Conformance.mkWld cells)))
+        y (TofOf (Conformance.mkWld cells) j) d :=
+  chargeOf_iff (bandCorr_mkWld cells) (hbands_mkWld cells hi y hy)
+    (fun hk => hleaves_mkWld cells y j hk)
+
+/-- **`eligible ↔ PeelEligibleB` at the checker's own data** — the whole charge row with
+nothing assumed about the ingestion, only that the placed slice exists. -/
+theorem eligible_iff_mkWld (cells : Array C3) (i : ℕ) (pending : List ℕ)
+    (hi : i < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkData (Conformance.mkWld cells)).eligible i pending = true ↔
+      PeelEligibleB (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
+        ((List.range (Conformance.mkWld cells).slices.size).map
+          (TofOf (Conformance.mkWld cells)))
+        (pending.map (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) i) :=
+  eligible_iff (bandCorr_mkWld cells) (fun y hy => hbands_mkWld cells hi y hy)
+    (fun y k _ hk => hleaves_mkWld cells y k hk)
+    (fun _ _ hab => mkWld_TofOf_disj cells hab)
+
+/-! ## The two exteriors
+
+Round 10 named this as the end-theorem round's real obstacle, and it turns out to be
+smaller than it looked: the two exteriors are *not* the same predicate, but they induce
+*the same flood*, everywhere, with no side condition.
+
+`ExtOf w` is the complement of the open padded box — `mkWld`'s bounding box grown by two
+in each horizontal direction — and it is what every checker-side row is proved at, because
+the checker's BFS seeds from that box's boundary ring. `extOf schematic`
+(`Progress.lean:6529`) is "strictly beyond the schematic's bounds in some axis", and it is
+what every `Braid.lean` theorem is stated at. `ExtOf w ⊆ extOf (SchemOf cells)` by the
+two-cell pad (`extOf_of_ExtOf`); the converse fails as a *predicate* inclusion — a column
+one step outside the schematic's x-range is still well inside the padded box.
+
+But the flood does not care. A column beyond the schematic's bounds sits on an
+axis-aligned ray running out to the padded box's own edge, and every column of that ray is
+beyond the same bound, hence holds no schematic cell, hence is never `bandBlocked` at any
+band or erasure. So the `ExtOf` flood walks out to any `extOf` column for free, and
+`floodReach_of_extOf` needs no hypothesis at all — not even the padding, which only enters
+the *other* direction. Both floods therefore agree as predicates, and every notion built
+over them — `Touched`, `erasedUpTo`, `HasPeel`, `HasLeaveRank`, `Charges`,
+`PeelEligibleB` — transports by congruence.
+
+The congruence lemmas take a slice-list swap in the same stride, so the same pass also
+moves the rows from `(range n).map (TofOf w)` onto `theSlices (SchemOf cells)` via round
+10's permutation. The `_end` rows below are the result: the checker's Booleans, against the
+model's propositions, at the exterior and the slice list `Braid.lean` uses.
+
+One model-side lemma had to be supplied: `floodReach_extMono`, monotonicity of the flood
+in `Ext`. The model has `FloodReach.mono` (`Progress.lean:1628`), which is monotonicity in
+the *erasure* `E`, and nothing for the exterior. It is a statement about the model, but it
+is an induction on the derivation, so it lives here rather than costing a model-file
+edit. -/
+
+theorem extOf_of_ExtOf (cells : Array C3) {c : ℤ × ℤ}
+    (h : ExtOf (Conformance.mkWld cells) c) : extOf (SchemOf cells) c := by
+  have hpad := mkWld_pad cells
+  simp only [ExtOf, not_and, not_lt] at h
+  unfold extOf
+  by_cases h1 : c.1 ≤ (Conformance.mkWld cells).x0
+  · exact Or.inl fun q hq => by have := (hpad q hq).1; omega
+  · by_cases h2 : (Conformance.mkWld cells).x1 ≤ c.1
+    · exact Or.inr (Or.inl fun q hq => by have := (hpad q hq).2.1; omega)
+    · by_cases h3 : c.2 ≤ (Conformance.mkWld cells).z0
+      · exact Or.inr (Or.inr (Or.inl fun q hq => by have := (hpad q hq).2.2.1; omega))
+      · refine Or.inr (Or.inr (Or.inr fun q hq => ?_))
+        have := (hpad q hq).2.2.2
+        have h4 := h (by omega) (by omega) (by omega)
+        omega
+
+theorem floodReach_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
+    {schematic : Finset Pos} {y : ℤ} {E : Set Pos} {c : ℤ × ℤ}
+    (h : FloodReach Ext schematic y E c) : FloodReach Ext' schematic y E c := by
+  induction h with
+  | ext hc => exact .ext (hmono _ hc)
+  | step _ hadj hfree ih => exact ih.step hadj hfree
+
+theorem floodReach_ray {Ext : ℤ × ℤ → Prop} {S : Finset Pos} {y : ℤ} {E : Set Pos}
+    {d : ℤ × ℤ} (hd : d ∈ Builder.dirs) {c0 : ℤ × ℤ} (hbase : FloodReach Ext S y E c0) :
+    ∀ (n : ℕ) (c : ℤ × ℤ), c = (c0.1 + (n : ℤ) * d.1, c0.2 + (n : ℤ) * d.2) →
+      (∀ k : ℕ, k ≤ n → ¬ bandBlocked S y E (c0.1 + (k : ℤ) * d.1, c0.2 + (k : ℤ) * d.2)) →
+      FloodReach Ext S y E c := by
+  intro n
+  induction n with
+  | zero =>
+    intro c hceq _
+    subst hceq
+    simpa using hbase
+  | succ m ih =>
+    intro c hceq hfree
+    subst hceq
+    refine (ih _ rfl (fun k hk => hfree k (by omega))).step ⟨d, hd, ?_⟩ ?_
+    · simp only [Prod.mk.injEq]
+      constructor <;> push_cast <;> ring
+    · exact hfree (m + 1) le_rfl
+
+/-! ### The routing
+
+`floodReach_of_ray` is `floodReach_ray` with the freeness obligation phrased as "no
+schematic cell has these coordinates", which is what each of the four `extOf` disjuncts
+supplies directly; `floodReach_of_extOf` picks the ray by disjunct — west from `x0`, east
+from `x1`, and the two `z` mirrors — and takes the ray's length from the box bound the
+column fails, so the arithmetic is one `toNat` per case. -/
+
+theorem floodReach_of_ray {Ext : ℤ × ℤ → Prop} {S : Finset Pos} {y : ℤ} {E : Set Pos}
+    {d : ℤ × ℤ} (hd : d ∈ Builder.dirs) {c0 c : ℤ × ℤ}
+    (hbase : FloodReach Ext S y E c0) (n : ℕ)
+    (hceq : c = (c0.1 + (n : ℤ) * d.1, c0.2 + (n : ℤ) * d.2))
+    (hfree : ∀ k : ℕ, k ≤ n → ∀ q ∈ S,
+      ¬ (q.x = c0.1 + (k : ℤ) * d.1 ∧ q.z = c0.2 + (k : ℤ) * d.2)) :
+    FloodReach Ext S y E c := by
+  refine floodReach_ray hd hbase n c hceq ?_
+  intro k hk hblk
+  rcases hblk with ⟨hm, -⟩ | ⟨hm, -⟩ <;> exact hfree k hk _ hm ⟨rfl, rfl⟩
+
+theorem floodReach_of_extOf {w : Wld} {S : Finset Pos} {y : ℤ} {E : Set Pos} {c : ℤ × ℤ}
+    (hc : extOf S c) : FloodReach (ExtOf w) S y E c := by
+  by_cases hE : ExtOf w c
+  · exact .ext hE
+  · simp only [ExtOf, not_not] at hE
+    obtain ⟨hb1, hb2, hb3, hb4⟩ := hE
+    rcases hc with h | h | h | h
+    · refine floodReach_of_ray (d := (1, 0)) (by simp [Builder.dirs]) (c0 := (w.x0, c.2))
+        (.ext (by simp [ExtOf])) (c.1 - w.x0).toNat ?_ ?_
+      · have hn : (((c.1 - w.x0).toNat : ℕ) : ℤ) = c.1 - w.x0 := Int.toNat_of_nonneg (by omega)
+        simp only [hn]
+        refine Prod.ext ?_ ?_ <;> simp
+      · rintro k hk q hq ⟨hqx, -⟩
+        have hlt := h q hq
+        have hn : (((c.1 - w.x0).toNat : ℕ) : ℤ) = c.1 - w.x0 := Int.toNat_of_nonneg (by omega)
+        have hkn : ((k : ℤ)) ≤ (((c.1 - w.x0).toNat : ℕ) : ℤ) := Int.ofNat_le.mpr hk
+        rw [hn] at hkn
+        simp only at hqx
+        omega
+    · refine floodReach_of_ray (d := (-1, 0)) (by simp [Builder.dirs]) (c0 := (w.x1, c.2))
+        (.ext (by simp [ExtOf])) (w.x1 - c.1).toNat ?_ ?_
+      · have hn : (((w.x1 - c.1).toNat : ℕ) : ℤ) = w.x1 - c.1 := Int.toNat_of_nonneg (by omega)
+        simp only [hn]
+        refine Prod.ext ?_ ?_ <;> simp
+      · rintro k hk q hq ⟨hqx, -⟩
+        have hlt := h q hq
+        have hn : (((w.x1 - c.1).toNat : ℕ) : ℤ) = w.x1 - c.1 := Int.toNat_of_nonneg (by omega)
+        have hkn : ((k : ℤ)) ≤ (((w.x1 - c.1).toNat : ℕ) : ℤ) := Int.ofNat_le.mpr hk
+        rw [hn] at hkn
+        simp only at hqx
+        omega
+    · refine floodReach_of_ray (d := (0, 1)) (by simp [Builder.dirs]) (c0 := (c.1, w.z0))
+        (.ext (by simp [ExtOf])) (c.2 - w.z0).toNat ?_ ?_
+      · have hn : (((c.2 - w.z0).toNat : ℕ) : ℤ) = c.2 - w.z0 := Int.toNat_of_nonneg (by omega)
+        simp only [hn]
+        refine Prod.ext ?_ ?_ <;> simp
+      · rintro k hk q hq ⟨-, hqz⟩
+        have hlt := h q hq
+        have hn : (((c.2 - w.z0).toNat : ℕ) : ℤ) = c.2 - w.z0 := Int.toNat_of_nonneg (by omega)
+        have hkn : ((k : ℤ)) ≤ (((c.2 - w.z0).toNat : ℕ) : ℤ) := Int.ofNat_le.mpr hk
+        rw [hn] at hkn
+        simp only at hqz
+        omega
+    · refine floodReach_of_ray (d := (0, -1)) (by simp [Builder.dirs]) (c0 := (c.1, w.z1))
+        (.ext (by simp [ExtOf])) (w.z1 - c.2).toNat ?_ ?_
+      · have hn : (((w.z1 - c.2).toNat : ℕ) : ℤ) = w.z1 - c.2 := Int.toNat_of_nonneg (by omega)
+        simp only [hn]
+        refine Prod.ext ?_ ?_ <;> simp
+      · rintro k hk q hq ⟨-, hqz⟩
+        have hlt := h q hq
+        have hn : (((w.z1 - c.2).toNat : ℕ) : ℤ) = w.z1 - c.2 := Int.toNat_of_nonneg (by omega)
+        have hkn : ((k : ℤ)) ≤ (((w.z1 - c.2).toNat : ℕ) : ℤ) := Int.ofNat_le.mpr hk
+        rw [hn] at hkn
+        simp only at hqz
+        omega
+
+/-! ### The transfer
+
+The `*_congr` family is deliberately stated over two independent swaps at once — the
+exterior predicate and the slice list — because the end forms need both and the second is
+free once the recursion is opened. `erasedUpTo_congr`'s induction is the only real work:
+the two erasures must be shown equal at every round before `Touched` can be compared at
+the next one. -/
+
+theorem floodReach_ext_iff (cells : Array C3) (y : ℤ) (E : Set Pos) (c : ℤ × ℤ) :
+    FloodReach (ExtOf (Conformance.mkWld cells)) (SchemOf cells) y E c ↔
+      FloodReach (extOf (SchemOf cells)) (SchemOf cells) y E c := by
+  constructor
+  · exact floodReach_extMono (fun c' h => extOf_of_ExtOf cells h)
+  · intro h
+    induction h with
+    | ext hc => exact floodReach_of_extOf hc
+    | step _ hadj hfree ih => exact ih.step hadj hfree
+
+theorem touched_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (E : Set Pos) (S : Finset Pos) :
+    Touched Ext schematic y E S ↔ Touched Ext' schematic y E S := by
+  constructor <;> rintro ⟨c, c', hfr, hadj, q, hq, hcol, hrow⟩
+  · exact ⟨c, c', (hfl E c).mp hfr, hadj, q, hq, hcol, hrow⟩
+  · exact ⟨c, c', (hfl E c).mpr hfr, hadj, q, hq, hcol, hrow⟩
+
+theorem leaveTouched_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (E : Set Pos) (X : Finset Pos) :
+    LeaveTouched Ext schematic y E X ↔ LeaveTouched Ext' schematic y E X := by
+  constructor <;> rintro ⟨c, c', hfr, hadj, q, hq, hcol⟩
+  · exact ⟨c, c', (hfl E c).mp hfr, hadj, q, hq, hcol⟩
+  · exact ⟨c, c', (hfl E c).mpr hfr, hadj, q, hq, hcol⟩
+
+theorem erasedUpTo_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') :
+    ∀ k, erasedUpTo Ext schematic slices y k = erasedUpTo Ext' schematic slices' y k := by
+  intro k
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have e1 : erasedUpTo Ext schematic slices y (k + 1)
+        = erasedUpTo Ext schematic slices y k ∪
+          {q | ∃ S ∈ slices,
+            Touched Ext schematic y (erasedUpTo Ext schematic slices y k) S ∧ q ∈ S} := rfl
+    have e2 : erasedUpTo Ext' schematic slices' y (k + 1)
+        = erasedUpTo Ext' schematic slices' y k ∪
+          {q | ∃ S ∈ slices',
+            Touched Ext' schematic y (erasedUpTo Ext' schematic slices' y k) S ∧ q ∈ S} := rfl
+    rw [e1, e2, ih]
+    ext q
+    simp only [Set.mem_union, Set.mem_setOf_eq]
+    constructor
+    · rintro (h | ⟨S, hS, ht, hqS⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨S, (hmem S).mp hS, (touched_congr hfl _ S).mp ht, hqS⟩
+    · rintro (h | ⟨S, hS, ht, hqS⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨S, (hmem S).mpr hS, (touched_congr hfl _ S).mpr ht, hqS⟩
+
+theorem hasPeel_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') (T : Finset Pos) (r : ℕ) :
+    HasPeel Ext schematic slices y T r ↔ HasPeel Ext' schematic slices' y T r := by
+  unfold HasPeel
+  rw [erasedUpTo_congr hfl hmem r, touched_congr hfl _ T]
+  refine and_congr_right fun _ => forall_congr' fun k => ?_
+  rw [erasedUpTo_congr hfl hmem k, touched_congr hfl _ T]
+
+theorem hasLeaveRank_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') (X : Finset Pos) (d : ℕ) :
+    HasLeaveRank Ext schematic slices y X d ↔ HasLeaveRank Ext' schematic slices' y X d := by
+  unfold HasLeaveRank
+  rw [erasedUpTo_congr hfl hmem d, leaveTouched_congr hfl _ X]
+  refine and_congr_right fun _ => forall_congr' fun k => ?_
+  rw [erasedUpTo_congr hfl hmem k, leaveTouched_congr hfl _ X]
+
+theorem charges_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)} {y : ℤ}
+    (hfl : ∀ (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') (U : Finset Pos) (d : ℕ) :
+    Charges Ext schematic slices y U d ↔ Charges Ext' schematic slices' y U d := by
+  unfold Charges
+  rw [hasPeel_congr hfl hmem U d, hasLeaveRank_congr hfl hmem U d]
+
+theorem peelEligibleB_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)}
+    (hfl : ∀ (y : ℤ) (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') (remaining : List (Finset Pos)) (T : Finset Pos) :
+    PeelEligibleB Ext schematic slices remaining T ↔
+      PeelEligibleB Ext' schematic slices' remaining T := by
+  unfold PeelEligibleB
+  refine forall_congr' fun y => forall_congr' fun r => ?_
+  rw [hasPeel_congr (hfl y) hmem T r]
+  refine imp_congr_right fun _ => forall_congr' fun U => ?_
+  refine forall_congr' fun _ => forall_congr' fun _ => forall_congr' fun d => ?_
+  rw [charges_congr (hfl y) hmem U d]
+
+/-! ### The consumption forms
+
+The charge row as `Braid.lean` will read it. The exterior is `extOf (SchemOf cells)` and
+the slice list is `theSlices (SchemOf cells)` — the exact arguments `theSlices_conn`,
+`theSlices_disj`, `theSlices_cover`, `theSlices_rkP`, `theSlices_rkL` and
+`BraidSched.init` are stated at (`Braid.lean:15398`). Nothing about the checker's own
+`mkWld` box survives in the model-side reading; the only checker-shaped hypothesis left is
+`i < slices.size`, the placed slice's existence. -/
+
+theorem slices_mem_iff (cells : Array C3) (S : Finset Pos) :
+    S ∈ (List.range (Conformance.mkWld cells).slices.size).map
+        (TofOf (Conformance.mkWld cells)) ↔ S ∈ theSlices (SchemOf cells) :=
+  ((theSlices_perm cells).mem_iff (a := S)).symm
+
+theorem hasPeel_iff_end (cells : Array C3) {i : ℕ}
+    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
+    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
+    (j r : ℕ) :
+    (Conformance.mkData (Conformance.mkWld cells)).hasPeel y j = some r ↔
+      HasPeel (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells)) y
+        (TofOf (Conformance.mkWld cells) j) r :=
+  (hasPeel_iff_mkWld cells hi y hy j r).trans
+    (hasPeel_congr (fun E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ r)
+
+theorem leaveRankOf_iff_end (cells : Array C3) (y : ℤ) (j d : ℕ) :
+    Conformance.leaveRankOf (Conformance.mkWld cells)
+        (Conformance.mkBand (Conformance.mkWld cells) y) y j = some d ↔
+      HasLeaveRank (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells)) y
+        (TofOf (Conformance.mkWld cells) j) d :=
+  (leaveRankOf_mkBand_iff (bandCorr_mkWld cells)).trans
+    (hasLeaveRank_congr (fun E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ d)
+
+theorem chargeOf_iff_end (cells : Array C3) {i : ℕ}
+    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
+    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
+    (j d : ℕ) :
+    (∃ b, (Conformance.mkData (Conformance.mkWld cells)).chargeOf y j = some (d, b)) ↔
+      Charges (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells)) y
+        (TofOf (Conformance.mkWld cells) j) d :=
+  (chargeOf_iff_mkWld cells hi y hy j d).trans
+    (charges_congr (fun E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ d)
+
+theorem eligible_iff_end (cells : Array C3) (i : ℕ) (pending : List ℕ)
+    (hi : i < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkData (Conformance.mkWld cells)).eligible i pending = true ↔
+      PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+        (pending.map (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) i) :=
+  (eligible_iff_mkWld cells i pending hi).trans
+    (peelEligibleB_congr (fun y E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ _)
+
+/-! ## The reservation cluster: the flood rows the menu theorem needs
+
+Four rows of `Data`, against `Strategy.lean`'s reservation vocabulary. Two come out as
+BICONDITIONALS and that is not a luxury: `frozen` reads `!gapSeeded` and `reserveOk` reads
+`!(pending.any … drains …)`, so both consume the checker's rows NEGATED, and a negated
+Boolean is only a model fact if the row is complete as well as sound. The two that stay
+one-directional (`frozen`, `reserveOk`) are the ones the menu theorem itself only ever needs
+in the sound direction.
+
+**`lvl` is the hinge, and `mkData`'s leaf registry keys on it.** The model's `lvl R` is a
+`min'` over the slice; the checker's is an array entry. They agree because a component never
+leaves its level (`mkWld_lvl_of`) and is never empty (`mkWld_TofOf_nonempty`) — that is
+`lvl_TofOf`, and every row below starts by rewriting with it. It matters twice over in
+`drains`: `mkData` files slice `k`'s leave rank under the key `(lvl k + 1, k)`, and the row
+reads `leaves.get? (lvl R - 1, U)`. Those are the same key exactly when `lvl U = lvl R - 2`
+— which is the row's own first test. So the registry hypothesis is not an extra assumption
+here; the arm's level test IS what puts the lookup in range, and the out-of-range case is
+free: `mkData_leaves_out` answers `none`, so an accepting `drains` proves `iU` in range
+rather than requiring it (`lt_size_of_leaves_some`). Only `iR` needs a range hypothesis.
+
+**`gapSeeded` needs the erasure array read as a set.** `Data.erasedUpTo` clamps its round to
+`eras.size - 1`; `ErasSpec` says the array renders the model's `erasedUpTo` below that bound
+and that the model saturates above it, so the clamp is invisible (`dataErasedUpTo_iff`). With
+that, the row is `flood_iff` under two quantifiers, and the `hin` side-condition is paid by
+the padding: a plus column of a schematic cell is at worst one step out, and `mkWld` pads by
+two (`inBox_plus`).
+
+**Where the checker is stricter than the model, and why that is the right way round.**
+`reserveOk` exempts the slice being placed (`iR == i`) and ignores drains by it
+(`iU != i`), and its reserve disjunct asks for an unbuilt direct gate *outside* `T` rather
+than merely an unbuilt one. All three differences say the same thing: the row is judged at
+the state the placement is heading for, not the one it starts from. So `reserveOk_sound`
+concludes `Reserved` at `remaining` minus `T` and `built` plus `T`, which is exactly the
+post-slice state, and the checker's extra strength is what pays for the shift. The one
+exclusion that is NOT a strengthening is `iU != iR`, and it costs nothing: `Drains R R` is
+impossible for a nonempty `R`, because every drain cell sits two below `lvl R` while `lvl R`
+is the minimum of `R`'s own heights (`drains_ne`). -/
+
+theorem lvl_TofOf (cells : Array C3) {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size) :
+    lvl (TofOf (Conformance.mkWld cells) j) = (Conformance.mkWld cells).lvl[j]! := by
+  obtain ⟨q0, hq0⟩ := mkWld_TofOf_nonempty cells hj
+  have hne : (TofOf (Conformance.mkWld cells) j).Nonempty := ⟨q0, hq0⟩
+  rw [lvl, dif_pos hne]
+  refine le_antisymm ?_ ?_
+  · refine le_trans (Finset.min'_le _ (q0.y) (Finset.mem_image.mpr ⟨q0, hq0, rfl⟩)) ?_
+    exact le_of_eq (mkWld_lvl_of cells j q0 hq0)
+  · refine Finset.le_min' _ _ _ ?_
+    intro v hv
+    obtain ⟨q, hq, rfl⟩ := Finset.mem_image.mp hv
+    exact le_of_eq (mkWld_lvl_of cells j q hq).symm
+
+theorem dataErasedUpTo_iff {D : Data} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {Tof : ℕ → Finset Pos} {y : ℤ} (hc : BandCorr D.w schematic slices Tof)
+    (hbands : D.bands.get? y = some (Conformance.mkBand D.w y)) (k : ℕ) (q : C3) :
+    (D.erasedUpTo y k).contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf D.w) schematic slices y k := by
+  obtain ⟨hsz, heras, hsat, -⟩ := mkBand_spec (y := y) hc
+  rw [Conformance.Data.erasedUpTo, hbands]
+  have hmin : min k ((Conformance.mkBand D.w y).eras.size - 1)
+      < (Conformance.mkBand D.w y).eras.size := by omega
+  have hset : erasedUpTo (ExtOf D.w) schematic slices y
+        (min k ((Conformance.mkBand D.w y).eras.size - 1))
+      = erasedUpTo (ExtOf D.w) schematic slices y k := by
+    by_cases hk : k ≤ (Conformance.mkBand D.w y).eras.size - 1
+    · rw [min_eq_left hk]
+    · rw [min_eq_right (by omega), hsat k (by omega)]
+  rw [heras _ hmin q, hset]
+
+theorem lt_size_of_leaves_some (cells : Array C3) {y : ℤ} {iU d : ℕ}
+    (h : (Conformance.mkData (Conformance.mkWld cells)).leaves.get? (y, iU) = some d) :
+    iU < (Conformance.mkWld cells).slices.size := by
+  by_contra hge
+  rw [mkData_leaves_out _ (by omega) y] at h
+  simp at h
+
+theorem drains_iff_end (cells : Array C3) {iR : ℕ}
+    (hiR : iR < (Conformance.mkWld cells).slices.size) (iU : ℕ) :
+    (Conformance.mkData (Conformance.mkWld cells)).drains iR iU = true ↔
+      Drains (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+        (TofOf (Conformance.mkWld cells) iR) (TofOf (Conformance.mkWld cells) iU) := by
+  have hlvlR : lvl (TofOf (Conformance.mkWld cells) iR)
+      = (Conformance.mkWld cells).lvl[iR]! := lvl_TofOf cells hiR
+  constructor
+  · intro h
+    simp only [Conformance.Data.drains, mkData_w, Bool.and_eq_true, beq_iff_eq] at h
+    obtain ⟨hlev, hm⟩ := h
+    revert hm
+    cases hp : (Conformance.mkData (Conformance.mkWld cells)).hasPeel
+        ((Conformance.mkWld cells).lvl[iR]! - 1) iR with
+    | none => simp
+    | some r =>
+      cases hl : (Conformance.mkData (Conformance.mkWld cells)).leaves.get?
+          ((Conformance.mkWld cells).lvl[iR]! - 1, iU) with
+      | none => simp
+      | some d =>
+        intro hrd
+        simp only [decide_eq_true_eq] at hrd
+        have hiU : iU < (Conformance.mkWld cells).slices.size := lt_size_of_leaves_some cells hl
+        refine ⟨r, d, ?_, ?_, ?_, hrd⟩
+        · rw [hlvlR]
+          exact (hasPeel_iff_end cells hiR _ (Or.inr rfl) iR r).mp hp
+        · intro q hq
+          rw [hlvlR, mkWld_lvl_of cells iU q hq, hlev]
+        · rw [hlvlR, show (Conformance.mkWld cells).lvl[iR]! - 1
+                = (Conformance.mkWld cells).lvl[iU]! + 1 by omega]
+          refine (leaveRankOf_iff_end cells _ iU d).mp ?_
+          rw [← mkData_leaves_in (Conformance.mkWld cells) hiU
+            (by rw [mkWld_lvl_size]; exact hiU)]
+          rw [show (Conformance.mkWld cells).lvl[iU]! + 1
+                = (Conformance.mkWld cells).lvl[iR]! - 1 by omega]
+          exact hl
+  · rintro ⟨r, d, hp, hlev, hl, hrd⟩
+    have hUne : (TofOf (Conformance.mkWld cells) iU).Nonempty := by
+      rcases Finset.eq_empty_or_nonempty (TofOf (Conformance.mkWld cells) iU) with he | hne
+      · exact absurd (he ▸ hl) hasLeaveRank_empty
+      · exact hne
+    have hiU : iU < (Conformance.mkWld cells).slices.size := by
+      by_contra hge
+      exact absurd (TofOf_empty (by omega)) (Finset.nonempty_iff_ne_empty.mp hUne)
+    obtain ⟨q0, hq0⟩ := hUne
+    have hlev2 : (Conformance.mkWld cells).lvl[iU]!
+        = (Conformance.mkWld cells).lvl[iR]! - 2 := by
+      rw [← mkWld_lvl_of cells iU q0 hq0, hlev q0 hq0, hlvlR]
+    have hleaf : (Conformance.mkData (Conformance.mkWld cells)).leaves.get?
+        ((Conformance.mkWld cells).lvl[iR]! - 1, iU) = some d := by
+      rw [show (Conformance.mkWld cells).lvl[iR]! - 1
+            = (Conformance.mkWld cells).lvl[iU]! + 1 by omega]
+      rw [mkData_leaves_in (Conformance.mkWld cells) hiU (by rw [mkWld_lvl_size]; exact hiU)]
+      refine (leaveRankOf_iff_end cells _ iU d).mpr ?_
+      rw [show (Conformance.mkWld cells).lvl[iU]! + 1
+            = (Conformance.mkWld cells).lvl[iR]! - 1 by omega, ← hlvlR]
+      exact hl
+    have hpeel : (Conformance.mkData (Conformance.mkWld cells)).hasPeel
+        ((Conformance.mkWld cells).lvl[iR]! - 1) iR = some r :=
+      (hasPeel_iff_end cells hiR _ (Or.inr rfl) iR r).mpr (by rw [← hlvlR]; exact hp)
+    simp only [Conformance.Data.drains, mkData_w, Bool.and_eq_true, beq_iff_eq,
+      hpeel, hleaf, hlev2, decide_eq_true_eq]
+    exact ⟨trivial, hrd⟩
+
+theorem inBox_plus (cells : Array C3) {x c : Pos} (hx : x ∈ SchemOf cells) (h : inPlus x c) :
+    (Conformance.mkWld cells).inBox (c.x, c.z) = true := by
+  have hpad := (bandCorr_mkWld cells).pad
+  rcases h with rfl | ⟨d, hd, rfl⟩
+  · obtain ⟨h1, h2, h3, h4⟩ := hpad c hx
+    exact inBox_iff.mpr ⟨by omega, by omega, by omega, by omega⟩
+  · exact inBox_nbr hpad hx hd
+
+theorem gapSeeded_congr {Ext Ext' : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices slices' : List (Finset Pos)}
+    (hfl : ∀ (y : ℤ) (E : Set Pos) (c : ℤ × ℤ),
+      FloodReach Ext schematic y E c ↔ FloodReach Ext' schematic y E c)
+    (hmem : ∀ S, S ∈ slices ↔ S ∈ slices') (R : Finset Pos) :
+    GapSeeded Ext schematic slices R ↔ GapSeeded Ext' schematic slices' R := by
+  unfold GapSeeded
+  refine exists_congr fun r => and_congr (hasPeel_congr (hfl _) hmem R r) ?_
+  rw [erasedUpTo_congr (hfl _) hmem (r + 1)]
+  exact exists_congr fun x => and_congr_right fun _ => exists_congr fun c =>
+    and_congr_right fun _ => and_congr (hfl _ _ _) Iff.rfl
+
+theorem gapSeeded_iff_mkWld (cells : Array C3) {iR : ℕ}
+    (hiR : iR < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkData (Conformance.mkWld cells)).gapSeeded iR = true ↔
+      GapSeeded (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
+        ((List.range (Conformance.mkWld cells).slices.size).map
+          (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) iR) := by
+  have hlvlR : lvl (TofOf (Conformance.mkWld cells) iR)
+      = (Conformance.mkWld cells).lvl[iR]! := lvl_TofOf cells hiR
+  have hEr : ∀ (k : ℕ) (q : C3),
+      ((Conformance.mkData (Conformance.mkWld cells)).erasedUpTo
+        ((Conformance.mkWld cells).lvl[iR]! - 1) k).contains q = true ↔
+      toPos q ∈ erasedUpTo (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
+        ((List.range (Conformance.mkWld cells).slices.size).map
+          (TofOf (Conformance.mkWld cells))) ((Conformance.mkWld cells).lvl[iR]! - 1) k :=
+    fun k q => dataErasedUpTo_iff (bandCorr_mkWld cells)
+      (hbands_mkWld cells hiR _ (Or.inr rfl)) k q
+  constructor
+  · intro h
+    simp only [Conformance.Data.gapSeeded, mkData_w] at h
+    revert h
+    cases hp : (Conformance.mkData (Conformance.mkWld cells)).hasPeel
+        ((Conformance.mkWld cells).lvl[iR]! - 1) iR with
+    | none => simp
+    | some r =>
+      intro h
+      simp only [Array.any_eq_true', List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true,
+        Bool.not_eq_true', decide_eq_true_eq] at h
+      obtain ⟨x, hx, c, hc, ⟨hreach, hfree⟩, hsupp⟩ := h
+      have hxT : toPos x ∈ TofOf (Conformance.mkWld cells) iR := mem_TofOf.mpr hx
+      have hplus : inPlus (toPos x) (toPos c) := (mem_plusCells_iff x c).mp hc
+      refine ⟨r, by rw [hlvlR]; exact (hasPeel_iff_mkWld cells hiR _ (Or.inr rfl) iR r).mp hp,
+        toPos x, hxT, toPos c, hplus, ?_, ?_, ?_⟩
+      · rw [hlvlR]
+        exact (flood_iff (w := Conformance.mkWld cells) (c := (c.x, c.z))
+          (mkWld_schem cells) (hEr (r + 1))
+          (inBox_plus cells (mkWld_subT cells iR _ hxT) hplus)).mp hreach
+      · intro hcon
+        have hct := (mkWld_schem cells (c.down 1)).mpr hcon
+        rw [hfree] at hct
+        exact absurd hct (by decide)
+      · rcases hsupp with hs | hs
+        · exact Or.inl (toPos_down_two c ▸ (mkWld_schem cells (c.down 2)).mp hs)
+        · exact Or.inr (by simpa [toPos, ofPos, Conformance.C3.down, Pos.down] using hs)
+  · rintro ⟨r, hp, x, hx, c, hplus, hreach, hfree, hsupp⟩
+    rw [hlvlR] at hp hreach
+    simp only [Conformance.Data.gapSeeded, mkData_w,
+      (hasPeel_iff_mkWld cells hiR _ (Or.inr rfl) iR r).mpr hp, Array.any_eq_true',
+      List.any_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq]
+    refine ⟨ofPos x, mem_TofOf.mp (by simpa using hx), ofPos c, ?_, ⟨?_, ?_⟩, ?_⟩
+    · exact (mem_plusCells_iff (ofPos x) (ofPos c)).mpr (by simpa using hplus)
+    · exact (flood_iff (w := Conformance.mkWld cells) (c := (c.x, c.z))
+        (mkWld_schem cells) (hEr (r + 1))
+        (inBox_plus cells (mkWld_subT cells iR _ hx) hplus)).mpr hreach
+    · cases hq : (Conformance.mkWld cells).schem.contains ((ofPos c).down 1)
+      · rfl
+      · exact absurd ((mkWld_schem cells _).mp hq) hfree
+    · rcases hsupp with hs | hs
+      · exact Or.inl ((mkWld_schem cells ((ofPos c).down 2)).mpr (by
+          rw [toPos_down_two]; simpa using hs))
+      · exact Or.inr (by simpa [toPos, ofPos, Conformance.C3.down, Pos.down] using hs)
+
+theorem gapSeeded_iff_end (cells : Array C3) {iR : ℕ}
+    (hiR : iR < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkData (Conformance.mkWld cells)).gapSeeded iR = true ↔
+      GapSeeded (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+        (TofOf (Conformance.mkWld cells) iR) :=
+  (gapSeeded_iff_mkWld cells hiR).trans
+    (gapSeeded_congr (fun y E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _)
+
+theorem unbuiltGate_iff (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B) (iR : ℕ) (q : C3) :
+    q ∈ (Conformance.mkData (Conformance.mkWld cells)).unbuiltDirectGates built iR ↔
+      (∃ b ∈ TofOf (Conformance.mkWld cells) iR, ∃ c, inPlus b c ∧ toPos q = c.down) ∧
+        toPos q ∈ SchemOf cells ∧ toPos q ∉ B := by
+  have hnb : ∀ p : C3, built.contains p = false ↔ toPos p ∉ B := by
+    intro p
+    rw [← hbuilt p]
+    cases built.contains p <;> simp
+  simp only [Conformance.Data.unbuiltDirectGates, mkData_w, List.mem_filter, List.mem_flatMap,
+    List.mem_map, Array.mem_toList_iff, Bool.and_eq_true, Bool.not_eq_true', mkWld_schem, hnb]
+  constructor
+  · rintro ⟨⟨b, hb, c, hc, rfl⟩, hs, hu⟩
+    exact ⟨⟨toPos b, mem_TofOf.mpr hb, toPos c, (mem_plusCells_iff b c).mp hc, rfl⟩, hs, hu⟩
+  · rintro ⟨⟨b, hb, c, hplus, hq⟩, hs, hu⟩
+    refine ⟨⟨ofPos b, mem_TofOf.mp (by simpa using hb), ofPos c, ?_, ?_⟩, hs, hu⟩
+    · exact (mem_plusCells_iff (ofPos b) (ofPos c)).mpr (by simpa using hplus)
+    · exact toPos_injective (by simpa using hq.symm)
+
+theorem mem_arr_iff_mem_TofOf {cells : Array C3} {i : ℕ} {q : C3} :
+    ((Conformance.mkWld cells).slices[i]!).any (· == q) = true ↔
+      toPos q ∈ TofOf (Conformance.mkWld cells) i := by
+  rw [Array.any_eq_true', mem_TofOf]
+  constructor
+  · rintro ⟨a, ha, he⟩; exact (by simpa using he : a = q) ▸ ha
+  · intro h; exact ⟨q, h, by simp⟩
+
+theorem TofOf_ne (cells : Array C3) {a b : ℕ} (hab : a ≠ b)
+    (ha : a < (Conformance.mkWld cells).slices.size) :
+    TofOf (Conformance.mkWld cells) a ≠ TofOf (Conformance.mkWld cells) b := by
+  intro he
+  obtain ⟨q, hq⟩ := mkWld_TofOf_nonempty cells ha
+  exact mkWld_TofOf_disj cells hab q hq (he ▸ hq)
+
+theorem drains_ne {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {slices : List (Finset Pos)}
+    {R U : Finset Pos} (h : Drains Ext schematic slices R U) (hR : R.Nonempty) : U ≠ R := by
+  rintro rfl
+  obtain ⟨r, d, hpk, hlev, hd, hrd⟩ := h
+  obtain ⟨q, hq⟩ := hR
+  have hle : lvl U ≤ q.y := by
+    rw [lvl, dif_pos ⟨q, hq⟩]
+    exact Finset.min'_le _ _ (Finset.mem_image.mpr ⟨q, hq, rfl⟩)
+  rw [hlev q hq] at hle
+  omega
+
+theorem frozen_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending = true) :
+    Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) B
+      (TofOf (Conformance.mkWld cells) i) := by
+  simp only [Conformance.Data.frozen, mkData_w, List.any_eq_true, Bool.and_eq_true,
+    bne_iff_ne, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at h
+  obtain ⟨iR, hiRm, hiRne, ⟨⟨hne, hall⟩, hgs⟩, iU, hiUm, ⟨hiUi, hiUR⟩, hdr⟩ := h
+  have hiRlt := hpr iR hiRm
+  have hiUlt := hpr iU hiUm
+  refine ⟨TofOf (Conformance.mkWld cells) iR, List.mem_map.mpr ⟨iR, hiRm, rfl⟩,
+    TofOf_ne cells hiRne hiRlt,
+    ⟨TofOf (Conformance.mkWld cells) iU, List.mem_map.mpr ⟨iU, hiUm, rfl⟩,
+      TofOf_ne cells hiUi hiUlt, (drains_iff_end cells hiRlt iU).mp hdr⟩, ?_, ?_, ?_⟩
+  · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil _ hne
+    obtain ⟨⟨b, hb, c, hplus, hqc⟩, hs, hu⟩ := (unbuiltGate_iff cells hbuilt iR q).mp hq
+    exact ⟨b, hb, c, hplus, hqc ▸ hs, hqc ▸ hu, hqc ▸ mem_arr_iff_mem_TofOf.mp (hall q hq)⟩
+  · intro b hb c hplus hs hu
+    have hmem : ofPos c.down ∈
+        (Conformance.mkData (Conformance.mkWld cells)).unbuiltDirectGates built iR :=
+      (unbuiltGate_iff cells hbuilt iR _).mpr ⟨⟨b, hb, c, hplus, by simp⟩, by simpa using hs,
+        by simpa using hu⟩
+    have := mem_arr_iff_mem_TofOf.mp (hall _ hmem)
+    simpa using this
+  · intro hcon
+    rw [(gapSeeded_iff_end cells hiRlt).mpr hcon] at hgs
+    exact absurd hgs (by decide)
+
+theorem reserveOk_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : (Conformance.mkData (Conformance.mkWld cells)).reserveOk built i pending = true) :
+    Reserved (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      ((pending.filter (fun j => j != i)).map (TofOf (Conformance.mkWld cells)))
+      (B ∪ TofOf (Conformance.mkWld cells) i) := by
+  simp only [Conformance.Data.reserveOk, mkData_w, List.all_eq_true, Bool.or_eq_true,
+    beq_iff_eq] at h
+  rintro R hR ⟨U, hU, hdr⟩
+  obtain ⟨iR, hiRf, rfl⟩ := List.mem_map.mp hR
+  obtain ⟨iU, hiUf, rfl⟩ := List.mem_map.mp hU
+  rw [List.mem_filter] at hiRf hiUf
+  obtain ⟨hiRm, hiRne⟩ := hiRf
+  obtain ⟨hiUm, hiUne⟩ := hiUf
+  simp only [bne_iff_ne, ne_eq] at hiRne hiUne
+  have hiRlt := hpr iR hiRm
+  have hRne : (TofOf (Conformance.mkWld cells) iR).Nonempty := mkWld_TofOf_nonempty cells hiRlt
+  have hURne : iU ≠ iR := fun he => (drains_ne hdr hRne) (by rw [he])
+  have hdrb : (Conformance.mkData (Conformance.mkWld cells)).drains iR iU = true :=
+    (drains_iff_end cells hiRlt iU).mpr hdr
+  rcases h iR hiRm with ((he | hno) | hgate) | hgs
+  · exact absurd he hiRne
+  · exfalso
+    have hy : (pending.any fun j => ((j != i) && (j != iR)) &&
+        (Conformance.mkData (Conformance.mkWld cells)).drains iR j) = true :=
+      List.any_eq_true.mpr ⟨iU, hiUm, by simp [hiUne, hURne, hdrb]⟩
+    rw [hy] at hno
+    exact absurd hno (by decide)
+  · left
+    obtain ⟨q, hq, hnT⟩ := List.any_eq_true.mp hgate
+    simp only [Bool.not_eq_true'] at hnT
+    obtain ⟨⟨b, hb, c, hplus, hqc⟩, hs, hu⟩ := (unbuiltGate_iff cells hbuilt iR q).mp hq
+    refine ⟨b, hb, c, hplus, by rw [← hqc]; exact hs, ?_⟩
+    rw [Finset.mem_union, not_or]
+    refine ⟨by rw [← hqc]; exact hu, ?_⟩
+    intro hcon
+    rw [mem_arr_iff_mem_TofOf.mpr (by rw [hqc]; exact hcon)] at hnT
+    exact absurd hnT (by decide)
+  · exact Or.inr ((gapSeeded_iff_end cells hiRlt).mp hgs)
+
+/-! ## The positional cluster: the preemption guard and the entry corridor
+
+**`preemptOk`, and why the plane "mismatch" was an artifact of where it was stated.** The
+checker judges `walkReach built j (feetY + 1)`; `Conforming.preempt` wants
+`WalkReach … (bT.y + 1) ∨ AccessAll` at the post-placement state. `WalkReach` is monotone
+in its plane (`WalkReach.mono`, `Progress.lean:4431`), so the checker's arm gives the
+model's first disjunct exactly when `feetY ≤ bT.y`, and when the hint sits higher it is the
+model's SECOND disjunct that carries it — the anchored no-strand guard, which the order
+pass checks separately at P3. Stated at the checker's own plane the row has no
+side-condition at all, so that is how it is stated here; reconciling `feetY` with `bT.y`
+belongs to `checkStep`, where `sh.supp.y < feetY` and `approachY` are both in scope.
+
+**Every one of the five hypotheses is consumed in the direction that exists.** The row
+must rule out five disjuncts to reach the sixth, and the polarities work out: `Gates` and
+`PeelEligibleB` are pushed FORWARD into the checker (`gatesOk_iff`, `eligible_iff_end` —
+both biconditionals), while `¬ Waiting` and `¬ Frozen` are used by contradiction against
+the checker's positive disjuncts, so `waiting_iff`'s forward half and `frozen_sound` — the
+SOUND direction, which is all tranche 1 proved — suffice. `frozen` never needs completeness
+here, which is worth knowing before anyone spends it.
+
+**`enterable`'s three arms are `DeliveredB`'s three disjuncts, and the row states what the
+arms actually give.** The `last`-continuation arm is `Cont`'s support condition
+(`Strategy.lean:518`) — NOT `ContB`'s, which additionally demands
+`Escape Ext σ h (sh.support b).col` that the checker never tests; that corridor, if a
+consumer wants it, comes from the placement's own `escapeCert` in the movement pass, and
+must not be conjured here. The approach-band arm is `WalkReach`'s plane bound
+(`Strategy.lean:508`). The wake arm is the plus-column corridor at `b.y - 1`.
+
+All three corridor conclusions stop at `FloodReach`, which is exactly what `liveReach_iff`
+delivers: `Escape` additionally demands `openCol` at every column, and
+`escape_of_floodReach` charges `0 ≤ y` plus an exterior-unbuilt side condition for it. The
+wake arm's own `0 ≤ b.y - 1` test is half of that and is carried in the conclusion; the
+other half is ingestion, so the upgrade belongs to the consumer. `ShpOf` carries the
+support, cells and approach across, and `inBox_nbr` pays `liveReach_iff`'s box condition out
+of `mkWld`'s padding, which is why the row asks for `toPos b ∈ SchemOf cells`. -/
+
+theorem preemptOk_sound (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    {i : ℕ} {pending : List ℕ} {feetY : ℤ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY = true)
+    {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
+    (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
+    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
+    (hel : PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) (TofOf (Conformance.mkWld cells) j))
+    (hfz : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
+      (TofOf (Conformance.mkWld cells) j)) :
+    WalkReach (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built) (feetY + 1) := by
+  simp only [Conformance.Data.preemptOk, mkData_w, List.all_eq_true, Bool.or_eq_true,
+    beq_iff_eq, Bool.not_eq_true'] at h
+  rcases h j hj with (((((ha | hb) | hc) | hd) | he) | hf)
+  · exact absurd ha hji
+  · rw [(gatesOk_iff (w := Conformance.mkWld cells) (i := j)
+      (T := TofOf (Conformance.mkWld cells) j)
+      (mkWld_schem cells) hbuilt (fun c => mem_TofOf.symm)).mpr hg.1] at hb
+    exact absurd hb (by decide)
+  · exact absurd ((waiting_iff (D := Conformance.mkData (Conformance.mkWld cells)) (i := j)
+      (T := TofOf (Conformance.mkWld cells) j)
+      (mkWld_schem cells) hbuilt (fun c => mem_TofOf.symm) hscaf).mp hc) hw
+  · rw [(eligible_iff_end cells j pending (hpr j hj)).mpr hel] at hd
+    exact absurd hd (by decide)
+  · exact absurd (frozen_sound (cells := cells) (B := σ.built) (i := j) (pending := pending)
+      hbuilt hpr he) hfz
+  · exact (walkReach_iff (D := Conformance.mkData (Conformance.mkWld cells)) (i := j)
+      (T := TofOf (Conformance.mkWld cells) j) (h := feetY + 1)
+      (mkWld_schem cells) hbuilt (fun c => mem_TofOf.symm) hscaf).mp hf
+
+theorem enterable_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    (hb : toPos b ∈ SchemOf cells) {last : Option ℕ} {feetY : ℤ}
+    (h : (Conformance.mkData (Conformance.mkWld cells)).enterable built b s last feetY = true) :
+    (∃ l, last = some l ∧
+        (S.support (toPos b) ∈ TofOf (Conformance.mkWld cells) l ∨
+          ∃ x ∈ TofOf (Conformance.mkWld cells) l, ∃ d ∈ dirs,
+            S.support (toPos b) = x.side d)) ∨
+    (approachY S (toPos b) ≤ feetY ∧
+      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B (approachY S (toPos b)) ∅ ct ∧
+        colAdj (toPos b).col ct) ∨
+    ((s.name = "gap" ∨ s.name = "diag2") ∧ feetY = (toPos b).y - 1 ∧ 0 ≤ (toPos b).y - 1 ∧
+      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅ ct ∧
+        colAdj (toPos b).col ct) := by
+  obtain ⟨-, hsupp, -, happ⟩ := hcorr
+  simp only [Conformance.Data.enterable, mkData_w, Bool.or_eq_true, Bool.and_eq_true,
+    List.any_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+  have hreach : ∀ (y : ℤ) (d : ℤ × ℤ), d ∈ Builder.dirs →
+      (Conformance.liveReach (Conformance.mkWld cells) built y).contains
+          (b.x + d.1, b.z + d.2) = true →
+      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B y ∅ ct ∧ colAdj (toPos b).col ct := by
+    intro y d hd hc
+    exact ⟨(b.x + d.1, b.z + d.2),
+      (liveReach_iff (w := Conformance.mkWld cells) (B := B) (y := y) _ hbuilt
+        (inBox_nbr (bandCorr_mkWld cells).pad hb hd)).mp hc, ⟨d, hd, rfl⟩⟩
+  rcases h with (h1 | h2) | h3
+  · left
+    split at h1
+    · rename_i _ l
+      refine ⟨l, rfl, ?_⟩
+      simp only [Bool.or_eq_true, Array.any_eq_true', List.any_eq_true, beq_iff_eq] at h1
+      rcases h1 with ⟨x, hx, hxe⟩ | ⟨x, hx, d, hd, hxd⟩
+      · exact Or.inl (by rw [← hsupp, ← hxe]; exact mem_TofOf.mpr hx)
+      · refine Or.inr ⟨toPos x, mem_TofOf.mpr hx, d, by rwa [dirs_eq] at hd, ?_⟩
+        rw [← hsupp, ← hxd]
+        simp
+    · simp at h1
+  · obtain ⟨hap, d, hd, hc⟩ := h2
+    exact Or.inr (Or.inl ⟨happ ▸ hap, happ ▸ hreach s.approach d (by rwa [dirs_eq] at hd) hc⟩)
+  · obtain ⟨⟨⟨hname, hfy⟩, hy0⟩, d, hd, hc⟩ := h3
+    exact Or.inr (Or.inr ⟨hname, hfy, hy0, hreach (b.y - 1) d (by rwa [dirs_eq] at hd) hc⟩)
+
+/-! ### The corridor, at the model's exterior
+
+`Escape` carries the same `Ext` parameter, so the same swap is owed there — and it comes
+almost free: an `Escape` seed at an `extOf` column is a `FloodReach` over `σ.built`
+(`extOf` is antitone in the schematic, so a beyond-the-schematic column is beyond the
+built set too), and `escape_of_floodReach` converts it back. No second ray argument. -/
+
+theorem extOf_antitone {S S' : Finset Pos} (h : S' ⊆ S) {c : ℤ × ℤ} (hc : extOf S c) :
+    extOf S' c := by
+  rcases hc with hx | hx | hx | hx
+  · exact Or.inl fun q hq => hx q (h hq)
+  · exact Or.inr (Or.inl fun q hq => hx q (h hq))
+  · exact Or.inr (Or.inr (Or.inl fun q hq => hx q (h hq)))
+  · exact Or.inr (Or.inr (Or.inr fun q hq => hx q (h hq)))
+
+theorem escape_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
+    {σ : State} {y : ℤ} {c : ℤ × ℤ} (h : Escape Ext σ y c) : Escape Ext' σ y c := by
+  induction h with
+  | ext hc hopen => exact .ext (hmono _ hc) hopen
+  | step _ hadj hopen ih => exact ih.step hadj hopen
+
+theorem escape_of_extOf {w : Wld} {S : Finset Pos} {σ : State} {y : ℤ} {c : ℤ × ℤ}
+    (hy : 0 ≤ y) (hbs : ∀ p ∈ σ.built, p ∈ S)
+    (hext : ∀ e : ℤ × ℤ, ExtOf w e → colPos e y ∉ σ.built ∧ colPos e (y + 1) ∉ σ.built)
+    (hc : extOf S c) : Escape (ExtOf w) σ y c :=
+  escape_of_floodReach hy hext (floodReach_of_extOf (extOf_antitone hbs hc))
+
+theorem escape_ext_iff (cells : Array C3) {σ : State} {y : ℤ} (c : ℤ × ℤ) (hy : 0 ≤ y)
+    (hbs : ∀ p ∈ σ.built, p ∈ SchemOf cells)
+    (hext : ∀ e : ℤ × ℤ, ExtOf (Conformance.mkWld cells) e →
+      colPos e y ∉ σ.built ∧ colPos e (y + 1) ∉ σ.built) :
+    Escape (ExtOf (Conformance.mkWld cells)) σ y c ↔ Escape (extOf (SchemOf cells)) σ y c := by
+  constructor
+  · exact escape_extMono (fun c' h => extOf_of_ExtOf cells h)
+  · intro h
+    induction h with
+    | ext hc _ => exact escape_of_extOf hy hbs hext hc
+    | step _ hadj hopen ih => exact ih.step hadj hopen
+
+theorem liveReach_iff_escape_end (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    {y : ℤ} (c : Col) (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hin : (Conformance.mkWld cells).inBox c = true) (hy : 0 ≤ y)
+    (hbs : ∀ p ∈ σ.built, p ∈ SchemOf cells) :
+    (Conformance.liveReach (Conformance.mkWld cells) built y).contains c = true ↔
+      Escape (extOf (SchemOf cells)) σ y c := by
+  have hext : ∀ e : ℤ × ℤ, ExtOf (Conformance.mkWld cells) e →
+      colPos e y ∉ σ.built ∧ colPos e (y + 1) ∉ σ.built := by
+    intro e he
+    exact ⟨ext_not_built (mkWld_pad cells) hbs he y,
+      ext_not_built (mkWld_pad cells) hbs he (y + 1)⟩
+  exact (liveReach_iff_escape c hbuilt hin hy hext).trans (escape_ext_iff cells c hy hbs hext)
+
+/-! ## The navmesh: `climbSet` against `Climb`
+
+The fourth BFS-computes-an-inductive-closure row, after the band flood, the erasure scan
+and the slicer. What is new is the *step relation*: the flood steps on one negative guard
+(`¬ bandBlocked`), the slicer on one positive one (`schem.contains`), but a navmesh move
+carries seven side conditions, three of them conditional on the move's own Δy.
+
+So the row opens with a table check rather than an invariant. `moveOK_iff` proves the
+checker's twelve-move guard chain and `Climb.step`'s side conditions are the same
+relation, cell for cell:
+
+| `Climb.step` | checker |
+| --- | --- |
+| `hadj : colAdj q.col r.col` | `(dx, dz) ∈ dirs`, destination `MC3 a dx dy dz` |
+| `hy : r.y ∈ {q.y - 1, q.y, q.y + 1}` | `dy ∈ [-1, 0, 1]` |
+| `hstand : σ.solid r.down` | `canStand`'s first conjunct |
+| `hcell : ¬ σ.solid r` | `canStand`'s second |
+| `hhead : ¬ σ.solid r.up` | `canStand`'s third |
+| `hdesc : r.y = q.y - 1 → ¬ σ.solid r.up.up` | `dy == -1 && solid.contains (MC3 b 0 2 0)` |
+| `hasc : r.y = q.y + 1 → ¬ σ.solid q.up.up` | `dy == 1 && solid.contains (MC3 a 0 2 0)` |
+
+The two conditional guards are the interesting entries: the checker states them as
+*conjunctions with the Δy test*, the model as *implications from the Δy fact*, and those
+agree only because the destination's Δy is determined by the move — which is why the
+correspondence is a theorem and not a reading. `walkAbsorb` and `climbAbsorb` apply the
+identical chain (`walkAbsorb` adds only the early exit on hitting its target before the
+push), so both loops walk this same graph.
+
+The rest is the `CompFix` shape: soundness carries `Climb`-reachability from the seed
+along every push, and completeness at exit is closure under one legal move, which inverts
+`Climb`'s own closure. The fuel is the semantic one — `canStand` puts a solid cell under
+every queued stance and `c ↦ c.down` is injective, so the queue injects into `solid`. -/
+
+@[simp] theorem toPos_MC3_down (c : C3) : toPos (Conformance.MC3 c 0 (-1) 0) = (toPos c).down := by
+  apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.down]
+  ring
+
+@[simp] theorem toPos_MC3_up (c : C3) : toPos (Conformance.MC3 c 0 1 0) = (toPos c).up := by
+  apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
+
+@[simp] theorem toPos_MC3_upup (c : C3) :
+    toPos (Conformance.MC3 c 0 2 0) = (toPos c).up.up := by
+  apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
+  ring
+
+theorem mem_walkMoves {m : Int × Int × Int} :
+    m ∈ Conformance.walkMoves ↔
+      ((m.1, m.2.2) ∈ Conformance.dirs ∧ (m.2.1 = -1 ∨ m.2.1 = 0 ∨ m.2.1 = 1)) := by
+  simp only [Conformance.walkMoves, List.mem_flatMap, List.mem_map]
+  constructor
+  · rintro ⟨d, hd, dy, hdy, rfl⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdy
+    exact ⟨hd, hdy⟩
+  · rintro ⟨hd, hdy⟩
+    refine ⟨(m.1, m.2.2), hd, m.2.1, ?_, rfl⟩
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    exact hdy
+
+/-- The checker's one-move relation: `b` is one legal navmesh move from `a` — a move of
+the twelve-move table whose destination is standable and whose vertical variants pass the
+two headroom guards, exactly the guard chain `walkAbsorb`/`climbAbsorb` apply. -/
+def MoveOK (solid : Std.HashSet C3) (a b : C3) : Prop :=
+  ∃ m ∈ Conformance.walkMoves, b = Conformance.MC3 a m.1 m.2.1 m.2.2 ∧
+    Conformance.canStand solid b = true ∧
+    (m.2.1 = -1 → solid.contains (Conformance.MC3 b 0 2 0) = false) ∧
+    (m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false)
+
+/-- `Climb.step`'s side conditions, packaged as a one-step relation. -/
+def ClimbStep (σ : State) (q r : Pos) : Prop :=
+  colAdj q.col r.col ∧ (r.y = q.y - 1 ∨ r.y = q.y ∨ r.y = q.y + 1) ∧
+    σ.solid r.down ∧ ¬ σ.solid r ∧ ¬ σ.solid r.up ∧
+    (r.y = q.y - 1 → ¬ σ.solid r.up.up) ∧ (r.y = q.y + 1 → ¬ σ.solid q.up.up)
+
+theorem climb_of_step {σ : State} {p q r : Pos} (h : Climb σ p q) (hs : ClimbStep σ q r) :
+    Climb σ p r :=
+  h.step hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2
+
+/-- **The table check.** The checker's twelve-move guard chain and `Climb`'s per-step side
+conditions are the same relation, cell for cell. -/
+theorem moveOK_iff {solid : Std.HashSet C3} {σ : State}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) (a b : C3) :
+    MoveOK solid a b ↔ ClimbStep σ (toPos a) (toPos b) := by
+  have hfree : ∀ c : C3, solid.contains c = false ↔ ¬ σ.solid (toPos c) := by
+    intro c
+    rw [← hsolid c]
+    cases h : solid.contains c <;> simp
+  constructor
+  · rintro ⟨m, hm, rfl, hst, hdesc, hasc⟩
+    obtain ⟨hd, hdy⟩ := mem_walkMoves.mp hm
+    have hstance := (canStand_iff (Conformance.MC3 a m.1 m.2.1 m.2.2) hsolid).mp hst
+    refine ⟨⟨(m.1, m.2.2), by rw [← dirs_eq]; exact hd, ?_⟩, ?_,
+      hstance.1, hstance.2.1, hstance.2.2, ?_, ?_⟩
+    · simp [toPos, Pos.col, Conformance.MC3]
+    · simp only [toPos_y, Conformance.MC3]
+      rcases hdy with h | h | h <;> omega
+    · intro hlow
+      rw [← toPos_MC3_upup]
+      refine (hfree _).mp (hdesc ?_)
+      simp only [toPos_y, Conformance.MC3] at hlow
+      omega
+    · intro hhigh
+      rw [← toPos_MC3_upup]
+      refine (hfree _).mp (hasc ?_)
+      simp only [toPos_y, Conformance.MC3] at hhigh
+      omega
+  · rintro ⟨⟨d, hd, hcol⟩, hy, hstand, hcell, hhead, hdesc, hasc⟩
+    have hx : b.x = a.x + d.1 := by
+      have := congrArg Prod.fst hcol; simpa [Pos.col, toPos] using this
+    have hz : b.z = a.z + d.2 := by
+      have := congrArg Prod.snd hcol; simpa [Pos.col, toPos] using this
+    refine ⟨(d.1, (toPos b).y - (toPos a).y, d.2), mem_walkMoves.mpr ⟨by rw [dirs_eq]; exact hd,
+      by simp only [toPos_y] at hy ⊢; omega⟩, ?_, ?_, ?_, ?_⟩
+    · obtain ⟨bx, byy, bz⟩ := b
+      simp only [Conformance.MC3, Conformance.C3.mk.injEq, toPos] at hx hz ⊢
+      exact ⟨by omega, by omega, by omega⟩
+    · exact (canStand_iff b hsolid).mpr ⟨hstand, hcell, hhead⟩
+    · intro hlow
+      refine (hfree _).mpr ?_
+      have := hdesc (by simp only [toPos_y] at hlow ⊢; omega)
+      rw [toPos_MC3_upup]
+      exact this
+    · intro hhigh
+      refine (hfree _).mpr ?_
+      have := hasc (by simp only [toPos_y] at hhigh ⊢; omega)
+      rw [toPos_MC3_upup]
+      exact this
+
+/-! ### The absorb step
+
+`climbIns` names the guard chain so the twelve moves can be folded over; the `hit` lemma
+is the one that matters downstream — a legal move's destination is in `seen` after the
+absorb, whether it was already there or the guards let it through. -/
+
+def climbIns (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
+    (m : Int × Int × Int) : Std.HashSet C3 × Array C3 :=
+  let b := Conformance.MC3 a m.1 m.2.1 m.2.2
+  if s.1.contains b then s
+  else if !Conformance.canStand solid b then s
+  else if m.2.1 == (-1 : Int) && solid.contains (Conformance.MC3 b 0 2 0) then s
+  else if m.2.1 == (1 : Int) && solid.contains (Conformance.MC3 a 0 2 0) then s
+  else (s.1.insert b, s.2.push b)
+
+theorem climbAbsorb_eq (solid : Std.HashSet C3) (a : C3) (st : Std.HashSet C3 × Array C3) :
+    Conformance.climbAbsorb solid a st = Conformance.walkMoves.foldl (climbIns solid a) st := rfl
+
+theorem climbIns_mono {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
+    {m : Int × Int × Int} {q : C3} (h : s.1.contains q = true) :
+    (climbIns solid a s m).1.contains q = true := by
+  unfold climbIns
+  dsimp only
+  split
+  · exact h
+  · split
+    · exact h
+    · split
+      · exact h
+      · split
+        · exact h
+        · simp [Std.HashSet.contains_insert, h]
+
+theorem foldl_climbIns_mono {solid : Std.HashSet C3} {a : C3} :
+    ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3) (q : C3),
+      s.1.contains q = true → (l.foldl (climbIns solid a) s).1.contains q = true := by
+  intro l
+  induction l with
+  | nil => intro s q h; exact h
+  | cons b t ih => intro s q h; exact ih _ q (climbIns_mono h)
+
+theorem climbIns_prefix (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
+    (m : Int × Int × Int) :
+    ∃ t : List C3, (climbIns solid a s m).2.toList = s.2.toList ++ t := by
+  unfold climbIns
+  dsimp only
+  split
+  · exact ⟨[], by simp⟩
+  · split
+    · exact ⟨[], by simp⟩
+    · split
+      · exact ⟨[], by simp⟩
+      · split
+        · exact ⟨[], by simp⟩
+        · exact ⟨[Conformance.MC3 a m.1 m.2.1 m.2.2], by simp⟩
+
+theorem foldl_climbIns_prefix {solid : Std.HashSet C3} {a : C3} :
+    ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3),
+      ∃ t : List C3, (l.foldl (climbIns solid a) s).2.toList = s.2.toList ++ t := by
+  intro l
+  induction l with
+  | nil => intro s; exact ⟨[], by simp⟩
+  | cons b t ih =>
+    intro s
+    obtain ⟨t1, h1⟩ := climbIns_prefix solid a s b
+    obtain ⟨t2, h2⟩ := ih (climbIns solid a s b)
+    exact ⟨t1 ++ t2, by rw [List.foldl_cons, h2, h1, List.append_assoc]⟩
+
+/-- The guard chain fires exactly on a legal move. -/
+theorem climbIns_self {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
+    {m : Int × Int × Int}
+    (hst : Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) = true)
+    (hd : m.2.1 = -1 →
+      solid.contains (Conformance.MC3 (Conformance.MC3 a m.1 m.2.1 m.2.2) 0 2 0) = false)
+    (ha : m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false) :
+    (climbIns solid a s m).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
+  unfold climbIns
+  dsimp only
+  split
+  · next h => exact h
+  · split
+    · next h =>
+      simp only [Bool.not_eq_true'] at h
+      rw [h] at hst
+      simp at hst
+    · split
+      · next h =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        rw [hd h.1] at h
+        exact absurd h.2 (by simp)
+      · split
+        · next h =>
+          simp only [Bool.and_eq_true, beq_iff_eq] at h
+          rw [ha h.1] at h
+          exact absurd h.2 (by simp)
+        · simp [Std.HashSet.contains_insert]
+
+theorem foldl_climbIns_hit {solid : Std.HashSet C3} {a : C3} :
+    ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3) (m : Int × Int × Int),
+      m ∈ l → Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) = true →
+      (m.2.1 = -1 →
+        solid.contains (Conformance.MC3 (Conformance.MC3 a m.1 m.2.1 m.2.2) 0 2 0) = false) →
+      (m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false) →
+      (l.foldl (climbIns solid a) s).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
+  intro l
+  induction l with
+  | nil => intro s m hm; simp at hm
+  | cons b t ih =>
+    intro s m hm hst hd ha
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact foldl_climbIns_mono t _ _ (climbIns_self hst hd ha)
+    · exact ih _ m hm hst hd ha
+
+theorem climbAbsorb_hit {solid : Std.HashSet C3} {a b : C3} {st : Std.HashSet C3 × Array C3}
+    (h : MoveOK solid a b) : (Conformance.climbAbsorb solid a st).1.contains b = true := by
+  obtain ⟨m, hm, rfl, hst, hd, ha⟩ := h
+  rw [climbAbsorb_eq]
+  exact foldl_climbIns_hit _ st m hm hst hd ha
+
+/-! ### The invariant and the semantic fuel
+
+`ClimbFix` is `CompFix` with the connectivity carried by `Climb` instead of `sliceAdj`,
+and without an `old` parameter: there is no outer loop here, so `seen` is *exactly* the
+queue's content.
+
+`climbFix_queue_le` is the semantic bound the scouting note promised, and it is
+`array_size_le_card`'s argument with the injection made explicit: `stand` puts
+`MC3 q 0 (-1) 0` in `solid` for every queued `q`, that map is injective, and the queue is
+duplicate-free, so the queue injects into `solid`'s element list. `SolidOf` is the bridge
+— the checker's solid set as a `Finset Pos` — and it costs one `Std.HashSet.length_toList`
+to relate its cardinality back to `solid.size`. -/
+
+structure ClimbFix (solid : Std.HashSet C3) (σ : State) (from_ : C3)
+    (st : Std.HashSet C3 × Array C3) : Prop where
+  stand : ∀ q ∈ st.2, Conformance.canStand solid q = true
+  conn : ∀ q ∈ st.2, Climb σ (toPos from_) (toPos q)
+  seenEq : ∀ q : C3, st.1.contains q = true ↔ q ∈ st.2
+  nd : st.2.toList.Nodup
+
+theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    {st : Std.HashSet C3 × Array C3} {m : Int × Int × Int} (hm : m ∈ Conformance.walkMoves)
+    (hcon : Climb σ (toPos from_) (toPos a)) (h : ClimbFix solid σ from_ st) :
+    ClimbFix solid σ from_ (climbIns solid a st m) := by
+  unfold climbIns
+  dsimp only
+  split
+  · exact h
+  · next g1 =>
+    split
+    · exact h
+    · next g2 =>
+      split
+      · exact h
+      · next g3 =>
+        split
+        · exact h
+        · next g4 =>
+          have hst : Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
+            simp only [Bool.not_eq_true'] at g2
+            cases hc : Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) with
+            | true => rfl
+            | false => exact absurd hc g2
+          have hd : m.2.1 = -1 →
+              solid.contains (Conformance.MC3 (Conformance.MC3 a m.1 m.2.1 m.2.2) 0 2 0)
+                = false := by
+            intro he
+            simp only [Bool.and_eq_true, beq_iff_eq, not_and] at g3
+            exact bool_of_not (fun hcon2 => g3 he hcon2)
+          have ha : m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false := by
+            intro he
+            simp only [Bool.and_eq_true, beq_iff_eq, not_and] at g4
+            exact bool_of_not (fun hcon2 => g4 he hcon2)
+          have hmove : MoveOK solid a (Conformance.MC3 a m.1 m.2.1 m.2.2) :=
+            ⟨m, hm, rfl, hst, hd, ha⟩
+          have hclimb : Climb σ (toPos from_) (toPos (Conformance.MC3 a m.1 m.2.1 m.2.2)) :=
+            climb_of_step hcon ((moveOK_iff hsolid a _).mp hmove)
+          have hnc : Conformance.MC3 a m.1 m.2.1 m.2.2 ∉ st.2 := by
+            intro hmem
+            rw [(h.seenEq _).mpr hmem] at g1
+            exact absurd g1 (by simp)
+          have hins : ∀ q : C3,
+              (st.1.insert (Conformance.MC3 a m.1 m.2.1 m.2.2)).contains q = true ↔
+                Conformance.MC3 a m.1 m.2.1 m.2.2 = q ∨ st.1.contains q = true := by
+            intro q
+            simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+          refine ⟨?_, ?_, ?_, ?_⟩
+          · intro q hq
+            rcases Array.mem_push.mp hq with hq | rfl
+            · exact h.stand q hq
+            · exact hst
+          · intro q hq
+            rcases Array.mem_push.mp hq with hq | rfl
+            · exact h.conn q hq
+            · exact hclimb
+          · intro q
+            rw [hins q, Array.mem_push]
+            constructor
+            · rintro (rfl | hq)
+              · exact Or.inr rfl
+              · exact Or.inl ((h.seenEq q).mp hq)
+            · rintro (hq | rfl)
+              · exact Or.inr ((h.seenEq q).mpr hq)
+              · exact Or.inl rfl
+          · rw [Array.toList_push, List.nodup_append]
+            refine ⟨h.nd, List.nodup_singleton _, ?_⟩
+            intro x hx y hy
+            rw [List.mem_singleton] at hy
+            subst hy
+            intro hxy
+            exact hnc (Array.mem_toList_iff.mp (hxy ▸ hx))
+
+theorem foldl_climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hcon : Climb σ (toPos from_) (toPos a)) :
+    ∀ (l : List (Int × Int × Int)) (st : Std.HashSet C3 × Array C3),
+      (∀ m ∈ l, m ∈ Conformance.walkMoves) → ClimbFix solid σ from_ st →
+      ClimbFix solid σ from_ (l.foldl (climbIns solid a) st) := by
+  intro l
+  induction l with
+  | nil => intro st _ h; exact h
+  | cons b t ih =>
+    intro st hl h
+    exact ih _ (fun m hm => hl m (List.mem_cons_of_mem _ hm))
+      (climbIns_fix hsolid (hl b (List.mem_cons_self ..)) hcon h)
+
+theorem climbAbsorb_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    {st : Std.HashSet C3 × Array C3} (ha : a ∈ st.2) (h : ClimbFix solid σ from_ st) :
+    ClimbFix solid σ from_ (Conformance.climbAbsorb solid a st) := by
+  rw [climbAbsorb_eq]
+  exact foldl_climbIns_fix hsolid (h.conn a ha) _ st (fun _ hm => hm) h
+
+/-! ### The semantic fuel bound -/
+
+def SolidOf (solid : Std.HashSet C3) : Finset Pos := (solid.toList.map toPos).toFinset
+
+theorem mem_SolidOf {solid : Std.HashSet C3} {q : C3} :
+    toPos q ∈ SolidOf solid ↔ solid.contains q = true := by
+  simp only [SolidOf, List.mem_toFinset, List.mem_map]
+  constructor
+  · rintro ⟨c, hc, he⟩
+    rw [← toPos_injective he]
+    exact Std.HashSet.mem_iff_contains.mp (Std.HashSet.mem_toList.mp hc)
+  · intro h
+    exact ⟨q, Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr h), rfl⟩
+
+theorem solidOf_card_le (solid : Std.HashSet C3) : (SolidOf solid).card ≤ solid.size := by
+  have h := List.toFinset_card_le (solid.toList.map toPos)
+  rw [List.length_map, Std.HashSet.length_toList] at h
+  exact h
+
+theorem array_size_le_card_inj {A : Array C3} {S : Finset Pos} {f : C3 → Pos}
+    (hf : Function.Injective f) (hnd : A.toList.Nodup) (hsub : ∀ q ∈ A, f q ∈ S) :
+    A.size ≤ S.card := by
+  have hnd' : (A.toList.map f).Nodup := hnd.map hf
+  have hsub' : (A.toList.map f).toFinset ⊆ S := by
+    intro x hx
+    simp only [List.mem_toFinset, List.mem_map, Array.mem_toList_iff] at hx
+    obtain ⟨c, hc, rfl⟩ := hx
+    exact hsub c hc
+  have hc := Finset.card_le_card hsub'
+  rw [List.toFinset_card_of_nodup hnd', List.length_map] at hc
+  simpa using hc
+
+theorem MC3_down_inj : Function.Injective (fun c : C3 => toPos (Conformance.MC3 c 0 (-1) 0)) := by
+  intro a b h
+  obtain ⟨ax, ay, az⟩ := a
+  obtain ⟨bx, byy, bz⟩ := b
+  simp only [toPos, Conformance.MC3, Pos.mk.injEq] at h
+  simp only [Conformance.C3.mk.injEq]
+  exact ⟨by omega, by omega, by omega⟩
+
+theorem climbFix_queue_le {solid : Std.HashSet C3} {σ : State} {from_ : C3}
+    {seen : Std.HashSet C3} {queue : Array C3} (h : ClimbFix solid σ from_ (seen, queue)) :
+    queue.size ≤ solid.size := by
+  refine le_trans (array_size_le_card_inj MC3_down_inj h.nd ?_) (solidOf_card_le solid)
+  intro q hq
+  refine mem_SolidOf.mpr ?_
+  have := h.stand q hq
+  simp only [Conformance.canStand, Bool.and_eq_true] at this
+  exact this.1.1
+
+/-! ### The scan and the headline
+
+The scan returns only its `seen` set, so the three conclusions are stated over the result
+rather than over a final pair: soundness, monotonicity (the caller's seed survives), and
+closure. Closure is where the fuel is spent, exactly as in `compScan_fix`: the
+processed-prefix invariant plus `queue.size ≤ solid.size ≤ i` at exit means every queued
+stance has had its twelve moves absorbed. -/
+
+theorem climbScan_spec {solid : Std.HashSet C3} {σ : State} {from_ : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (queue : Array C3) (i : ℕ),
+      ClimbFix solid σ from_ (seen, queue) →
+      (∀ (k : ℕ) (hk : k < queue.size), k < i → ∀ b, MoveOK solid (queue[k]'hk) b →
+        seen.contains b = true) →
+      solid.size ≤ i + fuel →
+      (∀ q, (Conformance.climbScan solid fuel seen queue i).contains q = true →
+          Climb σ (toPos from_) (toPos q)) ∧
+      (∀ q, seen.contains q = true →
+          (Conformance.climbScan solid fuel seen queue i).contains q = true) ∧
+      (∀ q, (Conformance.climbScan solid fuel seen queue i).contains q = true →
+          ∀ b, MoveOK solid q b →
+            (Conformance.climbScan solid fuel seen queue i).contains b = true) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro seen queue i hfix hproc hfuel
+    have hq := climbFix_queue_le hfix
+    refine ⟨fun q hqc => hfix.conn q ((hfix.seenEq q).mp hqc), fun q h => h, ?_⟩
+    intro q hqc b hmove
+    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ((hfix.seenEq q).mp hqc)
+    have hk2 : k < queue.size := hk
+    exact hproc k hk2 (by omega) b hmove
+  | succ f ih =>
+    intro seen queue i hfix hproc hfuel
+    rw [Conformance.climbScan]
+    by_cases hlt : i < queue.size
+    · rw [dif_pos hlt]
+      have hmem : queue[i]'hlt ∈ queue := Array.getElem_mem hlt
+      have hfix' := climbAbsorb_fix hsolid hmem hfix
+      obtain ⟨t, hpre0⟩ := foldl_climbIns_prefix (solid := solid) (a := queue[i]'hlt)
+        Conformance.walkMoves (seen, queue)
+      have hpre : (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).2.toList
+          = queue.toList ++ t := by rw [climbAbsorb_eq]; exact hpre0
+      have hmono : ∀ m : C3, seen.contains m = true →
+          (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1.contains m = true := by
+        intro m hm
+        rw [climbAbsorb_eq]
+        exact foldl_climbIns_mono _ (seen, queue) m hm
+      have hhit : ∀ b, MoveOK solid (queue[i]'hlt) b →
+          (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1.contains b = true :=
+        fun b hb => climbAbsorb_hit hb
+      rcases hab : Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue) with ⟨seen', queue'⟩
+      simp only [hab] at hfix' hpre hmono hhit
+      dsimp only
+      have hproc' : ∀ (k : ℕ) (hk : k < queue'.size), k < i + 1 → ∀ b,
+          MoveOK solid (queue'[k]'hk) b → seen'.contains b = true := by
+        intro k hk hki b hmove
+        have hkc : k < queue.size := by omega
+        have heq : queue'[k]'hk = queue[k]'hkc := prefix_getElem hpre k hkc hk
+        rw [heq] at hmove
+        by_cases hki2 : k < i
+        · exact hmono b (hproc k hkc hki2 b hmove)
+        · have hke : k = i := by omega
+          subst hke
+          exact hhit b hmove
+      obtain ⟨s1, s2, s3⟩ := ih seen' queue' (i + 1) hfix' hproc' (by omega)
+      exact ⟨s1, fun q hq => s2 q (hmono q hq), s3⟩
+    · rw [dif_neg hlt]
+      refine ⟨fun q hqc => hfix.conn q ((hfix.seenEq q).mp hqc), fun q h => h, ?_⟩
+      intro q hqc b hmove
+      obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ((hfix.seenEq q).mp hqc)
+      have hk2 : k < queue.size := hk
+      exact hproc k hk2 (by omega) b hmove
+
+/-- A set closed under one legal move inverts `Climb`'s closure. -/
+theorem climb_closed {solid : Std.HashSet C3} {σ : State} {S : Std.HashSet C3}
+    (hclosed : ∀ q, S.contains q = true → ∀ b, MoveOK solid q b → S.contains b = true)
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) {p x : Pos} :
+    Climb σ p x → S.contains (ofPos p) = true → S.contains (ofPos x) = true := by
+  intro hx
+  induction hx with
+  | refl => exact id
+  | step hpq hadj hy hstand hcell hhead hdesc hasc ih =>
+    intro hp
+    refine hclosed _ (ih hp) _ ?_
+    refine (moveOK_iff hsolid _ _).mpr ?_
+    rw [toPos_ofPos, toPos_ofPos]
+    exact ⟨hadj, hy, hstand, hcell, hhead, hdesc, hasc⟩
+
+/-- The seed state both scans start from — the queue is the seed alone, `seen` is exactly
+that queue, and the seed climbs to itself by `Climb.refl`. The only thing it wants is
+standability, which is what the callers' first guard establishes. -/
+theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
+    (hfrom : Conformance.canStand solid from_ = true) :
+    ClimbFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · intro q hq; rw [show q = from_ from by simpa using hq]; exact hfrom
+  · intro q hq; rw [show q = from_ from by simpa using hq]; exact Climb.refl
+  · intro q
+    simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+    constructor
+    · rintro (rfl | hq)
+      · simp
+      · simp at hq
+    · intro hq
+      refine Or.inl ?_
+      have hqf : q = from_ := by simpa using hq
+      exact hqf.symm
+  · simp
+
+/-- **`climbSet ↔ Climb`.** The navmesh BFS computes exactly the model's climb component
+of its seed — the fourth BFS-computes-an-inductive-closure row. -/
+theorem climbSet_iff {solid : Std.HashSet C3} {σ : State} {from_ : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hfrom : Conformance.canStand solid from_ = true) (c : C3) :
+    (Conformance.climbSet solid from_).contains c = true ↔ Climb σ (toPos from_) (toPos c) := by
+  have hinit : ClimbFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) :=
+    climbFix_seed hfrom
+  have hproc0 : ∀ (k : ℕ) (hk : k < (#[from_] : Array C3).size), k < 0 → ∀ b,
+      MoveOK solid ((#[from_] : Array C3)[k]'hk) b →
+      ((∅ : Std.HashSet C3).insert from_).contains b = true :=
+    fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)
+  have hf0 : solid.size ≤ 0 + (solid.size + 1) := by omega
+  obtain ⟨hsound, hmono, hclosed⟩ :=
+    climbScan_spec hsolid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
+      hinit hproc0 hf0
+  have hcs : Conformance.climbSet solid from_
+      = Conformance.climbScan solid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_)
+          #[from_] 0 := by
+    unfold Conformance.climbSet
+    have hne : ¬((!Conformance.canStand solid from_) = true) := by simp [hfrom]
+    rw [if_neg hne]
+  rw [hcs]
+  refine ⟨hsound c, fun h => ?_⟩
+  have hseed : (Conformance.climbScan solid (solid.size + 1)
+      ((∅ : Std.HashSet C3).insert from_) #[from_] 0).contains (ofPos (toPos from_)) = true := by
+    rw [ofPos_toPos]
+    exact hmono from_ (by simp [Std.HashSet.contains_insert])
+  have := climb_closed hclosed hsolid h hseed
+  rwa [ofPos_toPos] at this
+
+/-- Out of stance the BFS is empty, and the model agrees for everything but the seed
+itself: `Climb.refl` holds at any position, standable or not. -/
+theorem climbSet_empty {solid : Std.HashSet C3} {from_ : C3}
+    (hfrom : Conformance.canStand solid from_ = false) :
+    Conformance.climbSet solid from_ = ∅ := by
+  unfold Conformance.climbSet
+  have hp : (!Conformance.canStand solid from_) = true := by simp [hfrom]
+  rw [if_pos hp]
+
+/-! ## `walkConnected` against `Climb`
+
+The same graph, hunted instead of enumerated. `walkAbsorb` is `climbAbsorb` with one
+clause spliced in *after* the four guards — a move that lands on `to_` answers `none`
+rather than pushing — and the fold's `match acc with | none => none` head carries that
+verdict past every later move. So the two absorbs are not merely similar: whenever the
+walk absorb survives its twelve moves it has computed the climb absorb, cell for cell
+(`walkAbsorb_some`), and when it does not, the guards that fired before the exit are
+exactly `MoveOK`'s, so `walkAbsorb_none` hands back a legal move onto `to_`
+(`walkAbsorb_none`). Every climb-side lemma above — the fix, the prefix, the monotonicity,
+the hit, the semantic fuel bound — is therefore reusable verbatim, and only two facts are
+new. Both are about the exit clause.
+
+The invariant gains one bit, carried as a hypothesis rather than as a fifth `ClimbFix`
+field because the structure is shared with the climb row: `to_ ∉ seen`. It is what makes a
+`false` verdict mean something, and it survives every absorb for a reason the exit clause
+supplies for free — the push is unreachable for `to_`, since the exit fires first. At the
+scan's end `seen` is closed under one legal move, holds `from_` and does not hold `to_`,
+and `climb_closed` turns that into `¬ Climb`. That is `walkScan_leaf`, and it is the whole
+completeness half; the soundness half is one `climb_of_step` at the exiting move.
+
+One shape correction to record, since the branch order is easy to misread: the
+`from_ == to_` shortcut *is* `Climb.refl` and needs nothing of its own, but it sits after
+the standability test, so it is not free of `hfrom`. At a non-standable seed the checker
+answers `false` where the model answers `Climb.refl`, and the row carries `hfrom` for
+exactly the reason `climbSet_iff` does — `walkConnected_of_notStand` records the gap on
+the other side. -/
+
+/-- One move of the walk BFS's fold: `climbIns` with the early exit spliced in after the
+four guards, and the `none` verdict propagated past every later move. -/
+def walkIns (solid : Std.HashSet C3) (to_ a : C3)
+    (acc : Option (Std.HashSet C3 × Array C3)) (m : Int × Int × Int) :
+    Option (Std.HashSet C3 × Array C3) :=
+  match acc with
+  | none => none
+  | some s =>
+    let b := Conformance.MC3 a m.1 m.2.1 m.2.2
+    if s.1.contains b then some s
+    else if !Conformance.canStand solid b then some s
+    else if m.2.1 == (-1 : Int) && solid.contains (Conformance.MC3 b 0 2 0) then some s
+    else if m.2.1 == (1 : Int) && solid.contains (Conformance.MC3 a 0 2 0) then some s
+    else if b == to_ then none
+    else some (s.1.insert b, s.2.push b)
+
+theorem walkAbsorb_eq (solid : Std.HashSet C3) (to_ a : C3) (st : Std.HashSet C3 × Array C3) :
+    Conformance.walkAbsorb solid to_ a st
+      = Conformance.walkMoves.foldl (walkIns solid to_ a) (some st) := rfl
+
+theorem foldl_walkIns_none (solid : Std.HashSet C3) (to_ a : C3) :
+    ∀ l : List (Int × Int × Int), l.foldl (walkIns solid to_ a) none = none := by
+  intro l
+  induction l with
+  | nil => rfl
+  | cons b t ih =>
+    rw [List.foldl_cons, show walkIns solid to_ a none b = none from rfl]
+    exact ih
+
+/-- **The splice, one move at a time.** Either the exit clause did not fire — and then the
+walk step is the climb step, and `to_` cannot have entered `seen`, because the only cell
+inserted is one the clause just declared different from `to_` — or it did, and its four
+predecessors are `MoveOK`'s guards at `to_`. -/
+theorem walkIns_cases (solid : Std.HashSet C3) (to_ a : C3)
+    (s : Std.HashSet C3 × Array C3) (m : Int × Int × Int) :
+    (walkIns solid to_ a (some s) m = some (climbIns solid a s m) ∧
+        (s.1.contains to_ = false → (climbIns solid a s m).1.contains to_ = false)) ∨
+      (walkIns solid to_ a (some s) m = none ∧
+        (m ∈ Conformance.walkMoves → MoveOK solid a to_)) := by
+  unfold walkIns climbIns
+  dsimp only
+  split_ifs with g1 g2 g3 g4 g5
+  · exact Or.inl ⟨rfl, fun h => h⟩
+  · exact Or.inl ⟨rfl, fun h => h⟩
+  · exact Or.inl ⟨rfl, fun h => h⟩
+  · exact Or.inl ⟨rfl, fun h => h⟩
+  · refine Or.inr ⟨rfl, fun hm => ?_⟩
+    have hbt : Conformance.MC3 a m.1 m.2.1 m.2.2 = to_ := by simpa using g5
+    have hst : Conformance.canStand solid to_ = true := by
+      rw [← hbt]
+      cases hc : Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) with
+      | true => rfl
+      | false => exact absurd (show (!Conformance.canStand solid _) = true by simp [hc]) g2
+    have hd : m.2.1 = -1 → solid.contains (Conformance.MC3 to_ 0 2 0) = false := by
+      intro he
+      rw [← hbt]
+      simp only [Bool.and_eq_true, beq_iff_eq, not_and] at g3
+      exact bool_of_not (fun hcon => g3 he hcon)
+    have ha : m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false := by
+      intro he
+      simp only [Bool.and_eq_true, beq_iff_eq, not_and] at g4
+      exact bool_of_not (fun hcon => g4 he hcon)
+    exact ⟨m, hm, hbt.symm, hst, hd, ha⟩
+  · refine Or.inl ⟨rfl, fun hto => ?_⟩
+    simp only [Std.HashSet.contains_insert, hto, Bool.or_false]
+    exact bool_of_not g5
+
+theorem foldl_walkIns_cases (solid : Std.HashSet C3) (to_ a : C3) :
+    ∀ (l : List (Int × Int × Int)), (∀ m ∈ l, m ∈ Conformance.walkMoves) →
+      ∀ s : Std.HashSet C3 × Array C3,
+        (l.foldl (walkIns solid to_ a) (some s) = some (l.foldl (climbIns solid a) s) ∧
+            (s.1.contains to_ = false →
+              (l.foldl (climbIns solid a) s).1.contains to_ = false)) ∨
+          (l.foldl (walkIns solid to_ a) (some s) = none ∧ MoveOK solid a to_) := by
+  intro l
+  induction l with
+  | nil => intro _ s; exact Or.inl ⟨rfl, fun h => h⟩
+  | cons b t ih =>
+    intro hl s
+    rcases walkIns_cases solid to_ a s b with ⟨he, hkeep⟩ | ⟨he, hmove⟩
+    · rcases ih (fun m hm => hl m (List.mem_cons_of_mem _ hm)) (climbIns solid a s b) with
+        ⟨he', hkeep'⟩ | ⟨he', hmove'⟩
+      · refine Or.inl ⟨by simp only [List.foldl_cons]; rw [he, he'], fun hto => ?_⟩
+        simp only [List.foldl_cons]
+        exact hkeep' (hkeep hto)
+      · exact Or.inr ⟨by rw [List.foldl_cons, he, he'], hmove'⟩
+    · exact Or.inr ⟨by rw [List.foldl_cons, he, foldl_walkIns_none],
+        hmove (hl b (List.mem_cons_self ..))⟩
+
+/-- A surviving walk absorb has computed the climb absorb, and has not admitted `to_`. -/
+theorem walkAbsorb_some {solid : Std.HashSet C3} {to_ a : C3}
+    {st st' : Std.HashSet C3 × Array C3}
+    (h : Conformance.walkAbsorb solid to_ a st = some st') :
+    st' = Conformance.climbAbsorb solid a st ∧
+      (st.1.contains to_ = false → st'.1.contains to_ = false) := by
+  rcases foldl_walkIns_cases solid to_ a Conformance.walkMoves (fun _ hm => hm) st with
+    ⟨he, hkeep⟩ | ⟨he, _⟩
+  · rw [walkAbsorb_eq, he] at h
+    have hst : st' = Conformance.walkMoves.foldl (climbIns solid a) st := (Option.some.inj h).symm
+    exact ⟨by rw [hst, climbAbsorb_eq], fun hto => by rw [hst]; exact hkeep hto⟩
+  · rw [walkAbsorb_eq, he] at h
+    exact absurd h (by simp)
+
+/-- An exiting walk absorb has found a legal move onto `to_`. -/
+theorem walkAbsorb_none {solid : Std.HashSet C3} {to_ a : C3}
+    {st : Std.HashSet C3 × Array C3} (h : Conformance.walkAbsorb solid to_ a st = none) :
+    MoveOK solid a to_ := by
+  rcases foldl_walkIns_cases solid to_ a Conformance.walkMoves (fun _ hm => hm) st with
+    ⟨he, _⟩ | ⟨_, hmove⟩
+  · rw [walkAbsorb_eq, he] at h
+    exact absurd h (by simp)
+  · exact hmove
+
+/-- **The completeness half.** Once the scan has absorbed every queued stance, `seen` is
+closed under one legal move; it holds the seed and not the target, so `climb_closed`
+refutes the climb. -/
+theorem walkScan_leaf {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    {seen : Std.HashSet C3} {queue : Array C3} {i : ℕ}
+    (hfix : ClimbFix solid σ from_ (seen, queue))
+    (hseed : seen.contains from_ = true) (hto : seen.contains to_ = false)
+    (hproc : ∀ (k : ℕ) (hk : k < queue.size), k < i → ∀ b, MoveOK solid (queue[k]'hk) b →
+      seen.contains b = true)
+    (hdone : queue.size ≤ i) :
+    ¬ Climb σ (toPos from_) (toPos to_) := by
+  intro h
+  have hclosed : ∀ q, seen.contains q = true → ∀ b, MoveOK solid q b →
+      seen.contains b = true := by
+    intro q hq b hmove
+    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ((hfix.seenEq q).mp hq)
+    have hk2 : k < queue.size := hk
+    exact hproc k hk2 (by omega) b hmove
+  have hs : seen.contains (ofPos (toPos from_)) = true := by rw [ofPos_toPos]; exact hseed
+  have hcon := climb_closed hclosed hsolid h hs
+  rw [ofPos_toPos, hto] at hcon
+  exact absurd hcon (by simp)
+
+theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) :
+    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (queue : Array C3) (i : ℕ),
+      ClimbFix solid σ from_ (seen, queue) →
+      seen.contains from_ = true →
+      seen.contains to_ = false →
+      (∀ (k : ℕ) (hk : k < queue.size), k < i → ∀ b, MoveOK solid (queue[k]'hk) b →
+        seen.contains b = true) →
+      solid.size ≤ i + fuel →
+      (Conformance.walkScan solid to_ fuel seen queue i = true ↔
+        Climb σ (toPos from_) (toPos to_)) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro seen queue i hfix hseed hto hproc hfuel
+    have hq := climbFix_queue_le hfix
+    rw [show Conformance.walkScan solid to_ 0 seen queue i = false from rfl]
+    exact ⟨fun h => absurd h (by simp),
+      fun h => absurd h (walkScan_leaf hsolid hfix hseed hto hproc (by omega))⟩
+  | succ f ih =>
+    intro seen queue i hfix hseed hto hproc hfuel
+    rw [Conformance.walkScan]
+    by_cases hlt : i < queue.size
+    · rw [dif_pos hlt]
+      have hmem : queue[i]'hlt ∈ queue := Array.getElem_mem hlt
+      rcases hab : Conformance.walkAbsorb solid to_ (queue[i]'hlt) (seen, queue) with
+        _ | ⟨seen', queue'⟩
+      · refine ⟨fun _ => ?_, fun _ => rfl⟩
+        exact climb_of_step (hfix.conn _ hmem)
+          ((moveOK_iff hsolid _ _).mp (walkAbsorb_none hab))
+      · obtain ⟨heq, hkeep⟩ := walkAbsorb_some hab
+        have hfix' : ClimbFix solid σ from_ (seen', queue') := by
+          rw [heq]; exact climbAbsorb_fix hsolid hmem hfix
+        obtain ⟨t, hpre0⟩ := foldl_climbIns_prefix (solid := solid) (a := queue[i]'hlt)
+          Conformance.walkMoves (seen, queue)
+        have hpre : queue'.toList = queue.toList ++ t := by
+          rw [show queue' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).2 from
+            congrArg Prod.snd heq, climbAbsorb_eq]
+          exact hpre0
+        have hmono : ∀ m : C3, seen.contains m = true → seen'.contains m = true := by
+          intro m hm
+          rw [show seen' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
+            congrArg Prod.fst heq, climbAbsorb_eq]
+          exact foldl_climbIns_mono _ (seen, queue) m hm
+        have hhit : ∀ b, MoveOK solid (queue[i]'hlt) b → seen'.contains b = true := by
+          intro b hb
+          rw [show seen' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
+            congrArg Prod.fst heq]
+          exact climbAbsorb_hit hb
+        have hproc' : ∀ (k : ℕ) (hk : k < queue'.size), k < i + 1 → ∀ b,
+            MoveOK solid (queue'[k]'hk) b → seen'.contains b = true := by
+          intro k hk hki b hmove
+          have hkc : k < queue.size := by
+            have : queue.toList.length ≤ queue'.toList.length := by rw [hpre]; simp
+            simp only [Array.length_toList] at this
+            omega
+          have heqg : queue'[k]'hk = queue[k]'hkc := prefix_getElem hpre k hkc hk
+          rw [heqg] at hmove
+          by_cases hki2 : k < i
+          · exact hmono b (hproc k hkc hki2 b hmove)
+          · have hke : k = i := by omega
+            subst hke
+            exact hhit b hmove
+        exact ih seen' queue' (i + 1) hfix' (hmono from_ hseed) (hkeep hto) hproc' (by omega)
+    · rw [dif_neg hlt]
+      exact ⟨fun h => absurd h (by simp),
+        fun h => absurd h (walkScan_leaf hsolid hfix hseed hto hproc (by omega))⟩
+
+/-- **`walkConnected ↔ Climb`.** The target-hunting BFS answers `true` exactly when the
+model's navmesh connects the two stances. Same graph as `climbSet`, same fuel, one extra
+branch. -/
+theorem walkConnected_iff {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hfrom : Conformance.canStand solid from_ = true) :
+    Conformance.walkConnected solid from_ to_ = true ↔ Climb σ (toPos from_) (toPos to_) := by
+  unfold Conformance.walkConnected
+  rw [if_neg (show ¬((!Conformance.canStand solid from_) = true) by simp [hfrom])]
+  by_cases heq : from_ = to_
+  · subst heq
+    rw [if_pos (show (from_ == from_) = true by simp)]
+    exact ⟨fun _ => Climb.refl, fun _ => rfl⟩
+  · rw [if_neg (show ¬((from_ == to_) = true) by simpa using heq)]
+    refine walkScan_spec hsolid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_)
+      #[from_] 0 (climbFix_seed hfrom) (by simp [Std.HashSet.contains_insert]) ?_
+      (fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)) (by omega)
+    simp only [Std.HashSet.contains_insert, Std.HashSet.contains_empty, Bool.or_false]
+    exact bool_of_not (by simpa using heq)
+
+/-- Out of stance the hunt is `false`, and the model disagrees only at the seed itself:
+`Climb.refl` holds at any position, standable or not — the same seed-side gap
+`climbSet_empty` records. -/
+theorem walkConnected_of_notStand {solid : Std.HashSet C3} {from_ to_ : C3}
+    (hfrom : Conformance.canStand solid from_ = false) :
+    Conformance.walkConnected solid from_ to_ = false := by
+  unfold Conformance.walkConnected
+  rw [if_pos (show (!Conformance.canStand solid from_) = true by simp [hfrom])]
+
+/-! ## The corridor: `flatEscapes` against `Escape`
+
+The fifth flood, and the first that is not `floodBy`. Three things are structurally new.
+
+**It is seeded at one column and exits by leaving.** `floodBy` seeds the exterior ring and
+asks whether a column was reached; `flatScan` seeds the *query* column and answers `true`
+the moment it dequeues an unsealed column outside the extents. So the direction of travel
+is reversed relative to `Escape`, whose chains are rooted at `Ext`. The reversal costs no
+symmetry lemma, because the invariant is carried in implication form: `hback` says every
+queued column `m` satisfies `Escape Ext σ y m → Escape Ext σ y seed`, which is the reversed
+chain packaged as a function. At the exit the dequeued column is `Ext` and open, so
+`Escape.ext` supplies its antecedent and `hback` walks the chain home. The completeness
+half reverses the same way — the induction on the `Escape` derivation carries
+`R.contains c = true → False` as its motive and steps *backwards* along `colAdj.symm`.
+
+**The exit test is `extOf`, spelled in extents.** `c.1 < minX || c.1 > maxX || ...` is
+`extOf`'s four-way disjunction whenever the four extents are attained by schematic cells,
+which is `extOf_iff_outOfBounds`. The row itself is stated over an abstract `Ext` with that
+equivalence as a hypothesis, so a consumer may instantiate at `extOf (SchemOf cells)` or at
+the raw test, whichever it holds. No ray argument is needed here: unlike `floodBy`, this
+flood *does* leave the box, so the two exteriors coincide on the nose rather than up to
+`floodReach_of_extOf`.
+
+**Scaffold-blindness is a hypothesis, not a claim.** `Escape`'s `openCol` reads `σ.built`
+and nothing else — deliberately, since the scaffold fiat makes scaffolds passable — and the
+checker's `sealing` is filled by the terrain pass and by `.place`, never by `.scaffold`. The
+two therefore agree, and the agreement enters as `hseal`, asked for only at the two rows the
+corridor reads. That restriction is what makes the terrain harmless: `hseal` is a claim about
+rows `y` and `y + 1` under `0 ≤ y`, and the movement pass runs in raw trace coordinates where
+the shift has not yet been applied, so where the shift enters is exactly here — a consumer
+discharging `hseal` post-shift finds terrain at `y ≤ -1` and invisible. Nothing in this row
+knows that; it knows only what `hseal` says.
+
+The fuel is the geometric kind. Only an in-extent column expands, so every queued column is
+the seed or a cardinal neighbour of an in-extent one, hence in the extents grown by one; a
+duplicate-free list of those injects into `Icc ×ˢ Icc` plus the seed, and `flatFuel`'s two of
+slack covers the degenerate boxes no caller can produce. -/
+
+/-- `flatScan`'s exit test as arithmetic: outside the schematic's raw x/z extents. -/
+def OutOfBounds (minX maxX minZ maxZ : ℤ) (c : Col) : Prop :=
+  c.1 < minX ∨ maxX < c.1 ∨ c.2 < minZ ∨ maxZ < c.2
+
+theorem out_test_iff {minX maxX minZ maxZ : ℤ} (c : Col) :
+    ((decide (c.1 < minX) || decide (c.1 > maxX) || decide (c.2 < minZ) ||
+        decide (c.2 > maxZ)) = true) ↔ OutOfBounds minX maxX minZ maxZ c := by
+  simp only [Bool.or_eq_true, decide_eq_true_eq, gt_iff_lt, OutOfBounds, or_assoc]
+
+/-- The extents name `extOf`. Each of the four disjuncts of `extOf` is a `∀` over the
+schematic, and it collapses to a comparison against the extent exactly when that extent is
+attained — which is what `min`/`max` over a nonempty block list delivers. -/
+theorem extOf_iff_outOfBounds {S : Finset Pos} {minX maxX minZ maxZ : ℤ}
+    (hx0 : ∃ q ∈ S, q.x = minX) (hx1 : ∃ q ∈ S, q.x = maxX)
+    (hz0 : ∃ q ∈ S, q.z = minZ) (hz1 : ∃ q ∈ S, q.z = maxZ)
+    (hb : ∀ q ∈ S, minX ≤ q.x ∧ q.x ≤ maxX ∧ minZ ≤ q.z ∧ q.z ≤ maxZ) (c : Col) :
+    extOf S c ↔ OutOfBounds minX maxX minZ maxZ c := by
+  obtain ⟨q0, hq0, hq0e⟩ := hx0
+  obtain ⟨q1, hq1, hq1e⟩ := hx1
+  obtain ⟨q2, hq2, hq2e⟩ := hz0
+  obtain ⟨q3, hq3, hq3e⟩ := hz1
+  unfold extOf OutOfBounds
+  constructor
+  · rintro (h | h | h | h)
+    · exact Or.inl (by have := h q0 hq0; omega)
+    · exact Or.inr (Or.inl (by have := h q1 hq1; omega))
+    · exact Or.inr (Or.inr (Or.inl (by have := h q2 hq2; omega)))
+    · exact Or.inr (Or.inr (Or.inr (by have := h q3 hq3; omega)))
+  · rintro (h | h | h | h)
+    · exact Or.inl fun q hq => by have := (hb q hq).1; omega
+    · exact Or.inr (Or.inl fun q hq => by have := (hb q hq).2.1; omega)
+    · exact Or.inr (Or.inr (Or.inl fun q hq => by have := (hb q hq).2.2.1; omega))
+    · exact Or.inr (Or.inr (Or.inr fun q hq => by have := (hb q hq).2.2.2; omega))
+
+/-- The corridor blocker: `sealing`'s two body rows are the negation of `openCol`. -/
+theorem flat_sealed_iff {sealing : Std.HashSet C3} {σ : State} {y : ℤ} (hy : 0 ≤ y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = y ∨ yy = y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (c : Col) :
+    (sealing.contains ⟨c.1, y, c.2⟩ || sealing.contains ⟨c.1, y + 1, c.2⟩) = true ↔
+      ¬ openCol σ y c := by
+  rw [Bool.or_eq_true, hseal c y (Or.inl rfl), hseal c (y + 1) (Or.inr rfl)]
+  constructor
+  · rintro (h | h) ⟨-, hn1, hn2⟩
+    · exact hn1 h
+    · exact hn2 h
+  · intro h
+    by_contra hcon
+    exact h ⟨hy, fun hA => hcon (Or.inl hA), fun hB => hcon (Or.inr hB)⟩
+
+theorem flat_open_iff {sealing : Std.HashSet C3} {σ : State} {y : ℤ} (hy : 0 ≤ y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = y ∨ yy = y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (c : Col) :
+    (sealing.contains ⟨c.1, y, c.2⟩ || sealing.contains ⟨c.1, y + 1, c.2⟩) = false ↔
+      openCol σ y c := by
+  rw [Bool.eq_false_iff, ne_eq, flat_sealed_iff hy hseal c, not_not]
+
+/-! ### The flat absorb
+
+`flatAbsorb` is the plainest of the four: no bounds guard and no blocker, just the four
+neighbours behind a `seen` check. The spec is `floodAbsorb_spec`'s with both guards
+deleted. -/
+
+def flatIns (c : Col) (s : Std.HashSet Col × Array Col) (d : ℤ × ℤ) :
+    Std.HashSet Col × Array Col :=
+  if !s.1.contains (c.1 + d.1, c.2 + d.2) then
+    (s.1.insert (c.1 + d.1, c.2 + d.2), s.2.push (c.1 + d.1, c.2 + d.2))
+  else s
+
+theorem flatAbsorb_eq (st : Std.HashSet Col × Array Col) (c : Col) :
+    Conformance.flatAbsorb st c = Conformance.dirs.foldl (flatIns c) st := rfl
+
+theorem flat_absorb_fold_spec (c : Col) :
+    ∀ (ds : List (ℤ × ℤ)) (R : Std.HashSet Col) (Q : Array Col),
+      ∃ t : List Col,
+        (ds.foldl (flatIns c) (R, Q)).2.toList = Q.toList ++ t ∧
+        (∀ m, (ds.foldl (flatIns c) (R, Q)).1.contains m = true ↔
+            R.contains m = true ∨ m ∈ t) ∧
+        (∀ m ∈ t, (∃ d ∈ ds, m = (c.1 + d.1, c.2 + d.2)) ∧ R.contains m = false) ∧
+        t.Nodup ∧
+        (∀ d ∈ ds, (ds.foldl (flatIns c) (R, Q)).1.contains (c.1 + d.1, c.2 + d.2) = true) := by
+  intro ds
+  induction ds with
+  | nil =>
+    intro R Q
+    exact ⟨[], by simp, by simp, by simp, by simp, by simp⟩
+  | cons d ds ih =>
+    intro R Q
+    rw [List.foldl_cons]
+    by_cases hg : (!R.contains (c.1 + d.1, c.2 + d.2)) = true
+    · have habs : flatIns c (R, Q) d =
+          (R.insert (c.1 + d.1, c.2 + d.2), Q.push (c.1 + d.1, c.2 + d.2)) := if_pos hg
+      rw [habs]
+      obtain ⟨t1, hq1, hc1, hp1, hnd1, hh1⟩ :=
+        ih (R.insert (c.1 + d.1, c.2 + d.2)) (Q.push (c.1 + d.1, c.2 + d.2))
+      simp only [Bool.not_eq_true'] at hg
+      have hins : ∀ m, (R.insert (c.1 + d.1, c.2 + d.2)).contains m = true ↔
+          m = (c.1 + d.1, c.2 + d.2) ∨ R.contains m = true := by
+        intro m
+        simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+        exact ⟨fun h => h.imp Eq.symm id, fun h => h.imp Eq.symm id⟩
+      have hnotmem : (c.1 + d.1, c.2 + d.2) ∉ t1 := by
+        intro hm
+        have := (hp1 _ hm).2
+        rw [(hins _).mpr (Or.inl rfl)] at this
+        exact absurd this (by decide)
+      refine ⟨(c.1 + d.1, c.2 + d.2) :: t1, ?_, ?_, ?_, ?_, ?_⟩
+      · rw [hq1, Array.toList_push, List.append_assoc, List.cons_append, List.nil_append]
+      · intro m
+        rw [hc1 m, hins m]
+        constructor
+        · rintro ((rfl | h) | h)
+          · exact Or.inr (by simp)
+          · exact Or.inl h
+          · exact Or.inr (List.mem_cons_of_mem _ h)
+        · rintro (h | h)
+          · exact Or.inl (Or.inr h)
+          · rcases List.mem_cons.mp h with rfl | h
+            · exact Or.inl (Or.inl rfl)
+            · exact Or.inr h
+      · intro m hm
+        rcases List.mem_cons.mp hm with rfl | hm
+        · exact ⟨⟨d, by simp, rfl⟩, hg⟩
+        · obtain ⟨⟨d', hd', p3⟩, p4⟩ := hp1 m hm
+          refine ⟨⟨d', List.mem_cons_of_mem _ hd', p3⟩, ?_⟩
+          by_contra hcon
+          rw [Bool.not_eq_false] at hcon
+          rw [(hins m).mpr (Or.inr hcon)] at p4
+          exact absurd p4 (by decide)
+      · exact List.nodup_cons.mpr ⟨hnotmem, hnd1⟩
+      · intro d' hd'
+        rcases List.mem_cons.mp hd' with rfl | hd'
+        · exact (hc1 _).mpr (Or.inl ((hins _).mpr (Or.inl rfl)))
+        · exact hh1 d' hd'
+    · have habs : flatIns c (R, Q) d = (R, Q) := if_neg hg
+      rw [habs]
+      obtain ⟨t1, hq1, hc1, hp1, hnd1, hh1⟩ := ih R Q
+      refine ⟨t1, hq1, hc1, ?_, hnd1, ?_⟩
+      · intro m hm
+        obtain ⟨⟨d', hd', p3⟩, p4⟩ := hp1 m hm
+        exact ⟨⟨d', List.mem_cons_of_mem _ hd', p3⟩, p4⟩
+      · intro d' hd'
+        rcases List.mem_cons.mp hd' with rfl | hd'
+        · have hR : R.contains (c.1 + d'.1, c.2 + d'.2) = true := by
+            by_contra hcon
+            rw [Bool.not_eq_true] at hcon
+            exact hg (by simp [hcon])
+          exact (hc1 _).mpr (Or.inl hR)
+        · exact hh1 d' hd'
+
+theorem flatAbsorb_spec (c : Col) (R : Std.HashSet Col) (Q : Array Col) :
+    ∃ t : List Col,
+      (Conformance.flatAbsorb (R, Q) c).2.toList = Q.toList ++ t ∧
+      (∀ m, (Conformance.flatAbsorb (R, Q) c).1.contains m = true ↔
+          R.contains m = true ∨ m ∈ t) ∧
+      (∀ m ∈ t, colAdj c m ∧ R.contains m = false) ∧
+      t.Nodup ∧
+      (∀ n, colAdj c n → (Conformance.flatAbsorb (R, Q) c).1.contains n = true) := by
+  rw [flatAbsorb_eq]
+  obtain ⟨t, h1, h2, h3, h4, h5⟩ := flat_absorb_fold_spec c Conformance.dirs R Q
+  refine ⟨t, h1, h2, ?_, h4, ?_⟩
+  · intro m hm
+    obtain ⟨⟨d, hd, p3⟩, p4⟩ := h3 m hm
+    exact ⟨⟨d, hd, p3⟩, p4⟩
+  · rintro n ⟨d, hd, rfl⟩
+    exact h5 d hd
+
+/-! ### The geometric fuel
+
+Every queued column is the seed or a neighbour of an in-extent one, so it lives in the
+extents grown by one; a duplicate-free list of those injects into a product of `Icc`s. -/
+
+theorem flat_queue_le {seed : Col} {minX maxX minZ maxZ : ℤ} {Q : Array Col}
+    (hnd : Q.toList.Nodup)
+    (hbox : ∀ m ∈ Q.toList, m = seed ∨
+      (minX - 1 ≤ m.1 ∧ m.1 ≤ maxX + 1 ∧ minZ - 1 ≤ m.2 ∧ m.2 ≤ maxZ + 1)) :
+    Q.toList.length ≤ (maxX - minX + 3).toNat * (maxZ - minZ + 3).toNat + 1 := by
+  have hsub : Q.toList.toFinset ⊆
+      insert seed ((Finset.Icc (minX - 1) (maxX + 1)) ×ˢ (Finset.Icc (minZ - 1) (maxZ + 1))) := by
+    intro m hm
+    rw [List.mem_toFinset] at hm
+    rcases hbox m hm with rfl | hb
+    · exact Finset.mem_insert_self _ _
+    · refine Finset.mem_insert_of_mem ?_
+      simp only [Finset.mem_product, Finset.mem_Icc]
+      exact ⟨⟨hb.1, hb.2.1⟩, hb.2.2.1, hb.2.2.2⟩
+  have hcard := Finset.card_le_card hsub
+  rw [List.toFinset_card_of_nodup hnd] at hcard
+  refine le_trans hcard (le_trans (Finset.card_insert_le _ _) ?_)
+  rw [Finset.card_product, Int.card_Icc, Int.card_Icc]
+  have e1 : maxX + 1 + 1 - (minX - 1) = maxX - minX + 3 := by ring
+  have e2 : maxZ + 1 + 1 - (minZ - 1) = maxZ - minZ + 3 := by ring
+  rw [e1, e2]
+
+/-! ### The scan
+
+The hypothesis roster is `floodScan_spec`'s, re-aimed. `hexp` is the same "pending or
+expanded" disjunction, but what "expanded" means has absorbed the exit test: an expanded
+column that is open is *not* `Ext` — that is the fact the `false` verdict is made of — and
+all four of its neighbours are reached. `hback` is the reversal, and `hbox`/`hnd` are the
+fuel. -/
+
+theorem flatScan_leaf {σ : State} {Ext : ℤ × ℤ → Prop}
+    {y : ℤ} {seed : Col} {R : Std.HashSet Col} {Q : Array Col} {i : ℕ}
+    (hseedR : R.contains seed = true)
+    (hexp : ∀ m, R.contains m = true → m ∈ Q.toList.drop i ∨
+      (openCol σ y m → ¬ Ext m ∧ ∀ n, colAdj m n → R.contains n = true))
+    (hdrop : Q.toList.drop i = []) :
+    ¬ Escape Ext σ y seed := by
+  have hclosed : ∀ m, R.contains m = true → openCol σ y m →
+      ¬ Ext m ∧ ∀ n, colAdj m n → R.contains n = true := by
+    intro m hm
+    rcases hexp m hm with h | h
+    · rw [hdrop] at h; exact absurd h (by simp)
+    · exact h
+  have key : ∀ c, Escape Ext σ y c → R.contains c = true → False := by
+    intro c h
+    induction h with
+    | ext hExt hopen => exact fun hc => (hclosed _ hc hopen).1 hExt
+    | @step a b _ hadj hopen ih =>
+      intro hb
+      exact ih ((hclosed b hb hopen).2 a hadj.symm)
+  exact fun h => key seed h hseedR
+
+theorem flatScan_spec {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ → Prop}
+    {y : ℤ} {minX maxX minZ maxZ : ℤ} {seed : Col} (hy : 0 ≤ y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = y ∨ yy = y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (hext : ∀ c : Col, Ext c ↔ OutOfBounds minX maxX minZ maxZ c) :
+    ∀ (fuel : ℕ) (R : Std.HashSet Col) (Q : Array Col) (i : ℕ),
+      (∀ m ∈ Q.toList, R.contains m = true) →
+      Q.toList.Nodup →
+      (∀ m ∈ Q.toList, m = seed ∨
+        (minX - 1 ≤ m.1 ∧ m.1 ≤ maxX + 1 ∧ minZ - 1 ≤ m.2 ∧ m.2 ≤ maxZ + 1)) →
+      (∀ m ∈ Q.toList, Escape Ext σ y m → Escape Ext σ y seed) →
+      R.contains seed = true →
+      (∀ m, R.contains m = true → m ∈ Q.toList.drop i ∨
+        (openCol σ y m → ¬ Ext m ∧ ∀ n, colAdj m n → R.contains n = true)) →
+      Conformance.flatFuel minX maxX minZ maxZ ≤ fuel + i →
+      (Conformance.flatScan sealing y minX maxX minZ maxZ fuel R Q i = true ↔
+        Escape Ext σ y seed) := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro R Q i hqsub hnd hbox hback hseedR hexp hfuel
+    have hlen := flat_queue_le (seed := seed) hnd hbox
+    have hdrop : Q.toList.drop i = [] := by
+      refine List.drop_eq_nil_iff.mpr ?_
+      simp only [Conformance.flatFuel] at hfuel
+      omega
+    rw [show Conformance.flatScan sealing y minX maxX minZ maxZ 0 R Q i = false from rfl]
+    exact ⟨fun h => absurd h (by simp),
+      fun h => absurd h (flatScan_leaf (Ext := Ext) hseedR hexp hdrop)⟩
+  | succ fuel ih =>
+    intro R Q i hqsub hnd hbox hback hseedR hexp hfuel
+    rw [Conformance.flatScan]
+    by_cases hlt : i < Q.size
+    · rw [dif_pos hlt]
+      dsimp only
+      have hbq : Q[i]'hlt ∈ Q.toList := by
+        rw [← Array.getElem_toList hlt]
+        exact List.getElem_mem _
+      have hilen : i + 1 ≤ Q.toList.length := by rw [Array.length_toList]; omega
+      by_cases hsealed : (sealing.contains ⟨(Q[i]'hlt).1, y, (Q[i]'hlt).2⟩ ||
+          sealing.contains ⟨(Q[i]'hlt).1, y + 1, (Q[i]'hlt).2⟩) = true
+      · rw [if_pos hsealed]
+        have hnotopen : ¬ openCol σ y (Q[i]'hlt) := (flat_sealed_iff hy hseal _).mp hsealed
+        refine ih R Q (i + 1) hqsub hnd hbox hback hseedR ?_ (by omega)
+        intro m hm
+        rcases hexp m hm with h | h
+        · rw [List.drop_eq_getElem_cons (by omega : i < Q.toList.length)] at h
+          rcases List.mem_cons.mp h with h | h
+          · refine Or.inr ?_
+            rw [Array.getElem_toList hlt] at h
+            subst h
+            exact fun hop => absurd hop hnotopen
+          · exact Or.inl h
+        · exact Or.inr h
+      · rw [if_neg hsealed]
+        have hopen : openCol σ y (Q[i]'hlt) :=
+          (flat_open_iff hy hseal _).mp (bool_of_not hsealed)
+        by_cases hout : OutOfBounds minX maxX minZ maxZ (Q[i]'hlt)
+        · rw [if_pos ((out_test_iff _).mpr hout)]
+          refine ⟨fun _ => ?_, fun _ => rfl⟩
+          exact hback _ hbq (Escape.ext ((hext _).mpr hout) hopen)
+        · rw [if_neg (fun hc => hout ((out_test_iff _).mp hc))]
+          have hin : minX ≤ (Q[i]'hlt).1 ∧ (Q[i]'hlt).1 ≤ maxX ∧
+              minZ ≤ (Q[i]'hlt).2 ∧ (Q[i]'hlt).2 ≤ maxZ := by
+            unfold OutOfBounds at hout
+            omega
+          obtain ⟨t, hq1, hc1, hp1, hnd1, hh1⟩ := flatAbsorb_spec (Q[i]'hlt) R Q
+          rcases hab : Conformance.flatAbsorb (R, Q) (Q[i]'hlt) with ⟨R', Q'⟩
+          simp only [hab] at hq1 hc1 hh1
+          dsimp only
+          have hRR' : ∀ n, R.contains n = true → R'.contains n = true :=
+            fun n h => (hc1 n).mpr (Or.inl h)
+          have hqsub' : ∀ m ∈ Q'.toList, R'.contains m = true := by
+            intro m hm
+            rw [hq1, List.mem_append] at hm
+            rcases hm with hm | hm
+            · exact hRR' m (hqsub m hm)
+            · exact (hc1 m).mpr (Or.inr hm)
+          have hdisj : ∀ m ∈ Q.toList, m ∉ t := by
+            intro m hm hmt
+            have := (hp1 m hmt).2
+            rw [hqsub m hm] at this
+            exact absurd this (by decide)
+          have hnd' : Q'.toList.Nodup := by
+            rw [hq1]
+            refine List.nodup_append.mpr ⟨hnd, hnd1, ?_⟩
+            rintro a ha b hb rfl
+            exact hdisj a ha hb
+          have hbox' : ∀ m ∈ Q'.toList, m = seed ∨
+              (minX - 1 ≤ m.1 ∧ m.1 ≤ maxX + 1 ∧ minZ - 1 ≤ m.2 ∧ m.2 ≤ maxZ + 1) := by
+            intro m hm
+            rw [hq1, List.mem_append] at hm
+            rcases hm with hm | hm
+            · exact hbox m hm
+            · obtain ⟨⟨d, hd, rfl⟩, -⟩ := hp1 m hm
+              refine Or.inr ?_
+              simp only [Builder.dirs, List.mem_cons, List.not_mem_nil, or_false] at hd
+              rcases hd with rfl | rfl | rfl | rfl <;> dsimp only <;> omega
+          have hback' : ∀ m ∈ Q'.toList, Escape Ext σ y m → Escape Ext σ y seed := by
+            intro m hm hesc
+            rw [hq1, List.mem_append] at hm
+            rcases hm with hm | hm
+            · exact hback m hm hesc
+            · obtain ⟨hadj, -⟩ := hp1 m hm
+              exact hback _ hbq (hesc.step hadj.symm hopen)
+          have hdropQ' : Q'.toList.drop (i + 1) = Q.toList.drop (i + 1) ++ t := by
+            rw [hq1, List.drop_append_of_le_length hilen]
+          have hexp' : ∀ m, R'.contains m = true → m ∈ Q'.toList.drop (i + 1) ∨
+              (openCol σ y m → ¬ Ext m ∧ ∀ n, colAdj m n → R'.contains n = true) := by
+            intro m hm
+            rcases (hc1 m).mp hm with h | h
+            · rcases hexp m h with hd | hd
+              · rw [List.drop_eq_getElem_cons (by omega : i < Q.toList.length)] at hd
+                rcases List.mem_cons.mp hd with hd | hd
+                · refine Or.inr fun _ => ?_
+                  rw [Array.getElem_toList hlt] at hd
+                  subst hd
+                  exact ⟨fun hE => hout ((hext _).mp hE), fun n hadj => hh1 n hadj⟩
+                · exact Or.inl (by rw [hdropQ']; exact List.mem_append_left _ hd)
+              · exact Or.inr fun hop =>
+                  ⟨(hd hop).1, fun n hadj => hRR' n ((hd hop).2 n hadj)⟩
+            · exact Or.inl (by rw [hdropQ']; exact List.mem_append_right _ h)
+          exact ih R' Q' (i + 1) hqsub' hnd' hbox' hback' (hRR' seed hseedR) hexp' (by omega)
+    · rw [dif_neg hlt]
+      have hdrop : Q.toList.drop i = [] := by
+        refine List.drop_eq_nil_iff.mpr ?_
+        rw [Array.length_toList]
+        omega
+      exact ⟨fun h => absurd h (by simp),
+        fun h => absurd h (flatScan_leaf (Ext := Ext) hseedR hexp hdrop)⟩
+
+/-- **`flatEscapes ↔ Escape`.** The validator's two-row corridor flood answers `true`
+exactly when the model's player, feet at `feet.y`, can level-walk between `feet`'s column
+and the exterior. `Ext` is abstract and pinned by `hext`; instantiate it at
+`extOf (SchemOf cells)` through `extOf_iff_outOfBounds`. -/
+theorem flatEscapes_iff {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ → Prop}
+    {minX maxX minZ maxZ : ℤ} (feet : C3) (hy : 0 ≤ feet.y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = feet.y ∨ yy = feet.y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (hext : ∀ c : Col, Ext c ↔ OutOfBounds minX maxX minZ maxZ c) :
+    Conformance.flatEscapes sealing minX maxX minZ maxZ feet = true ↔
+      Escape Ext σ feet.y (feet.x, feet.z) := by
+  unfold Conformance.flatEscapes
+  refine flatScan_spec (seed := (feet.x, feet.z)) hy hseal hext
+    (Conformance.flatFuel minX maxX minZ maxZ) _ _ 0 ?_ ?_ ?_ ?_ ?_ ?_ (by omega)
+  · intro m hm
+    simp at hm
+    subst hm
+    simp [Std.HashSet.contains_insert]
+  · simp
+  · intro m hm
+    simp at hm
+    exact Or.inl hm
+  · intro m hm
+    simp at hm
+    subst hm
+    exact fun h => h
+  · simp [Std.HashSet.contains_insert]
+  · intro m hm
+    refine Or.inl ?_
+    simp only [Std.HashSet.contains_insert, Std.HashSet.contains_empty, Bool.or_false,
+      beq_iff_eq] at hm
+    simp [hm.symm]
+
+/-! ## The other corridor: `openRegion`, and what the "same thing" claim is worth
+
+`Conformance.lean` documents `openRegion` as a memoised `flatEscapes` — "a cell at plane
+`p` `flatEscapes` iff its column is here" — and `strandReason` spends the claim, reading
+`openAt` where the certificate checks read `flatEscapes`. **One direction of that claim is
+a theorem and the other is false.**
+
+`openRegion` seeds the boundary ring of the extents padded by *three* and floods inward,
+clipped to that padded box; `flatEscapes` seeds the query column and escapes the moment it
+leaves the *unpadded* extents. So a column in `openRegion` carries an open chain whose root
+is on or beyond the padded ring — and the padded ring is already outside the unpadded
+extents, so that chain is a fortiori an `Escape` at `flatEscapes`' own exterior.
+`escape_extMono` widens the exterior and `flatEscapes_iff` converts; the crossing argument
+the checker would make by hand happens inside the latter's completeness half. That is
+`openRegion_flatEscapes`, and it is unconditional.
+
+The converse asks the annulus between the two boxes to be passable, and nothing makes it
+so. Seal every column at `x = minX - 2` (and the three mirrors) at rows `p` and `p + 1` —
+a fence two outside the extents, entirely legal `sealing` since terrain is unconstrained in
+`x`/`z` — and an interior open column still `flatEscapes` (it exits at `minX - 1`, unsealed
+and out of bounds) while `openRegion` is the annulus outside the fence alone (the ring at
+`minX - 3` floods inward and stops at the fence), so the column is not in it. The two
+predicates coincide exactly when no `sealing` cell at the plane's two rows sits outside the
+raw extents; the corpus satisfies that because terrain sits below the schematic, but the
+checker does not check it and the doc comment does not say it.
+
+The direction that is a theorem is also the load-bearing one: `strandReason` uses `openAt`
+as a *positive* witness (`corridorOpen` and the exit-plane search both require it), so a
+`none` verdict is read through `openRegion → Escape`, which is what `openRegion_sound`
+supplies. The other direction would only ever make the guard *stricter* than the model.
+
+Soundness needs neither the seeding-completeness pass nor the fuel bound — it holds at
+every fuel, including exhaustion — so what follows is the whole of the load-bearing half at
+a fraction of `floodBy`'s cost. The reversal is `flatEscapes`' again, in the same
+implication form. -/
+
+/-- On or beyond the padded box's boundary ring — the exterior `openRegion` floods from,
+`ExtOf`'s shape at an explicit box. -/
+def RingExt (lox hix loz hiz : ℤ) : ℤ × ℤ → Prop :=
+  fun c => ¬ (lox < c.1 ∧ c.1 < hix ∧ loz < c.2 ∧ c.2 < hiz)
+
+/-- A column the seeding pass walks: one of its coordinates is at a box edge. -/
+def OnRing (lox hix loz hiz : ℤ) (c : Col) : Prop :=
+  c.1 = lox ∨ c.1 = hix ∨ c.2 = loz ∨ c.2 = hiz
+
+theorem ringExt_of_onRing {lox hix loz hiz : ℤ} {c : Col} (h : OnRing lox hix loz hiz c) :
+    RingExt lox hix loz hiz c := by
+  rcases h with h | h | h | h <;> intro hcon <;> omega
+
+def openIns (lox hix loz hiz : ℤ) (c : Col) (s : Std.HashSet Col × Array Col) (d : ℤ × ℤ) :
+    Std.HashSet Col × Array Col :=
+  if (c.1 + d.1) ≥ lox && (c.1 + d.1) ≤ hix && (c.2 + d.2) ≥ loz && (c.2 + d.2) ≤ hiz &&
+      !s.1.contains (c.1 + d.1, c.2 + d.2) then
+    (s.1.insert (c.1 + d.1, c.2 + d.2), s.2.push (c.1 + d.1, c.2 + d.2))
+  else s
+
+theorem openAbsorb_eq (lox hix loz hiz : ℤ) (st : Std.HashSet Col × Array Col) (c : Col) :
+    Conformance.openAbsorb lox hix loz hiz st c
+      = Conformance.dirs.foldl (openIns lox hix loz hiz c) st := rfl
+
+theorem open_absorb_fold_prefix (lox hix loz hiz : ℤ) (c : Col) :
+    ∀ (ds : List (ℤ × ℤ)) (st : Std.HashSet Col × Array Col),
+      ∃ t : List Col,
+        (ds.foldl (openIns lox hix loz hiz c) st).2.toList = st.2.toList ++ t ∧
+        ∀ m ∈ t, ∃ d ∈ ds, m = (c.1 + d.1, c.2 + d.2) := by
+  intro ds
+  induction ds with
+  | nil => intro st; exact ⟨[], by simp, by simp⟩
+  | cons d ds ih =>
+    intro st
+    rw [List.foldl_cons]
+    obtain ⟨t, ht, hmem⟩ := ih (openIns lox hix loz hiz c st d)
+    have hstep : ∃ t0 : List Col,
+        (openIns lox hix loz hiz c st d).2.toList = st.2.toList ++ t0 ∧
+          ∀ m ∈ t0, m = (c.1 + d.1, c.2 + d.2) := by
+      unfold openIns
+      split
+      · exact ⟨[(c.1 + d.1, c.2 + d.2)], by simp, by simp⟩
+      · exact ⟨[], by simp, by simp⟩
+    obtain ⟨t0, ht0, hmem0⟩ := hstep
+    refine ⟨t0 ++ t, by rw [ht, ht0, List.append_assoc], ?_⟩
+    intro m hm
+    rcases List.mem_append.mp hm with hm | hm
+    · exact ⟨d, by simp, hmem0 m hm⟩
+    · obtain ⟨d', hd', he⟩ := hmem m hm
+      exact ⟨d', List.mem_cons_of_mem _ hd', he⟩
+
+theorem openAbsorb_prefix (lox hix loz hiz : ℤ) (c : Col) (st : Std.HashSet Col × Array Col) :
+    ∃ t : List Col,
+      (Conformance.openAbsorb lox hix loz hiz st c).2.toList = st.2.toList ++ t ∧
+      ∀ m ∈ t, colAdj c m := by
+  rw [openAbsorb_eq]
+  obtain ⟨t, ht, hmem⟩ := open_absorb_fold_prefix lox hix loz hiz c Conformance.dirs st
+  exact ⟨t, ht, fun m hm => hmem m hm⟩
+
+/-! ### The seeded ring, soundness only
+
+`openRegion` needs no completeness statement about its seeding — the load-bearing half only
+has to know that everything the two `while`s put on the queue really is on the ring. -/
+
+def ringIns (s : Std.HashSet Col × Array Col) (c : Col) : Std.HashSet Col × Array Col :=
+  if !s.1.contains c then (s.1.insert c, s.2.push c) else s
+
+theorem openSeed_eq (lox hix loz hiz : ℤ) :
+    Conformance.openSeed lox hix loz hiz =
+      (Conformance.intRange loz hiz).foldl
+        (fun s z => ringIns (ringIns s (lox, z)) (hix, z))
+        ((Conformance.intRange lox hix).foldl
+          (fun s x => ringIns (ringIns s (x, loz)) (x, hiz))
+          ((∅ : Std.HashSet Col), (#[] : Array Col))) := rfl
+
+theorem ringIns_all {P : Col → Prop} {s : Std.HashSet Col × Array Col} {c : Col} (hP : P c)
+    (h : ∀ m ∈ s.2.toList, P m) : ∀ m ∈ (ringIns s c).2.toList, P m := by
+  unfold ringIns
+  split
+  · intro m hm
+    rw [Array.toList_push, List.mem_append] at hm
+    rcases hm with hm | hm
+    · exact h m hm
+    · simp only [List.mem_singleton] at hm
+      exact hm ▸ hP
+  · exact h
+
+theorem foldl_ring_all {α : Type} {P : Col → Prop}
+    (f : Std.HashSet Col × Array Col → α → Std.HashSet Col × Array Col)
+    (hf : ∀ s a, (∀ m ∈ s.2.toList, P m) → ∀ m ∈ (f s a).2.toList, P m) :
+    ∀ (l : List α) (s : Std.HashSet Col × Array Col), (∀ m ∈ s.2.toList, P m) →
+      ∀ m ∈ (l.foldl f s).2.toList, P m := by
+  intro l
+  induction l with
+  | nil => intro s h; exact h
+  | cons a t ih => intro s h; exact ih _ (hf s a h)
+
+theorem openSeed_onRing (lox hix loz hiz : ℤ) :
+    ∀ m ∈ (Conformance.openSeed lox hix loz hiz).2.toList, OnRing lox hix loz hiz m := by
+  rw [openSeed_eq]
+  refine foldl_ring_all (P := OnRing lox hix loz hiz) _
+    (fun s z h => ringIns_all (Or.inr (Or.inl rfl)) (ringIns_all (Or.inl rfl) h)) _ _ ?_
+  refine foldl_ring_all (P := OnRing lox hix loz hiz) _
+    (fun s x h => ringIns_all (Or.inr (Or.inr (Or.inr rfl)))
+      (ringIns_all (Or.inr (Or.inr (Or.inl rfl))) h)) _ _ ?_
+  simp
+
+/-! ### The scan, soundness only -/
+
+theorem openScan_sound {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ → Prop}
+    {p : ℤ} {lox hix loz hiz : ℤ} (hp : 0 ≤ p)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = p ∨ yy = p + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built)) :
+    ∀ (fuel : ℕ) (seen : Std.HashSet Col) (queue : Array Col) (region : Std.HashSet Col)
+      (i : ℕ),
+      (∀ m ∈ queue.toList, openCol σ p m → Escape Ext σ p m) →
+      (∀ m, region.contains m = true → Escape Ext σ p m) →
+      ∀ m, (Conformance.openScan sealing p lox hix loz hiz fuel seen queue region i).contains m
+          = true → Escape Ext σ p m := by
+  intro fuel
+  induction fuel with
+  | zero => intro seen queue region i _ hreg m hm; exact hreg m hm
+  | succ fuel ih =>
+    intro seen queue region i hq hreg
+    rw [Conformance.openScan]
+    by_cases hlt : i < queue.size
+    · rw [dif_pos hlt]
+      dsimp only
+      have hbq : queue[i]'hlt ∈ queue.toList := by
+        rw [← Array.getElem_toList hlt]
+        exact List.getElem_mem _
+      by_cases hsealed : (sealing.contains ⟨(queue[i]'hlt).1, p, (queue[i]'hlt).2⟩ ||
+          sealing.contains ⟨(queue[i]'hlt).1, p + 1, (queue[i]'hlt).2⟩) = true
+      · rw [if_pos hsealed]
+        exact ih seen queue region (i + 1) hq hreg
+      · rw [if_neg hsealed]
+        have hopen : openCol σ p (queue[i]'hlt) :=
+          (flat_open_iff hp hseal _).mp (bool_of_not hsealed)
+        have hesc : Escape Ext σ p (queue[i]'hlt) := hq _ hbq hopen
+        obtain ⟨t, ht, hadj⟩ :=
+          openAbsorb_prefix lox hix loz hiz (queue[i]'hlt) (seen, queue)
+        rcases hab : Conformance.openAbsorb lox hix loz hiz (seen, queue) (queue[i]'hlt) with
+          ⟨seen', queue'⟩
+        simp only [hab] at ht
+        dsimp only
+        refine ih seen' queue' (region.insert (queue[i]'hlt)) (i + 1) ?_ ?_
+        · intro m hm hopm
+          rw [ht, List.mem_append] at hm
+          rcases hm with hm | hm
+          · exact hq m hm hopm
+          · exact hesc.step (hadj m hm) hopm
+        · intro m hm
+          simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq] at hm
+          rcases hm with rfl | hm
+          · exact hesc
+          · exact hreg m hm
+    · rw [dif_neg hlt]
+      exact hreg
+
+/-- **`openRegion` is sound for `Escape`.** Every column the ring flood collects at plane
+`p` really is level-walkable to the padded box's boundary. -/
+theorem openRegion_sound {sealing : Std.HashSet C3} {σ : State} {minX maxX minZ maxZ p : ℤ}
+    (hp : 0 ≤ p)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = p ∨ yy = p + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (c : Col) (h : (Conformance.openRegion sealing minX maxX minZ maxZ p).contains c = true) :
+    Escape (RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3)) σ p c := by
+  unfold Conformance.openRegion at h
+  dsimp only at h
+  refine openScan_sound (Ext := RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3)) hp hseal
+    _ _ _ ∅ 0 (fun m hm hop => ?_) (fun m hm => absurd hm (by simp)) c h
+  exact Escape.ext (ringExt_of_onRing (openSeed_onRing _ _ _ _ m hm)) hop
+
+/-- **Half the documented claim, and the half that is spent.** A column in `openRegion`
+does `flatEscapes`: its chain is rooted on or beyond the padded ring, which is already
+outside the unpadded extents. The converse is false — see the section note. -/
+theorem openRegion_flatEscapes {sealing : Std.HashSet C3} {σ : State}
+    {minX maxX minZ maxZ : ℤ} (feet : C3) (hp : 0 ≤ feet.y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = feet.y ∨ yy = feet.y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (h : (Conformance.openRegion sealing minX maxX minZ maxZ feet.y).contains
+        (feet.x, feet.z) = true) :
+    Conformance.flatEscapes sealing minX maxX minZ maxZ feet = true := by
+  refine (flatEscapes_iff (Ext := OutOfBounds minX maxX minZ maxZ) feet hp hseal
+    (fun _ => Iff.rfl)).mpr ?_
+  refine escape_extMono (fun c hc => ?_) (openRegion_sound hp hseal _ h)
+  unfold RingExt at hc
+  unfold OutOfBounds
+  omega
+
+/-! ## The movement pass's two invariants
+
+The handler rows below all want facts the handlers do not test locally, and the first job
+is to find out where those facts actually come from. Two answers, and neither is quite the
+one the scouting note guessed.
+
+**The standing invariant is not a loop invariant.** Round 14's scout said standability at
+the feet is maintained by `movementReplay`'s loop. Reading the arms, it very nearly is —
+`.walk` tests `canStand solid c` before moving, `.place` and `.scaffold` both close with
+`canStand solid player` at the new perch, `.ret` tests `canStand solid c` — but there are
+two holes. The loop never tests it at `t.start`, and **`.unscaffold` can break it**: the
+erase removes `c` from `solid`, and if `c` was the block under the player's feet the first
+`canStand` conjunct dies with it. The other two conjuncts only get easier, so the exact
+repair is a side condition and not a new test: `canStand_erase` below asks only
+`c ≠ player.down`.
+
+That hole is reachable — `scaffold b` (the player ends at `b.up`), `unscaffold b`, and the
+player is standing on nothing — but it is not exploitable in the direction that matters,
+and the reason is worth recording. Every arm that *consumes* standability re-derives it:
+`.walk` through `walkConnected`, whose first act is `canStand solid from_`; `.place` and
+`.scaffold` through their certificate, since both `Cert` arms open with
+`walkConnected vSolid vPlayer …` and so force `canStand vSolid vPlayer`. Only `.ret`
+accepts a floorless player — and the model agrees with it, because `Maneuver` is a `Walk`
+and `Walk` is floorless by the scaffold fiat. So the honest statement is not "the loop
+maintains it" but **"every handler that needs it is handed it by its own certificate"**,
+and the rows below take it as a hypothesis with that provenance named.
+
+**The set discipline is a real invariant, and it is three-part.** `Live` records what the
+writes actually maintain: `sealing ⊆ solid` (every `sealing` write is paired with a `solid`
+write — terrain to both, `.place` to both, `.scaffold` to `solid` alone), `scafStanding ⊆
+solid`, and `scafStanding ∩ sealing = ∅`. The three are not separable: `.place`'s
+preservation of the first needs the second, and `.unscaffold`'s needs the third. Together
+they are exactly the bridge the `.ret` drop and the corridor rows want —
+`openCol_of_canStand` turns a checker `canStand` into a model `openCol`, which is
+`flat_open_iff`'s `hseal` read in the other direction and is the one fact that connects the
+`solid` world to the `built` world. -/
+
+/-- The movement pass's set discipline, as the writes actually maintain it. -/
+structure Live (solid sealing scafStanding : Std.HashSet C3) : Prop where
+  sealSub : ∀ q : C3, sealing.contains q = true → solid.contains q = true
+  scafSub : ∀ q : C3, scafStanding.contains q = true → solid.contains q = true
+  scafClean : ∀ q : C3, scafStanding.contains q = true → sealing.contains q = false
+
+theorem contains_insert_iff {s : Std.HashSet C3} (b q : C3) :
+    (s.insert b).contains q = true ↔ b = q ∨ s.contains q = true := by
+  simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
+
+theorem contains_erase_iff {s : Std.HashSet C3} (c q : C3) :
+    (s.erase c).contains q = true ↔ c ≠ q ∧ s.contains q = true := by
+  simp only [Std.HashSet.contains_erase, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne,
+    ne_eq]
+
+/-- `.place` writes both sets; the cell is fresh in `solid`, hence fresh in `scafStanding`. -/
+theorem live_place {solid sealing scafStanding : Std.HashSet C3} {b : C3}
+    (h : Live solid sealing scafStanding) (hair : solid.contains b = false) :
+    Live (solid.insert b) (sealing.insert b) scafStanding := by
+  have hnb : scafStanding.contains b = false := by
+    by_contra hcon
+    rw [Bool.not_eq_false] at hcon
+    rw [h.scafSub b hcon] at hair
+    exact absurd hair (by decide)
+  refine ⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩
+  · rcases (contains_insert_iff b q).mp hq with heq | hq
+    · exact (contains_insert_iff b q).mpr (Or.inl heq)
+    · exact (contains_insert_iff b q).mpr (Or.inr (h.sealSub q hq))
+  · exact (contains_insert_iff b q).mpr (Or.inr (h.scafSub q hq))
+  · have hqb : b ≠ q := by
+      intro he
+      rw [he, hq] at hnb
+      exact absurd hnb (by decide)
+    rw [Bool.eq_false_iff, ne_eq, contains_insert_iff]
+    rintro (he | hc)
+    · exact hqb he
+    · rw [h.scafClean q hq] at hc
+      exact absurd hc (by decide)
+
+/-- `.scaffold` writes `solid` and `scafStanding` only; the cell is fresh in `solid`, hence
+absent from `sealing`, which is what keeps the two disjoint. -/
+theorem live_scaffold {solid sealing scafStanding : Std.HashSet C3} {b : C3}
+    (h : Live solid sealing scafStanding) (hair : solid.contains b = false) :
+    Live (solid.insert b) sealing (scafStanding.insert b) := by
+  have hsb : sealing.contains b = false := by
+    by_contra hcon
+    rw [Bool.not_eq_false] at hcon
+    rw [h.sealSub b hcon] at hair
+    exact absurd hair (by decide)
+  refine ⟨fun q hq => ?_, fun q hq => ?_, fun q hq => ?_⟩
+  · exact (contains_insert_iff b q).mpr (Or.inr (h.sealSub q hq))
+  · rcases (contains_insert_iff b q).mp hq with heq | hq
+    · exact (contains_insert_iff b q).mpr (Or.inl heq)
+    · exact (contains_insert_iff b q).mpr (Or.inr (h.scafSub q hq))
+  · rcases (contains_insert_iff b q).mp hq with heq | hq
+    · rw [← heq]; exact hsb
+    · exact h.scafClean q hq
+
+/-- `.unscaffold` erases from `solid` and `scafStanding`; disjointness is what says the
+erase cannot drop a cell `sealing` still claims. -/
+theorem live_unscaffold {solid sealing scafStanding : Std.HashSet C3} {c : C3}
+    (h : Live solid sealing scafStanding) (hc : scafStanding.contains c = true) :
+    Live (solid.erase c) sealing (scafStanding.erase c) := by
+  refine ⟨fun q hq => ?_, fun q hq => ?_,
+    fun q hq => h.scafClean q ((contains_erase_iff c q).mp hq).2⟩
+  · refine (contains_erase_iff c q).mpr ⟨?_, h.sealSub q hq⟩
+    intro he
+    rw [he] at hc
+    rw [h.scafClean q hc] at hq
+    exact absurd hq (by decide)
+  · obtain ⟨hne, hq⟩ := (contains_erase_iff c q).mp hq
+    exact (contains_erase_iff c q).mpr ⟨hne, h.scafSub q hq⟩
+
+/-! ### The bridge the drop obligation wants
+
+`canStand` is about `solid` — terrain, placements and live scaffolds together — and
+`openCol` is about `σ.built` alone. `Live.sealSub` plus `hseal` is exactly the passage
+between them, and `0 ≤ y` is the clause `openCol` adds on its own account. -/
+
+theorem openCol_of_canStand {solid sealing : Std.HashSet C3} {σ : State} {c : C3}
+    (hsub : ∀ q : C3, sealing.contains q = true → solid.contains q = true)
+    (hseal : ∀ (col : Col) (yy : ℤ), (yy = c.y ∨ yy = c.y + 1) →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (hy : 0 ≤ c.y) (h : Conformance.canStand solid c = true) :
+    openCol σ c.y (c.x, c.z) := by
+  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨-, hcell⟩, hhead⟩ := h
+  refine ⟨hy, ?_, ?_⟩
+  · intro hmem
+    have hs := (hseal (c.x, c.z) c.y (Or.inl rfl)).mpr hmem
+    rw [hsub _ hs] at hcell
+    exact absurd hcell (by decide)
+  · intro hmem
+    have hs := (hseal (c.x, c.z) (c.y + 1) (Or.inr rfl)).mpr hmem
+    have hup : Conformance.MC3 c 0 1 0 = (⟨(c.x, c.z).1, c.y + 1, (c.x, c.z).2⟩ : C3) := by
+      simp [Conformance.MC3]
+    rw [hup, hsub _ hs] at hhead
+    exact absurd hhead (by decide)
+
+/-! ### Standability under the two set updates -/
+
+/-- The one side condition `.unscaffold` needs, and the whole of it: the erased cell is not
+the block under the player's feet. The two clearance conjuncts only get easier. -/
+theorem canStand_erase {solid : Std.HashSet C3} {c p : C3}
+    (hne : c ≠ Conformance.MC3 p 0 (-1) 0) (h : Conformance.canStand solid p = true) :
+    Conformance.canStand (solid.erase c) p = true := by
+  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+  obtain ⟨⟨hd, hcell⟩, hhead⟩ := h
+  refine ⟨⟨(contains_erase_iff c _).mpr ⟨hne, hd⟩, ?_⟩, ?_⟩
+  · rw [Bool.eq_false_iff, ne_eq, contains_erase_iff]
+    rintro ⟨-, hc⟩
+    rw [hcell] at hc
+    exact absurd hc (by decide)
+  · rw [Bool.eq_false_iff, ne_eq, contains_erase_iff]
+    rintro ⟨-, hc⟩
+    rw [hhead] at hc
+    exact absurd hc (by decide)
+
+/-- A distant stance survives an insert. -/
+theorem canStand_insert {solid : Std.HashSet C3} {b p : C3} (h1 : b ≠ p)
+    (h2 : b ≠ Conformance.MC3 p 0 1 0) (h : Conformance.canStand solid p = true) :
+    Conformance.canStand (solid.insert b) p = true := by
+  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
+  obtain ⟨⟨hd, hcell⟩, hhead⟩ := h
+  refine ⟨⟨(contains_insert_iff b _).mpr (Or.inr hd), ?_⟩, ?_⟩
+  · rw [Bool.eq_false_iff, ne_eq, contains_insert_iff]
+    rintro (rfl | hc)
+    · exact h1 rfl
+    · rw [hcell] at hc; exact absurd hc (by decide)
+  · rw [Bool.eq_false_iff, ne_eq, contains_insert_iff]
+    rintro (rfl | hc)
+    · exact h2 rfl
+    · rw [hhead] at hc; exact absurd hc (by decide)
+
+/-- **What the post-placement `canStand` gives back about the pre-placement world.** The
+`.scaffold` arm never tests the two cells above the player's feet; its closing
+`canStand (solid.insert b) b.up` does, and the insert cannot reach them. -/
+theorem canStand_insert_head {solid : Std.HashSet C3} {b : C3}
+    (h : Conformance.canStand (solid.insert b) (Conformance.MC3 b 0 1 0) = true) :
+    solid.contains (Conformance.MC3 b 0 1 0) = false ∧
+      solid.contains (Conformance.MC3 b 0 2 0) = false := by
+  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨-, hcell⟩, hhead⟩ := h
+  constructor
+  · rw [Bool.eq_false_iff, ne_eq]
+    intro hc
+    rw [(contains_insert_iff b _).mpr (Or.inr hc)] at hcell
+    exact absurd hcell (by decide)
+  · rw [Bool.eq_false_iff, ne_eq]
+    intro hc
+    have he : Conformance.MC3 (Conformance.MC3 b 0 1 0) 0 1 0 = Conformance.MC3 b 0 2 0 := by
+      simp only [Conformance.MC3, Conformance.C3.mk.injEq]
+      exact ⟨by ring, by ring, by ring⟩
+    rw [he, (contains_insert_iff b _).mpr (Or.inr hc)] at hhead
+    exact absurd hhead (by decide)
+
+/-- An air cell is above the ground plane: the model's ground is the whole `y < 0`
+half-space, so anything the checker finds free of `solid` sits at `0 ≤ y`. This is what
+says a scaffold cell is never a ground cell, without a word about the shift. -/
+theorem nonneg_of_air {solid : Std.HashSet C3} {σ : State} {b : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hair : solid.contains b = false) : 0 ≤ b.y := by
+  by_contra hcon
+  rw [(hsolid b).mpr (Or.inl (by simp only [toPos_y]; omega))] at hair
+  exact absurd hair (by decide)
+
+/-! ## The step handlers
+
+Each row is stated the way the briefing asks: **the handler's own tests, plus the standing
+fact its certificate hands it, imply the model constructor's premises — minus the ones the
+order pass owns.** Nothing is smuggled: every hypothesis is either a literal test of the
+arm, a set-correspondence, or a named order-pass obligation.
+
+The premise split, by constructor:
+
+| `Step` premise | supplied by |
+| --- | --- |
+| `placeBlock.hair` | movement `if solid.contains b` |
+| `placeBlock.hstance` | movement's two-armed stance test |
+| `placeBlock.hstand`/`hhead` | the certificate's `walkConnected … player …` |
+| `placeBlock.hb` | ingestion (the trace's block list) |
+| `placeBlock.hgate` | **order pass** (`gatesOk`, per slice) |
+| `scaffold.hcell` | movement `if solid.contains b` |
+| `scaffold.hstand` | the certificate (`burstSolid ⊆ solid` carries this conjunct) |
+| `scaffold.hhead1`/`hhead2` | the arm's **closing** `canStand` at `b.up` |
+| `scaffold.hschem` | **order pass**, `Conformance.lean:1387` |
+| `scaffold.hgate` | **order pass**, `Conformance.lean:1389` |
+| `unscaffold.hc` | movement `if !scafStanding.contains c` |
+
+Two entries deserve their own note. `placeBlock`'s support-face test — the checker's
+`faces.any solid.contains` — has **no premise to discharge**: `Rules.lean` derives it from
+the stance rather than assuming it, so the row simply does not consume it, and calling it
+a missing premise would be a misreading. And `scaffold.hstand` is asked for as the bare
+`solid.contains b.down` rather than a whole `canStand`, because that is the one conjunct
+that survives the burst world: mid-burst the certificate is checked against `burstSolid`,
+which is a subset of `solid`, so the footing conjunct transfers and the clearance conjuncts
+do not — and the clearance conjuncts are exactly the ones the arm re-tests itself. -/
+
+theorem place_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {player b : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hfeet : σ.feet = toPos player)
+    (hair : solid.contains b = false)
+    (hstance : (player == b ||
+      (player.y == b.y + 1 &&
+        Conformance.dirs.any fun d => player == Conformance.MC3 b d.1 1 d.2)) = true)
+    (hstand : Conformance.canStand solid player = true)
+    (hb : toPos b ∈ schematic)
+    (hgate : ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built) :
+    Step schematic σ (.placeBlock (toPos b))
+      ⟨insert (toPos b) σ.built, σ.scaf, (toPos b).up⟩ := by
+  have hst := (canStand_iff player hsolid).mp hstand
+  rw [← hfeet] at hst
+  refine Step.placeBlock hb ?_ ?_ hst.1 hst.2.2 hgate
+  · intro hcon
+    rw [(hsolid b).mpr hcon] at hair
+    exact absurd hair (by decide)
+  · rw [hfeet]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hstance
+    rcases hstance with h | ⟨-, d, hd, hpb⟩
+    · exact Or.inl (by rw [h])
+    · refine Or.inr ⟨d, by rw [← dirs_eq]; exact hd, ?_⟩
+      rw [hpb]
+      apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.side, Pos.up]
+
+theorem scaffold_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos} {b : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hfeet : σ.feet = toPos b)
+    (hair : solid.contains b = false)
+    (hstand : solid.contains (Conformance.MC3 b 0 (-1) 0) = true)
+    (hpost : Conformance.canStand (solid.insert b) (Conformance.MC3 b 0 1 0) = true)
+    (hschem : toPos b ∉ schematic)
+    (hgate : ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built) :
+    Step schematic σ .scaffold ⟨σ.built, insert (toPos b) σ.scaf, (toPos b).up⟩ := by
+  obtain ⟨h1, h2⟩ := canStand_insert_head hpost
+  have hfree : ∀ c : C3, solid.contains c = false → ¬ σ.solid (toPos c) := by
+    intro c hc hcon
+    rw [(hsolid c).mpr hcon] at hc
+    exact absurd hc (by decide)
+  have hcell : ¬ σ.solid σ.feet := by rw [hfeet]; exact hfree b hair
+  have hdown : σ.solid σ.feet.down := by
+    rw [hfeet, ← toPos_MC3_down]
+    exact (hsolid _).mp hstand
+  have hh1 : ¬ σ.solid σ.feet.up := by
+    rw [hfeet, ← toPos_MC3_up]
+    exact hfree _ h1
+  have hh2 : ¬ σ.solid σ.feet.up.up := by
+    rw [hfeet, ← toPos_MC3_upup]
+    exact hfree _ h2
+  have hsch : σ.feet ∉ schematic := by rw [hfeet]; exact hschem
+  have hg : ∀ q ∈ schematic, gateBox σ.feet q → q ∈ σ.built := by rw [hfeet]; exact hgate
+  have := Step.scaffold (schematic := schematic) (σ := σ) hcell hsch hdown hh1 hh2 hg
+  rwa [hfeet] at this
+
+theorem unscaffold_step {σ : State} {schematic : Finset Pos} {scafStanding : Std.HashSet C3}
+    {c : C3} (hscaf : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf)
+    (hc : scafStanding.contains c = true) :
+    Step schematic σ (.unscaffold (toPos c)) ⟨σ.built, σ.scaf.erase (toPos c), σ.feet⟩ :=
+  Step.unscaffold ((hscaf c).mp hc)
+
+/-! ### The set updates, carried across the handlers
+
+Each arm's writes have to leave the correspondences standing, or the next arm's row has
+nothing to consume. `.place` and `.scaffold` are inserts and go through unconditionally;
+`.unscaffold` is the erase the scouting note flagged, and it needs exactly two facts about
+the erased cell — it is not built, and it is not ground — both of which the invariants
+above supply (`Live.scafClean` with `hseal` for the first, `nonneg_of_air` at the moment
+the scaffold went in for the second). -/
+
+theorem hsolid_place {solid : Std.HashSet C3} {σ : State} {b : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) (c : C3) :
+    (solid.insert b).contains c = true ↔
+      (⟨insert (toPos b) σ.built, σ.scaf, (toPos b).up⟩ : State).solid (toPos c) := by
+  rw [contains_insert_iff, hsolid c]
+  simp only [State.solid, Finset.mem_insert]
+  constructor
+  · rintro (rfl | h | h | h)
+    · exact Or.inr (Or.inl (Or.inl rfl))
+    · exact Or.inl h
+    · exact Or.inr (Or.inl (Or.inr h))
+    · exact Or.inr (Or.inr h)
+  · rintro (h | (h | h) | h)
+    · exact Or.inr (Or.inl h)
+    · exact Or.inl (toPos_injective h.symm)
+    · exact Or.inr (Or.inr (Or.inl h))
+    · exact Or.inr (Or.inr (Or.inr h))
+
+theorem hseal_place {sealing : Std.HashSet C3} {σ : State} {b : C3} {y : ℤ}
+    (hseal : ∀ (col : Col) (yy : ℤ), (yy = y ∨ yy = y + 1) →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (col : Col) (yy : ℤ) (h : yy = y ∨ yy = y + 1) :
+    (sealing.insert b).contains ⟨col.1, yy, col.2⟩ = true ↔
+      colPos col yy ∈ insert (toPos b) σ.built := by
+  rw [contains_insert_iff, hseal col yy h, Finset.mem_insert]
+  constructor
+  · rintro (rfl | h1)
+    · exact Or.inl rfl
+    · exact Or.inr h1
+  · rintro (h1 | h1)
+    · exact Or.inl (toPos_injective h1.symm)
+    · exact Or.inr h1
+
+theorem hsolid_scaffold {solid : Std.HashSet C3} {σ : State} {b : C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c)) (c : C3) :
+    (solid.insert b).contains c = true ↔
+      (⟨σ.built, insert (toPos b) σ.scaf, (toPos b).up⟩ : State).solid (toPos c) := by
+  rw [contains_insert_iff, hsolid c]
+  simp only [State.solid, Finset.mem_insert]
+  constructor
+  · rintro (rfl | h | h | h)
+    · exact Or.inr (Or.inr (Or.inl rfl))
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr (Or.inr h))
+  · rintro (h | h | h | h)
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr (Or.inl h))
+    · exact Or.inl (toPos_injective h.symm)
+    · exact Or.inr (Or.inr (Or.inr h))
+
+/-- The `.unscaffold` correspondence, with its two side conditions named. -/
+theorem hsolid_unscaffold {solid : Std.HashSet C3} {σ : State} {c : C3}
+    (hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q))
+    (hbuilt : toPos c ∉ σ.built) (hy : 0 ≤ c.y) (q : C3) :
+    (solid.erase c).contains q = true ↔
+      (⟨σ.built, σ.scaf.erase (toPos c), σ.feet⟩ : State).solid (toPos q) := by
+  rw [contains_erase_iff, hsolid q]
+  simp only [State.solid, Finset.mem_erase]
+  constructor
+  · rintro ⟨hne, h | h | h⟩
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr ⟨fun he => hne (toPos_injective he.symm), h⟩)
+  · rintro (h | h | ⟨hne, h⟩)
+    · refine ⟨?_, Or.inl h⟩
+      rintro rfl
+      simp only [toPos_y] at h
+      omega
+    · exact ⟨fun he => hbuilt (he ▸ h), Or.inr (Or.inl h)⟩
+    · exact ⟨fun he => hne (by rw [he]), Or.inr (Or.inr h)⟩
+
+theorem hscaf_unscaffold {scafStanding : Std.HashSet C3} {σ : State} {c : C3}
+    (hscaf : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf) (q : C3) :
+    (scafStanding.erase c).contains q = true ↔ toPos q ∈ σ.scaf.erase (toPos c) := by
+  rw [contains_erase_iff, hscaf q, Finset.mem_erase]
+  exact ⟨fun h => ⟨fun he => h.1 (toPos_injective he.symm), h.2⟩,
+    fun h => ⟨fun he => h.1 (by rw [he]), h.2⟩⟩
+
+/-! ## The escape certificate, and where it actually comes from
+
+Round 14's scout suspected `movementReplay` never establishes `EscapeCert`
+(`Interleave.lean:84`) — that the `es`/`ey` block tests neither `Climb σ σ.feet es` nor
+`σ.feet.y ≤ ey`, and that nothing ties the cert's witness to it. Both observations are
+correct and the conclusion drawn from them was wrong, in a way the Java settles.
+
+`Planner.claimNow` builds two *different* objects and emits both. `escapeStanceAt`/
+`escapeYAt` is the **maintained escape guarantee**, emitted (its own comment says so) "so
+the conformance checker's anchored no-strand guard can judge COUNTERFACTUAL placements with
+Java's own escapeAfter rule" — it feeds `strandReason`, not `EscapeCert`. `feetHint` plus
+`escapeCert` is the **superposition claim**, `max(escape guarantee, approach of the highest
+owed work)`, and in the branch where an owed work wins, the cert deliberately names *that
+work's* stance and not the escape stance. Expecting the two to be the same witness was the
+error; they are two different facts about the same instant.
+
+`EscapeCert Ext σ` at the post-placement state is supplied somewhere else entirely, and
+trivially: the `.place` arm's closing "ambiently stuck" test is `flatEscapes sealing …
+player` with `player` already advanced to `b.up`, i.e. the corridor at the *new feet's own
+column and plane*. Take `e := σ.feet` and all three conjuncts are immediate — `Climb.refl`,
+`le_refl`, and the corridor. That is `escapeCert_of_feetEscape`, and with the corridor row
+it is `escapeCert_of_flatEscapes`: **the invariant is established, by the one test that
+looked like a diagnostic.** It also explains why `EscapeCert` was narrowed to the flat form:
+the ambient assert *is* the invariant, at the feet plane, with no raised arm anywhere near
+it.
+
+One residue, recorded rather than chased. The `.scaffold` arm carries no ambient test, so
+no `EscapeCert` is available at a post-scaffold state — which is consistent, because
+`BlockSched.scafEmpty` says the states the schedule judges are scaffold-free and a
+mid-burst state is not one of them. And `.ret` with `descend` verifies its landing corridor
+at `c.up`'s plane rather than `c`'s, so it does not itself re-establish the flat form at the
+new feet; the next placement's ambient assert does. -/
+
+theorem escapeCert_of_feetEscape {Ext : ℤ × ℤ → Prop} {σ : State}
+    (h : Escape Ext σ σ.feet.y σ.feet.col) : EscapeCert Ext σ :=
+  ⟨σ.feet, Climb.refl, le_refl _, h⟩
+
+/-- **The ambient assert is the invariant.** The `.place` arm's closing `flatEscapes` at
+the post-placement player is exactly `EscapeCert` at the post-placement state. -/
+theorem escapeCert_of_flatEscapes {sealing : Std.HashSet C3} {σ : State}
+    {minX maxX minZ maxZ : ℤ} {player : C3} (hfeet : σ.feet = toPos player)
+    (hy : 0 ≤ player.y)
+    (hseal : ∀ (c : Col) (yy : ℤ), (yy = player.y ∨ yy = player.y + 1) →
+      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
+    (h : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true) :
+    EscapeCert (OutOfBounds minX maxX minZ maxZ) σ := by
+  refine escapeCert_of_feetEscape ?_
+  have hesc := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
+    player hy hseal (fun _ => Iff.rfl)).mp h
+  rw [hfeet]
+  exact hesc
+
+/-! ## The fold: what the loop's invariant has to say
+
+The arm rows are stated one arm at a time; composing them is the assembly job, and the
+part of it that is *mathematics* rather than `do`-notation plumbing is the invariant. Two
+things about it are not obvious from the arms, and both are recorded here as statements
+even though the `forIn` unrolling itself is deferred.
+
+**The invariant is two-state, not one.** The briefing's snapshot condition —
+`burstSolid ⊆ solid`, and the two agreeing when the scaffold set is empty — is true of the
+`solid` component and false of the `sealing` one, and the difference matters. `sealing` is
+written by `.place`, and a burst may contain a `.place` (the served block, placed from atop
+the pillar), so `burstSealing ⊊ sealing` is reachable. `Escape` is *anti*-monotone in the
+blocker: a corridor verified against the smaller `burstSealing` is a claim about a MORE
+permissive world and does not transfer forward. So a mid-burst certificate is not a fact
+about the live state at all — it is a fact about the state that *chose* the burst, exactly
+as `movementReplay`'s own comment says ("the claim taken THERE"), and exactly as the model
+arranges: `BlockSched.scafEmpty` means the schedule judges only scaffold-free states, and
+the no-strand guard is held across the burst and discharged at its closing state. The fold's
+induction therefore carries a **pair** of model states — the live `σ` and the burst-start
+`σb`, with `σb = σ` outside a burst — and every cert-derived fact is attached to `σb`.
+
+**What does transfer is one conjunct.** `canStand` at the burst world gives three facts and
+only the footing one survives to the live world, because `burstSolid ⊆ solid` is a
+one-directional containment: `solid.contains p.down` follows, `¬ solid.contains p` and
+`¬ solid.contains p.up` do not. That is `burst_footing`, and it is precisely why
+`scaffold_step` asks for the bare footing rather than a whole `canStand` — the clearance
+conjuncts are re-tested by the arm itself. -/
+
+/-- The movement pass's live-state correspondence, as the fold carries it. `burstSolid`
+is related only by containment: it is a snapshot, and only its footing conjunct is usable
+at the live world. The last two fields are about the scaffold set rather than the
+correspondence — `hfresh` is what keeps the snapshot alive across a vanishing
+(`burstSub_erase`), and `scafPos` is the one side condition `hsolid_unscaffold` cannot
+recover at the erase, since the erased cell IS solid there and `nonneg_of_air` has nothing
+to bite on: it is established at the `.scaffold` that placed the cell and carried. -/
+structure ReplayInv (σ : State) (solid sealing scafStanding burstSolid : Std.HashSet C3)
+    (player : C3) : Prop where
+  live : Live solid sealing scafStanding
+  hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q)
+  hscaf : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf
+  hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+    (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built)
+  hfeet : σ.feet = toPos player
+  burstSub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true
+  hfresh : ∀ q : C3, scafStanding.contains q = true → burstSolid.contains q = false
+  scafPos : ∀ q : C3, scafStanding.contains q = true → 0 ≤ q.y
+
+/-- **The snapshot's one usable conjunct.** Whichever world the burst switch picks, a
+`canStand` there puts a solid cell under the stance in the LIVE world. -/
+theorem burst_footing {solid burstSolid scafStanding : Std.HashSet C3} {p : C3}
+    (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true)
+    (h : Conformance.canStand (if scafStanding.isEmpty then solid else burstSolid) p = true) :
+    solid.contains (Conformance.MC3 p 0 (-1) 0) = true := by
+  by_cases he : scafStanding.isEmpty = true
+  · rw [if_pos he] at h
+    simp only [Conformance.canStand, Bool.and_eq_true] at h
+    exact h.1.1
+  · rw [if_neg he] at h
+    simp only [Conformance.canStand, Bool.and_eq_true] at h
+    exact hsub _ h.1.1
+
+/-- The `hseal` the corridor rows want, from the uniform above-ground form the fold
+carries. Every row below takes the two-row shape; this is the one adapter. -/
+theorem hseal_rows {sealing : Std.HashSet C3} {σ : State}
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    {y : ℤ} (hy : 0 ≤ y) (col : Col) (yy : ℤ) (h : yy = y ∨ yy = y + 1) :
+    sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built :=
+  hseal col yy (by rcases h with rfl | rfl <;> omega)
+
+/-! ## `.ret` against `Maneuver`/`Justified`
+
+The derivation the scout scheduled, and it needs nothing the file does not already have.
+`flatEscapes_iff` turns the arm's two corridor tests into two `Escape`s; `Escape.walk_out`
+(`Progress.lean:1852`) walks the launch corridor out to an exterior column;
+`Escape.walk_in` (`:1864`) walks the landing corridor back in **and folds the descent into
+its own base case** — its `.ext` arm is `Walk.free .refl hp hc hy`, so the "descend outside"
+leg costs nothing extra and the arm's `corridor.y ≤ player.y` test is exactly that `hy`.
+`Walk.trans` joins the two. `openCol_of_canStand` discharges the terminal drop's `openCol`
+from the arm's `canStand solid c` — the obligation round 15 opened and closed.
+
+**What the row concludes, and what it defers at a `descend` arrival.** The landing corridor
+the arm verifies is at `c.up`'s plane, not `c`'s, so the walk cannot simply end at the
+target; it ends one column over and drops. The case split is on the landing `Escape`'s own
+derivation: if the target's column is itself exterior the maneuver is a plain `Walk.free`
+down onto it, and otherwise the derivation hands back the adjacent column the chain came
+through, which is open at `c.y + 1` and cardinally adjacent — precisely `Maneuver.drop`'s
+shape. Either way the conclusion is the full `Maneuver Ext σ σ.feet (toPos c)`, i.e. exactly
+`Justified Ext σ (.teleport (toPos c))`, with nothing deferred about the movement itself.
+What *is* deferred is downstream: at a `descend` arrival the row establishes no `EscapeCert`
+at the new feet, because the corridor verified sits one plane above them. The next
+placement's ambient assert re-establishes the flat form (`escapeCert_of_flatEscapes`), and
+an end theorem holding a `BlockSched` across a `.ret` must therefore either re-derive
+`escape` at the next placement or carry it as an obligation over the arrival.
+
+**Two checker tests are unmatched, and neither is a missing premise.** `!walkConnected solid
+player c` — the "this is a real return" test — has no model counterpart at all: nothing in
+`Justified` asks a teleport to be genuine. And `scafStanding.isEmpty` is `BlockSched.scafEmpty`,
+a field of the schedule rather than a premise of `Step`. Both only narrow the checker. -/
+
+theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
+    {minX maxX minZ maxZ : ℤ} {player c corridor : C3}
+    (hsub : ∀ q : C3, sealing.contains q = true → solid.contains q = true)
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (hfeet : σ.feet = toPos player) (hpy : 0 ≤ player.y) (hcy : 0 ≤ c.y)
+    (hcorr : corridor = c ∨ corridor = Conformance.MC3 c 0 1 0)
+    (hstand : Conformance.canStand solid c = true)
+    (hle : corridor.y ≤ player.y)
+    (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
+    (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
+    Maneuver (OutOfBounds minX maxX minZ maxZ) σ σ.feet (toPos c) := by
+  have hcry : 0 ≤ corridor.y := by
+    rcases hcorr with rfl | rfl
+    · exact hcy
+    · simp only [Conformance.MC3]; omega
+  have hcx : corridor.x = c.x := by rcases hcorr with rfl | rfl <;> simp [Conformance.MC3]
+  have hcz : corridor.z = c.z := by rcases hcorr with rfl | rfl <;> simp [Conformance.MC3]
+  have hopenc : openCol σ c.y (c.x, c.z) :=
+    openCol_of_canStand hsub (hseal_rows hseal hcy) hcy hstand
+  have hout := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
+    player hpy (hseal_rows hseal hpy) (fun _ => Iff.rfl)).mp hlaunch
+  obtain ⟨e, he, hw1⟩ := hout.walk_out
+  have hw1' : Walk (OutOfBounds minX maxX minZ maxZ) σ σ.feet (colPos e player.y) := by
+    rw [hfeet]; exact hw1
+  have hin := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
+    corridor hcry (hseal_rows hseal hcry) (fun _ => Iff.rfl)).mp hland
+  rw [hcx, hcz] at hin
+  rcases hcorr with rfl | rfl
+  · refine Maneuver.walk (Walk.trans hw1' ?_)
+    exact hin.walk_in (p := colPos e player.y) he (by simpa using hle)
+  · -- the corridor sits one plane above the target: end one column over and drop
+    have hy1 : (Conformance.MC3 c 0 1 0).y = c.y + 1 := by simp [Conformance.MC3]
+    rw [hy1] at hin hle
+    cases hin with
+    | ext hExt _ =>
+      refine Maneuver.walk (Walk.free hw1' he ?_ ?_)
+      · exact hExt
+      · simp only [toPos_y]; omega
+    | @step prev _ hprev hadj _ =>
+      refine Maneuver.drop (Walk.trans hw1' (hprev.walk_in (p := colPos e player.y) he ?_))
+        ?_ ?_ ?_
+      · omega
+      · exact hadj
+      · simp only [toPos_y]; omega
+      · exact hopenc
+
+/-- The `.ret` arm's *physics* half: a teleport's own four premises, all four of them the
+arm's `canStand solid c` plus its no-ascent test. `Step.teleport` and `Justified` together
+are the whole of a `.ret`. -/
+theorem ret_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos} {c : C3}
+    (hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q))
+    (hdesc : (toPos c).y ≤ σ.feet.y) (hstand : Conformance.canStand solid c = true) :
+    Step schematic σ (.teleport (toPos c)) ⟨σ.built, σ.scaf, toPos c⟩ := by
+  have h := (canStand_iff c hsolid).mp hstand
+  exact Step.teleport hdesc h.2.1 h.2.2 h.1
+
+/-- `Justified` at a teleport IS `Maneuver` from the feet, so the row above is literally the
+`.ret` arm's obligation. -/
+theorem ret_justified {solid sealing : Std.HashSet C3} {σ : State}
+    {minX maxX minZ maxZ : ℤ} {player c corridor : C3}
+    (hsub : ∀ q : C3, sealing.contains q = true → solid.contains q = true)
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (hfeet : σ.feet = toPos player) (hpy : 0 ≤ player.y) (hcy : 0 ≤ c.y)
+    (hcorr : corridor = c ∨ corridor = Conformance.MC3 c 0 1 0)
+    (hstand : Conformance.canStand solid c = true) (hle : corridor.y ≤ player.y)
+    (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
+    (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
+    Justified (OutOfBounds minX maxX minZ maxZ) σ (.teleport (toPos c)) :=
+  ret_maneuver hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
+
+/-! ## The shift, in one place
+
+`replay` maps the trace through `sh c = ⟨c.x, c.y - shift, c.z⟩` before the order pass and
+leaves the movement pass raw, so the two passes' halves of a `Step`'s premises arrive in
+different frames. This section is the transport between them, and it is **the only place in
+this file where the shift is reasoned about at all**: every other row is stated at whatever
+coordinates its own hypotheses are stated at, which is what let the whole movement pass be
+proved without the shift ever appearing.
+
+The transport is cheap for a structural reason worth naming. `sh` is a translation in `y`,
+and every geometric predicate the two passes share — `inPlus`, `gateBox`, `skyBox` — is
+defined by *offsets* from its argument (`.side d`, `.down`, `.up`), never by an absolute
+level. So each commutes with translation on the nose, and the transport is one bijection
+argument rather than a case analysis. The `0 ≤ y` clauses are the exception: `openCol` names
+an absolute plane, which is exactly why the corridor rows carry `hy` as a hypothesis instead
+of deriving it, and why discharging that hypothesis is the *consumer's* job. -/
+
+def shiftPos (k : ℤ) (p : Pos) : Pos := ⟨p.x, p.y - k, p.z⟩
+
+def unshiftPos (k : ℤ) (p : Pos) : Pos := ⟨p.x, p.y + k, p.z⟩
+
+@[simp] theorem shiftPos_unshift (k : ℤ) (p : Pos) : shiftPos k (unshiftPos k p) = p := by
+  apply Pos.ext <;> simp [shiftPos, unshiftPos]
+
+@[simp] theorem unshift_shiftPos (k : ℤ) (p : Pos) : unshiftPos k (shiftPos k p) = p := by
+  apply Pos.ext <;> simp [shiftPos, unshiftPos]
+
+theorem shiftPos_injective (k : ℤ) : Function.Injective (shiftPos k) := by
+  intro a b h
+  have := congrArg (unshiftPos k) h
+  simpa using this
+
+@[simp] theorem shiftPos_down (k : ℤ) (p : Pos) : shiftPos k p.down = (shiftPos k p).down := by
+  refine Pos.ext rfl ?_ rfl
+  change p.y - 1 - k = p.y - k - 1
+  omega
+
+@[simp] theorem shiftPos_up (k : ℤ) (p : Pos) : shiftPos k p.up = (shiftPos k p).up := by
+  refine Pos.ext rfl ?_ rfl
+  change p.y + 1 - k = p.y - k + 1
+  omega
+
+@[simp] theorem shiftPos_side (k : ℤ) (p : Pos) (d : ℤ × ℤ) :
+    shiftPos k (p.side d) = (shiftPos k p).side d := by
+  apply Pos.ext <;> simp [shiftPos, Pos.side]
+
+theorem inPlus_shift (k : ℤ) (b c : Pos) : inPlus (shiftPos k b) (shiftPos k c) ↔ inPlus b c := by
+  unfold inPlus
+  constructor
+  · rintro (h | ⟨d, hd, h⟩)
+    · exact Or.inl (shiftPos_injective k h)
+    · exact Or.inr ⟨d, hd, shiftPos_injective k (by rw [h, shiftPos_side])⟩
+  · rintro (rfl | ⟨d, hd, rfl⟩)
+    · exact Or.inl rfl
+    · exact Or.inr ⟨d, hd, by rw [shiftPos_side]⟩
+
+theorem gateBox_shift (k : ℤ) (b q : Pos) :
+    gateBox (shiftPos k b) (shiftPos k q) ↔ gateBox b q := by
+  unfold gateBox
+  constructor
+  · rintro ⟨c, hc, h⟩
+    refine ⟨unshiftPos k c, (inPlus_shift k b (unshiftPos k c)).mp (by rwa [shiftPos_unshift]), ?_⟩
+    rcases h with h | h
+    · exact Or.inl (shiftPos_injective k (by rw [h, shiftPos_down, shiftPos_unshift]))
+    · exact Or.inr (shiftPos_injective k
+        (by rw [h, shiftPos_down, shiftPos_down, shiftPos_unshift]))
+  · rintro ⟨c, hc, h⟩
+    refine ⟨shiftPos k c, (inPlus_shift k b c).mpr hc, ?_⟩
+    rcases h with rfl | rfl
+    · exact Or.inl (by rw [shiftPos_down])
+    · exact Or.inr (by rw [shiftPos_down, shiftPos_down])
+
+theorem mem_image_shift {S : Finset Pos} {k : ℤ} {p : Pos} :
+    shiftPos k p ∈ S.image (shiftPos k) ↔ p ∈ S := by
+  simp only [Finset.mem_image]
+  exact ⟨fun ⟨a, ha, he⟩ => (shiftPos_injective k he) ▸ ha, fun h => ⟨p, h, rfl⟩⟩
+
+/-- **The transport the end theorem invokes.** A shifted-frame gate obligation is the raw
+one, on the nose. This is where the order pass's half of `Step.placeBlock`/`Step.scaffold`
+meets the movement pass's half. -/
+theorem gate_transport {S built : Finset Pos} {b : Pos} (k : ℤ) :
+    (∀ q ∈ S.image (shiftPos k), gateBox (shiftPos k b) q → q ∈ built.image (shiftPos k)) ↔
+      (∀ q ∈ S, gateBox b q → q ∈ built) := by
+  constructor
+  · intro h q hq hg
+    have := h (shiftPos k q) (mem_image_shift.mpr hq) ((gateBox_shift k b q).mpr hg)
+    exact mem_image_shift.mp this
+  · intro h q hq hg
+    obtain ⟨r, hr, rfl⟩ := Finset.mem_image.mp hq
+    exact mem_image_shift.mpr (h r hr ((gateBox_shift k b r).mp hg))
+
+/-- The `hschem` half of the same meeting point. -/
+theorem schem_transport {S : Finset Pos} {b : Pos} (k : ℤ) :
+    shiftPos k b ∉ S.image (shiftPos k) ↔ b ∉ S :=
+  not_congr mem_image_shift
+
+/-- The shifted schematic IS the image of the raw one, so the two frames name the same
+`Finset` up to the translation and nothing else has to be re-derived. -/
+theorem SchemOf_map_shift (cells : Array C3) (k : ℤ) :
+    SchemOf (cells.map fun c => (⟨c.x, c.y - k, c.z⟩ : C3))
+      = (SchemOf cells).image (shiftPos k) := by
+  ext p
+  simp only [SchemOf, Array.toList_map, List.map_map, List.mem_toFinset, List.mem_map,
+    Finset.mem_image, Function.comp_apply]
+  constructor
+  · rintro ⟨q, hq, rfl⟩
+    exact ⟨toPos q, ⟨q, hq, rfl⟩, rfl⟩
+  · rintro ⟨r, ⟨q, hq, rfl⟩, rfl⟩
+    exact ⟨q, hq, rfl⟩
+
+/-! ## `solidLive` against the model, per y-sign
+
+The order pass's live-solid set is built in exactly three moves: a ground part written once
+at initialisation (the shifted terrain, or — when the trace has none — a synthesized slab at
+`y = -1` over the padded bounds), then `.place` and `.scaffold` inserts and `.unscaffold`
+erasures. So it decomposes as `ground ∪ built ∪ scaf`, which is `SolidLiveOf` below, and the
+model's `σ.solid p := p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf` differs from it in exactly one
+place: **the model is solid on the whole half-space and the checker only where its ground
+part is**. That single asymmetry decides every reader.
+
+* **At `0 ≤ y`: equality.** The model's `y < 0` disjunct is vacuous there and so is the
+  checker's ground part (`SolidLiveOf.low`), so both sides reduce to `built ∨ scaf` and agree
+  on the nose. `solidLive_iff_of_nonneg`.
+* **At `y < 0`: inclusion only, and it needs no hypothesis at all.** `solid_of_neg` is one
+  `Or.inl`. The converse is false and not repairable: below ground the model is solid
+  everywhere and the checker is solid only on the terrain it was given.
+
+**The per-reader table**, by the direction each reader's *acceptance* needs:
+
+| reader | test | needs | valid where |
+| --- | --- | --- | --- |
+| `checkPillarChoice:616` (support) | `solidLive.contains sh.supp` | inclusion | **all `y`** |
+| `checkPillarChoice:618` (cells air) | `!solidLive.contains c` | equality | **only `0 ≤ c.y`** |
+| `strandReason`'s `canStand` | mixed | inclusion below, equality above | `0 ≤ stance.y` |
+| `strandReason`'s `climbSet` | the BFS | equality at every cell touched | `0 ≤ y` throughout |
+| `menuAt:1593` | counterfactual | — | diagnostic only |
+
+The good news first: the reader this program most recently came to depend on — `:616`, the
+support test that supplies `Step.scaffold`'s `hstand` — wants only the **inclusion**
+direction, which holds at every `y` with no side condition whatsoever. The `hstand` route is
+therefore safe, and `stanceOK_of_canStand` packages the mixed case that `strandReason`'s
+stances want: footing by inclusion (the cell below a stance may legitimately be ground),
+clearance by equality (the stance and its head are above ground).
+
+**And the finding, which is where the quiet risk actually lives.** `:618` and the `climbSet`
+BFS both need the direction that fails below ground, and neither carries a `y` bound.
+Pillar cells sit at `y ≥ b.y - 1` for a schematic target `b` with `b.y ≥ 0`, so the exposed
+case is exactly `y = -1` under a bottom-level block. With a synthesized slab that case is
+closed — the slab is at `y = -1` and the support one lower is then absent, so `:616` rejects
+first — but with *real* terrain it is open: a trace whose terrain has a cave or an uneven
+top leaves a below-ground cell that the checker reads as air and the model reads as rock.
+The same asymmetry lets `climbSet` over `solidLive` walk a stance the model's `Climb` cannot
+occupy, and `strandReason` reads that BFS *positively*, so the over-approximation is in the
+permissive direction.
+
+None of this is a checker bug so much as an unverified **ingestion assumption**: the model's
+`p.y < 0` disjunct says the world below the shift is filled rock, and `replay`'s SKIP filter
+checks only that terrain is strictly below the schematic (`tmax < smin`), never that it
+*fills* the half-space. So the assumption to state at the end theorem is "the trace's terrain
+is a filled half-space below the shift", and it is a hypothesis about the corpus, not a
+theorem about the checker. The corpus's traces are flat-ground worlds, which satisfy it; the
+statement should say so rather than leave the `y < 0` disjunct looking discharged.
+
+One part of the assumption *is* provable and is proved here: the ground part really does sit
+below zero. `shift_terrain_neg` is the fold-max argument — `shift = tmax + 1` and every
+terrain cell is at or below `tmax`, so every shifted terrain cell is at `y ≤ -1`
+unconditionally, with no help from the SKIP filter. -/
+
+theorem foldl_maxY_eq : ∀ (l : List C3) (init : ℤ),
+    l.foldl (fun a q => max a q.y) init = (l.map Conformance.C3.y).foldl max init := by
+  intro l
+  induction l with
+  | nil => intro init; rfl
+  | cons b t ih => intro init; simp only [List.foldl_cons, List.map_cons]; exact ih _
+
+/-- Every shifted terrain cell is below the model's ground plane, with no appeal to the
+SKIP filter: the shift is one above the terrain's own maximum. -/
+theorem shift_terrain_neg {terrain : List C3} {c : C3} (hc : c ∈ terrain) :
+    c.y - (terrain.foldl (fun a q => max a q.y) (-1000000) + 1) < 0 := by
+  rw [foldl_maxY_eq]
+  have := le_foldl_max_of_mem (terrain.map Conformance.C3.y) (-1000000) c.y
+    (List.mem_map.mpr ⟨c, hc, rfl⟩)
+  omega
+
+/-- The order pass's live-solid set, decomposed the way its loop builds it: a ground part
+written once at initialisation, plus exactly the model's built and live-scaffold cells. -/
+structure SolidLiveOf (solidLive ground : Std.HashSet C3) (σ : State) : Prop where
+  split : ∀ q : C3, solidLive.contains q = true ↔
+    ground.contains q = true ∨ toPos q ∈ σ.built ∨ toPos q ∈ σ.scaf
+  low : ∀ q : C3, ground.contains q = true → q.y < 0
+
+/-- Below the ground plane the model is solid outright. No hypothesis, no ingestion. -/
+theorem solid_of_neg {σ : State} {c : C3} (h : c.y < 0) : σ.solid (toPos c) := Or.inl h
+
+/-- **The inclusion direction, valid at every `y`.** This is the one `:616` needs. -/
+theorem solidLive_sound {solidLive ground : Std.HashSet C3} {σ : State}
+    (h : SolidLiveOf solidLive ground σ) {q : C3} (hq : solidLive.contains q = true) :
+    σ.solid (toPos q) := by
+  rcases (h.split q).mp hq with hg | hb | hs
+  · exact Or.inl (h.low q hg)
+  · exact Or.inr (Or.inl hb)
+  · exact Or.inr (Or.inr hs)
+
+/-- **Above the ground plane the two agree exactly.** -/
+theorem solidLive_iff_of_nonneg {solidLive ground : Std.HashSet C3} {σ : State}
+    (h : SolidLiveOf solidLive ground σ) {q : C3} (hy : 0 ≤ q.y) :
+    solidLive.contains q = true ↔ σ.solid (toPos q) := by
+  rw [h.split q]
+  constructor
+  · rintro (hg | hrest)
+    · exact absurd (h.low q hg) (by omega)
+    · exact Or.inr hrest
+  · rintro (hlow | hrest)
+    · exact absurd (by simpa using hlow : q.y < 0) (by omega)
+    · exact Or.inr hrest
+
+/-- The air half of the same equality — what `:618` would need, and cannot have below zero. -/
+theorem solidLive_air_of_nonneg {solidLive ground : Std.HashSet C3} {σ : State}
+    (h : SolidLiveOf solidLive ground σ) {q : C3} (hy : 0 ≤ q.y)
+    (hq : solidLive.contains q = false) : ¬ σ.solid (toPos q) := by
+  intro hcon
+  rw [(solidLive_iff_of_nonneg h hy).mpr hcon] at hq
+  exact absurd hq (by decide)
+
+/-- **The mixed reading a stance wants.** A `canStand` over a set that is only *included* in
+the model below ground still gives the model's full `stanceOK`, because the one conjunct
+that reads below the stance is the one that needs mere inclusion. One-directional by
+design: the converse would ask the checker to be solid on the whole half-space. -/
+theorem stanceOK_of_canStand {solidSet : Std.HashSet C3} {σ : State} {s : C3} (hy : 0 ≤ s.y)
+    (hsound : ∀ q : C3, solidSet.contains q = true → σ.solid (toPos q))
+    (hair : ∀ q : C3, 0 ≤ q.y → solidSet.contains q = false → ¬ σ.solid (toPos q))
+    (h : Conformance.canStand solidSet s = true) : stanceOK σ (toPos s) := by
+  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨hd, hcell⟩, hhead⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · rw [← toPos_MC3_down]; exact hsound _ hd
+  · exact hair s hy hcell
+  · rw [← toPos_MC3_up]
+    exact hair _ (by simp only [Conformance.MC3]; omega) hhead
+
+/-! ## The loop helper the fold needs
+
+The probe's verdict, and it is a *new-helper* verdict. `forIn_id_foldl` and
+`forIn_id_early` both state the loop body as `fun a b => pure (g a b)`, which asks the
+elaborator to solve `?g` by higher-order unification. That succeeds exactly when the body
+has no `match` at its head — which is why it worked for the flood seeding and for
+`leaveRankOf`'s search, and why it cannot work for `movementReplay`, whose body is a
+seven-arm `match` on `TStep`. Assigning `?g` there would require inverting a matcher, and
+the two matchers involved (the loop's own and any replacement function's) are distinct
+constants that `rfl` will not identify.
+
+`forIn_id_step` sidesteps the problem instead of fighting it: the body stays an **opaque**
+function `f`, so `forIn l s ?f` matches any loop syntactically, and the connection to the
+readable step function `g` is a *pointwise* side condition, discharged by
+`intro a b; cases a <;> rfl` — one case per arm, each closing by reduction. Two further
+facts the probe pinned down, both needed and both cheap:
+
+* `simp only [Id.run, id_bind_eq]` is exactly the normalisation required first. The `do`
+  elaborator leaves a `bind (pure PUnit.unit)` between consecutive statements of an arm and
+  `id_bind_eq` erases all of them; nothing else is in the way. In particular no
+  `ite_pure`-style lemma is needed, because the `ite`s stay inside `f`.
+* A trailing `rfl` finishes: the tail block after the loop is written with `pure`s that are
+  the identity in `Id`.
+
+The state shape the elaborator produces, verified on a two-variable toy with early returns
+in two different arms, is `MProd (Option ρ) S` — an early-return slot in `fst`, the tuple of
+mutable variables nested in `snd` — with `ForInStep.done` carrying the returning state and
+`ForInStep.yield` carrying `fst := none`. For `movementReplay`'s six variables that is
+`MProd (Option (Option String)) (MProd _ (MProd _ (MProd _ (MProd _ (MProd _ _)))))`, and the
+preceding terrain loop is an ordinary `forIn_id_foldl` (no `match`, so HOU is fine there). -/
+
+def stepRun {α β : Type} (g : α → β → ForInStep β) : List α → β → β
+  | [], s => s
+  | a :: t, s =>
+    match g a s with
+    | .done r => r
+    | .yield r => stepRun g t r
+
+/-- **A `for` loop with early `return`, as a structural recursion.** The body is opaque and
+matched against `g` pointwise, which is what lets this apply to a loop whose body is a
+`match` on the event type. -/
+theorem forIn_id_step {α β : Type} (g : α → β → ForInStep β) (f : α → β → Id (ForInStep β))
+    (hf : ∀ a b, f a b = g a b) :
+    ∀ (l : List α) (s : β), (forIn (m := Id) l s f) = stepRun g l s := by
+  intro l
+  induction l with
+  | nil => intro s; rfl
+  | cons a t ih =>
+    intro s
+    simp only [List.forIn_cons, stepRun, hf]
+    cases g a s with
+    | done r => rfl
+    | yield r => exact ih r
+
+/-! ## The per-arm assembly, and what `.unscaffold` still needed
+
+`ReplayInv` has six fields and the arms preserve them from pieces already proved — with
+three exceptions, which are what this section adds. Two are shape mismatches: `hseal_place`
+was stated in the two-row form the corridor rows consume, while `ReplayInv.hseal` carries
+the uniform `0 ≤ yy` form, and `hscaf` had an erase companion but no insert one. The third
+is not a mismatch but a genuinely new invariant.
+
+**`burstSub` is not preserved by `.unscaffold` for free.** Every other arm either grows
+`solid` or leaves it alone, so `burstSolid ⊆ solid` rides along; `.unscaffold` *shrinks*
+`solid`, and if the erased cell were in the snapshot the containment would break. It cannot
+be, and the reason is a fact about bursts rather than about sets: `burstSolid` is assigned
+only at a `.scaffold` taken while `scafStanding` is empty, so every cell standing during a
+burst was placed during that burst and is absent from the snapshot. That is `hfresh` below —
+`scafStanding ∩ burstSolid = ∅` — and `burstSub_erase` is the preservation it buys. The
+successor must carry `hfresh` as a seventh `ReplayInv` field; it is preserved by
+`.scaffold` (the cell is fresh in `solid`, hence in `burstSolid` by `burstSub`; and when the
+burst *starts* there the snapshot is taken before the insert), trivially by `.place` and
+`.walk`, and by `.unscaffold` (both sides shrink).
+
+One more field turned up when the table was actually run, and it is the same kind of fact
+as `hfresh`. `hsolid_unscaffold` carries two side conditions, and `0 ≤ c.y` is not
+available at the erase: `nonneg_of_air` reads a cell's absence from `solid`, and a standing
+scaffold is exactly a cell that IS in `solid`. The level is a fact about the moment the
+cell went in — the `.scaffold` arm's `if solid.contains b` — so it rides as `scafPos`, the
+eighth field. Its other side condition, `toPos c ∉ σ.built`, needs no new invariant:
+`Live.scafClean` says a standing scaffold is absent from `sealing`, and `hseal` reads that
+across at the cell's own level, which `scafPos` now supplies.
+
+**Per-arm preservation status**, for the successor:
+
+| field | `.walk` | `.place` | `.scaffold` | `.unscaffold` | `.ret` |
+| --- | --- | --- | --- | --- | --- |
+| `live` | id | `live_place` | `live_scaffold` | `live_unscaffold` | id |
+| `hsolid` | id | `hsolid_place` | `hsolid_scaffold` | `hsolid_unscaffold` | id |
+| `hscaf` | id | id | `hscaf_scaffold` | `hscaf_unscaffold` | id |
+| `hseal` | id | `hseal_place_uniform` | id | id | id |
+| `hfeet` | arm's `player := c` | `player := b.up` | `player := b.up` | id | `player := c` |
+| `burstSub` | id | grows | grows / re-snapshot | **`burstSub_erase`** | id |
+| `hfresh` | id | trivial | see above | both shrink | id |
+| `scafPos` | id | id | `nonneg_of_air` | shrinks | id |
+
+Everything in that table is either `id`, a one-line state rewrite, or a named theorem, and
+`replayInv_yield` below is the table run: one `exact` per arm over the eight fields. -/
+
+theorem hseal_place_uniform {sealing : Std.HashSet C3} {σ : State} {b : C3}
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (col : Col) (yy : ℤ) (hy : 0 ≤ yy) :
+    (sealing.insert b).contains ⟨col.1, yy, col.2⟩ = true ↔
+      colPos col yy ∈ insert (toPos b) σ.built := by
+  rw [contains_insert_iff, hseal col yy hy, Finset.mem_insert]
+  constructor
+  · rintro (rfl | h1)
+    · exact Or.inl rfl
+    · exact Or.inr h1
+  · rintro (h1 | h1)
+    · exact Or.inl (toPos_injective h1.symm)
+    · exact Or.inr h1
+
+theorem hscaf_scaffold {scafStanding : Std.HashSet C3} {σ : State} {b : C3}
+    (hscaf : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf) (q : C3) :
+    (scafStanding.insert b).contains q = true ↔ toPos q ∈ insert (toPos b) σ.scaf := by
+  rw [contains_insert_iff, hscaf q, Finset.mem_insert]
+  constructor
+  · rintro (h1 | h1)
+    · exact Or.inl (by rw [h1])
+    · exact Or.inr h1
+  · rintro (h1 | h1)
+    · exact Or.inl (toPos_injective h1.symm)
+    · exact Or.inr h1
+
+/-- **The snapshot survives a vanishing.** Nothing standing is in the burst's snapshot, so
+erasing a standing scaffold cannot break `burstSolid ⊆ solid` — the one field of
+`ReplayInv` that `.unscaffold` does not preserve for free. -/
+theorem burstSub_erase {solid burstSolid scafStanding : Std.HashSet C3} {c : C3}
+    (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true)
+    (hfresh : ∀ q : C3, scafStanding.contains q = true → burstSolid.contains q = false)
+    (hc : scafStanding.contains c = true) :
+    ∀ q : C3, burstSolid.contains q = true → (solid.erase c).contains q = true := by
+  intro q hq
+  refine (contains_erase_iff c q).mpr ⟨?_, hsub q hq⟩
+  intro he
+  rw [he] at hc
+  rw [hfresh q hc] at hq
+  exact absurd hq (by decide)
+
+/-! ## `movementReplay`, as a structural recursion
+
+The unfolding the fold has been waiting for, and it is entirely transcription: `mbody`
+below is `movementReplay`'s seven-arm loop body written out as an ordinary function, and
+`movementReplay_eq` says the two are the same. Nothing here is mathematics — the theorem
+is proved arm by arm by `rfl` — but four facts about the elaborated term cost real time to
+find, and none of them is guessable from the source.
+
+**The threaded state's field order is not the declaration order.** `movementReplay`
+declares its mutable variables `solid, sealing, player, scafStanding, burstSolid,
+burstSealing, burstPlayer`; the `do` elaborator threads them as
+`⟨earlyReturn, burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing,
+solid⟩` — near-reverse, but with `player` and `scafStanding` swapped relative to a plain
+reversal, so it has to be read off the elaborated term rather than derived. `MSt` records
+it. The `fst` slot is the early-`return` value (`Option (Option String)`: outer `none`
+means the loop has not returned), and every `ForInStep.done` carries `some (some msg)`,
+which is what makes "the run accepted" the same statement as "no arm exited".
+
+**`if let some x := e then …` does not transcribe as `| none =>`.** The `.place` and
+`.scaffold` arms open with `if let some e := checkCert … then return e`, which desugars to
+a `match` whose second alternative is a *catch-all* binding the whole scrutinee, not the
+`none` constructor. The two matchers are propositionally equal and reduce to the same
+`Option.casesOn`, but `rfl` will not identify them: with the scrutinee stuck (it is a
+`checkCert` call, not a constructor) neither matcher reduces, and the defeq check does not
+reconcile two distinct matcher constants. Writing `| _ =>` in the transcription is the
+whole fix, and it was the *only* error in the first transcription — the other five arms,
+including the `.ret` arm's six nested tests, were `rfl` on the first attempt.
+
+**Two `forIn`s, two lemmas, and the order matters.** The terrain prefix loop is an
+ordinary always-yielding fold and the movement loop is not, so the first `simp only` must
+convert the terrain loop with `forIn_id_foldl` *before* the second turns whatever `forIn`
+remains into a `stepRun`. `forIn_id_step'` is the unconditional form of `forIn_id_step`
+(the step function is the body itself, eta-expanded) and exists for exactly that second
+pass: it needs no side condition, so `simp` can fire it under the binders the `do` block's
+`have`s leave behind. The readable `mbody` then enters through `stepRun_congr` instead.
+
+**Localise before transcribing.** A single closing `rfl` over a 200-line body reports
+"not definitionally equal" and prints both sides in full, which is useless. Finishing with
+`refine congrArg mtail (stepRun_congr ?_ …)` and then `intro a b; cases a` splits the
+obligation into one goal per arm, each closed by its own `rfl`, so a failure names the arm.
+That is the shape below, and it is the shape any future `do`-elaboration fight should take. -/
+
+/-- The movement loop's threaded state. -/
+abbrev MSt := MProd (Option (Option String))
+  (MProd C3 (MProd (Std.HashSet C3) (MProd (Std.HashSet C3)
+    (MProd C3 (MProd (Std.HashSet C3) (MProd (Std.HashSet C3) (Std.HashSet C3)))))))
+
+/-! The projections that name the seven threaded variables. `mbody` is written through
+them, so unfolding an arm leaves readable sets rather than a wall of `.snd`. -/
+
+def mBurstPlayer (r : MSt) : C3 := r.snd.fst
+def mBurstSealing (r : MSt) : Std.HashSet C3 := r.snd.snd.fst
+def mBurstSolid (r : MSt) : Std.HashSet C3 := r.snd.snd.snd.fst
+def mPlayer (r : MSt) : C3 := r.snd.snd.snd.snd.fst
+def mScaf (r : MSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.fst
+def mSealing (r : MSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.fst
+def mSolid (r : MSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd
+
+/-- The movement loop's body, transcribed. Each arm is the source arm read top to bottom:
+the tests in their emitted order, every failure string character-exact, and the writes as
+they land. `.done` is the arm's `return`; `.yield` is falling off its end. -/
+def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : ForInStep MSt :=
+  let burstPlayer := mBurstPlayer r
+  let burstSealing := mBurstSealing r
+  let burstSolid := mBurstSolid r
+  let player := mPlayer r
+  let scafStanding := mScaf r
+  let sealing := mSealing r
+  let solid := mSolid r
+  match step with
+  | .walk c =>
+    if !Conformance.canStand solid c then
+      .done ⟨some (some s!"walk target {c.str} not standable"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else if !Conformance.walkConnected solid player c then
+      .done ⟨some (some s!"walk target {c.str} not reachable from {player.str}"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else
+      .yield ⟨none, burstPlayer, burstSealing, burstSolid, c, scafStanding, sealing, solid⟩
+  | .place b f es ey cert =>
+    let vSolid := if scafStanding.isEmpty then solid else burstSolid
+    let vSealing := if scafStanding.isEmpty then sealing else burstSealing
+    let vPlayer := if scafStanding.isEmpty then player else burstPlayer
+    match Conformance.checkCert vSolid vSealing minX maxX minZ maxZ vPlayer f cert with
+    | some e =>
+      .done ⟨some (some e),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    | _ =>
+      if !Conformance.canStand vSolid es then
+        .done ⟨some (some s!"escape stance {es.str} not standable"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else if ey != es.y && ey != es.y + 1 then
+        .done ⟨some (some
+            s!"escape plane {ey} is not the stance's level or one above at {es.str}"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else if !Conformance.flatEscapes vSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+        .done ⟨some (some
+            s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else if solid.contains b then
+        .done ⟨some (some s!"placing into solid {b.str}"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else
+        let sideStance := player.y == b.y + 1 &&
+          Conformance.dirs.any fun d => player == Conformance.MC3 b d.1 1 d.2
+        if !(player == b || sideStance) then
+          .done ⟨some (some s!"player at {player.str} is not a stance of {b.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else
+          let faces := (Conformance.dirs.map fun d => Conformance.MC3 b d.1 0 d.2) ++
+            [Conformance.MC3 b 0 1 0, Conformance.MC3 b 0 (-1) 0]
+          if !faces.any solid.contains then
+            .done ⟨some (some s!"no support face at {b.str}"),
+              burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+          else
+            let solid := solid.insert b
+            let sealing := sealing.insert b
+            let player := Conformance.MC3 b 0 1 0
+            if !Conformance.canStand solid player then
+              .done ⟨some (some s!"player stranded unstandable atop {b.str}"),
+                burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+            else if !Conformance.flatEscapes sealing minX maxX minZ maxZ player then
+              .done ⟨some (some
+                  s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"),
+                burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+            else
+              .yield ⟨none,
+                burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+  | .scaffold b f es ey cert =>
+    let k := fun (burstPlayer : C3) (burstSealing burstSolid : Std.HashSet C3) =>
+      match Conformance.checkCert burstSolid burstSealing minX maxX minZ maxZ burstPlayer f cert
+        with
+      | some e =>
+        .done ⟨some (some e),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      | _ =>
+        if !Conformance.canStand burstSolid es then
+          .done ⟨some (some s!"escape stance {es.str} not standable"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else if ey != es.y && ey != es.y + 1 then
+          .done ⟨some (some
+              s!"escape plane {ey} is not the stance's level or one above at {es.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else if !Conformance.flatEscapes burstSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+          .done ⟨some (some
+              s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else if solid.contains b then
+          .done ⟨some (some s!"scaffold into solid {b.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else if player != b then
+          .done ⟨some (some
+              s!"scaffold not at the player's own feet: {player.str} vs {b.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else
+          let solid := solid.insert b
+          let scafStanding := scafStanding.insert b
+          let player := Conformance.MC3 b 0 1 0
+          if !Conformance.canStand solid player then
+            .done ⟨some (some s!"player stranded unstandable atop scaffold {b.str}"),
+              burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+          else
+            .yield ⟨none,
+              burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    if scafStanding.isEmpty then k player sealing solid else k burstPlayer burstSealing burstSolid
+  | .unscaffold c =>
+    if !scafStanding.contains c then
+      .done ⟨some (some s!"unscaffolding {c.str} which is no standing scaffold of ours"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else if c == Conformance.MC3 player 0 (-1) 0 then
+      .done ⟨some (some s!"unscaffolding {c.str} out from under the player at {player.str}"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else
+      .yield ⟨none, burstPlayer, burstSealing, burstSolid, player, scafStanding.erase c, sealing,
+        solid.erase c⟩
+  | .pillarChoice _ _ _ _ =>
+    .yield ⟨none, burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+  | .pillarAbandon _ _ =>
+    .yield ⟨none, burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+  | .ret c descend =>
+    if !scafStanding.isEmpty then
+      .done ⟨some (some s!"return to {c.str} launches with scaffolding still standing"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else if !Conformance.canStand solid c then
+      .done ⟨some (some s!"reunion cell {c.str} not standable"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else if Conformance.walkConnected solid player c then
+      .done ⟨some (some
+          s!"return to {c.str} is not a real return: still connected to {player.str}"),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    else
+      let corridor := if descend then Conformance.MC3 c 0 1 0 else c
+      if corridor.y > player.y then
+        .done ⟨some (some s!"return to {c.str} would be an ascent from {player.str}"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else if !Conformance.flatEscapes sealing minX maxX minZ maxZ player then
+        .done ⟨some (some
+            s!"launch {player.str} cannot walk flat out of the schematic bounds"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else if !Conformance.flatEscapes sealing minX maxX minZ maxZ corridor then
+        .done ⟨some (some
+            s!"reunion corridor {corridor.str} cannot walk flat out of the schematic bounds"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      else
+        .yield ⟨none, burstPlayer, burstSealing, burstSolid, c, scafStanding, sealing, solid⟩
+
+/-- What `movementReplay` answers once the loop is over: the early return if there was
+one, otherwise the closing no-scaffolding-left check. -/
+def mtail (r : MSt) : Option String :=
+  match r.fst with
+  | none =>
+    if !(mScaf r).isEmpty then
+      some "the finished plan leaves scaffolding standing"
+    else none
+  | some a => a
+
+/-- The terrain prefix loop, as the fold it is: `sealing` and `solid` are written by the
+same insert from the same empty start, so the pair is built by one traversal. -/
+def mterr (t : Conformance.Trace) : MProd (Std.HashSet C3) (Std.HashSet C3) :=
+  t.terrain.foldl (fun r c => ⟨r.fst.insert c, r.snd.insert c⟩) ⟨∅, ∅⟩
+
+/-- The movement loop's initial state. The burst snapshot starts EMPTY rather than at the
+terrain — it is a snapshot, and no burst has begun. -/
+def minit (t : Conformance.Trace) : MSt :=
+  ⟨none, t.start, ∅, ∅, t.start, ∅, (mterr t).fst, (mterr t).snd⟩
+
+/-- The schematic's horizontal extents, the four `let`s the loop body reads as constants. -/
+def minXOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.x) 1000000
+def maxXOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => max a c.x) (-1000000)
+def minZOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.z) 1000000
+def maxZOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+
+/-- `forIn_id_step` with the body as its own step function: unconditional, so `simp` can
+fire it under binders. -/
+theorem forIn_id_step' {α β : Type} (l : List α) (s : β) (f : α → β → Id (ForInStep β)) :
+    (forIn (m := Id) l s f) = stepRun (fun a b => f a b) l s :=
+  forIn_id_step _ f (fun _ _ => rfl) l s
+
+/-- A `stepRun` reads its step function pointwise. This is what lets the closing defeq
+check be taken one arm at a time instead of as one opaque `rfl`. -/
+theorem stepRun_congr {α β : Type} {f g : α → β → ForInStep β} (h : ∀ a b, f a b = g a b) :
+    ∀ (l : List α) (s : β), stepRun f l s = stepRun g l s := by
+  intro l
+  induction l with
+  | nil => intro s; rfl
+  | cons a t ih =>
+    intro s
+    simp only [stepRun, h]
+    cases g a s with
+    | done r => rfl
+    | yield r => exact ih r
+
+/-- **The movement pass is a structural recursion over its step list.** The whole `do`
+block — terrain prefix, seven-arm loop with early returns, closing check — is
+`mtail (stepRun mbody …)`, with nothing left of the elaborator's join points. -/
+theorem movementReplay_eq (t : Conformance.Trace) :
+    Conformance.movementReplay t =
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+        (minit t)) := by
+  unfold Conformance.movementReplay
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  simp only [forIn_id_step']
+  refine congrArg mtail (stepRun_congr ?_ t.steps.toList (minit t))
+  intro a b
+  cases a
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+
+/-! ## The loop state, read as a model state
+
+The projections above name the loop's seven variables; `mstep` names the model state each
+accepted arm lands in — read off the arm's writes, not off the model. -/
+
+/-- The model state an accepted arm lands in. `.pillarChoice` and `.pillarAbandon` are
+bookkeeping the movement pass does not act on, so they stand still. -/
+def mstep (σ : State) : Conformance.TStep → State
+  | .walk c => ⟨σ.built, σ.scaf, toPos c⟩
+  | .place b _ _ _ _ => ⟨insert (toPos b) σ.built, σ.scaf, (toPos b).up⟩
+  | .scaffold b _ _ _ _ => ⟨σ.built, insert (toPos b) σ.scaf, (toPos b).up⟩
+  | .unscaffold c => ⟨σ.built, σ.scaf.erase (toPos c), σ.feet⟩
+  | .pillarChoice _ _ _ _ => σ
+  | .pillarAbandon _ _ => σ
+  | .ret c _ => ⟨σ.built, σ.scaf, toPos c⟩
+
+/-- `ReplayInv` at a loop state. -/
+def MReplay (σ : State) (r : MSt) : Prop :=
+  ReplayInv σ (mSolid r) (mSealing r) (mScaf r) (mBurstSolid r) (mPlayer r)
+
+/-! ## Every accepted arm preserves the correspondence
+
+The per-arm table, run. Each row below is one field of `ReplayInv` at one arm, factored
+out so that the arm proofs themselves are flat applications rather than nested tactic
+blocks — the shape that made the eight-field conclusion legible. Two of them are the
+snapshot fields the table warned about, and one is the eighth field the table did not have.
+
+`hfresh_snapshot` and `hfresh_scaffold` are the two halves of the `.scaffold` arm: when the
+burst *starts* there the snapshot is `solid` itself and the freshness of the new cell is
+the arm's own `if solid.contains b`, and every other standing scaffold is vacuous because
+the burst starting is exactly `scafStanding.isEmpty`; mid-burst the snapshot is older than
+the cell, so freshness comes from `burstSub` composed with that same test. -/
+
+theorem contains_false_of_isEmpty {s : Std.HashSet C3} (h : s.isEmpty = true) (q : C3) :
+    s.contains q = false := by
+  have hq : q ∉ s := Std.HashSet.not_mem_of_isEmpty h
+  simpa using hq
+
+theorem burstSub_insert {solid burstSolid : Std.HashSet C3} {b : C3}
+    (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true) :
+    ∀ q : C3, burstSolid.contains q = true → (solid.insert b).contains q = true :=
+  fun q hq => (contains_insert_iff b q).mpr (Or.inr (hsub q hq))
+
+theorem hfresh_snapshot {solid scafStanding : Std.HashSet C3} {b : C3}
+    (hemp : scafStanding.isEmpty = true) (hair : solid.contains b = false) :
+    ∀ q : C3, (scafStanding.insert b).contains q = true → solid.contains q = false := by
+  intro q hq
+  rcases (contains_insert_iff b q).mp hq with rfl | hq'
+  · exact hair
+  · rw [contains_false_of_isEmpty hemp q] at hq'
+    exact absurd hq' (by decide)
+
+theorem hfresh_scaffold {solid burstSolid scafStanding : Std.HashSet C3} {b : C3}
+    (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true)
+    (hfresh : ∀ q : C3, scafStanding.contains q = true → burstSolid.contains q = false)
+    (hair : solid.contains b = false) :
+    ∀ q : C3, (scafStanding.insert b).contains q = true → burstSolid.contains q = false := by
+  intro q hq
+  rcases (contains_insert_iff b q).mp hq with rfl | hq'
+  · by_contra hcon
+    rw [Bool.not_eq_false] at hcon
+    rw [hsub _ hcon] at hair
+    exact absurd hair (by decide)
+  · exact hfresh q hq'
+
+theorem scafPos_scaffold {solid scafStanding : Std.HashSet C3} {σ : State} {b : C3}
+    (hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q))
+    (hpos : ∀ q : C3, scafStanding.contains q = true → 0 ≤ q.y)
+    (hair : solid.contains b = false) :
+    ∀ q : C3, (scafStanding.insert b).contains q = true → 0 ≤ q.y := by
+  intro q hq
+  rcases (contains_insert_iff b q).mp hq with rfl | hq'
+  · exact nonneg_of_air hsolid hair
+  · exact hpos q hq'
+
+theorem hfresh_erase {burstSolid scafStanding : Std.HashSet C3} {c : C3}
+    (hfresh : ∀ q : C3, scafStanding.contains q = true → burstSolid.contains q = false) :
+    ∀ q : C3, (scafStanding.erase c).contains q = true → burstSolid.contains q = false :=
+  fun q hq => hfresh q ((contains_erase_iff c q).mp hq).2
+
+theorem scafPos_erase {scafStanding : Std.HashSet C3} {c : C3}
+    (hpos : ∀ q : C3, scafStanding.contains q = true → 0 ≤ q.y) :
+    ∀ q : C3, (scafStanding.erase c).contains q = true → 0 ≤ q.y :=
+  fun q hq => hpos q ((contains_erase_iff c q).mp hq).2
+
+theorem unscaffold_unbuilt {solid sealing scafStanding : Std.HashSet C3} {σ : State} {c : C3}
+    (hlive : Live solid sealing scafStanding)
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (hy : 0 ≤ c.y) (hc : scafStanding.contains c = true) : toPos c ∉ σ.built := by
+  intro hm
+  have h1 : sealing.contains c = true := (hseal (c.x, c.z) c.y hy).mpr hm
+  rw [hlive.scafClean c hc] at h1
+  exact absurd h1 (by decide)
+
+theorem replayInv_yield {minX maxX minZ maxZ : Int} {σ : State} {step : Conformance.TStep}
+    {r r' : MSt} (hinv : MReplay σ r) (h : mbody minX maxX minZ maxZ step r = .yield r') :
+    MReplay (mstep σ step) r' := by
+  obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
+  cases step with
+  | walk c =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h; exact ⟨hlive, hsol, hsc, hse, rfl, hsub, hfr, hpos⟩)
+        | simp at h
+  | place b f es ey cert =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           have hair : (mSolid r).contains b = false := bool_of_not (by assumption)
+           exact ⟨live_place hlive hair, hsolid_place hsol, hsc, hseal_place_uniform hse,
+             (toPos_MC3_up b).symm, burstSub_insert hsub, hfr, hpos⟩)
+        | simp at h
+  | scaffold b f es ey cert =>
+    simp only [mbody] at h
+    split at h
+    · rename_i hemp
+      (repeat' split at h) <;>
+        first
+          | (injection h with h; subst h
+             have hair : (mSolid r).contains b = false := bool_of_not (by assumption)
+             exact ⟨live_scaffold hlive hair, hsolid_scaffold hsol, hscaf_scaffold hsc, hse,
+               (toPos_MC3_up b).symm, burstSub_insert (fun _ hq => hq),
+               hfresh_snapshot hemp hair, scafPos_scaffold hsol hpos hair⟩)
+          | simp at h
+    · (repeat' split at h) <;>
+        first
+          | (injection h with h; subst h
+             have hair : (mSolid r).contains b = false := bool_of_not (by assumption)
+             exact ⟨live_scaffold hlive hair, hsolid_scaffold hsol, hscaf_scaffold hsc, hse,
+               (toPos_MC3_up b).symm, burstSub_insert hsub,
+               hfresh_scaffold hsub hfr hair, scafPos_scaffold hsol hpos hair⟩)
+          | simp at h
+  | unscaffold c =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           have hx : ¬ ((!(mScaf r).contains c) = true) := by assumption
+           have hc : (mScaf r).contains c = true := by simpa using hx
+           exact ⟨live_unscaffold hlive hc,
+             hsolid_unscaffold hsol (unscaffold_unbuilt hlive hse (hpos c hc) hc) (hpos c hc),
+             hscaf_unscaffold hsc, hse, hft, burstSub_erase hsub hfr hc,
+             hfresh_erase hfr, scafPos_erase hpos⟩)
+        | simp at h
+  | pillarChoice tg shp fo ce =>
+    simp only [mbody] at h
+    injection h with h
+    subst h
+    exact ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩
+  | pillarAbandon tg ce =>
+    simp only [mbody] at h
+    injection h with h
+    subst h
+    exact ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩
+  | ret c descend =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h; exact ⟨hlive, hsol, hsc, hse, rfl, hsub, hfr, hpos⟩)
+        | simp at h
+/-! ## The run
+
+`movementReplay_eq` turned the pass into a `stepRun`; this is the induction over it. It is
+stated as a general accepted-run recursion rather than as one theorem about `ReplayInv`,
+because the *content* the successor will want to carry is not the correspondence alone but
+the correspondence together with a `WalkRun` built so far, and that is a different `P` over
+the same induction.
+
+**What makes "accepted" a usable hypothesis.** `movementReplay` answers `none` only through
+`mtail`, and `mtail` reads the early-return slot. Every `ForInStep.done` an arm emits
+carries `some (some msg)` — that is `mbody_done_msg`, and it is the fact that turns a `none`
+verdict into "no arm exited", i.e. into a chain of yields covering the whole step list.
+`stepRun_accept` is that argument with the arm content abstracted: an accepting final state
+forces every step to have yielded, so a predicate closed under the yields rides the run.
+
+**Where the `Step` sequence is not.** `movementReplay_replayInv` carries the state
+correspondence and nothing else, and that is deliberate. Producing the `Step` events needs
+the order pass's half of each constructor's premises (`hb`/`hgate` for a placement,
+`hschem`/`hgate` for a scaffold) *and* one fact the movement arms do not test locally:
+`place_step`'s `hstand`, whose provenance is the certificate. Mid-burst the certificate is
+checked against `burstSolid`, of which only the footing conjunct transfers
+(`burst_footing`), so a mid-burst `.place` does not yet have a whole `canStand` at the live
+world. That is the next round's first obstacle, and it is a real one rather than plumbing:
+`checkCert`'s own reflection row does not exist yet. -/
+
+/-- **Every `.done` an arm emits carries a message.** The slot discipline that makes
+"the pass answered `none`" the same statement as "no arm exited". -/
+theorem mbody_done_msg {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ step r = .done r') : ∃ m, r'.fst = some (some m) := by
+  cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
+    first
+      | (injection h with h; subst h; exact ⟨_, rfl⟩)
+      | simp at h
+
+/-- And every yield leaves the slot empty, so the accept condition is the loop's own. -/
+theorem mbody_yield_slot {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ step r = .yield r') : r'.fst = none := by
+  cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
+    first
+      | (injection h with h; subst h; rfl)
+      | simp at h
+
+/-- **The accepted-run recursion.** If no `.done` result can satisfy the acceptance
+predicate, then an accepting run yielded at every step, and any `P` closed under the yields
+holds at the end. -/
+theorem stepRun_accept {α β : Type} {g : α → β → ForInStep β} {P Q : β → Prop}
+    (hdone : ∀ a s r, g a s = .done r → ¬ Q r)
+    (hyield : ∀ a s r, P s → g a s = .yield r → P r) :
+    ∀ (l : List α) (s : β), P s → Q (stepRun g l s) → P (stepRun g l s) := by
+  intro l
+  induction l with
+  | nil => intro s hp _; exact hp
+  | cons a t ih =>
+    intro s hp hq
+    simp only [stepRun] at hq ⊢
+    cases hg : g a s with
+    | done r =>
+      simp only [hg] at hq
+      exact absurd hq (hdone a s r hg)
+    | yield r =>
+      simp only [hg] at hq ⊢
+      exact ih r (hyield a s r hp hg) hq
+
+/-- **The movement pass's induction principle.** An accepting `movementReplay` is a chain
+of yields over the whole step list, so any predicate the arms preserve holds at the end.
+This is the general form; `movementReplay_replayInv` is the instance this round can fill,
+and a successor that has the `Step` rows instantiates the same `P` with a `WalkRun`. -/
+theorem movementReplay_induct {P : MSt → Prop} {t : Conformance.Trace}
+    (hyield : ∀ (step : Conformance.TStep) (r r' : MSt), P r →
+      mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) step r = .yield r' → P r')
+    (hstart : P (minit t)) (h : Conformance.movementReplay t = none) :
+    P (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+      (minit t)) := by
+  rw [movementReplay_eq] at h
+  refine stepRun_accept (Q := fun r => mtail r = none) (fun a s r hd => ?_) hyield _ _ hstart h
+  obtain ⟨m, hm⟩ := mbody_done_msg hd
+  simp [mtail, hm]
+
+/-- **The correspondence survives the whole accepted run.** The movement half of the
+end theorem's run-level composition: from a correspondence at the start, an accepting pass
+leaves one at the end — `Live` maintained, the feet tracked, the burst snapshot still a
+subset and still fresh. -/
+theorem movementReplay_replayInv {t : Conformance.Trace} {σ₀ : State}
+    (h0 : MReplay σ₀ (minit t)) (h : Conformance.movementReplay t = none) :
+    ∃ σ : State, MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      t.steps.toList (minit t)) := by
+  refine movementReplay_induct (P := fun r => ∃ σ : State, MReplay σ r) ?_ ⟨σ₀, h0⟩ h
+  rintro step r r' ⟨σ, hσ⟩ hy
+  exact ⟨mstep σ step, replayInv_yield hσ hy⟩
+
+/-! ## The certificate, and the standing fact it hands over
+
+`movementReplay`'s `.place` and `.scaffold` arms never test that the player is standing; the
+premise split above says the certificate does it for them, and this section makes that a
+theorem rather than a reading. Both `Cert` arms open by walking *from the player* —
+`.direct` to the claimed stance, `.maneuver` to the exit stance — and `walkConnected`'s own
+first act is `canStand solid from_`. So a certificate that returns `none` cannot have been
+checked at a floorless player: that is `checkCert_stance`, through `checkCert_walk` and the
+contrapositive of `walkConnected_of_notStand`.
+
+The rest is the certificate's content, read out arm by arm. `.direct` is the feet-hint claim
+in its simplest form, and `checkCert_direct_climb` states it in the model's own words: the
+claimed stance is `stanceOK`, it is `Climb`-reachable from the feet, and the hinted plane is
+that stance's own level plus the one-block jump bonus. That is the superposition plane the
+menu row will eventually be read against.
+
+**Two `do`-elaboration facts, each of which cost a build.** `checkCert` has no loop, so
+`simp only [Id.run, id_bind_eq]` leaves every exit as `pure (some msg)` — and simp does not
+see through `Id`'s `pure`, so the contradiction branches look like `pure (some msg) = none`
+and `simp at h` reports no progress. `id_pure_eq` is the missing companion. And `split` does
+**not** always take the outermost `if`: for an `ite` whose condition itself contains an
+`ite`, it takes the inner one first, so the `if j then 1 else 0` bonus inside
+`feet != w.y + …` becomes its own case split. Casing the `Bool` up front does not help — it
+clears the variable the surrounding `exact` term still names — so the bonus components are
+discharged by `simp_all` inside the branch instead. -/
+
+theorem checkCert_walk {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
+    {player : C3} {feet : Int} {cert : Conformance.Cert}
+    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet cert = none) :
+    ∃ w : C3, Conformance.walkConnected solid player w = true := by
+  cases cert with
+  | direct w j =>
+    refine ⟨w, ?_⟩
+    simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
+    (repeat' split at h) <;>
+      first
+        | (have hx : ¬ ((!Conformance.walkConnected solid player w) = true) := by assumption
+           simpa using hx)
+        | simp at h
+  | maneuver b bj c cf w j =>
+    refine ⟨b, ?_⟩
+    simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
+    (repeat' split at h) <;>
+      first
+        | (have hx : ¬ ((!Conformance.walkConnected solid player b) = true) := by assumption
+           simpa using hx)
+        | simp at h
+
+theorem checkCert_stance {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
+    {player : C3} {feet : Int} {cert : Conformance.Cert}
+    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet cert = none) :
+    Conformance.canStand solid player = true := by
+  by_contra hcon
+  obtain ⟨w, hw⟩ := checkCert_walk h
+  rw [walkConnected_of_notStand (bool_of_not hcon)] at hw
+  exact absurd hw (by decide)
+
+theorem checkCert_direct {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
+    {player w : C3} {feet : Int} {j : Bool}
+    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
+      (.direct w j) = none) :
+    Conformance.canStand solid w = true ∧
+      Conformance.walkConnected solid player w = true ∧
+      feet = w.y + (if j then 1 else 0) := by
+  simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
+  (repeat' split at h) <;>
+    first
+      | exact ⟨by simpa using (by assumption : ¬ ((!Conformance.canStand solid w) = true)),
+          by simpa using
+            (by assumption : ¬ ((!Conformance.walkConnected solid player w) = true)),
+          by simp_all⟩
+      | simp at h
+
+theorem checkCert_maneuver {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
+    {player b c w : C3} {feet : Int} {bj cf j : Bool}
+    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
+      (.maneuver b bj c cf w j) = none) :
+    Conformance.canStand solid b = true ∧
+      Conformance.walkConnected solid player b = true ∧
+      Conformance.flatEscapes sealing minX maxX minZ maxZ
+        (if bj then Conformance.MC3 b 0 1 0 else b) = true ∧
+      Conformance.canStand solid c = true ∧
+      (if cf then Conformance.MC3 c 0 1 0 else c).y ≤
+        (if bj then Conformance.MC3 b 0 1 0 else b).y ∧
+      Conformance.flatEscapes sealing minX maxX minZ maxZ
+        (if cf then Conformance.MC3 c 0 1 0 else c) = true ∧
+      Conformance.walkConnected solid c w = true ∧
+      feet = w.y + (if j then 1 else 0) := by
+  simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
+  (repeat' split at h) <;>
+    first
+      | exact ⟨by simpa using (by assumption : ¬ ((!Conformance.canStand solid b) = true)),
+          by simpa using
+            (by assumption : ¬ ((!Conformance.walkConnected solid player b) = true)),
+          by simp_all,
+          by simpa using (by assumption : ¬ ((!Conformance.canStand solid c) = true)),
+          by simp_all, by simp_all,
+          by simpa using
+            (by assumption : ¬ ((!Conformance.walkConnected solid c w) = true)),
+          by simp_all⟩
+      | simp at h
+
+/-- **The `.direct` certificate in the model's words.** The claimed stance is standable and
+navmesh-reachable from the feet, and the hinted plane is that stance's own level plus the
+one-block jump bonus — the superposition claim, verified rather than declared. -/
+theorem checkCert_direct_climb {solid sealing : Std.HashSet C3} {σ : State}
+    {minX maxX minZ maxZ : Int} {player w : C3} {feet : Int} {j : Bool}
+    (hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q))
+    (hfeet : σ.feet = toPos player)
+    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
+      (.direct w j) = none) :
+    stanceOK σ (toPos w) ∧ Climb σ σ.feet (toPos w) ∧ feet = w.y + (if j then 1 else 0) := by
+  obtain ⟨hst, hwc, hf⟩ := checkCert_direct h
+  refine ⟨(canStand_iff w hsolid).mp hst, ?_, hf⟩
+  rw [hfeet]
+  exact (walkConnected_iff hsolid (checkCert_stance h)).mp hwc
+
+/-! ## Standability at the live feet: the movement pass's one unmaintained fact
+
+**The verdict on the mid-burst `.place`, and it corrects this file's own prose.** The
+handler-row section says every arm that consumes standability is handed it by its own
+certificate, and names `.place` and `.scaffold` for it. That holds only at a scaffold-free
+state. Mid-burst the `.place` arm checks its certificate against `vPlayer = burstPlayer` —
+the player as the state that *chose* the burst had them, at the pillar's base — while the
+stance test, the writes and `Step.placeBlock`'s premises are all about the *live* player,
+atop the pillar. `checkCert_stance` therefore delivers `canStand burstSolid burstPlayer`,
+which says nothing about the live feet, and `burst_footing` transfers one conjunct and only
+under `burstPlayer`.
+
+**The arm's own tests do not close it either.** `place_step` consumes exactly two of the
+three `canStand` conjuncts: `σ.solid σ.feet.down` and `¬ σ.solid σ.feet.up`. At a jump
+stance (`player == b`) the head cell IS recovered — the arm's closing
+`canStand (solid.insert b) b.up` gives `¬ solid.contains b.up` through
+`canStand_insert_head`, and `feet.up` is `b.up` there. Nothing recovers the footing:
+`faces.any solid.contains` is an existential over six faces, not a test of `b.down`. At a
+side stance neither conjunct is recovered. So standability is a carried fact, not a derived
+one, and the arm's-own-tests route is refuted rather than merely unattempted.
+
+**And the loop maintains it only because the `.unscaffold` arm is asked to.** `MStand` is
+established by every arm that moves the player — `.walk` and `.ret` test `canStand` at the
+destination, `.place` and `.scaffold` close with `canStand` at the new perch — and can be
+broken by exactly one: `.unscaffold` erases a cell that may be the floor. `NoSelfFloor`
+names the side condition, `canStand_erase` discharges it, and `mstand_yield` is the
+preservation it buys.
+
+That side condition is now the arm's own second test (`c == MC3 player 0 (-1) 0` ⇒ reject),
+so `mbody_noSelfFloor` reads it off any accepted arm and `along_noSelfFloor` lifts it to the
+run under the loop's acceptance — a `.done` anywhere carries a message and `mtail` returns
+it, so an accepting run yielded throughout and every state on it satisfies `NoSelfFloor`.
+The end theorems therefore take no `hfloor`. The test is exactly the missing conjunct and
+nothing more: it does NOT re-derive standability in general, and it must not be strengthened
+into one, because at a side stance neither `canStand` conjunct is recoverable from the arm's
+own tests (that is the refutation two paragraphs up, and it still stands).
+
+**What the corpus says, and why the guard still had to exist.** The test changes no verdict:
+the 91,004-trace sweep is byte-identical across it. Nor is that corpus luck — the player
+stands on a scaffold only in order to place from it, and the stance repertoire makes that
+scaffold a FACE of the block being placed (a side stance is `(b.side d).up`, so the floor is
+`b.side d`; a jump stance is `b`, so the floor is `b.down`; both are in the arm's `faces`).
+So every trace that unscaffolds its own floor was already refused before the test existed —
+but downstream, and by whichever of `walk target not standable` / `cert: claimed stance not
+reachable` / `no support face` the geometry happened to trip first. Three accidents are not
+a premise. The test is what makes the refusal the premise, and `tamper/floorless` is the
+trace that shows the swap: `no support face at (9,3,8)` becomes `unscaffolding (9,3,7) out
+from under the player at (9,4,7)`. -/
+
+/-- Standability at the LIVE feet: what `place_step`, `scaffold_step` and the `.ret` rows all
+consume, and the one thing no arm's own certificate delivers. It is CARRIED across the loop
+rather than re-derived at each arm, and `mstand_yield` is what carries it. -/
+def MStand (r : MSt) : Prop := Conformance.canStand (mSolid r) (mPlayer r) = true
+
+def NoSelfFloor (step : Conformance.TStep) (r : MSt) : Prop :=
+  ∀ c : C3, step = .unscaffold c → c ≠ Conformance.MC3 (mPlayer r) 0 (-1) 0
+
+/-- **The gap, read off the arm.** The `.unscaffold` arm's second test IS `NoSelfFloor`, so
+an accepted arm supplies it; every other arm supplies it vacuously. -/
+theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ step r = .yield r') : NoSelfFloor step r := by
+  intro c hc
+  subst hc
+  simp only [mbody] at h
+  (repeat' split at h) <;>
+    first
+      | (simpa using (by assumption :
+          ¬ ((c == Conformance.MC3 (mPlayer r) 0 (-1) 0) = true)))
+      | injection h
+
+theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
+    (hst : MStand r) (hfloor : NoSelfFloor step r)
+    (h : mbody minX maxX minZ maxZ step r = .yield r') : MStand r' := by
+  cases step with
+  | walk c =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           simpa [MStand, mSolid, mPlayer] using
+             (by assumption : ¬ ((!Conformance.canStand (mSolid r) c) = true)))
+        | simp at h
+  | place b f es ey cert =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           simpa [MStand, mSolid, mPlayer] using
+             (by assumption : ¬ ((!Conformance.canStand ((mSolid r).insert b)
+               (Conformance.MC3 b 0 1 0)) = true)))
+        | simp at h
+  | scaffold b f es ey cert =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           simpa [MStand, mSolid, mPlayer] using
+             (by assumption : ¬ ((!Conformance.canStand ((mSolid r).insert b)
+               (Conformance.MC3 b 0 1 0)) = true)))
+        | simp at h
+  | unscaffold c =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           exact canStand_erase (hfloor c rfl) hst)
+        | simp at h
+  | pillarChoice tg shp fo ce =>
+    simp only [mbody] at h; injection h with h; subst h; exact hst
+  | pillarAbandon tg ce =>
+    simp only [mbody] at h; injection h with h; subst h; exact hst
+  | ret c descend =>
+    simp only [mbody] at h
+    (repeat' split at h) <;>
+      first
+        | (injection h with h; subst h
+           simpa [MStand, mSolid, mPlayer] using
+             (by assumption : ¬ ((!Conformance.canStand (mSolid r) c) = true)))
+        | simp at h
+
+/-! ## Carrying a side condition along the run, and climbs under an abstract invariant
+
+`Along S g l s` is `S` holding at every state the run actually visits — the shape a
+hypothesis like `NoSelfFloor` has to take, since quantifying it over all states asserts
+something false and quantifying it over the list alone cannot see the states.
+`stepRun_accept'` is `stepRun_accept` with that side condition threaded.
+
+`climb_run_gen` is `Progress.climb_run` with the run invariant abstracted. The original is
+stated at `Inv schematic`, which the composition cannot yet supply (`Inv.gateSound` is the
+owed cumulative induction); the general form asks only that `I` be closed under `Step`, and
+recovers `I` at each intermediate perch from the partial run's own `last_inv`. -/
+
+def Along {α β : Type} (S : α → β → Prop) (g : α → β → ForInStep β) : List α → β → Prop
+  | [], _ => True
+  | a :: t, s => S a s ∧ (match g a s with
+      | .done _ => True
+      | .yield r => Along S g t r)
+
+/-- **And lifted to the run.** `Along` asks for the property at every state the loop visits
+INCLUDING one it rejects from, so this needs the run's acceptance: a `.done` carries a
+message, `mtail` returns it, and `none` says no arm ever took one. -/
+theorem along_noSelfFloor {minX maxX minZ maxZ : Int} :
+    ∀ (l : List Conformance.TStep) (s : MSt),
+      mtail (stepRun (mbody minX maxX minZ maxZ) l s) = none →
+        Along NoSelfFloor (mbody minX maxX minZ maxZ) l s := by
+  intro l
+  induction l with
+  | nil => intro s _; trivial
+  | cons a tl ih =>
+    intro s hq
+    simp only [stepRun] at hq
+    rw [Along]
+    cases hg : mbody minX maxX minZ maxZ a s with
+    | done r =>
+      obtain ⟨m, hm⟩ := mbody_done_msg hg
+      rw [hg] at hq
+      simp [mtail, hm] at hq
+    | yield r =>
+      rw [hg] at hq
+      exact ⟨mbody_noSelfFloor hg, ih r hq⟩
+
+theorem stepRun_accept' {α β : Type} {g : α → β → ForInStep β} {P Q : β → Prop}
+    {S : α → β → Prop}
+    (hdone : ∀ a s r, g a s = .done r → ¬ Q r)
+    (hyield : ∀ a s r, P s → S a s → g a s = .yield r → P r) :
+    ∀ (l : List α) (s : β), P s → Along S g l s → Q (stepRun g l s) → P (stepRun g l s) := by
+  intro l
+  induction l with
+  | nil => intro s hp _ _; exact hp
+  | cons a t ih =>
+    intro s hp hal hq
+    rw [Along] at hal
+    obtain ⟨hS, hrest⟩ := hal
+    simp only [stepRun] at hq ⊢
+    cases hg : g a s with
+    | done r =>
+      simp only [hg] at hq
+      exact absurd hq (hdone a s r hg)
+    | yield r =>
+      simp only [hg] at hq ⊢ hrest
+      exact ih r (hyield a s r hp hS hg) hrest hq
+
+theorem climb_run_gen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ : State} {p t : Pos}
+    (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
+    (hI : I ⟨σ.built, σ.scaf, p⟩) (h : Climb σ p t) :
+    ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ ∧ blocky es := by
+  induction h with
+  | refl => exact ⟨[], .nil hI, blocky_nil⟩
+  | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
+    obtain ⟨es, hrun, hbl⟩ := ih
+    have hIq : I (⟨σ.built, σ.scaf, q⟩ : State) := hrun.last_inv
+    have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.climb r) ⟨σ.built, σ.scaf, r⟩ :=
+      .climb hadj hy hstand hcell hhead hdesc hasc
+    have hone : WalkRun Ext schematic I ⟨σ.built, σ.scaf, q⟩ [.climb r]
+        ⟨σ.built, σ.scaf, r⟩ :=
+      .cons hIq hstep trivial (.nil (hpres _ _ _ hIq hstep))
+    exact ⟨es ++ [.climb r], hrun.append hone,
+      blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)⟩
+
+/-! ## The run-level composition: the movement pass as a `WalkRun`
+
+The physics end theorem's composition row, assembled. `replay_events` is the per-event
+lemma — every accepted arm is a legal, walk-justified fragment of a `WalkRun` from the model
+state the correspondence names to `mstep`'s successor — and `movementReplay_walkRun` runs it
+over `stepRun` through `stepRun_accept'`, gluing with `WalkRun.append`.
+
+**What each arm contributes.** `.walk` is a whole chain: `walkConnected_iff` turns the
+checker's BFS into a `Climb` and `climb_run_gen` realizes it as `Step.climb` events, one per
+navmesh move. `.place`, `.scaffold` and `.unscaffold` are single events through the handler
+rows. `.ret` is one walk-justified teleport, `ret_step` for the physics and `ret_justified`
+for the `Maneuver`; `ret_events` packages the two with the level bookkeeping the arm's
+`corridor.y ≤ player.y` test supplies in both the `descend` and the flat case.
+`.pillarChoice` and `.pillarAbandon` contribute no events at all.
+
+**Three things are parameters rather than theorems, and each is honest about what it owes.**
+`I` is any predicate closed under `Step` — the composition never inspects it, so
+`Inv.gateSound`'s cumulative induction stays owed instead of being forced, and a consumer
+who wants `Inv schematic` supplies exactly that closure. `OrderSide` is the order pass's half
+of a placement's premises, and `OrderAlong` asks for it at the states the run reaches, read
+off the checker state (which is what the order pass itself reads). `NoSelfFloor` is the
+checker gap of the previous section, carried by `Along` for exactly the states that need it.
+
+**A `do`-elaboration lesson worth the paragraph.** Every arm here has the same shape —
+split the body, kill the early-exit branches, prove the survivor — and the tempting
+`first | ⟨proof⟩ | simp at h` spelling is a trap: when the proof fails, `simp at h` succeeds
+on the *surviving* branch too (it rewrites the yield equation), so the failure is reported
+as an unsolved goal at the top of a 200-line block with no indication of which step broke.
+`all_goals (first | (injection h with h; subst h) | injection h)` kills the exit branches
+first — `injection` closes a constructor clash by itself and fails to `subst` when there is
+none — and leaves the survivors to a plain `all_goals`, where every error points at its own
+line. The other trap is `simpa using (h : ¬(!x = true))` for a Boolean disjunction: simp
+normalizes `A ∨ B` to `¬A → B` in the hypothesis and not in the goal. `bool_of_not_not` does
+the same job by `cases` and never enters the disjunction. -/
+
+theorem bool_of_not_not {x : Bool} (h : ¬ ((!x) = true)) : x = true := by
+  cases x <;> simp_all
+
+theorem walkRun_single {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ σ' : State} {e : Event}
+    (hpres : ∀ (s : State) (ev : Event) (s' : State), I s → Step schematic s ev s' → I s')
+    (hI : I σ) (hstep : Step schematic σ e σ') (hj : Justified Ext σ e) :
+    WalkRun Ext schematic I σ [e] σ' :=
+  .cons hI hstep hj (.nil (hpres _ _ _ hI hstep))
+
+theorem blocky_single {e : Event} (he : ∀ S b, e ≠ Event.place S b) : blocky [e] :=
+  blocky_cons he blocky_nil
+
+def OrderSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
+  | .place b _ _ _ _ =>
+      toPos b ∈ schematic ∧ ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built
+  | .scaffold b _ _ _ _ =>
+      toPos b ∉ schematic ∧ ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built
+  | _ => True
+
+theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ maxZ : Int}
+    {σ : State} {solid sealing : Std.HashSet C3} {player c corridor : C3}
+    (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
+    (hI : I σ)
+    (hsub : ∀ q : C3, sealing.contains q = true → solid.contains q = true)
+    (hsolid : ∀ q : C3, solid.contains q = true ↔ σ.solid (toPos q))
+    (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
+      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
+    (hfeet : σ.feet = toPos player) (hpy : 0 ≤ player.y)
+    (hcorr : corridor = c ∨ corridor = Conformance.MC3 c 0 1 0)
+    (hstand : Conformance.canStand solid c = true) (hle : corridor.y ≤ player.y)
+    (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
+    (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
+    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es
+      ⟨σ.built, σ.scaf, toPos c⟩ ∧ blocky es := by
+  have hair : solid.contains c = false := by
+    simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at hstand
+    exact hstand.1.2
+  have hcy : 0 ≤ c.y := nonneg_of_air hsolid hair
+  have hdesc : (toPos c).y ≤ σ.feet.y := by
+    rw [hfeet]
+    simp only [toPos_y]
+    rcases hcorr with rfl | rfl
+    · exact hle
+    · simp only [Conformance.MC3] at hle; omega
+  have hstep := ret_step (schematic := schematic) hsolid hdesc hstand
+  have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
+  exact ⟨[.teleport (toPos c)], walkRun_single hpres hI hstep hj,
+    blocky_single (fun _ _ => by simp)⟩
+
+set_option maxHeartbeats 1000000 in
+-- Seven arms, each split into every branch of its early-return chain and each survivor
+-- discharged against a handler row: the default budget covers about half the `split`s.
+theorem replay_events {schematic : Finset Pos} {I : State → Prop}
+    {minX maxX minZ maxZ : Int} {σ : State} {step : Conformance.TStep} {r r' : MSt}
+    (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
+    (hI : I σ) (hinv : MReplay σ r) (hst : MStand r) (hord : OrderSide schematic σ step)
+    (h : mbody minX maxX minZ maxZ step r = .yield r') :
+    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) ∧
+      blocky es := by
+  obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
+  cases step with
+  | walk c =>
+    simp only [mbody] at h
+    (repeat' split at h)
+    all_goals (first | (injection h with h; subst h) | injection h)
+    all_goals
+        (
+           have hwc : Conformance.walkConnected (mSolid r) (mPlayer r) c = true := by
+             exact bool_of_not_not (by assumption)
+           have hcl : Climb σ σ.feet (toPos c) := by
+             rw [hft]; exact (walkConnected_iff hsol hst).mp hwc
+           exact climb_run_gen hpres hI hcl)
+  | place b f es ey cert =>
+    obtain ⟨hb, hgate⟩ := hord
+    simp only [mbody] at h
+    (repeat' split at h)
+    all_goals (first | (injection h with h; subst h) | injection h)
+    all_goals
+        (
+           have hair : (mSolid r).contains b = false := bool_of_not (by assumption)
+           have hstance : ((mPlayer r == b) || ((mPlayer r).y == b.y + 1 &&
+               Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 b d.1 1 d.2))
+               = true := bool_of_not_not (by assumption)
+           have hstep := place_step hsol hft hair hstance hst hb hgate
+           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial,
+             blocky_single (fun _ _ => by simp)⟩)
+  | scaffold b f es ey cert =>
+    obtain ⟨hschem, hgate⟩ := hord
+    simp only [mbody] at h
+    (repeat' split at h)
+    all_goals (first | (injection h with h; subst h) | injection h)
+    all_goals
+        (
+           have hpb : mPlayer r = b := by
+             simpa using (by assumption : ¬ ((mPlayer r != b) = true))
+           have hair : (mSolid r).contains b = false := bool_of_not (by assumption)
+           have hpost : Conformance.canStand ((mSolid r).insert b) (Conformance.MC3 b 0 1 0)
+               = true := bool_of_not_not (by assumption)
+           have hcs : Conformance.canStand (mSolid r) (mPlayer r) = true := hst
+           rw [hpb] at hcs
+           simp only [Conformance.canStand, Bool.and_eq_true] at hcs
+           have hftb : σ.feet = toPos b := by rw [hft, hpb]
+           have hstep := scaffold_step hsol hftb hair hcs.1.1 hpost hschem hgate
+           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial,
+             blocky_single (fun _ _ => by simp)⟩)
+  | unscaffold c =>
+    simp only [mbody] at h
+    (repeat' split at h)
+    all_goals (first | (injection h with h; subst h) | injection h)
+    all_goals
+        (
+           have hc : (mScaf r).contains c = true := bool_of_not_not (by assumption)
+           have hstep := unscaffold_step (schematic := schematic) hsc hc
+           exact ⟨[.unscaffold (toPos c)], walkRun_single hpres hI hstep trivial,
+             blocky_single (fun _ _ => by simp)⟩)
+  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI, blocky_nil⟩
+  | pillarAbandon tg ce => exact ⟨[], .nil hI, blocky_nil⟩
+  | ret c descend =>
+    have hpy : 0 ≤ (mPlayer r).y := by
+      have hcs : Conformance.canStand (mSolid r) (mPlayer r) = true := hst
+      simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at hcs
+      exact nonneg_of_air hsol hcs.1.2
+    simp only [mbody] at h
+    (repeat' split at h)
+    all_goals (first | (injection h with h; subst h) | injection h)
+    all_goals
+      first
+        | exact ret_events hpres hI hlive.sealSub hsol hse hft hpy (Or.inr rfl)
+            (bool_of_not_not (by assumption))
+            (by simpa using
+              (by assumption : ¬ ((Conformance.MC3 c 0 1 0).y > (mPlayer r).y)))
+            (bool_of_not_not (by assumption)) (bool_of_not_not (by assumption))
+        | exact ret_events hpres hI hlive.sealSub hsol hse hft hpy (Or.inl rfl)
+            (bool_of_not_not (by assumption))
+            (by simpa using (by assumption : ¬ (c.y > (mPlayer r).y)))
+            (bool_of_not_not (by assumption)) (bool_of_not_not (by assumption))
+
+def OrderAlong (schematic : Finset Pos) (step : Conformance.TStep) (r : MSt) : Prop :=
+  ∀ σ : State, MReplay σ r → OrderSide schematic σ step
+
+theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
+    {I : State → Prop} {σ₀ : State}
+    (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
+    (hI0 : I σ₀) (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+    (h : Conformance.movementReplay t = none) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧
+      blocky es ∧ I σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) := by
+  rw [movementReplay_eq] at h
+  have key := stepRun_accept'
+    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (P := fun r => ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧
+        blocky es ∧ I σ ∧ MReplay σ r ∧ MStand r)
+    (Q := fun r => mtail r = none)
+    (S := fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+    (fun a s r hd => by obtain ⟨m, hm⟩ := mbody_done_msg hd; simp [mtail, hm])
+    (fun a s r hp hS hy => by
+      obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hms⟩ := hp
+      obtain ⟨hfloor, hordA⟩ := hS
+      obtain ⟨es', hrun', hbl'⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hy
+      exact ⟨es ++ es', mstep σ a, hrun.append hrun', blocky_append hbl hbl',
+        hrun'.last_inv, replayInv_yield hmr hy, mstand_yield hms hfloor hy⟩)
+    t.steps.toList (minit t) ⟨[], σ₀, .nil hI0, blocky_nil, hI0, h0, hs0⟩ hside h
+  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, -⟩ := key
+  exact ⟨es, σ, hrun, hbl, hIσ, hmr⟩
+
+/-- **The physics end theorem at the model's real invariant.** The run invariant the
+composition abstracted over can simply be `Inv schematic`: `Progress.Inv.step` is the
+per-step preservation — every `Step` constructor carries its own `hgate`, and `built` only
+grows, so `GateSound`'s conclusion is monotone in the right direction — and `WalkRun`'s own
+`cons` is the induction. What the previous round's skeleton listed as an owed cumulative
+induction was already a theorem. -/
+theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} {σ₀ : State}
+    (hI0 : Inv schematic σ₀) (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+    (h : Conformance.movementReplay t = none) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic
+        (Inv schematic) σ₀ es σ ∧ blocky es ∧ Inv schematic σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) :=
+  movementReplay_walkRun (fun _ _ _ hI hs => Inv.step hI hs) hI0 h0 hs0 hside h
+
+/-! ## The physics end theorem: the map, and where it is
+
+`replay_physics` at the end of this file is the theorem — a trace the checker passes is a
+legal, walk-justified, blocky run of the model from the correspondence's start state, under
+`Inv`. This block is the map of what goes into it; the statement it was drawn for is
+
+    theorem physics (t : Trace)
+        (hpass : Conformance.replay t = .pass x n)
+        (…ingestion, the checker gap…)
+        : ∃ es σ, WalkRun (OutOfBounds …) S (Inv S) σ₀ es σ ∧ blocky es ∧ Inv S σ
+      where S := SchemOf t.blocks
+
+— stated at the RAW frame, which is the movement pass's own and the only one consistent
+with `MReplay σ₀ (minit t)`; the shift lives inside the transports (see "The two-pass
+synchronization"). `replay_physics` says the run is legal; it says nothing about what the
+run BUILT. That half is the order pass's TAIL (`pending = []` in `otail`) and it is
+`replay_physics_complete`, in the completeness section below — same hypotheses, and two
+extra conclusions that sandwich `σ.built` between `SchemOf t.blocks` and
+`σ₀.built ∪ SchemOf t.blocks`.
+
+| obligation | discharged by |
+| --- | --- |
+| the loop as structural recursion | `forIn_id_step`, `movementReplay_eq` |
+| the terrain prefix loop | `forIn_id_foldl` |
+| `.walk` ⇒ `Step.climb`* | `walkConnected_iff` + `climb_run_gen` |
+| `.place` ⇒ `Step.placeBlock` | `place_step`, in `replay_events` |
+| `.scaffold` ⇒ `Step.scaffold` | `scaffold_step`, in `replay_events` |
+| `.unscaffold` ⇒ `Step.unscaffold` | `unscaffold_step`, in `replay_events` |
+| `.ret` ⇒ `Step.teleport` + `Justified` | `ret_events` |
+| gate premises, shifted → raw | `gate_transport`, `schem_transport`, `SchemOf_map_shift` |
+| `hgate` from the order pass | `gatesOk` + `mem_gateCells_iff` |
+| `hschem` from the order pass | `Conformance.lean:1387` |
+| `Step.scaffold.hstand` | `MStand`'s footing conjunct, at the arm's `player == b` |
+| state correspondences across each write | `replayInv_yield`, per arm |
+| the snapshot across a vanishing | `burstSub_erase` |
+| `Inv.scafFree` | `Conformance.lean:1387` again |
+| standability at the live feet | `MStand` + `NoSelfFloor`, the latter off the arm |
+| the order pass's premises | `OrderSide`/`OrderAlong` — *owed* as a supply |
+| `Inv.gateSound` | `Progress.Inv.step` — see `movementReplay_physics` |
+| the run-level composition | `movementReplay_walkRun`, `movementReplay_physics` |
+| the order pass's premises, supplied | `orderAlong_of_pass`, via `along_of_sync`/`OSync` |
+| the whole thing, at `.pass` | `replay_physics` |
+| every schematic cell is built | `schemOf_sub_built`, via `OFull`/`otail_pass_pending` |
+| nothing else is built | `walkRun_built_sub`, off `Step`'s two writing constructors |
+| both, at `.pass` | `replay_physics_complete`, `replay_physics_exact` |
+
+**★ The ingestion hypothesis, in the form its two readers consume.** The model's ground is
+the whole half-space `p.y < 0`; the checker's is whatever `solidLive`'s ground part holds.
+`solidLive_sound` needs nothing, but `solidLive_air_of_nonneg` and the `climbSet` BFS need
+the converse, which is false unless the ground part is total below zero. So the hypothesis
+is exactly `SolidLiveOf`'s ground part being *complete*:
+
+    hfill : ∀ q : C3, q.y < 0 → ground.contains q = true
+
+stated post-shift, over the same `ground` `SolidLiveOf` names. That is the cleaner global
+form and it does state well: with it, `solidLive_iff_of_nonneg` extends to all `y` and both
+exposed readers close. It is false for a trace whose terrain has caves and true by
+construction for the superflat worlds the corpus and the owner's scope use — which is why it
+belongs in the statement rather than in a checker guard.
+**The owed list, exactly.** `movementReplay_walkRun` is the physics half as a theorem, and
+what it still asks for as hypotheses is the whole of what is left: (1) `hpres`, the run
+invariant's closure under `Step` — **discharged**: `Progress.Inv.step` has been in the tree
+since the order-free-invariants layer, every `Step` constructor carries its own `hgate`, and
+`built` only grows, so `movementReplay_physics` states the theorem at `Inv schematic`
+outright and no cumulative induction was ever owed; (2) `OrderAlong`, the
+order pass's `hb`/`hschem`/`hgate` supply — **discharged** by `orderAlong_of_pass`, the joint
+induction over the two loops; (3) `NoSelfFloor` — **discharged** by the `.unscaffold`
+arm's second test (`c == MC3 player 0 (-1) 0` ⇒ reject), read off an accepted arm by
+`mbody_noSelfFloor` and lifted to the run by `along_noSelfFloor`, so no end theorem asks
+for it; (4) `hfill` above, ingestion; and (5)
+`MReplay σ₀ (minit t)` with `MStand (minit t)`, which is ingestion again — the terrain fold
+against `σ₀.solid`, and the start position being standable, neither of which the loop tests.
+Nothing else is owed on the movement side. -/
+
+/-! ## Scouting the order pass: what its loop is made of
+
+`movementReplay_eq`'s recipe is banked and `replay`'s order phase is the next loop, so this
+is the reconnaissance a successor should not have to repeat. Four findings, two of which
+change the plan.
+
+**It is one loop, and its body is the largest in the checker.** The order phase is a single
+`for step in t.steps.push (.walk t.start)` — the pushed sentinel exists only to discharge a
+guard held by a trace's last placement — with a prologue and a seven-arm match. The prologue
+is the held no-strand guard's discharge; the arms are `.walk` and `.ret` (no-ops),
+`.unscaffold`, `.pillarAbandon`, `.pillarChoice`, `.scaffold`, `.place`. Only the last two
+carry menu content. A tail of five sequential checks follows the loop, one of them another
+`for` with an early return.
+
+**The arms contain their own loops, and those inner loops can return.** This is what the
+movement pass did not have. The prologue's owed-work sweep is a `for j in pending` with a
+nested `for q in w.slices[j]!`; `.scaffold` and `.place` each run a `for j in pending` unlock
+sweep; and every failure path builds its diagnostic with another `for j in pending`. A
+`return .fail` inside any of them exits the whole function, so those inner `forIn`s live in
+the same early-return monad as the outer one and are themselves `stepRun`-shaped: an outer
+`stepRun` whose body contains inner ones. The unlock sweeps do not return and are ordinary
+folds. The diagnostic sweeps only shape a rejection message, so a soundness-only reflection
+— accepted ⇒ model proposition, which is all any of this needs — can ignore them entirely.
+
+**`while` is not in the fold machinery, and the way past it is a hypothesis, not a lemma.**
+The implicit-ground branch — the synthesized floor slab for a trace with no terrain — is a
+nested `while x ≤ maxX + 2 do while z ≤ maxZ + 2 do`. Lean elaborates `while` to a `forIn`
+over `Lean.Loop`, whose instance reduces to `whileM`: neither a list nor an array fold, so
+`forIn_id_foldl`, `forIn_id_step'` and `stepRun` have nothing to say about it and a fixpoint
+argument would be needed. It sits under `if t.terrain.isEmpty`, so the cheap and honest move
+is to scope the order-pass reflection at `t.terrain ≠ #[]` — the branch the SKIP filter's
+`tmax < smin` test already assumes, and the one every corpus trace with terrain takes.
+Reflecting the synthesized slab is a separate and separable job.
+
+**Where `OrderAlong`'s three obligations actually sit** — all in the `.place` and `.scaffold`
+arms, all ahead of the arm's writes:
+
+| obligation | the checker's test | arm |
+| --- | --- | --- |
+| `hb` (`toPos b ∈ schematic`) | `w.sliceOf.get? c` answering `some i` | `.place` |
+| `hschem` (`toPos b ∉ schematic`) | `if w.schem.contains c then fail` | `.scaffold` |
+| `hgate` (gate box built) | `gatesOk D.w built i` | `.place` |
+| `hgate` (gate box built) | `c.gateCells.all` over unbuilt schematic cells | `.scaffold` |
+
+`mem_gateCells_iff` and `gatesOk_iff` already render both gate tests, `mkWld_schem` renders
+the schematic test, and `gate_transport`/`schem_transport` carry them from the shifted frame
+to the movement pass's raw one. `OrderAlong` is therefore assembly rather than new
+mathematics — once the loop is decomposed.
+
+**And where the menu facts sit, for the menu theorem after it.** The same two arms: `.place`
+runs `D.checkStep` (the positional serve check, once per slice at its first block) and then
+`gatesOk`, `D.eligible` and `D.reserveOk` at *every* block; `.scaffold` runs
+`D.checkPillarChoice` against the recorded choice, and `.pillarChoice` runs it again at the
+commitment. `eligible_iff_end` and the charge row render the ledger half already;
+`checkStep`, `enterable`, `preemptOk` and `strandReason` are the unreflected remainder. The
+menu theorem is a different end theorem over the same loop, so decomposing the loop once
+serves both — which is the argument for doing that decomposition as its own round. -/
+
+/-! ## The hypothesis roster, spent
+
+Every `h*` the charge row once assumed, and where it went. Three entries were never
+obligations — they were artefacts of quantifying over the slice family instead of naming
+it — and the rest are now theorems about `mkWld`/`mkData`/`components`.
+
+| hypothesis | shape | status |
+| --- | --- | --- |
+| `BandCorr.tof` | `c ∈ w.slices[j]! ↔ toPos c ∈ Tof j` | **DEAD** — `rfl` at `TofOf` |
+| `BandCorr.list` | `slices = (range w.slices.size).map Tof` | **DEAD** — `rfl` at `TofOf` |
+| `BandCorr.emp` | `w.slices.size ≤ j → Tof j = ∅` | **DEAD** — `TofOf_empty` |
+| `BandCorr.schem` | `w.schem.contains q ↔ toPos q ∈ schematic` | **DEAD** — `mkWld_schem` |
+| `BandCorr.pad` | schematic strictly inside the box by 2 | **DEAD** — `mkWld_pad` |
+| `BandCorr.subT` | `Tof j ⊆ schematic` | **DEAD** — `mkWld_subT` |
+| `BandCorr.lvl` | `∀ q ∈ Tof j, q.y = w.lvl[j]!` | **DEAD** — `mkWld_lvl_of` |
+| `hbands` | `D.bands.get? y = some (mkBand w y)` | **DEAD** — `mkData_bands` |
+| `hleaves` | `D.leaves.get? (y, i) = leaveRankOf …` | **DEAD** — `mkData_leaves_in`/`_out` |
+| `hne` | `(Tof j).Nonempty` | **DEAD** — not needed; `charges_empty` |
+| `hinj` | distinct indices name distinct slices | **DEAD** — `mkWld_TofOf_disj` |
+
+`bandCorr_mkWld` assembles the first seven, and `eligible_iff_mkWld` the whole row.
+
+Three of the entries changed shape on the way out, and the shapes are the finding.
+
+`hbands` is not available at every `y`: the registry carries the levels some slice put
+there and nothing else. The row only ever reads the two bands `[lvl i, lvl i - 1]`, which
+`mkData`'s `ys` set does cover for an existing slice, so `eligible_iff` now asks for the
+registry at those two bands and gets them from `mkData_bands`. `hleaves` is likewise
+conditional — the leaf loop writes the single key `(lvl k + 1, k)` per index, and that is
+exactly the key `chargeOf`'s leave arm reads, so the hypothesis is asked for only under
+`w.lvl[k]! = y - 1`.
+
+`hne` is gone rather than proved. A component does always hold its seed
+(`mkWld_TofOf_nonempty`), but only in range, and the row quantifies over `pending` without
+one — so instead of a guard, the empty slice is *handled*: `charges_empty` says an empty
+`U` charges nothing, and the checker's registries answer `none` there for reasons the
+correspondence already delivers. The empty-`U` gap the band round recorded was not a gap.
+
+`hinj` weakened to disjointness for the same reason. `Tof a ≠ Tof b` is false out of range
+(both are `∅`); `Tof a ∩ Tof b = ∅` is true everywhere, and it is what `components`
+actually proves. The row recovers the inequality it needs from disjointness *plus*
+nonemptiness, and takes the empty branch when nonemptiness fails.
+
+**The honest limit, lifted.** The rows above are stated over the family the slicer
+names and touch it only through membership, so they hold of whatever that family is —
+`eligible_iff_mkWld` says the checker's Boolean is the model's proposition at the
+checker's own slice family, which is what a conformance sweep needs and is strictly
+weaker than saying the family is the right one. "Ingestion 4" then proves the family *is*
+the right one: `TofOf_eq_component` identifies each emitted slice with the model's
+component through its seed, and `theSlices_perm` identifies the emitted list with
+`theSlices (SchemOf cells)` up to order. The completeness statement that limit named —
+`compScan`'s fixed point reaching every connected schematic cell — is `compScan_fix`.
+
+The one surviving side condition is `i < w.slices.size` in the `_mkWld` row: the placed
+slice exists. It is a fact about the trace, not about the bridge. -/
+
+/-! ## Scouting: past the charge row
+
+The charge row is closed and unconditional: `eras_iff`, `peel_mkBand_iff`, `hasPeel_iff`,
+`chargeOf_iff`, `chargeBlocks_iff` and `eligible_iff` render the whole ledger the order
+pass gates on, `leaveRankOf_mkBand_iff` carries no band hypothesis, and
+`eligible_iff_mkWld` states the row against the data `mkWld`/`mkData` actually build —
+at the family "Ingestion 4" identifies with `theSlices`.
+
+The exterior is closed too: `eligible_iff_end` and its neighbours read at
+`extOf (SchemOf cells)` over `theSlices (SchemOf cells)`, which is verbatim what
+`BraidSched.init` and `braid_buildable_on_foot` are stated at.
+
+`Data.frozen ↔ Frozen` (`Strategy.lean:487`), `Data.gapSeeded ↔ GapSeeded` (`:461`) and
+`Data.drains ↔ Drains` (`:428`) are the next rows. What is known from here: all three are
+stated over the same slice family and the same ledger the roster covered, so they should
+need no new *ingestion* hypotheses — `bandCorr_mkWld` and the two registry lemmas are
+reusable verbatim; whether they need new *machinery* depends on which BFS each reaches
+for, and `Data.drains` is the one to look at first because `Drains` is the reservation's
+leave-charge notion and so runs through `leaveRankOf`, which is already rendered.
+
+## Scouting: the end theorem
+
+Every arm of the movement pass is now a row, so it is worth writing down what the end
+theorem would say and what still stands between here and it. The statement:
+
+    replay t = .pass … → ∃ es σ', WalkRun (extOf S) S (Inv S) σ₀ es σ' ∧ blocky es ∧
+      σ'.built = S            (S := SchemOf (t.blocks.map sh))
+
+**Who supplies each event.** `.walk` → a chain of `Step.climb`, from `walkConnected_iff`
+through `Interleave`'s `climb_run`; `Justified` is `True` at a climb. `.place` →
+`place_step`, with `hb` from ingestion (`SchemOf_map_shift`) and `hgate` from the order
+pass's `gatesOk` through `mem_gateCells_iff` and `gate_transport`. `.scaffold` →
+`scaffold_step`, with `hschem`/`hgate` from `Conformance.lean:1387`/`:1389` and — this is
+the round's second no-gap verdict — `hstand` from `checkPillarChoice`'s
+`solidLive.contains sh.supp` (`:616`): for every pillar shape the support is the first
+cell's own `down`, and for a column's later cell the arm re-checks as `diag1` at that cell,
+whose support is again its `down`. So the footing premise the arms never test locally is
+the order pass's, exactly like the other two. `.unscaffold` → `unscaffold_step` plus the
+two erase correspondences. `.ret` → `ret_step` and `ret_justified`.
+
+**Where the schedule enters, and where it does not.** The theorem above is *physics only*:
+it says the trace is a legal walk-justified run that finishes the schematic, and it needs
+no menu row at all. That is worth being explicit about, because it is the half a
+conformance sweep most directly evidences. The menu half — every step the trace took was
+on the proven menu, which is what makes the corpus evidence about `BlockSched`/`BraidSched`
+rather than about physics — is a *separate* end theorem over the order pass, and it is
+where `BraidSched.step` and `complete_flat` enter. Do not fuse them: the physics theorem is
+reachable now and the menu theorem is not.
+
+**What is genuinely unproven, ranked by risk.**
+
+1. **The order pass's `forIn` fold.** `movementReplay`'s is done — `movementReplay_eq`,
+   and the induction over it — which also settles the *method* for the remaining one:
+   transcribe the body, relate it pointwise, and split the closing defeq check arm by arm.
+   `replay`'s order loop is the same shape over different variables, so what is left there
+   is length rather than risk.
+2. **`solidLive` versus `solid`.** The order pass *synthesizes* a ground slab where the
+   movement pass carries the trace's actual terrain. Both are meant to render `σ.solid`'s
+   `y < 0` disjunct, but they are different sets and no row relates them — and
+   `checkPillarChoice`'s support test, the thing that now supplies `Step.scaffold.hstand`,
+   is read against the synthesized one while the handler row wants the live one. This is
+   the only place the two passes' worlds can disagree. High risk *because* it is quiet.
+3. **The two-state burst invariant** (this round's finding): mid-burst certificate facts
+   attach to the burst-start state, not the live one, because `Escape` is anti-monotone in
+   the blocker and `burstSealing ⊊ sealing` is reachable. New content, medium risk.
+4. **`Inv`'s two fields across the run.** `scafFree` is `:1387` again; `gateSound` is
+   cumulative and needs an induction saying every placement respected its gate box. Both
+   available, neither assembled. Medium.
+5. **`strandReason`**, soundness only. Every ingredient is now reflected except
+   `owedReady`; the assembly is large but each piece is known. Medium.
+6. **`checkStep` / `enterable` / `preemptOk`**, soundness only. The ledger half is
+   `eligible_iff_end` and the corridor half is `liveReach_iff_escape_end`; what is new is
+   `enterable`'s three arms and `preemptOk`'s `walkReach`. Medium.
+7. **`checkPillarChoice`**, soundness only — mostly `gatesOk`/`eligible`/`frozen`, already
+   done, plus `shapes`, a finite table. Low.
+8. **The `.skip` paths.** `replay` can answer `.skip` before the order pass ever runs, so
+   the end theorem must be stated at `.pass` and say so. Low, but it must be said.
+
+Only the SOUND direction (checker accepts ⇒ model proposition) is needed for any of 5–7:
+a checker stricter than the model costs nothing.
+
+`compScan`'s own fuel is spent in exactly one place, `compScan_fix`: every *soundness*
+fact the slicer contributes is preserved at every fuel including exhaustion, and only the
+closure half — the scan reached everything connected — needs to know the scan finished by
+exhausting its index. The bound is `array_size_le_card`, and the pattern is the one the
+remaining floods will want. -/
+
+/-! ## The order pass, as a structural recursion
+
+`movementReplay_eq`'s recipe, run on the bigger loop — and the scouting block above is its
+plan, with four corrections the transcription forced.
+
+**The threaded state's field order is ALPHABETICAL.** The movement round read its order off
+the elaborated term and recorded it as "near-reverse, but with `player` and `scafStanding`
+swapped"; the rule is simpler than that and holds here too, across fifteen variables and
+every inner loop: the `do` elaborator threads the mutated variables sorted by NAME, with
+the early-`return` slot in `fst`. `abandonedLocks, begun, bornAbove, built, heldGuard,
+last, pending, pillarChoices, prevSlice, remCount, scafLive, sealingLive, solidLive,
+switches, unlockSeen` — and `⟨bornAbove, unlockSeen⟩` in the unlock sweep, `⟨sealingLive,
+solidLive⟩` in the terrain fold. Reading it off the initial-state literal is still the
+fastest way to confirm it, but it no longer has to be guessed.
+
+**Every `if` that is followed by more statements duplicates them.** The scout counted one
+loop and seven arms; the elaborated term holds THREE copies of the arm match (the prologue's
+held-guard discharge is `if`/`match`/`match`, and each non-returning path carries the whole
+match) and EIGHT copies of `.place`'s writing tail (`switches`, `begun` and the
+slice-completion test are three nested join points). `ite c (k a) (k b)` is not defeq to
+`k (ite c a b)`, so the transcription has to duplicate too — via a local `fun` per join
+point, which zeta-beta-reduces to the elaborator's own copies. `oarms` and the `.place`
+layers below are that discipline made into named definitions.
+
+**Naming those layers is not cosmetic — it is what makes the arm provable about.** With the
+tail inlined, `split at h` on the `.place` arm dies inside its own `simp` (`maximum number
+of steps exceeded`, `Simp.Config.maxSteps`, which no `set_option` reaches from a `split`
+call). Behind `oPlaceLock`/`oPlaceServe`/`oPlaceLedger`/`oPlaceCommit` each layer is a
+small term and every proof about the arm is four one-line steps. Any future round that has
+to case-split a large `do` arm should factor first and split second.
+
+**The `while` nest stays out, as scouted.** `oprologue` is the pre-loop verdict chain in
+its post-`hterr` shape, so `orderReplay_eq` is unconditional except for
+`t.terrain.isEmpty = false`; the implicit-ground slab is the branch it does not enter. The
+skip test has to be written `if decide (oTop t ≥ oBot t)` rather than `if oTop t ≥ oBot t`:
+the source's `!t.terrain.isEmpty && tmax ≥ smin` is a BOOLEAN conjunction, so the `ite`'s
+condition is `… = true` with `instDecidableEqBool`, and the `Prop`-instance spelling is not
+defeq to it. -/
+
+/-! ## The order pass, as a structural recursion -/
+
+abbrev OSt := MProd (Option Conformance.Verdict)
+  (MProd (List (Conformance.RecordedPillarChoice × Nat))
+  (MProd (Std.HashSet Nat)
+  (MProd (Std.HashSet Nat)
+  (MProd (Std.HashSet C3)
+  (MProd (Option (C3 × C3 × Int × Option Nat × String))
+  (MProd (Option Nat)
+  (MProd (List Nat)
+  (MProd (List (Conformance.RecordedPillarChoice × Nat))
+  (MProd (Option Nat)
+  (MProd (Array Nat)
+  (MProd (Std.HashSet C3)
+  (MProd (Std.HashSet C3)
+  (MProd (Std.HashSet C3)
+  (MProd Nat
+         (Std.HashSet Nat)))))))))))))))
+
+def oAband (r : OSt) : List (Conformance.RecordedPillarChoice × Nat) := r.snd.fst
+def oBegun (r : OSt) : Std.HashSet Nat := r.snd.snd.fst
+def oBorn (r : OSt) : Std.HashSet Nat := r.snd.snd.snd.fst
+def oBuilt (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.fst
+def oHeld (r : OSt) : Option (C3 × C3 × Int × Option Nat × String) := r.snd.snd.snd.snd.snd.fst
+def oLast (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.fst
+def oPending (r : OSt) : List Nat := r.snd.snd.snd.snd.snd.snd.snd.fst
+def oChoices (r : OSt) : List (Conformance.RecordedPillarChoice × Nat) :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oPrev (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oRem (r : OSt) : Array Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oScaf (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSealing (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSolid (r : OSt) : Std.HashSet C3 :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSwitches (r : OSt) : Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oUnlock (r : OSt) : Std.HashSet Nat :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
+
+def oTop (t : Conformance.Trace) : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
+def oBot (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+def oShift (t : Conformance.Trace) : Int := oTop t + 1
+def oSh (t : Conformance.Trace) (c : C3) : C3 := ⟨c.x, c.y - oShift t, c.z⟩
+def oW (t : Conformance.Trace) : Wld := Conformance.mkWld (t.blocks.map (oSh t))
+def oD (t : Conformance.Trace) : Data := Conformance.mkData (oW t)
+
+def oGo (r : OSt) : ForInStep OSt :=
+  .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+    oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+
+def oFail (r : OSt) (v : Conformance.Verdict) : ForInStep OSt :=
+  .done ⟨some v, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+    oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+
+def oStatusLines (t : Conformance.Trace) (built : Std.HashSet C3) (pending : List Nat)
+    (head : List String) : List String :=
+  stepRun (fun j lines => .yield (lines ++ [(oD t).statusLine built pending j])) pending head
+
+def oRecordsPillar (step : Conformance.TStep) : Bool :=
+  match step with
+  | .pillarChoice _ _ _ _ => true
+  | .pillarAbandon _ _ => true
+  | _ => false
+
+def oSweepPlace (t : Conformance.Trace) (built : Std.HashSet C3) (fy : Int) (pending : List Nat)
+    (s : MProd (Std.HashSet Nat) (Std.HashSet Nat)) : MProd (Std.HashSet Nat) (Std.HashSet Nat) :=
+  stepRun (fun j u =>
+    if !u.snd.contains j && Conformance.gatesOk (oD t).w built j then
+      if (oW t).lvl[j]! + 1 > fy then .yield ⟨u.fst.insert j, u.snd.insert j⟩
+      else .yield ⟨u.fst, u.snd.insert j⟩
+    else .yield ⟨u.fst, u.snd⟩) pending s
+
+def oSweepScaf (t : Conformance.Trace) (built : Std.HashSet C3) (held : Nat → Bool) (fy : Int)
+    (pending : List Nat) (s : MProd (Std.HashSet Nat) (Std.HashSet Nat)) :
+    MProd (Std.HashSet Nat) (Std.HashSet Nat) :=
+  stepRun (fun j u =>
+    if !u.snd.contains j && Conformance.gatesOk (oD t).w built j && !held j then
+      if (oW t).lvl[j]! + 1 > fy then .yield ⟨u.fst.insert j, u.snd.insert j⟩
+      else .yield ⟨u.fst, u.snd.insert j⟩
+    else .yield ⟨u.fst, u.snd⟩) pending s
+
+/-! ### The `.place` arm's four layers
+
+The arm's own `if`s each duplicate everything after them — `switches`, `begun` and the
+slice-completion test are three nested join points, so the elaborated arm holds EIGHT
+copies of its writing tail. Naming the layers keeps every one of them a small term: it is
+what makes `split` usable on the arm at all (see the slot discipline below), and it is the
+inventory, since each layer is exactly one of the arm's checks. -/
+
+/-- `.place`, layer 4 — **the writes.** The block lands, the slice's remaining count drops,
+a slice that just finished leaves `pending` and becomes `last`, the unlock sweep runs at
+this placement's verified plane, and the no-strand guard is HELD. -/
+def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
+  let c := oSh t p
+  let built := (oBuilt r).insert c
+  let rem := (oRem r).set! i ((oRem r)[i]! - 1)
+  let k3 : List Nat → Option Nat → ForInStep OSt := fun pending last =>
+    let u := oSweepPlace t built (f - oShift t) pending ⟨oBorn r, oUnlock r⟩
+    .yield ⟨none, oAband r, begun, u.fst, built,
+      some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, some i, p.str),
+      last, pending, oChoices r, some i, rem, oScaf r, (oSealing r).insert c,
+      (oSolid r).insert c, switches, u.snd⟩
+  if rem[i]! == 0 then k3 ((oPending r).filter (· != i)) (some i)
+  else k3 (oPending r) (oLast r)
+
+/-- `.place`, layer 3 — **the ledger, rechecked at EVERY block.** `gatesOk` is the `hgate`
+obligation; `eligible` is the peel charge row; `reserveOk` is the direct-support
+reservation. -/
+def oPlaceLedger (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
+  let b1 : OSt := ⟨r.fst, oAband r, begun, oBorn r, oBuilt r, oHeld r, oLast r,
+    oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
+  if !Conformance.gatesOk (oD t).w (oBuilt r) i then
+    oFail b1 (.fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"])
+  else if !(oD t).eligible i (oPending r) then
+    oFail b1 (.fail
+      [s!"block {p.str} of slice {i}: not peel-eligible (deeper pending charge)"])
+  else if !(oD t).reserveOk (oBuilt r) i (oPending r) then
+    oFail b1 (.fail (oStatusLines t (oBuilt r) (oPending r)
+      [s!"block {p.str} of slice {i} (lvl {(oW t).lvl[i]!}): reserve broken " ++
+        "mid-slice (a prior placement took the last direct support of a dangerous " ++
+        "unseeded ring)"]))
+  else oPlaceCommit t p pes f pey i switches begun r
+
+/-- `.place`, layer 2 — **the positional serve check, once per slice.** `checkStep` is the
+menu's own membership test and runs only at the slice's first block; `begun` is stamped
+past it. -/
+def oPlaceServe (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (r : OSt) : ForInStep OSt :=
+  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r,
+    oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
+  if !(oBegun r).contains i then
+    match (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i with
+    | some reason =>
+      let head :=
+        s!"serve {i} (lvl {(oW t).lvl[i]!}, {((oW t).slices[i]!).size} blocks) at {p.str}"
+      oFail b0 (.fail (oStatusLines t (oBuilt r) (oPending r)
+        [s!"{head} OFF-MENU at first block: {reason}"]))
+    | none => oPlaceLedger t p pes f pey i switches ((oBegun r).insert i) r
+  else oPlaceLedger t p pes f pey i switches (oBegun r) r
+
+/-- `.place`, layer 1 — **the load-bearing pillar prohibition**, judged against the LIVE
+commitments: no block of a slice a committed column still owes cells to may be placed. -/
+def oPlaceLock (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (r : OSt) : ForInStep OSt :=
+  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r,
+    oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
+  let pillarLocked := (oChoices r).any fun active =>
+    match (oW t).sliceOf.get? active.1.target with
+    | none => false
+    | some k => k == i && (Conformance.pillarNext active).isSome
+  if pillarLocked then
+    oFail b0 (.fail [s!"block {p.str} of slice {i} is still locked behind a " ++
+      "recorded pillar residual"])
+  else oPlaceServe t p pes f pey i switches r
+
+def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
+  match step with
+  | .walk _ => oGo r
+  | .ret _ _ => oGo r
+  | .unscaffold c =>
+    .yield ⟨none, [], oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+      oChoices r, oPrev r, oRem r, (oScaf r).erase (oSh t c), oSealing r,
+      (oSolid r).erase (oSh t c), oSwitches r, oUnlock r⟩
+  | .pillarAbandon target cells =>
+    match Conformance.findPillar (oChoices r) (oSh t target) (cells.map (oSh t)) with
+    | some cp =>
+      .yield ⟨none, cp :: oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+        Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
+        oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+    | none =>
+      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+        Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
+        oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+  | .pillarChoice target name forced cells =>
+    let target' := oSh t target
+    let cells' := cells.map (oSh t)
+    match (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+        target' name cells' false with
+    | some reason =>
+      let mode := if forced then "forced" else "scored"
+      oFail r (.fail [s!"PILLAR CHOICE {mode} {name}@{target.str} OFF-MENU: {reason}"])
+    | none =>
+      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+        (⟨target', name, forced, cells'⟩, 0) :: oChoices r,
+        oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+  | .scaffold b f pes pey _ =>
+    let c := oSh t b
+    if (oW t).schem.contains c then
+      oFail r (.fail [s!"scaffold {b.str} placed in a schematic cell"])
+    else if !(c.gateCells.all fun q => !(oW t).schem.contains q || (oBuilt r).contains q) then
+      oFail r (.fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
+        "cell in its gate box is unbuilt)"])
+    else
+      match (oChoices r).find? fun choice => Conformance.pillarNext choice == some c with
+      | some pair =>
+        let choice := pair.1
+        let sc := if pair.2 > 0 then ("diag1", [c]) else (choice.shape, choice.cells)
+        let stagedDirty :=
+          choice.shape == "diag2" && pair.2 == 0 &&
+            match choice.cells with
+            | lower :: upper :: [] =>
+              lower == c &&
+                upper.gateCells.any fun q => (oW t).schem.contains q && !(oBuilt r).contains q
+            | _ => false
+        match (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+            choice.target sc.1 sc.2 (!stagedDirty) with
+        | some reason =>
+          oFail r (.fail [
+            s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
+              s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"])
+        | none =>
+          let held : Nat → Bool := fun j =>
+            (Conformance.advancePillar (oChoices r) c ++
+                Conformance.advanceAllPillars (oAband r) c).any fun active =>
+              match (oW t).sliceOf.get? active.1.target with
+              | none => false
+              | some i => i == j && (Conformance.pillarNext active).isSome
+          let u := oSweepScaf t (oBuilt r) held (f - oShift t) (oPending r) ⟨oBorn r, oUnlock r⟩
+          .yield ⟨none, Conformance.advanceAllPillars (oAband r) c, oBegun r, u.fst, oBuilt r,
+            some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
+            oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
+            oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
+            oSwitches r, u.snd⟩
+      | _ =>
+        oFail r (.fail [
+          s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"])
+  | .place p f pes pey _ =>
+    match (oW t).sliceOf.get? (oSh t p) with
+    | none => oFail r (.fail [s!"placement {p.str} not in schematic"])
+    | some i =>
+      if oPrev r != some i then oPlaceLock t p pes f pey i (oSwitches r + 1) r
+      else oPlaceLock t p pes f pey i (oSwitches r) r
+
+def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
+  if !oRecordsPillar step && (oScaf r).isEmpty then
+    match oHeld r with
+    | some (gperch, gpes, gpey, gslice, gname) =>
+      let pillarHeld : Nat → Bool := fun j =>
+        (oChoices r ++ oAband r).any fun active =>
+          match (oW t).sliceOf.get? active.1.target with
+          | none => false
+          | some k => k == j && (Conformance.pillarNext active).isSome
+      let owed : List C3 :=
+        stepRun (fun j owed =>
+          if (oD t).owedReady (oBuilt r) (oPending r) (oBegun r) (oBorn r) pillarHeld j then
+            .yield (stepRun (fun q owed =>
+              if !(oBuilt r).contains q then .yield (q :: owed) else .yield owed)
+              ((oW t).slices[j]!).toList owed)
+          else .yield owed) (oPending r) []
+      let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, none, oLast r, oPending r,
+        oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+      match Conformance.strandReason (oSolid r) (oSealing r) (oW t).schem
+          (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed with
+      | some ws =>
+        match gslice with
+        | some i =>
+          oFail r' (.fail (oStatusLines t (oBuilt r) (oPending r)
+            [s!"block {gname} of slice {i} STRANDS the player: owed block " ++
+              s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
+              "return whose landing covers it)"]))
+        | none =>
+          oFail r' (.fail [s!"scaffold {gname} STRANDS the player: owed block {ws.str} " ++
+            "is unreachable from the forced perch and verified descending reunion"])
+      | none => oarms t step r'
+    | _ => oarms t step r
+  else oarms t step r
+
+def otail (t : Conformance.Trace) (r : OSt) : Conformance.Verdict :=
+  match r.fst with
+  | none =>
+    match oHeld r with
+    | some (_, _, _, _, gname) =>
+      .fail [s!"the no-strand guard for {gname} was never discharged: the burst it belongs " ++
+        "to never returned to a scaffold-free state"]
+    | _ =>
+      if !(oScaf r).isEmpty then
+        .fail [s!"the finished plan leaves scaffolding standing at " ++
+          s!"{(oScaf r).toList.map (·.str)}"]
+      else
+        match (stepRun (β := MProd (Option Conformance.Verdict) PUnit) (fun choice _s =>
+            if (Conformance.pillarNext choice).isSome then
+              .done ⟨some (.fail
+                [s!"pillar choice for {choice.1.target.str} was not fully placed: " ++
+                  s!"{(choice.1.cells.drop choice.2).map (·.str)}"]), PUnit.unit⟩
+            else .yield ⟨none, PUnit.unit⟩) (oChoices r) ⟨none, PUnit.unit⟩).fst with
+        | none =>
+          if !(oPending r).isEmpty then
+            .fail [s!"{(oPending r).length} slices left unplaced"]
+          else if (oBegun r).size != (oW t).slices.size then
+            .fail [s!"placed {(oBegun r).size} slices but schematic has {(oW t).slices.size}"]
+          else .pass ((oSwitches r) > (oW t).slices.size) (oW t).slices.size
+        | some a => a
+  | some a => a
+
+def oterr (t : Conformance.Trace) : MProd (Std.HashSet C3) (Std.HashSet C3) :=
+  stepRun (fun tc s => .yield ⟨s.fst.insert (oSh t tc), s.snd.insert (oSh t tc)⟩)
+    t.terrain.toList ⟨∅, ∅⟩
+
+def oinit (t : Conformance.Trace) : OSt :=
+  ⟨none, [], ∅, ∅, ∅, none, none, List.range (oW t).slices.size, [], none,
+    (Array.range (oW t).slices.size).map (fun i => ((oW t).slices[i]!).size), ∅,
+    (oterr t).fst, (oterr t).snd, 0, ∅⟩
+
+def oprologue (t : Conformance.Trace) (v : Conformance.Verdict) : Conformance.Verdict :=
+  if t.blocks.isEmpty then
+    .skip "empty schematic"
+  else
+    match Conformance.movementReplay t with
+    | some reason => .fail [s!"MOVEMENT: {reason}"]
+    | _ =>
+      if decide (oTop t ≥ oBot t) then
+        .skip s!"terrain (top {oTop t}) not strictly below schematic (bottom {oBot t})"
+      else if !(oW t).oneBottom then
+        .fail ["INPUT: executable slicer does not find exactly one schematic-gateless slice"]
+      else if !(oW t).bottomSupported then
+        .fail ["INPUT: the schematic-gateless slice is not on the modeled floor"]
+      else v
+
+theorem orderReplay_eq (t : Conformance.Trace) (hterr : t.terrain.isEmpty = false) :
+    Conformance.replay t =
+      oprologue t (otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList
+        (oinit t))) := by
+  unfold Conformance.replay
+  simp only [hterr, Bool.false_eq_true, if_false, Bool.not_false, Bool.true_and,
+    Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_step', id_pure_eq]
+  refine congrArg (oprologue t) (congrArg (otail t) (stepRun_congr ?_ _ _))
+  intro a b
+  cases a
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+  · rfl
+
+/-- The shape `split` leaves behind at a `match … with | some a => … | _ => …` whose
+scrutinee is an `Option`: not `= none`, but "never `some`". -/
+theorem option_eq_none_of_forall {α : Type} {o : Option α} (h : ∀ a, o = some a → False) :
+    o = none := by
+  cases o with
+  | none => rfl
+  | some a => exact absurd rfl (h a)
+
+/-- **The entry point a consumer wants.** `oprologue` is a small explicit chain, so a
+`.pass` verdict forces every one of its branches: the schematic is non-empty, the movement
+pass accepted, the SKIP filter did not fire, the two ingestion checks passed, and the loop
+itself answered `.pass`. This is where the physics end theorem gets its
+`movementReplay t = none` and where the menu theorem will start its induction. -/
+theorem orderReplay_pass {t : Conformance.Trace} {b : Bool} {n : ℕ}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass b n) :
+    Conformance.movementReplay t = none ∧
+      otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList (oinit t))
+        = .pass b n := by
+  rw [orderReplay_eq t hterr] at h
+  simp only [oprologue] at h
+  repeat' split at h
+  all_goals first | injection h | exact ⟨option_eq_none_of_forall (by assumption), h⟩
+
+/-! ## The order loop's arm inventory
+
+Every test the loop runs, in the order it runs it. Read with `obody` (the prologue) and
+`oarms` (the seven-arm match) beside it; the tests are named by the definition that owns
+each one, so "which arm ran this" is a name lookup rather than a scroll.
+
+**Prologue — the held no-strand guard's discharge** (`obody`). Runs before the match, and
+only when the step is not pillar bookkeeping AND the scaffold set is empty
+(`!oRecordsPillar step && (oScaf r).isEmpty`): the guard is held across a burst and asked
+at the burst's closing state. Then, if a guard is held:
+
+* **P1** `oHeld r` is `some (perch, es, ey, slice, name)` — a catch-all match, and the
+  guard is cleared on the way through.
+* **P2** the owed sweep: `stepRun` over `pending` with `stepRun` over `slices[j]!` inside.
+  A pure fold at BOTH levels — the scout expected early returns here; there are none.
+* **P3** `strandReason solidLive sealingLive schem … perch es ey owed`. `some ws` ⇒ `.fail`,
+  in two spellings by whether the guard came from a placement or from a scaffold.
+
+**`.walk` / `.ret`** — no-ops (`oGo`). The pushed `.walk t.start` sentinel exists only to
+give a trace's last placement a P1–P3 instant.
+
+**`.unscaffold c`** — no tests. Erases `sh c` from `solidLive` and `scafLive` and drops
+every abandoned lock (`abandonedLocks := []`).
+
+**`.pillarAbandon target cells`** — no tests. `findPillar` decides whether the dropped
+commitment is remembered as an abandoned lock; `dropPillar` runs on BOTH paths (the source's
+`| none => pure ()` is a join point, so the elaborated arm holds two copies of it).
+
+**`.pillarChoice target name forced cells`** — one test: `checkPillarChoice … false` at the
+commitment, against the pre-burst world. Menu fact.
+
+**`.scaffold b f pes pey _`** — four tests, in this order:
+
+* **S1** `w.schem.contains (sh b)` — supplies **`hschem`**. `mkWld_schem` renders it and
+  `schem_transport` carries it to the raw frame (`obody_scaffold_hschem`).
+* **S2** `(sh b).gateCells.all (¬schem ∨ built)` — supplies **`hgate`**.
+  `mem_gateCells_iff` renders it, `gate_transport` carries it (`obody_scaffold_hgate`).
+* **S3** `pillarChoices.find? (pillarNext · == some (sh b))` — the cell is some live
+  column's next residual.
+* **S4** `checkPillarChoice … (!stagedDirty)` at the staged shape. Menu fact, and also the
+  source of `Step.scaffold`'s `hstand` (`solidLive.contains sh.supp`).
+
+then: `solidLive`/`scafLive` gain the cell, the two pillar lists advance, the unlock sweep
+runs (`oSweepScaf`, which unlike `.place`'s carries the extra `!pillarHeld j` conjunct), and
+the no-strand guard is held with `gslice = none`.
+
+**`.place p f pes pey _`** — six tests across four layers:
+
+* **L0** (`oarms`) `w.sliceOf.get? (sh p)` answers `some i` — supplies **`hb`**, through
+  `mkWld_sliceOf_mem` then `mkWld_slices_sub` then `mkWld_schem` (`obody_place_hb`).
+* **L1** (`oPlaceLock`) no live column still owes slice `i` — the load-bearing pillar
+  prohibition.
+* **L2** (`oPlaceServe`) `checkStep built pending last feetY i`, ONLY at
+  `¬begun.contains i`. Menu fact — the positional serve check.
+* **L3** (`oPlaceLedger`) `gatesOk w built i` — supplies **`hgate`**, through `gatesOk_iff`
+  at `TofOf w i` and `gate_transport` (`obody_place_hgate`).
+* **L3** (`oPlaceLedger`) `eligible i pending` — menu fact, the peel charge row
+  (`eligible_iff_end`).
+* **L3** (`oPlaceLedger`) `reserveOk built i pending` — menu fact, the direct-support
+  reservation.
+* **L4** (`oPlaceCommit`) no tests: the writes, the unlock sweep, the held guard.
+
+`switches`/`prevSlice` is bookkeeping for the `interleaved` flag and is updated ahead of
+L1; it is the outermost of the arm's three join points.
+
+**Tail** (`otail`), five checks in order: an undischarged held guard, scaffolding still
+standing, an unfinished pillar column (a `stepRun` over `pillarChoices` with an early
+return — state `MProd (Option Verdict) PUnit`), `pending` non-empty, and
+`begun.size ≠ slices.size`; then `.pass (switches > slices.size) slices.size`.
+
+**Diagnostic sweeps.** Three failure paths (`P3`'s placement spelling, L2, L3's `reserveOk`)
+append one `statusLine` per pending slice before returning. They are ordinary folds
+(`oStatusLines`) and a soundness-only reflection never reads them — they shape a rejection
+message and nothing else.
+
+**Where the menu theorem will start.** `checkStep` (L2), `eligible` and `reserveOk` (L3),
+`checkPillarChoice` (S4 and the `.pillarChoice` arm). The charge row already renders
+`eligible`; `checkStep`, `enterable`, `preemptOk` and `strandReason` are the unreflected
+remainder, and they are all reachable from the same decomposition — which is the argument
+for having done it once. -/
+
+/-- **The loop's slot discipline.** Every `.done` an arm emits carries a rejection and
+every `.yield` leaves the early-return slot empty — which is what makes "the pass answered
+`.pass`" the same statement as "no arm exited". -/
+def OSlotOk (s : ForInStep OSt) : Prop :=
+  match s with
+  | .done r => ∃ d, r.fst = some (Conformance.Verdict.fail d)
+  | .yield r => r.fst = none
+
+theorem oFail_slot (r : OSt) (d : List String) : OSlotOk (oFail r (.fail d)) := ⟨d, rfl⟩
+
+theorem oGo_slot (r : OSt) : OSlotOk (oGo r) := rfl
+
+theorem oPlaceCommit_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (begun : Std.HashSet Nat) (r : OSt) :
+    OSlotOk (oPlaceCommit t p pes f pey i switches begun r) := by
+  simp only [oPlaceCommit]; split <;> rfl
+
+theorem oPlaceLedger_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (begun : Std.HashSet Nat) (r : OSt) :
+    OSlotOk (oPlaceLedger t p pes f pey i switches begun r) := by
+  simp only [oPlaceLedger]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oPlaceCommit_slot
+
+theorem oPlaceServe_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (r : OSt) : OSlotOk (oPlaceServe t p pes f pey i switches r) := by
+  simp only [oPlaceServe]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oPlaceLedger_slot
+
+theorem oPlaceLock_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
+    (r : OSt) : OSlotOk (oPlaceLock t p pes f pey i switches r) := by
+  simp only [oPlaceLock]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oPlaceServe_slot
+
+theorem oarms_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
+    OSlotOk (oarms t step r) := by
+  cases step <;> simp only [oarms] <;> (repeat' split) <;>
+    first
+      | exact oGo_slot _
+      | exact oFail_slot _ _
+      | apply oPlaceLock_slot
+      | rfl
+
+theorem obody_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
+    OSlotOk (obody t step r) := by
+  simp only [obody]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oarms_slot
+
+theorem obody_done_fail {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (h : obody t step r = .done r') : ∃ d, r'.fst = some (.fail d) := by
+  have hs := obody_slot t step r
+  rw [h] at hs
+  exact hs
+
+theorem obody_yield_slot {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (h : obody t step r = .yield r') : r'.fst = none := by
+  have hs := obody_slot t step r
+  rw [h] at hs
+  exact hs
+
+theorem otail_of_fail {t : Conformance.Trace} {r : OSt} {d : List String}
+    (h : r.fst = some (.fail d)) : otail t r = .fail d := by
+  simp only [otail, h]
+
+/-! ## The `sliceOf` registry, and the three `OrderAlong` obligations
+
+`mkWld`'s last loop is the one nothing had needed: a `Std.Range` loop over slice indices
+with an `Array` loop inside it, filling the cell → slice map. `forIn_range_id_foldl` (the
+`mkData` round's helper) and the usual array recipe turn it into a nested fold, and the
+only fact the order pass reads off it is SOUNDNESS — a key answers the index of a slice
+that really contains it. That single fact is what carries `.place`'s `hb` and `hgate`,
+because `mkWld_slices_sub` sends slice membership to the schematic and `gatesOk_iff` reads
+the gate box off the slice. -/
+
+/-- `mkWld`'s slice registry, as the fold that builds it: index by index, cell by cell. -/
+def sliceOfFold (S : Array (Array C3)) : Std.HashMap C3 ℕ :=
+  (List.range S.size).foldl
+    (fun m i => (S[i]!).toList.foldl (fun m q => m.insert q i) m) ∅
+
+theorem mkWld_sliceOf (cells : Array C3) :
+    (Conformance.mkWld cells).sliceOf = sliceOfFold (Conformance.mkWld cells).slices := by
+  rw [mkWld_slices, mkWld_schem_eq]
+  unfold Conformance.mkWld sliceOfFold
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  exact forIn_range_id_foldl (fun _ _ => rfl)
+
+theorem foldl_insert_sliceOf_sound (S : Array (Array C3)) (j : ℕ) :
+    ∀ (l : List C3) (m : Std.HashMap C3 ℕ), (∀ q ∈ l, q ∈ S[j]!) →
+      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
+      ∀ c i, (l.foldl (fun m q => m.insert q j) m).get? c = some i → c ∈ S[i]! := by
+  intro l
+  induction l with
+  | nil => intro m _ hm c i h; exact hm c i h
+  | cons a tl ih =>
+    intro m hl hm c i h
+    refine ih (m.insert a j) (fun q hq => hl q (List.mem_cons_of_mem _ hq)) ?_ c i h
+    intro c' i' h'
+    rw [Std.HashMap.get?_insert] at h'
+    split at h'
+    · have hij : i' = j := by injection h' with h'; exact h'.symm
+      have hca : a = c' := by simpa using (by assumption : (a == c') = true)
+      subst hij; subst hca
+      exact hl _ List.mem_cons_self
+    · exact hm c' i' h'
+
+theorem sliceOfFold_sound (S : Array (Array C3)) (c : C3) (i : ℕ)
+    (h : (sliceOfFold S).get? c = some i) : c ∈ S[i]! := by
+  have key : ∀ (l : List ℕ) (m : Std.HashMap C3 ℕ),
+      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
+      ∀ c i, (l.foldl (fun m j => (S[j]!).toList.foldl (fun m q => m.insert q j) m) m).get? c
+        = some i → c ∈ S[i]! := by
+    intro l
+    induction l with
+    | nil => intro m hm c i h; exact hm c i h
+    | cons a tl ih =>
+      intro m hm c i h
+      refine ih _ ?_ c i h
+      exact foldl_insert_sliceOf_sound S a _ m (fun q hq => Array.mem_toList_iff.mp hq) hm
+  exact key _ ∅ (fun c i h => by simp at h) c i h
+
+/-- **`hb`'s source, reflected.** A key of the slice registry names a slice that really
+contains it — the one soundness fact the order pass's `.place` arm reads off `sliceOf`. -/
+theorem mkWld_sliceOf_mem (cells : Array C3) {c : C3} {i : ℕ}
+    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
+    c ∈ (Conformance.mkWld cells).slices[i]! := by
+  rw [mkWld_sliceOf] at h
+  exact sliceOfFold_sound _ c i h
+
+/-- The registry's index is in range, and it costs nothing beyond the membership above:
+`getElem!` off the end of an array answers `default`, which for `Array C3` is `#[]`, and
+nothing is a member of that. The counting invariant needs this to write `remCount` at the
+index the arm named. -/
+theorem mkWld_sliceOf_lt (cells : Array C3) {c : C3} {i : ℕ}
+    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
+    i < (Conformance.mkWld cells).slices.size := by
+  by_contra hi
+  have hm := mkWld_sliceOf_mem cells h
+  rw [show (Conformance.mkWld cells).slices[i]! = (#[] : Array C3) from
+    getElem!_neg (Conformance.mkWld cells).slices i hi] at hm
+  simp at hm
+
+/-! ### Reading the tests off an accepted arm
+
+The layers again: each one contributes the test it owns, and a `.yield` out of the layer
+above forces the layer below. Every step is the same two lines — kill the `.done` exits by
+`injection`, read the survivor's Boolean by `bool_of_not_not`. -/
+
+theorem oPlaceLedger_gates {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {begun : Std.HashSet ℕ} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [oPlaceLedger, oFail] at h
+  split at h
+  · injection h
+  · exact bool_of_not_not (by assumption)
+
+theorem oPlaceServe_gates {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_gates h
+
+theorem oPlaceLock_gates {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_gates h
+
+theorem oarms_place_tests {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [oarms, oFail] at h
+  split at h
+  · injection h
+  · rename_i i heq
+    exact ⟨i, heq, by (repeat' split at h); all_goals exact oPlaceLock_gates h⟩
+
+theorem oarms_scaffold_tests {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.scaffold b f pes pey cert) r = .yield r') :
+    (oW t).schem.contains (oSh t b) = false ∧
+      ((oSh t b).gateCells.all fun q =>
+        !(oW t).schem.contains q || (oBuilt r).contains q) = true := by
+  simp only [oarms, oFail] at h
+  split at h
+  · injection h
+  · refine ⟨by simpa using (by assumption : ¬ ((oW t).schem.contains (oSh t b) = true)), ?_⟩
+    split at h
+    · injection h
+    · exact bool_of_not_not (by assumption)
+
+/-! ### The obligations, at the whole loop body
+
+The prologue only clears the held guard, so the arm below it reads the same `built` — which
+is why these are the arm lemmas verbatim, with `oBuilt` of the cleared state reducing to
+`oBuilt r`. -/
+
+theorem obody_place_tests {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_tests h; exact hh)
+
+theorem obody_scaffold_tests {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    (oW t).schem.contains (oSh t b) = false ∧
+      ((oSh t b).gateCells.all fun q =>
+        !(oW t).schem.contains q || (oBuilt r).contains q) = true := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_scaffold_tests h; exact hh)
+
+/-! ### The three obligations, in model shape
+
+`hb`, `hschem` and `hgate` — `OrderSide`'s whole content — read off an accepted step at the
+order pass's own (shifted) frame. `schem_transport`/`gate_transport` carry each to the raw
+frame the movement pass works in; what is NOT here is the index-level synchronization of
+the two passes' states, which is a joint induction over two different loops and a job of
+its own. -/
+
+/-- **`hb`.** An accepted `.place` names a schematic cell. -/
+theorem obody_place_hb {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    toPos (oSh t p) ∈ SchemOf (t.blocks.map (oSh t)) := by
+  obtain ⟨i, hi, -⟩ := obody_place_tests h
+  exact (mkWld_schem _ _).mp (mkWld_slices_sub _ i _ (mkWld_sliceOf_mem _ hi))
+
+/-- **`hgate` for `.place`.** Every schematic cell of the placement's gate box is built. -/
+theorem obody_place_hgate {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt} {σ : State}
+    (hbuilt : ∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built)
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    ∀ q ∈ SchemOf (t.blocks.map (oSh t)), gateBox (toPos (oSh t p)) q → q ∈ σ.built := by
+  obtain ⟨i, hi, hg⟩ := obody_place_tests h
+  have hrow := (gatesOk_iff (w := oW t) (built := oBuilt r) (σ := σ)
+    (schematic := SchemOf (t.blocks.map (oSh t))) (i := i) (T := TofOf (oW t) i)
+    (fun c => mkWld_schem _ c) hbuilt (fun c => mem_TofOf.symm)).mp hg
+  exact hrow _ (mem_TofOf.mpr (mkWld_sliceOf_mem _ hi))
+
+/-- **`hschem`.** An accepted `.scaffold` never lands in the schematic. -/
+theorem obody_scaffold_hschem {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    toPos (oSh t b) ∉ SchemOf (t.blocks.map (oSh t)) := by
+  obtain ⟨hs, -⟩ := obody_scaffold_tests h
+  intro hmem
+  have hyes : (oW t).schem.contains (oSh t b) = true := (mkWld_schem _ _).mpr hmem
+  rw [hyes] at hs
+  exact absurd hs (by decide)
+
+/-- **`hgate` for `.scaffold`** — the `addScaffold` gate, read cell by cell rather than
+slice by slice, since a scaffold cell belongs to no slice. -/
+theorem obody_scaffold_hgate {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt} {σ : State}
+    (hbuilt : ∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built)
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    ∀ q ∈ SchemOf (t.blocks.map (oSh t)), gateBox (toPos (oSh t b)) q → q ∈ σ.built := by
+  obtain ⟨-, hall⟩ := obody_scaffold_tests h
+  intro q hq hgb
+  have hmem : ofPos q ∈ (oSh t b).gateCells :=
+    (mem_gateCells_iff (oSh t b) (ofPos q)).mpr (by simpa using hgb)
+  have hx := List.all_eq_true.mp hall _ hmem
+  rcases Bool.or_eq_true .. |>.mp hx with hn | hy
+  · have hno : (oW t).schem.contains (ofPos q) = false := by
+      cases hc : (oW t).schem.contains (ofPos q)
+      · rfl
+      · rw [hc] at hn; exact absurd hn (by decide)
+    have hyes : (oW t).schem.contains (ofPos q) = true :=
+      (mkWld_schem _ (ofPos q)).mpr (by simpa using hq)
+    rw [hyes] at hno
+    exact absurd hno (by decide)
+  · simpa using (hbuilt (ofPos q)).mp hy
+
+/-! ## The two-pass synchronization, and the physics end theorem
+
+The movement pass and the order pass are two loops over the same step list — the order
+pass's list is the movement pass's plus one sentinel — and until this section nothing
+related their states. `OrderAlong` was the last supply `movementReplay_physics` asked for
+and could not get: it is a statement about the MOVEMENT state, and its content
+(`hb`/`hschem`/`hgate`) is produced by the ORDER pass. This section is the joint induction
+that carries one to the other, and the corollary it makes possible.
+
+**The generic step is `along_of_sync`, and it is small.** Given a relation `R` between the
+two loops' states, a per-index obligation `hP` read off the order body's `.yield`, and a
+preservation `hR` for the two bodies together, an accepting order run gives
+`Along P f l s` for the movement loop. The sentinel is handled by stating the order loop's
+list as `l ++ sfx`: a `.done` anywhere in `l` would return that `.done`'s payload as the
+whole run's answer, which `hdone` rules out, so acceptance of the longer run forces the
+shorter prefix to have yielded throughout.
+
+**The invariant is one-directional and the seed is free.** `OSync t b c` says only that
+every cell the ORDER pass has built is in the MOVEMENT pass's `sealing`, at non-negative
+raw height. Not an iff — and that is the point: the two passes' built sets are NOT equal
+(`mSealing` also holds the terrain, `oBuilt` never does), but `gatesOk`'s SOUND direction
+(`gatesOk_sound`, `gateCells_sound` — `gatesOk_iff`'s forward half with `hbuilt` weakened
+to an implication) only ever reads `built.contains q → q ∈ σ.built`. Because the invariant
+is an inclusion out of `oBuilt`, it holds vacuously at `oinit t`, where `oBuilt = ∅`: no
+seed hypothesis, no appeal to the SKIP filter's `tmax < smin`.
+
+**Preservation is a two-line arm table.** Only `.place` writes either side — `oBuilt` gains
+`oSh t p`, `mSealing` gains `p` — and `oUn t (oSh t p) = p` matches them; every other arm
+leaves `oBuilt` alone and can only grow `mSealing` (`mbody_sealing_mono`). The order side's
+`.place` write needs the layer chain from round 22 (`oPlaceCommit_built` up through
+`obody_built_place`), which is again what makes the arm tractable.
+
+**One ingestion hypothesis is new, and it is small.** `hpos : ∀ p ∈ t.blocks, 0 ≤ p.y` — the
+raw schematic sits at non-negative height. It is needed exactly once, for the freshly placed
+cell, because `ReplayInv.hseal` reads `σ.built` only at `0 ≤ y`; the cell is known to be
+schematic because the arm's `sliceOf` test says so (`obody_place_hb`, then `oSh` injective).
+
+**The frames.** The movement pass is RAW throughout (`minit t` folds `t.terrain` unshifted)
+and the order pass is SHIFTED, so the end theorem is stated at the raw schematic
+`SchemOf t.blocks` and the order pass's facts cross by `SchemOf_oSh` +
+`schem_transport`/`gate_transport`. This CORRECTS the skeleton's `where` clause, which named
+the shifted `S := SchemOf (t.blocks.map (sh k))` and the shifted `σ₀`: those cannot be the
+frame of a theorem whose hypothesis is `MReplay σ₀ (minit t)`, since `ReplayInv.hfeet` pins
+`σ₀.feet = toPos t.start` at the RAW start. Raw is the only self-consistent reading, and the
+shift lives entirely inside the transports. -/
+
+theorem along_and {α β : Type} {P Q : α → β → Prop} {g : α → β → ForInStep β} :
+    ∀ (l : List α) (s : β), Along P g l s → Along Q g l s →
+      Along (fun a b => P a b ∧ Q a b) g l s := by
+  intro l
+  induction l with
+  | nil => intro s _ _; trivial
+  | cons a t ih =>
+    intro s hp hq
+    rw [Along] at hp hq ⊢
+    refine ⟨⟨hp.1, hq.1⟩, ?_⟩
+    have hp2 := hp.2; have hq2 := hq.2
+    cases hg : g a s with
+    | done r => trivial
+    | yield r => rw [hg] at hp2 hq2; exact ih r hp2 hq2
+
+theorem along_of_sync {α β γ : Type} {f : α → β → ForInStep β} {g : α → γ → ForInStep γ}
+    {R : β → γ → Prop} {P : α → β → Prop} {Q : γ → Prop} {sfx : List α}
+    (hdone : ∀ a c c', g a c = .done c' → ¬ Q c')
+    (hP : ∀ a b c c', R b c → g a c = .yield c' → P a b)
+    (hR : ∀ a b b' c c', R b c → f a b = .yield b' → g a c = .yield c' → R b' c') :
+    ∀ (l : List α) (b : β) (c : γ), R b c → Q (stepRun g (l ++ sfx) c) → Along P f l b := by
+  intro l
+  induction l with
+  | nil => intro b c _ _; trivial
+  | cons a t ih =>
+    intro b c hRbc hQ
+    simp only [List.cons_append, stepRun] at hQ
+    cases hg : g a c with
+    | done c' => rw [hg] at hQ; exact absurd hQ (hdone a c c' hg)
+    | yield c' =>
+      rw [hg] at hQ
+      refine ⟨hP a b c c' hRbc hg, ?_⟩
+      cases hf : f a b with
+      | done b' => trivial
+      | yield b' => exact ih b' c' (hR a b b' c c' hRbc hf hg) hQ
+
+/-! ### The movement side's writes: `sealing` only grows, and `.place` puts its block in -/
+
+theorem contains_insert_of_contains {s : Std.HashSet C3} {q : C3} (a : C3)
+    (h : s.contains q = true) : (s.insert a).contains q = true := by
+  rw [Std.HashSet.contains_insert, h, Bool.or_true]
+
+theorem contains_insert_self (s : Std.HashSet C3) (a : C3) : (s.insert a).contains a = true := by
+  rw [Std.HashSet.contains_insert]; simp
+
+theorem mbody_sealing_mono {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
+    {r r' : MSt} (h : mbody minX maxX minZ maxZ step r = .yield r') {q : C3}
+    (hq : (mSealing r).contains q = true) : (mSealing r').contains q = true := by
+  cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
+    first
+      | (injection h with h; subst h;
+         first | exact hq | exact contains_insert_of_contains _ hq)
+      | simp at h
+
+theorem mbody_place_sealing {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3} {ey : Int}
+    {cert : Conformance.Cert} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (mSealing r').contains b = true := by
+  simp only [mbody] at h
+  (repeat' split at h) <;>
+    first
+      | (injection h with h; subst h; exact contains_insert_self _ _)
+      | simp at h
+
+/-! ### The order side's writes: only `.place` touches `built` -/
+
+theorem oPlaceCommit_built {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oPlaceCommit] at h
+  split at h <;> (injection h with h; subst h; rfl)
+
+theorem oPlaceLedger_built {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceCommit_built h
+
+theorem oPlaceServe_built {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_built h
+
+theorem oPlaceLock_built {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_built h
+
+theorem oarms_built_place {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oarms, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLock_built h
+
+theorem oarms_built_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
+    (h : oarms t step r = .yield r') : oBuilt r' = oBuilt r := by
+  cases step
+  case place p f pes pey cert => exact absurd rfl (hne p f pes pey cert)
+  all_goals
+    (simp only [oarms, oFail] at h
+     repeat' split at h
+     all_goals first | (injection h with h; subst h; rfl) | injection h)
+
+theorem obody_built_place {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_built_place h; exact hh)
+
+theorem obody_built_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
+    (h : obody t step r = .yield r') : oBuilt r' = oBuilt r := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_built_other hne h; exact hh)
+
+/-! ### The sync invariant -/
+
+def oUn (t : Conformance.Trace) (q : C3) : C3 := ⟨q.x, q.y + oShift t, q.z⟩
+
+theorem oUn_oSh (t : Conformance.Trace) (p : C3) : oUn t (oSh t p) = p := by
+  cases p; simp [oUn, oSh]
+
+theorem SchemOf_oSh (t : Conformance.Trace) :
+    SchemOf (t.blocks.map (oSh t)) = (SchemOf t.blocks).image (shiftPos (oShift t)) :=
+  SchemOf_map_shift t.blocks (oShift t)
+
+theorem toPos_oSh (t : Conformance.Trace) (p : C3) :
+    toPos (oSh t p) = shiftPos (oShift t) (toPos p) := rfl
+
+theorem oSh_inj {t : Conformance.Trace} {a b : C3} (h : oSh t a = oSh t b) : a = b := by
+  have := congrArg (oUn t) h
+  rwa [oUn_oSh, oUn_oSh] at this
+
+def OSync (t : Conformance.Trace) (b : MSt) (c : OSt) : Prop :=
+  ∀ q : C3, (oBuilt c).contains q = true →
+    0 ≤ (oUn t q).y ∧ (mSealing b).contains (oUn t q) = true
+
+theorem osync_init (t : Conformance.Trace) (b : MSt) : OSync t b (oinit t) := by
+  intro q hq
+  simp [oinit, oBuilt] at hq
+
+theorem osync_yield {t : Conformance.Trace} {step : Conformance.TStep}
+    {minX maxX minZ maxZ : Int} {b b' : MSt} {c c' : OSt}
+    (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y) (hs : OSync t b c)
+    (hm : mbody minX maxX minZ maxZ step b = .yield b')
+    (ho : obody t step c = .yield c') : OSync t b' c' := by
+  cases step
+  case place p f pes pey cert =>
+    intro q hq
+    rw [obody_built_place ho, Std.HashSet.contains_insert] at hq
+    rcases Bool.or_eq_true .. |>.mp hq with he | hold
+    · have hqp : oSh t p = q := by simpa using he
+      subst hqp
+      rw [oUn_oSh]
+      refine ⟨?_, mbody_place_sealing hm⟩
+      have hb := mem_SchemOf.mp (obody_place_hb ho)
+      obtain ⟨a, ha, hae⟩ := Array.mem_map.mp hb
+      have : a = p := oSh_inj hae
+      subst this
+      exact hpos a ha
+    · exact ⟨(hs q hold).1, mbody_sealing_mono hm (hs q hold).2⟩
+  all_goals
+    (intro q hq
+     rw [obody_built_other (by simp) ho] at hq
+     exact ⟨(hs q hq).1, mbody_sealing_mono hm (hs q hq).2⟩)
+
+/-! ### One-directional gate readings -/
+
+theorem gatesOk_sound {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {i : Nat} {T : Finset Pos}
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true → toPos c ∈ σ.built)
+    (hslice : ∀ c : C3, c ∈ w.slices[i]! ↔ toPos c ∈ T)
+    (h : Conformance.gatesOk w built i = true) :
+    ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ σ.built := by
+  simp only [Conformance.gatesOk, Array.all_eq_true', List.all_eq_true, Bool.or_eq_true,
+    Bool.not_eq_true', Bool.eq_false_iff, ne_eq] at h
+  intro b hb q hq hgb
+  have hb' : ofPos b ∈ w.slices[i]! := (hslice (ofPos b)).mpr (by simpa using hb)
+  have hx := h _ hb' (ofPos q) ((mem_gateCells_iff (ofPos b) (ofPos q)).mpr (by simpa using hgb))
+  rcases hx with hn | hy
+  · exact absurd ((hschem (ofPos q)).mpr (by simpa using hq)) hn
+  · simpa using hbuilt (ofPos q) hy
+
+theorem gateCells_sound {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+    {bb : C3}
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true → toPos c ∈ σ.built)
+    (h : (bb.gateCells.all fun q => !w.schem.contains q || built.contains q) = true) :
+    ∀ q ∈ schematic, gateBox (toPos bb) q → q ∈ σ.built := by
+  intro q hq hgb
+  have hmem : ofPos q ∈ bb.gateCells := (mem_gateCells_iff bb (ofPos q)).mpr (by simpa using hgb)
+  have hx := List.all_eq_true.mp h _ hmem
+  rcases Bool.or_eq_true .. |>.mp hx with hn | hy
+  · have hno : w.schem.contains (ofPos q) = false := by
+      cases hc : w.schem.contains (ofPos q)
+      · rfl
+      · rw [hc] at hn; exact absurd hn (by decide)
+    have hyes : w.schem.contains (ofPos q) = true := (hschem (ofPos q)).mpr (by simpa using hq)
+    rw [hyes] at hno
+    exact absurd hno (by decide)
+  · simpa using hbuilt (ofPos q) hy
+
+/-! ### `OrderSide` at the movement state -/
+
+theorem orderSide_of_sync {t : Conformance.Trace} {step : Conformance.TStep}
+    {b : MSt} {c c' : OSt} {σ : State}
+    (hs : OSync t b c) (hmr : MReplay σ b) (ho : obody t step c = .yield c') :
+    OrderSide (SchemOf t.blocks) σ step := by
+  have hbuilt : ∀ cc : C3, (oBuilt c).contains cc = true →
+      toPos cc ∈ (⟨(σ.built).image (shiftPos (oShift t)), σ.scaf, σ.feet⟩ : State).built := by
+    intro cc hcc
+    obtain ⟨hy, hsl⟩ := hs cc hcc
+    have hin := (hmr.hseal (cc.x, cc.z) (cc.y + oShift t) hy).mp hsl
+    refine Finset.mem_image.mpr ⟨_, hin, ?_⟩
+    simp [shiftPos, toPos]
+  cases step
+  case place p f pes pey cert =>
+    obtain ⟨i, hi, hg⟩ := obody_place_tests ho
+    refine ⟨?_, ?_⟩
+    · have hb := obody_place_hb ho
+      rw [SchemOf_oSh, toPos_oSh] at hb
+      exact mem_image_shift.mp hb
+    · have hrow := gatesOk_sound (w := oW t) (built := oBuilt c)
+        (σ := (⟨(σ.built).image (shiftPos (oShift t)), σ.scaf, σ.feet⟩ : State))
+        (schematic := SchemOf (t.blocks.map (oSh t))) (i := i) (T := TofOf (oW t) i)
+        (fun cc => mkWld_schem _ cc) hbuilt (fun cc => mem_TofOf.symm) hg
+      have hx := hrow _ (mem_TofOf.mpr (mkWld_sliceOf_mem _ hi))
+      rw [SchemOf_oSh, toPos_oSh] at hx
+      exact (gate_transport (oShift t)).mp hx
+  case scaffold bb f pes pey cert =>
+    obtain ⟨hsc, hall⟩ := obody_scaffold_tests ho
+    refine ⟨?_, ?_⟩
+    · have hb := obody_scaffold_hschem ho
+      rw [SchemOf_oSh, toPos_oSh] at hb
+      exact (schem_transport (oShift t)).mp hb
+    · have hx := gateCells_sound (w := oW t) (built := oBuilt c)
+        (σ := (⟨(σ.built).image (shiftPos (oShift t)), σ.scaf, σ.feet⟩ : State))
+        (schematic := SchemOf (t.blocks.map (oSh t))) (bb := oSh t bb)
+        (fun cc => mkWld_schem _ cc) hbuilt hall
+      rw [SchemOf_oSh, toPos_oSh] at hx
+      exact (gate_transport (oShift t)).mp hx
+  all_goals trivial
+
+/-! ### The two-pass synchronization, and the physics end theorem -/
+
+theorem orderAlong_of_pass {t : Conformance.Trace} {x : Bool} {n : Nat}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (h : Conformance.replay t = .pass x n) :
+    Along (OrderAlong (SchemOf t.blocks))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t) := by
+  obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
+  refine along_of_sync (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (g := obody t) (R := OSync t) (P := OrderAlong (SchemOf t.blocks))
+    (Q := fun cc => ∃ y m, otail t cc = .pass y m)
+    (sfx := [Conformance.TStep.walk t.start])
+    (fun a cc cc' hd => ?_) (fun a bb cc cc' hR hy σ hmr => orderSide_of_sync hR hmr hy)
+    (fun a bb bb' cc cc' hR hf hg => osync_yield hpos hR hf hg)
+    t.steps.toList (minit t) (oinit t) (osync_init t (minit t)) ?_
+  · obtain ⟨d, hd'⟩ := obody_done_fail hd
+    rintro ⟨y, m, hx⟩
+    rw [otail_of_fail hd'] at hx
+    exact absurd hx (by simp)
+  · rw [← Array.toList_push]
+    exact ⟨x, n, htail⟩
+
+theorem replay_physics {t : Conformance.Trace} {x : Bool} {n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hI0 : Inv (SchemOf t.blocks) σ₀)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x n) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) :=
+  movementReplay_physics hI0 h0 hs0
+    (along_and _ _
+      (along_noSelfFloor _ _
+        (by rw [← movementReplay_eq]; exact (orderReplay_pass hterr h).1))
+      (orderAlong_of_pass hterr hpos h))
+    (orderReplay_pass hterr h).1
+
+/-! ## The completeness tail: a passing trace builds the whole schematic
+
+`replay_physics` says a passing trace is a legal run; the other half of the charter is that
+the run builds EXACTLY the schematic. This section is that argument, from the counting
+invariant to the two end theorems.
+
+**The shape of the argument.** `otail` accepts only at `pending = []`, and a slice leaves
+`pending` when its `remCount` hits zero. `remCount` counts DOWN once per placed block, so
+"count reached zero" is only "every cell built" if no cell is placed twice — and the order
+pass never tests that. The MOVEMENT pass does: `.place b` rejects when `solid.contains b`
+(`mbody_place_fresh`). So distinctness is a third thing the two passes have to be
+synchronized about, and `OSync` already carries exactly what it needs — a cell the order
+pass has built is in the movement pass's `sealing`, hence (by `Live.sealSub`, carried as
+`MLiveEx`) in its `solid`, which the arm has just refused. That is `oplace_fresh`, and it
+is the only place in the file where the two passes' agreement is used in this direction.
+
+**The counting invariant is an INEQUALITY, and that is what makes it cheap.** `OCnt` says
+`countP unbuilt (slices[i]!) ≤ remCount[i]!`. At a fresh placement the left side strictly
+drops (`countP_lt_of_mem`) and the right side drops by one, so `≤` survives; no `Nodup` on
+the slice list is needed, because a duplicate cell would only make the left side drop
+faster. `ODone` then converts a zeroed count into "every cell of that slice is built", and
+it reads `OCnt` at the SUCCESSOR state — which is why `ofull_yield` proves `OCnt` first and
+feeds it in. Neither invariant carries an index bound: off the end of `slices`, `getElem!`
+answers `#[]` and both are vacuous, so `oinit`'s `pending = List.range n` seeds `ODone` for
+free and `mkWld_sliceOf_lt` is needed only to write `remCount` in bounds.
+
+**The machinery reused.** `sync_final` is `along_of_sync`'s sibling — same joint induction,
+but concluding the RELATION at the two final states instead of `Along` along the way — and
+`stepRun_append_of_accept` splits the order pass's sentinel off the end so that
+`ODone`/`oPending` cross it by `obody_fields_other` (the sentinel is a `.walk`).
+`getElem!_set!_self`/`_ne` are the two `Array.set!` facts `remCount` needs, and `OStep`'s
+chain (`oPlaceCommit_step` up through `obody_place_step`) is the order pass's
+`built`/`remCount`/`pending` write table — the round-22 layers paying off a third time.
+
+**The tail loop's `.done` is read generically, and no definition moved.** `otail`'s
+pillar-residual loop is an anonymous lambda, and `otail_pass_pending` has to know that its
+`| some a => a` exit cannot be a `.pass`. Rather than transcribe the lambda (strings
+included) or name it — which would put `orderReplay_eq`'s seven `rfl`s at risk for no gain —
+`stepRun_inv` states the invariant generically and `split`'s own equation hypothesis
+supplies the lambda by unification: `refine absurd hkey ?_` fixes `g` before the step
+obligation is elaborated, so the lambda is never written down. Any future reading of an
+inner loop the source does not name should take this route.
+
+**The target's honest form.** `σ.built = SchemOf t.blocks` is not what comes out in general.
+`Inv` does not contain `σ.built ⊆ schematic` (it is `gateSound` and `scafFree` only), and
+`MReplay σ₀ (minit t)` forces every raw terrain cell at `0 ≤ y` into `σ₀.built` through
+`hseal`. So `replay_physics_complete` concludes the SANDWICH —
+`SchemOf t.blocks ⊆ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks` — whose upper half is
+`walkRun_built_sub`, a five-line induction over `WalkRun` off the fact that only
+`Step.place` and `Step.placeBlock` write `built` and both write into the schematic. The
+equality is then `replay_physics_exact`, under `σ₀.built = ∅`, which at the raw frame is
+precisely "the trace's terrain sits below `y = 0`". Stating the upper bound rather than
+hiding it in the corollary is deliberate: it is a fact about the run, true whatever `σ₀`
+holds, and the corollary is one `Finset.Subset.antisymm`. -/
+
+theorem countP_lt_of_mem {α : Type} {p q : α → Bool} :
+    ∀ (l : List α), (∀ x ∈ l, p x = true → q x = true) →
+      ∀ a ∈ l, q a = true → p a = false → l.countP p < l.countP q := by
+  intro l
+  induction l with
+  | nil => intro _ a ha; exact absurd ha (by simp)
+  | cons x tl ih =>
+    intro hmono a ha hqa hpa
+    have hle : tl.countP p ≤ tl.countP q :=
+      List.countP_mono_left (fun y hy hpy => hmono y (List.mem_cons_of_mem _ hy) hpy)
+    rw [List.countP_cons, List.countP_cons]
+    rcases List.mem_cons.mp ha with rfl | ha'
+    · have e1 : (if p a = true then 1 else 0) = 0 := by simp [hpa]
+      have e2 : (if q a = true then 1 else 0) = 1 := by simp [hqa]
+      rw [e1, e2]; omega
+    · have hlt := ih (fun y hy => hmono y (List.mem_cons_of_mem _ hy)) a ha' hqa hpa
+      have e3 : (if p x = true then 1 else 0) ≤ (if q x = true then 1 else 0) := by
+        by_cases hx : p x = true
+        · simp [hx, hmono x List.mem_cons_self hx]
+        · simp [hx]
+      omega
+
+theorem stepRun_append_of_accept {α β : Type} {g : α → β → ForInStep β} {Q : β → Prop}
+    (hdone : ∀ a c c', g a c = .done c' → ¬ Q c') :
+    ∀ (l₁ l₂ : List α) (c : β), Q (stepRun g (l₁ ++ l₂) c) →
+      stepRun g (l₁ ++ l₂) c = stepRun g l₂ (stepRun g l₁ c) := by
+  intro l₁
+  induction l₁ with
+  | nil => intro l₂ c _; rfl
+  | cons a t ih =>
+    intro l₂ c hQ
+    simp only [List.cons_append, stepRun] at hQ ⊢
+    cases hg : g a c with
+    | done c' => rw [hg] at hQ; exact absurd hQ (hdone a c c' hg)
+    | yield c' => rw [hg] at hQ; exact ih l₂ c' hQ
+
+theorem sync_final {α β γ : Type} {f : α → β → ForInStep β} {g : α → γ → ForInStep γ}
+    {R : β → γ → Prop} {Qm : β → Prop} {Q : γ → Prop} {sfx : List α}
+    (hdm : ∀ a b b', f a b = .done b' → ¬ Qm b')
+    (hdo : ∀ a c c', g a c = .done c' → ¬ Q c')
+    (hR : ∀ a b b' c c', R b c → f a b = .yield b' → g a c = .yield c' → R b' c') :
+    ∀ (l : List α) (b : β) (c : γ), R b c → Qm (stepRun f l b) →
+      Q (stepRun g (l ++ sfx) c) → R (stepRun f l b) (stepRun g l c) := by
+  intro l
+  induction l with
+  | nil => intro b c hR0 _ _; exact hR0
+  | cons a t ih =>
+    intro b c hR0 hQm hQ
+    simp only [List.cons_append, stepRun] at hQm hQ ⊢
+    cases hf : f a b with
+    | done b' => rw [hf] at hQm; exact absurd hQm (hdm a b b' hf)
+    | yield b' =>
+      cases hg : g a c with
+      | done c' => rw [hg] at hQ; exact absurd hQ (hdo a c c' hg)
+      | yield c' =>
+        rw [hf] at hQm; rw [hg] at hQ
+        exact ih b' c' (hR a b b' c c' hR0 hf hg) hQm hQ
+
+/-- **A `stepRun` invariant, stated so the step function never has to be written down.**
+`ForInStep.value` collapses the two exits into one obligation, which is what lets the
+hypothesis be a plain `P s → P (g a s).value`; and because `g` is implicit and recovered by
+unification against the goal, this closes facts about loops whose body the source leaves
+anonymous. `otail`'s pillar-residual loop is the case in hand. -/
+theorem stepRun_inv {α β : Type} {g : α → β → ForInStep β} {P : β → Prop}
+    (hg : ∀ a s, P s → P (g a s).value) :
+    ∀ (l : List α) (s : β), P s → P (stepRun g l s) := by
+  intro l
+  induction l with
+  | nil => intro s hs; exact hs
+  | cons a tl ih =>
+    intro s hs
+    have hstep := hg a s hs
+    simp only [stepRun]
+    cases hga : g a s with
+    | done s' => rw [hga] at hstep; exact hstep
+    | yield s' => rw [hga] at hstep; exact ih s' hstep
+
+/-! ### The movement pass's freshness test, and the live-world correspondence carried -/
+
+theorem mbody_place_fresh {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3} {ey : Int}
+    {cert : Conformance.Cert} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (mSolid r).contains b = false := by
+  simp only [mbody] at h
+  (repeat' split at h) <;>
+    first
+      | exact bool_of_not (by assumption)
+      | injection h
+
+def MLiveEx (b : MSt) : Prop := ∃ σ : State, MReplay σ b
+
+theorem mliveEx_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {b b' : MSt}
+    (hx : MLiveEx b) (h : mbody minX maxX minZ maxZ step b = .yield b') : MLiveEx b' :=
+  let ⟨σ, hσ⟩ := hx; ⟨mstep σ step, replayInv_yield hσ h⟩
+
+/-! ### `Array.set!` at `getElem!` -/
+
+theorem getElem!_set!_self {α : Type} [Inhabited α] (a : Array α) (i : ℕ) (v : α)
+    (h : i < a.size) : (a.set! i v)[i]! = v := by
+  simp [Array.set!, h]
+
+theorem getElem!_set!_ne {α : Type} [Inhabited α] (a : Array α) (i j : ℕ) (v : α)
+    (hne : j ≠ i) : (a.set! i v)[j]! = a[j]! := by
+  by_cases hj : j < a.size
+  · have hj' : j < (a.set! i v).size := by simp [Array.set!, hj]
+    rw [getElem!_pos (a.set! i v) j hj', getElem!_pos a j hj]
+    exact Array.getElem_setIfInBounds_ne hj (Ne.symm hne)
+  · have hj' : ¬ j < (a.set! i v).size := by simp [Array.set!]; omega
+    rw [getElem!_neg (a.set! i v) j hj', getElem!_neg a j hj]
+
+/-! ### The order pass's `remCount`/`pending` writes -/
+
+abbrev OStep (t : Conformance.Trace) (p : C3) (i : Nat) (r r' : OSt) : Prop :=
+  oBuilt r' = (oBuilt r).insert (oSh t p) ∧
+    oRem r' = (oRem r).set! i ((oRem r)[i]! - 1) ∧
+    (((oRem r')[i]! = 0 ∧ oPending r' = (oPending r).filter (fun x => x != i)) ∨
+      oPending r' = oPending r)
+
+theorem oPlaceCommit_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') : OStep t p i r r' := by
+  simp only [oPlaceCommit] at h
+  split at h
+  · rename_i hz
+    injection h with h; subst h
+    exact ⟨rfl, rfl, Or.inl
+      ⟨show ((oRem r).set! i ((oRem r)[i]! - 1))[i]! = 0 from by simpa using hz, rfl⟩⟩
+  · injection h with h; subst h
+    exact ⟨rfl, rfl, Or.inr rfl⟩
+
+theorem oPlaceLedger_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') : OStep t p i r r' := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceCommit_step h
+
+theorem oPlaceServe_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') : OStep t p i r r' := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_step h
+
+theorem oPlaceLock_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') : OStep t p i r r' := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_step h
+
+theorem oarms_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧ OStep t p i r r' := by
+  simp only [oarms, oFail] at h
+  split at h
+  · injection h
+  · rename_i i heq
+    refine ⟨i, heq, ?_⟩
+    repeat' split at h
+    all_goals exact oPlaceLock_step h
+
+theorem obody_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧ OStep t p i r r' := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_step h; exact hh)
+
+theorem oarms_fields_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
+    (h : oarms t step r = .yield r') :
+    oBuilt r' = oBuilt r ∧ oRem r' = oRem r ∧ oPending r' = oPending r := by
+  cases step
+  case place p f pes pey cert => exact absurd rfl (hne p f pes pey cert)
+  all_goals
+    (simp only [oarms, oFail] at h
+     repeat' split at h
+     all_goals first | (injection h with h; subst h; exact ⟨rfl, rfl, rfl⟩) | injection h)
+
+theorem obody_fields_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
+    (h : obody t step r = .yield r') :
+    oBuilt r' = oBuilt r ∧ oRem r' = oRem r ∧ oPending r' = oPending r := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_fields_other hne h; exact hh)
+
+/-! ### What acceptance says about `pending`
+
+The tail's five sequential checks, read for the one fact the completeness argument needs.
+Four of the five answer `.fail` outright and die by `injection`; the fifth is the
+pillar-residual loop, whose `| some a => a` exit is a verdict the loop itself produced, and
+that loop's only `.done` carries a `.fail`. `stepRun_inv` at
+`P s := ∀ y m, s.fst ≠ some (.pass y m)` is that reading, with the loop's anonymous body
+supplied by `split`'s own equation hypothesis rather than transcribed.
+
+`r.fst = none` is a hypothesis rather than a conclusion because `otail` returns an early
+return verbatim: a state carrying `some v` answers `v`, and nothing in `otail` constrains
+what `v` is. Callers get it from `obody_yield_slot`. -/
+
+theorem otail_pass_pending {t : Conformance.Trace} {r : OSt} {y : Bool} {m : ℕ}
+    (hr : r.fst = none) (h : otail t r = .pass y m) : oPending r = [] := by
+  simp only [otail, hr] at h
+  repeat' split at h
+  · injection h
+  · injection h
+  · injection h
+  · injection h
+  · rename_i hpe _
+    simpa using hpe
+  · rename_i a hkey
+    subst h
+    refine absurd hkey ?_
+    refine stepRun_inv (P := fun s : MProd (Option Conformance.Verdict) PUnit =>
+      ∀ yy mm, s.fst ≠ some (.pass yy mm)) ?_ _ _ ?_ y m
+    · intro aa s _
+      split <;> (intro yy mm; simp)
+    · intro yy mm; simp
+
+/-! ### The joint invariant
+
+`OFull` is `OSync` plus the three counting facts plus `MLiveEx`, and it is one relation
+rather than four because the `.place` arm needs all of them at once: distinctness comes from
+the movement side (`MLiveEx` + `OSync`), the count drops on the order side, and the
+completion test reads the count. `ORemSz` exists only so that `Array.set!` writes in bounds;
+`OCnt` and `ODone` are stated for every index, out-of-range ones being vacuous. -/
+
+/-- `remCount`'s array is the slice family's length — the one size fact `Array.set!` needs. -/
+def ORemSz (t : Conformance.Trace) (r : OSt) : Prop := (oRem r).size = (oW t).slices.size
+
+/-- **The counting invariant.** Never an equality: a duplicate cell in a slice's list would
+break equality and is harmless to `≤`, and no `Nodup` is proved anywhere. -/
+def OCnt (t : Conformance.Trace) (r : OSt) : Prop :=
+  ∀ i : ℕ, ((oW t).slices[i]! : Array C3).toList.countP (fun c => !(oBuilt r).contains c)
+    ≤ ((oRem r)[i]! : ℕ)
+
+/-- **What leaving `pending` means.** A slice off the pending list is fully built, and stays
+so because `built` only grows and `pending` only shrinks. -/
+def ODone (t : Conformance.Trace) (r : OSt) : Prop :=
+  ∀ i : ℕ, i ∉ oPending r → ∀ c ∈ ((oW t).slices[i]! : Array C3), (oBuilt r).contains c = true
+
+/-- The relation `sync_final` is run at. -/
+def OFull (t : Conformance.Trace) (b : MSt) (c : OSt) : Prop :=
+  MLiveEx b ∧ OSync t b c ∧ ORemSz t c ∧ OCnt t c ∧ ODone t c
+
+theorem oremSz_init (t : Conformance.Trace) : ORemSz t (oinit t) := by
+  change (oRem (oinit t)).size = (oW t).slices.size
+  simp [oinit, oRem]
+
+theorem ocnt_init (t : Conformance.Trace) : OCnt t (oinit t) := by
+  intro i
+  by_cases hi : i < (oW t).slices.size
+  · have hr : (oRem (oinit t))[i]! = ((oW t).slices[i]!).size := by
+      simp only [oinit, oRem]
+      rw [getElem!_pos _ i (by simpa using hi), Array.getElem_map, Array.getElem_range]
+    rw [hr, ← Array.length_toList]
+    exact List.countP_le_length
+  · rw [show (oW t).slices[i]! = (#[] : Array C3) from getElem!_neg (oW t).slices i hi]
+    simp
+
+theorem odone_init (t : Conformance.Trace) : ODone t (oinit t) := by
+  intro i hi c hc
+  have hlt : ¬ i < (oW t).slices.size := by
+    intro hlt
+    exact hi (by simp only [oinit, oPending]; exact List.mem_range.mpr hlt)
+  rw [show (oW t).slices[i]! = (#[] : Array C3) from getElem!_neg (oW t).slices i hlt] at hc
+  simp at hc
+
+theorem ofull_init (t : Conformance.Trace) {b : MSt} (hb : MLiveEx b) : OFull t b (oinit t) :=
+  ⟨hb, osync_init t b, oremSz_init t, ocnt_init t, odone_init t⟩
+
+/-- **Distinctness, and the one direction the two passes need it in.** The order pass never
+tests that a cell is placed only once; the movement pass's `.place` arm refuses a cell
+already in `solid`. `OSync` sends the order pass's `built` into the movement pass's
+`sealing` and `Live.sealSub` sends that into `solid`, so an already-built cell would be
+exactly what the arm just rejected. -/
+theorem oplace_fresh {t : Conformance.Trace} {minX maxX minZ maxZ : Int}
+    {p pes : C3} {f pey : Int} {cert : Conformance.Cert} {b b' : MSt} {c : OSt}
+    (hlive : MLiveEx b) (hsync : OSync t b c)
+    (hm : mbody minX maxX minZ maxZ (.place p f pes pey cert) b = .yield b') :
+    (oBuilt c).contains (oSh t p) = false := by
+  cases hx : (oBuilt c).contains (oSh t p)
+  · rfl
+  · exfalso
+    obtain ⟨σ, hσ⟩ := hlive
+    have hseal := (hsync _ hx).2
+    rw [oUn_oSh] at hseal
+    have hsol := hσ.live.sealSub _ hseal
+    rw [mbody_place_fresh hm] at hsol
+    exact absurd hsol (by decide)
+
+/-- **Preservation.** `.place` is the only arm that writes either side, and it is the only
+one that has to work: the count at the placed slice strictly drops on the left and by one on
+the right, the count at every other slice can only improve, and a slice that leaves
+`pending` does so with its successor count at zero — which is `OCnt` at the SUCCESSOR, so
+that is proved first and fed to `ODone`. Every other arm is `obody_fields_other` plus
+`mbody_sealing_mono`, one line for all six. -/
+theorem ofull_yield {t : Conformance.Trace} {step : Conformance.TStep}
+    {minX maxX minZ maxZ : Int} {b b' : MSt} {c c' : OSt}
+    (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y) (hfull : OFull t b c)
+    (hm : mbody minX maxX minZ maxZ step b = .yield b')
+    (ho : obody t step c = .yield c') : OFull t b' c' := by
+  obtain ⟨hlive, hsync, hsz, hcnt, hdone⟩ := hfull
+  replace hsz : (oRem c).size = (oW t).slices.size := hsz
+  refine ⟨mliveEx_yield hlive hm, osync_yield hpos hsync hm ho, ?_⟩
+  cases step
+  case place p f pes pey cert =>
+    obtain ⟨i, hi, hbuilt, hrem, hpend⟩ := obody_place_step ho
+    have hfresh := oplace_fresh hlive hsync hm
+    have hmem : oSh t p ∈ (oW t).slices[i]! := mkWld_sliceOf_mem _ hi
+    have hisz : i < (oRem c).size := by rw [hsz]; exact mkWld_sliceOf_lt _ hi
+    have hsz' : ORemSz t c' := by
+      change (oRem c').size = (oW t).slices.size
+      rw [hrem]; simpa [Array.set!] using hsz
+    have hmono : ∀ x : C3, (!(oBuilt c').contains x) = true →
+        (!(oBuilt c).contains x) = true := by
+      intro x hx
+      rw [hbuilt, Std.HashSet.contains_insert] at hx
+      simp only [Bool.not_eq_true', Bool.or_eq_false_iff] at hx
+      simp [hx.2]
+    have hcnt' : OCnt t c' := by
+      intro j
+      by_cases hj : j = i
+      · rw [hj, hrem, getElem!_set!_self (oRem c) i ((oRem c)[i]! - 1) hisz]
+        have hlt := countP_lt_of_mem (p := fun x => !(oBuilt c').contains x)
+          (q := fun x => !(oBuilt c).contains x) (((oW t).slices[i]! : Array C3).toList)
+          (fun x _ hx => hmono x hx) (oSh t p) (Array.mem_toList_iff.mpr hmem)
+          (by simp [hfresh]) (by rw [hbuilt]; simp)
+        have hle := hcnt i
+        omega
+      · rw [hrem, getElem!_set!_ne (oRem c) i j ((oRem c)[i]! - 1) hj]
+        exact le_trans (List.countP_mono_left (fun x _ hx => hmono x hx)) (hcnt j)
+    refine ⟨hsz', hcnt', ?_⟩
+    intro j hj cc hcc
+    rcases hpend with ⟨hz, hfil⟩ | heq
+    · by_cases hji : j = i
+      · rw [hji] at hcc
+        have h0 := hcnt' i
+        rw [hz] at h0
+        have hzero := List.countP_eq_zero.mp (Nat.le_zero.mp h0) cc
+          (Array.mem_toList_iff.mpr hcc)
+        simpa using hzero
+      · rw [hfil] at hj
+        have hjp : j ∉ oPending c := fun hin =>
+          hj (List.mem_filter.mpr ⟨hin, by simpa using hji⟩)
+        rw [hbuilt]
+        exact contains_insert_of_contains _ (hdone j hjp cc hcc)
+    · rw [heq] at hj
+      rw [hbuilt]
+      exact contains_insert_of_contains _ (hdone j hj cc hcc)
+  all_goals
+    (obtain ⟨hbuilt, hrem, hpend⟩ := obody_fields_other (by simp) ho
+     exact ⟨by change (oRem c').size = (oW t).slices.size; rw [hrem]; exact hsz,
+       fun j => by rw [hbuilt, hrem]; exact hcnt j,
+       fun j hj cc hcc => by rw [hbuilt]; exact hdone j (hpend ▸ hj) cc hcc⟩)
+
+/-! ### The two loops at their ends, and the sentinel
+
+`ofull_final` is `sync_final` run at `OFull`, and it lands at `t.steps.toList` on BOTH sides
+— the movement pass's own final state, and the order pass's state one step short of the
+sentinel. `opending_final` walks the remaining `.walk` by hand, because that is where the
+`.done` branch has to be killed (`obody_done_fail` makes it a `.fail`, and the trace passed)
+and where `obody_yield_slot` supplies `otail_pass_pending`'s `r.fst = none`. -/
+
+theorem ofull_final {t : Conformance.Trace} {x : Bool} {n : ℕ} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (h0 : MReplay σ₀ (minit t)) (h : Conformance.replay t = .pass x n) :
+    OFull t
+      (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+      (stepRun (obody t) t.steps.toList (oinit t)) := by
+  obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
+  refine sync_final (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (g := obody t)
+    (R := OFull t) (Qm := fun r => mtail r = none)
+    (Q := fun r => ∃ y m, otail t r = .pass y m)
+    (sfx := [Conformance.TStep.walk t.start])
+    (fun a bb bb' hd => ?_) (fun a cc cc' hd => ?_)
+    (fun a bb bb' cc cc' hR hf hg => ofull_yield hpos hR hf hg)
+    t.steps.toList (minit t) (oinit t) (ofull_init t ⟨σ₀, h0⟩) ?_ ?_
+  · obtain ⟨m, hm⟩ := mbody_done_msg hd
+    simp [mtail, hm]
+  · obtain ⟨d, hd'⟩ := obody_done_fail hd
+    rintro ⟨y, m, hx⟩
+    rw [otail_of_fail hd'] at hx
+    exact absurd hx (by simp)
+  · rw [← movementReplay_eq]
+    exact hmove
+  · rw [← Array.toList_push]
+    exact ⟨x, n, htail⟩
+
+theorem opending_final {t : Conformance.Trace} {x : Bool} {n : ℕ}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x n) :
+    oPending (stepRun (obody t) t.steps.toList (oinit t)) = [] := by
+  obtain ⟨-, htail⟩ := orderReplay_pass hterr h
+  rw [Array.toList_push] at htail
+  have hsplit := stepRun_append_of_accept
+    (g := obody t) (Q := fun r => ∃ y m, otail t r = .pass y m)
+    (fun a cc cc' hd => by
+      obtain ⟨d, hd'⟩ := obody_done_fail hd
+      rintro ⟨y, m, hx⟩
+      rw [otail_of_fail hd'] at hx
+      exact absurd hx (by simp))
+    t.steps.toList [Conformance.TStep.walk t.start] (oinit t) ⟨x, n, htail⟩
+  rw [hsplit] at htail
+  simp only [stepRun] at htail
+  cases hw : obody t (Conformance.TStep.walk t.start)
+      (stepRun (obody t) t.steps.toList (oinit t)) with
+  | done cc =>
+    rw [hw] at htail
+    obtain ⟨d, hd'⟩ := obody_done_fail hw
+    rw [otail_of_fail hd'] at htail
+    exact absurd htail (by simp)
+  | yield cc =>
+    rw [hw] at htail
+    exact (obody_fields_other (by simp) hw).2.2 ▸
+      otail_pass_pending (obody_yield_slot hw) htail
+
+/-! ### The two end theorems
+
+`schemOf_sub_built` is the completeness half proper: `pending = []` plus `ODone` says every
+slice is fully built, `mkWld_slices_covered` says every schematic cell is in some slice, and
+`OSync` plus `ReplayInv.hseal` carries the checker's `built` into the model's. The shift
+cancels on the way — `oUn_oSh` — so nothing here needs a transport.
+
+`walkRun_built_sub` is the other half and it belongs to the MODEL, not to the checker: of
+`Step`'s six constructors only `place` and `placeBlock` touch `built`, and both write into
+the schematic. That is the whole proof, and it is why the sandwich costs five lines rather
+than a second joint induction. -/
+
+theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+    {σ σ' : State} {es : List Event} (h : WalkRun Ext schematic I σ es σ') :
+    σ'.built ⊆ σ.built ∪ schematic := by
+  induction h with
+  | nil => exact Finset.subset_union_left
+  | @cons σ σa σb e es hI hstep hj hrest ih =>
+    refine ih.trans (Finset.union_subset ?_ Finset.subset_union_right)
+    cases hstep with
+    | place hS hb hlevel hair hstance hstand hhead hgate =>
+      exact Finset.union_subset Finset.subset_union_left (hS.trans Finset.subset_union_right)
+    | placeBlock hb hair hstance hstand hhead hgate =>
+      exact Finset.insert_subset (Finset.mem_union_right _ hb) Finset.subset_union_left
+    | _ => exact Finset.subset_union_left
+
+theorem schemOf_sub_built {t : Conformance.Trace} {x : Bool} {n : ℕ} {σ₀ σ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (h0 : MReplay σ₀ (minit t))
+    (hmr : MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      t.steps.toList (minit t)))
+    (h : Conformance.replay t = .pass x n) :
+    SchemOf t.blocks ⊆ σ.built := by
+  obtain ⟨-, hsync, -, -, hdone⟩ := ofull_final hterr hpos h0 h
+  have hpend := opending_final hterr h
+  intro q hq
+  obtain ⟨p, hp, rfl⟩ := exists_of_mem_SchemOf hq
+  obtain ⟨j, -, hcj⟩ :=
+    mkWld_slices_covered (t.blocks.map (oSh t)) (Array.mem_map.mpr ⟨p, hp, rfl⟩)
+  have hb : (oBuilt (stepRun (obody t) t.steps.toList (oinit t))).contains (oSh t p) = true :=
+    hdone j (by rw [hpend]; simp) (oSh t p) hcj
+  have hseal := (hsync _ hb).2
+  rw [oUn_oSh] at hseal
+  exact (hmr.hseal (p.x, p.z) p.y (hpos p hp)).mp hseal
+
+/-- **The end theorem, both halves.** Same hypotheses as `replay_physics`, and two more
+conclusions: the run builds every schematic cell, and it builds nothing that was not already
+there or in the schematic. -/
+theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hI0 : Inv (SchemOf t.blocks) σ₀)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x n) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) ∧
+      SchemOf t.blocks ⊆ σ.built ∧ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks := by
+  obtain ⟨es, σ, hrun, hbl, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 h
+  exact ⟨es, σ, hrun, hbl, hIσ, hmr, schemOf_sub_built hterr hpos h0 hmr h,
+    walkRun_built_sub hrun⟩
+
+/-- **The equality, at an empty start.** `σ₀.built = ∅` is not decoration: `MReplay σ₀
+(minit t)` reads the terrain fold through `hseal`, so at the raw frame this hypothesis says
+exactly that the trace's terrain lies below `y = 0`. With it the sandwich closes. -/
+theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hI0 : Inv (SchemOf t.blocks) σ₀) (hempty : σ₀.built = ∅)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x n) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) ∧
+      σ.built = SchemOf t.blocks := by
+  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hsub, hsup⟩ :=
+    replay_physics_complete hterr hpos hI0 h0 hs0 h
+  rw [hempty, Finset.empty_union] at hsup
+  exact ⟨es, σ, hrun, hbl, hIσ, hmr, Finset.Subset.antisymm hsup hsub⟩
+
+/-! ## Handoff: the remaining track
+
+One track is left. It is written here at the level of detail that made the last five rounds
+cheap: the statement, the order, and the traps already found.
+
+### The menu theorem
+
+**The statement.** A second end theorem over the SAME decomposition, and the reason round 22
+was worth doing once:
+
+    theorem replay_menu (t) (hterr) (h : Conformance.replay t = .pass x n) :
+      ∀ step ∈ t.steps, ∀ (r : OSt), <r is the order state at that step> →
+        MenuSide (SchemOf (t.blocks.map (oSh t))) step r
+
+where `MenuSide` says, for `.place p …`, that slice `sliceOf (oSh t p)` is on the proven
+menu at the reflected state — `BraidSched`'s frontier, i.e. the conjunction
+`Conforming`/`eligible`/`ReserveFor`/`Escape` that `Data.checkStep` decides — and for
+`.scaffold`, that the recorded column is a `PillarConforming` choice. The physics theorem is
+about `Step`; this one is about the SCHEDULE, and it is what makes the corpus evidence about
+`BlockSched`/`BraidSched` rather than about physics. Do not fuse them.
+
+**What it needs, in dependency order.** Only the SOUND direction of each row is needed
+(checker accepts ⇒ model proposition); a checker stricter than the model costs nothing —
+except where a row is consumed NEGATED, and then the biconditional is compulsory.
+
+1. **LANDED.** `drains ↔ Drains` and `gapSeeded ↔ GapSeeded` (biconditionals, because
+   `frozen` and `reserveOk` read them negated), `frozen → Frozen`, and
+   `reserveOk → Reserved` at the post-slice state. See "The reservation cluster" above.
+2. **LANDED (`enterable_sound`), and one gap sharpened.** The three arms are not a field of
+   `Conforming` at all — they are `DeliveredB`'s three disjuncts (`Braid.lean:424`). The row
+   states what each arm actually gives, at the given block and shape, with the corridors
+   stopping at `FloodReach`; see "The positional cluster" above. Two things a successor
+   must not re-derive and one that is still open.
+   (a) The `last` arm lands on `Cont` (`Strategy.lean:518`), NOT `ContB` (`Braid.lean:329`):
+   `ContB` demands `Escape Ext σ h (sh.support b).col` and the checker's arm does not test
+   it. Take that corridor from the placement's `escapeCert` in the movement pass; do not
+   conjure it.
+   (b) **OPEN, and it is not the level-flatness issue the first scout named.** `MintTouch`
+   (`Braid.lean:352`) wants `colAdj ct c₀.col` where `c₀` is the shape's FIRST cell. For
+   `"gap"` — `⟨"gap", b.down 2, [b.down 1], b.y⟩` — `c₀.col = b.col` and the checker's arm,
+   which tests a flooded column cardinally adjacent to `b`'s OWN column, is exactly right.
+   For `"diag2"` — `⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩` —
+   `c₀.col = b.col + d`, one step over, and a column adjacent to `b.col` is *never*
+   adjacent to `b.col + d` (it is `c₀.col` itself, or diagonal, or two steps away). So the
+   wake arm does not deliver `MintTouch` for `diag2` as written. `ContB`'s third disjunct
+   fits the altitude exactly (`(sh.support b).y + 1 = b.y - 1 = h`) but wants the corridor
+   AT `(b.side d).col`, which the checker also does not pin. Two ways out, and they are not
+   equivalent: narrow the checker's arm to test the shape's own column — a STRENGTHENING,
+   so corpus-verified against the bar, never waved through — or find/state the model arm
+   that accepts a corridor beside the block. Price this before touching `checkStep`; the
+   `diag2` wake is the only place the two disagree, and `"gap"` needs nothing.
+   (c) `MintTouch`'s opening `∀ q ∈ R, q.y = h + 1` still closes on `mkWld_lvl_of` /
+   `level_iff` — that part of the first scout stands.
+3. **LANDED (`preemptOk_sound`).** Stated at the checker's own plane, unconditional. Note
+   for whoever spends the completeness half of `frozen`: `preemptOk` does NOT need it —
+   `¬ Frozen` is consumed by contradiction against the checker's positive disjunct, so
+   `frozen_sound` suffices.
+4. `Data.checkStep` — **next**, the assembly of (1)–(3) plus `gatesOk`/`eligible` into
+   `Conforming`. Of the nine fields, `mem`/`gates`/`elig`/`block`/`fit`/`clean` are the
+   three pre-loop guards plus the loop's own `fits`/`cleanSh`, `preempt` and `reserve` are
+   rows (1) and (3), and `below` is the `sh.supp.y < feetY` test plus the plane
+   reconciliation row (3) deferred. **Factor before you split** — the round-22 lesson, and
+   this loop is worse than `oarms` was, because the `bestRank` accumulator makes every
+   `continue` a join point. The decomposition that mirrors the source is one named
+   definition per `continue`, innermost first:
+
+       csFit    : the `fits` filter                     (rank 1)
+       csClean  : `cleanSh`, given `csFit`              (rank 2)
+       csBelow  : `sh.supp.y < feetY`, given `csClean`  (rank 3)
+       csPre    : `preemptOk`, given `csBelow`          (rank 4)
+       csEnter  : `enterable`, given `csPre`            → `return none`
+
+   with `bestRank`/`best` threaded as an `MProd` exactly as `OSt` threads the order loop's
+   sixteen variables (ALPHABETICAL order — the round-22 trap). The only fact any consumer
+   needs off the scan is the `return none` exit, so the reading is `stepRun`-shaped over
+   `slices[i]!` with an inner `stepRun` over `shapes b`, and the `bestRank` writes are
+   irrelevant to it — do not reflect them, only prove they cannot reach the `none` exit.
+   Difficulty: MEDIUM-HIGH, entirely in the loop's shape.
+5. `strandReason`, soundness only, against the guard's `DeliveredB`. Every ingredient is
+   reflected except `owedReady`; the round-14 `openRegion` soundness (`openRegion_sound`,
+   `openRegion_flatEscapes`) is banked and is the load-bearing half, since `strandReason`
+   reads `openAt` as a POSITIVE witness. The prologue's P3 is where it sits. Difficulty:
+   HIGH — the largest row, but no unknowns.
+6. `Data.checkPillarChoice` — mostly `gatesOk`/`eligible`/`frozen` plus `shapes`, a finite
+   table. Low risk; it is the `.scaffold` arm's S4 and the `.pillarChoice` arm.
+
+**The statement, drafted.** `MenuSide` is a predicate on one accepted step at the reflected
+state, and the end theorem quantifies it over the run the way `OrderSide`/`OrderAlong`
+already do — same `along_of_sync` skeleton, a different per-step payload:
+
+    def MenuSide (cells : Array C3) (σ : State) (built : Std.HashSet C3)
+        (pending : List ℕ) (last : Option ℕ) : Conformance.TStep → Prop
+      | .place p f _ _ _ => ∀ i, (Conformance.mkWld cells).sliceOf.get? p = some i →
+          ∃ bT sh, Conforming (extOf (SchemOf cells)) (SchemOf cells)
+            (theSlices (SchemOf cells)) (pending.map (TofOf (Conformance.mkWld cells)))
+            σ (TofOf (Conformance.mkWld cells) i) bT sh
+      | .scaffold b _ _ _ _ => PillarConforming … (recorded column, at its choice instant)
+      | _ => True
+
+    theorem replay_menu (hterr) (hpos) (h : Conformance.replay t = .pass x n) :
+      Along (MenuSide …) (obody t) t.steps.toList (oinit t)
+
+Two things to fix before writing it down for real. The frame is SHIFTED here, not raw:
+every row above is stated at `SchemOf cells` for `cells = t.blocks.map (oSh t)`, and the
+order pass is the shifted one, so `MenuSide` should be stated shifted and the transport left
+at the boundary — the opposite choice from `replay_physics`, and deliberately so, because
+`Conforming`'s `σ` is the ORDER pass's state, not the movement pass's. Second, `σ` is not a
+free parameter: it has to be the model state the order pass's `oBuilt`/`oScaf` render, so
+`MenuSide` wants an `OSync`-shaped hypothesis exactly as `OrderSide` did, and the cleanest
+form is likely `∀ σ, ORender t r σ → …` with the state universally quantified, mirroring
+`OrderAlong`'s `∀ σ, MReplay σ b → OrderSide … σ step`.
+
+**Where each one is read off the loop.** The arm inventory names them: L2 (`checkStep`), L3
+(`eligible`, `reserveOk`), S4 and `.pillarChoice` (`checkPillarChoice`), P3
+(`strandReason`). Each is one `_gates`-shaped layer chain away from an accepted `.yield`,
+and `oPlaceLedger_gates`/`oPlaceServe_gates`/`oPlaceLock_gates` are the template: kill the
+`.done` exits by `injection`, read the survivor's Boolean by `bool_of_not_not`, chain
+upward. Put the CLOSING alternative first in every `first` — on a `.yield X = .yield r'`
+leaf a bare `injection h` succeeds without closing the goal, and the round-24 spelling of
+that trap cost a build. -/
+
+end Reflect

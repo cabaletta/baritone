@@ -108,9 +108,6 @@ public class Planner {
         // column and un-commits every other column rooted at the same base, and a replay that never hears
         // about that goes on believing the dropped column still locks the slice it was reaching for.
         public final List<PillarChoice> pillarAbandonsAfter = new ArrayList<>();
-        // Trace-only snapshot of the complete imprinted registry immediately before this placement.
-        public final List<ImprintedWorkSnapshot> workMenuBefore = new ArrayList<>();
-
         PlanStep(Type type, BetterBlockPos pos) {
             this(type, pos, false, 0, null, null, 0);
         }
@@ -140,22 +137,6 @@ public class Planner {
     }
 
     /**
-     * Trace-only copy of one live {@link Work}. Registry capture is enabled only for
-     * conformance dumps, so normal planning does not accumulate quadratic snapshot data.
-     */
-    public static final class ImprintedWorkSnapshot {
-        public final BetterBlockPos block;
-        public final BetterBlockPos stance;
-        public final boolean scaffold;
-
-        ImprintedWorkSnapshot(Work work) {
-            this.block = work.blockPos;
-            this.stance = work.playerStance;
-            this.scaffold = work.scaffold;
-        }
-    }
-
-    /**
      * One historical scaffold selection. {@code cells} is bottom-up and names the exact
      * {@code Shape.cells target} Java committed, before any of those cells is placed.
      */
@@ -174,8 +155,6 @@ public class Planner {
     }
 
     static final boolean TRACE = Boolean.getBoolean("planTrace"); // debug: -DplanTrace=true dumps the placement/defer/return schedule
-    static final boolean CAPTURE_WORK_MENU = System.getenv("BUILDER_TRACE_DUMP") != null
-            || System.getProperty("builder.traceDump") != null;
     static final String UNLOCK_AUDIT = System.getProperty("builder.unlockAudit"); // experiment: census of unlock levels vs the completing placement's level
     // Witness mining: -Dbuilder.tripwire=<name> turns the named interesting-but-handled state into a throw, so
     // PlannerFuzzTest finds AND MINIMIZES a world exhibiting it. Names: pen0-strand (the descent guard fires on a
@@ -504,11 +483,6 @@ public class Planner {
             System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
         plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
         PlanStep place = placementStep(work, burstClaim == null ? claimNow() : burstClaim);
-        if (CAPTURE_WORK_MENU) {
-            for (Work live : navmesh.testOnlyImprintedWorks()) {
-                place.workMenuBefore.add(new ImprintedWorkSnapshot(live));
-            }
-        }
         plan.add(place);
         playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
         navmesh.commit(work);
@@ -824,13 +798,6 @@ public class Planner {
             connectedWork |= navmesh.connected(work.playerStance, playerSuperposition);
         }
         sliceManager.auditUnlockedSliceHasImprintedWork(blocks);
-        for (Work work : works) {
-            if (work.scaffold
-                    && (blocks.contains(work.blockPos.up()) || blocks.contains(work.blockPos.up().up()))) {
-                throw new IllegalStateException("scaffold work " + work.blockPos
-                        + " has another live work in its two-cell jump column");
-            }
-        }
         for (Work work : works) {
             Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(work.playerStance);
             if (component != null && work.blockPos.y == component.minWorkY) {

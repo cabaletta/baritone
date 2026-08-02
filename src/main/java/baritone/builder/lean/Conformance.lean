@@ -32,21 +32,16 @@ positional diagnostics (shapes, guard, entry) the certificate deliberately omits
 Δ3 axis. Its verdicts have screening standing; certificates come from `decide`-ing the
 menu itself.
 
-Each `M` line is Java's complete imprinted registry immediately before the following
-placement. The movement pass independently checks every record's kind-specific stance,
-standability, freshness, support, landing column, and schematic gates, then requires the
-selected block and actual stance to be exactly one of those records. The order pass checks
-every schematic record against the reconstructed gate/peel/reservation ledger and every
-scaffold record against the next residual cell of a recorded pillar choice. This is an
-exact snapshot of the Java menu, not the older inference from the chosen placement alone.
-The order pass also checks the producer direction, against Java's grain rather than the
-model's wherever Java's ledger is the stricter of the two. Its gate map is whole-slice — a
-gate cell binds its entire owning slice — so the reconstructed ready population carries
-that reading (`Data.javaGatesOk`) and a gate-clean next pillar residual may be absent while
-one of its gate-box cells belongs to a strictly lower pending slice. Its peel floor is a
-mutable aggregate that charge inheritance can raise above every static charge the model
-knows (`Data.inheritedHold`), so a statically peel-eligible owner may be absent while some
-pending slice carries a deeper charge up its gate chain. Absence with neither excuse fails.
+**Soundness only.** Every check here answers "was this ACTION on the proven menu"; nothing
+answers "did Java offer everything it could have". Completeness is a claim about Java's
+chooser, and the model has no proposition for it to reflect — the menu theorems quantify
+over conforming items, they do not assert that an implementation enumerates them. The
+operative completeness check is Java's own and always was: `Planner.solve` throws
+`plan ended with N blocks unplaced` the moment its menu dries up, which ~100k fuzz worlds
+exercise on every run. So the trace no longer carries Java's imprinted registry at all,
+and the checker's verdict never depends on Java's bookkeeping being faithful — only on the
+world, the recorded actions, and the model's rules. Every judgment below is reconstructed
+from the built set: what is legal is decided here, not read off Java's word for it.
 
 Persistent scaffolding is included as an explicit two-stage trace. A `K` line is
 the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
@@ -132,23 +127,42 @@ structure Wld where
   lvl : Array Int
   sliceOf : Std.HashMap C3 Nat
 
-partial def components (cells : Array C3) (schem : Std.HashSet C3) : Array (Array C3) := Id.run do
+/-- Absorb one scanned cell's four side neighbours into the component being grown.
+Exactly the body of the slicer's inner `for d in dirs`: a `foldl` over the two mutable
+fields, in the same order, reading the `seen` each earlier direction left. -/
+def compAbsorb (schem : Std.HashSet C3) (q : C3)
+    (st : Std.HashSet C3 × Array C3) : Std.HashSet C3 × Array C3 :=
+  dirs.foldl (fun acc d =>
+    let n := q.side d
+    if schem.contains n && !acc.1.contains n then (acc.1.insert n, acc.2.push n)
+    else acc) st
+
+/-- The component scan, structurally recursive on `fuel`. Every push adds a cell to
+`seen`, which never shrinks and holds nothing but schematic cells and the outer loop's own
+starts, so a component can never outgrow `schem.size + cells.size`; `components` passes
+that plus one and the fuel can never bind. Structural recursion rather than a `while` with
+a measure, for the same reason as `floodScan`: it hands the reflection proof an induction
+principle and equation lemmas for free, and compiles to the same loop. -/
+def compScan (schem : Std.HashSet C3) :
+    Nat → Std.HashSet C3 → Array C3 → Nat → Std.HashSet C3 × Array C3
+  | 0, seen, comp, _ => (seen, comp)
+  | fuel + 1, seen, comp, i =>
+    if h : i < comp.size then
+      let (seen', comp') := compAbsorb schem comp[i] (seen, comp)
+      compScan schem fuel seen' comp' (i + 1)
+    else (seen, comp)
+
+/-- The schematic's 4-connected components in the xz-plane. `compAbsorb` moves by
+`C3.side` only, so a component never leaves its own level — `components_single_level`. -/
+def components (cells : Array C3) (schem : Std.HashSet C3) : Array (Array C3) := Id.run do
+  let fuel := schem.size + cells.size + 1
   let mut seen : Std.HashSet C3 := ∅
   let mut out : Array (Array C3) := #[]
   for c in cells do
     if seen.contains c then
       continue
-    let mut comp : Array C3 := #[c]
-    seen := seen.insert c
-    let mut i := 0
-    while i < comp.size do
-      let q := comp[i]!
-      i := i + 1
-      for d in dirs do
-        let n := q.side d
-        if schem.contains n && !seen.contains n then
-          seen := seen.insert n
-          comp := comp.push n
+    let (seen', comp) := compScan schem fuel (seen.insert c) #[c] 0
+    seen := seen'
     out := out.push comp
   return out
 
@@ -187,22 +201,40 @@ def Wld.bottomSupported (w : Wld) : Bool :=
     let noGate := S.all fun b => b.gateCells.all fun q => !w.schem.contains q
     !noGate || S.all fun b => b.y == 0
 
-/-- The slices owning a schematic gate cell of some block of slice `i` — `SliceManager`'s
-`Slice.gates`, the edges charge inheritance climbs. A gate cell lies one or two levels
-below its block, so every gate is strictly lower and the relation is acyclic. -/
-def Wld.gateSlices (w : Wld) (i : Nat) : List Nat := Id.run do
-  let mut out : List Nat := []
-  for b in w.slices[i]! do
-    for q in b.gateCells do
-      match w.sliceOf.get? q with
-      | some g => if g != i && !out.contains g then out := g :: out
-      | none => pure ()
-  return out
+/-- Absorb one scanned column's four neighbours. Exactly the body of the BFS's inner
+`for d in dirs`: a `foldl` over the two mutable fields, in the same order, reading the
+`reached` each earlier direction left. -/
+def floodAbsorb (w : Wld) (blocked : Col → Bool) (c : Col)
+    (st : Std.HashSet Col × Array Col) : Std.HashSet Col × Array Col :=
+  dirs.foldl (fun acc d =>
+    let n : Col := (c.1 + d.1, c.2 + d.2)
+    if !acc.1.contains n && w.inBox n && !blocked n then
+      (acc.1.insert n, acc.2.push n)
+    else acc) st
+
+/-- The BFS scan, structurally recursive on `fuel`. Every iteration advances `i` by one
+and `i` halts at `queue.size`, so any `fuel` past the queue's final length runs the same
+scan as an unbounded `while` — `floodBy` passes the box volume plus one, and the queue
+never exceeds the box because every push is guarded by `inBox` and by `reached`.
+Structural recursion rather than a `while` with a measure: it is the shape that hands the
+reflection proof an induction principle and equation lemmas for free, and it compiles to
+the same loop. -/
+def floodScan (w : Wld) (blocked : Col → Bool) :
+    Nat → Std.HashSet Col → Array Col → Nat → Std.HashSet Col
+  | 0, reached, _, _ => reached
+  | fuel + 1, reached, queue, i =>
+    if h : i < queue.size then
+      let (reached', queue') := floodAbsorb w blocked queue[i] (reached, queue)
+      floodScan w blocked fuel reached' queue' (i + 1)
+    else reached
+
+/-- The columns of the padded box, an upper bound on the BFS queue. -/
+def boxVolume (w : Wld) : Nat := (w.x1 - w.x0 + 1).toNat * (w.z1 - w.z0 + 1).toNat
 
 /-- Generic band BFS over columns from the exterior boundary ring (`extOf`: every
 column beyond the schematic's xz-bounds; the padded ring represents it); a column is
 blocked iff `blocked` says so. -/
-partial def floodBy (w : Wld) (blocked : Col → Bool) : Std.HashSet Col := Id.run do
+def floodBy (w : Wld) (blocked : Col → Bool) : Std.HashSet Col := Id.run do
   let mut reached : Std.HashSet Col := ∅
   let mut queue : Array Col := #[]
   for x in intRange w.x0 w.x1 do
@@ -215,16 +247,7 @@ partial def floodBy (w : Wld) (blocked : Col → Bool) : Std.HashSet Col := Id.r
       if !reached.contains (x, z) then
         reached := reached.insert (x, z)
         queue := queue.push (x, z)
-  let mut i := 0
-  while i < queue.size do
-    let c := queue[i]!
-    i := i + 1
-    for d in dirs do
-      let n : Col := (c.1 + d.1, c.2 + d.2)
-      if !reached.contains n && w.inBox n && !blocked n then
-        reached := reached.insert n
-        queue := queue.push n
-  return reached
+  return floodScan w blocked (boxVolume w + 1) reached queue 0
 
 /-- The static band flood at feet height `y` with `erased` cells see-through
 (`FloodReach`). -/
@@ -243,41 +266,48 @@ structure Band where
   peel : Std.HashMap Nat Nat
   eras : Array (Std.HashSet C3)
 
+/-- The candidate slices of band `y`: those sitting in one of the band's two rows. -/
+def bandCand (w : Wld) (y : Int) : List Nat :=
+  (List.range w.slices.size).filter fun i => w.lvl[i]! == y || w.lvl[i]! == y + 1
+
+/-- One peel round: the still-unstamped candidates the flood at erasure `E` first
+touches — a reached column cardinally adjacent to one of the slice's columns in the
+band's two rows. -/
+def bandRound (w : Wld) (y : Int) (cand : List Nat) (peel : Std.HashMap Nat Nat)
+    (E : Std.HashSet C3) : List Nat :=
+  let reach := flood w y E
+  cand.filter fun i =>
+    !peel.contains i &&
+    (w.slices[i]!).any fun q =>
+      (q.y == y || q.y == y + 1) &&
+      dirs.any fun d => reach.contains (q.x + d.1, q.z + d.2)
+
+/-- The peel loop, structurally recursive on `fuel`. Every round that stamps anything
+stamps at least one previously unstamped candidate, and the stamped set never leaves
+`cand`, so `cand.length` rounds exhaust the candidates and the next round is empty:
+`mkBand` passes `cand.length + 1` and the fuel can never bind. Structural recursion
+rather than a `while` with a measure, for the same reason as `floodScan`. -/
+def bandScan (w : Wld) (y : Int) (cand : List Nat) :
+    Nat → Std.HashMap Nat Nat → Array (Std.HashSet C3) → Std.HashSet C3 → Nat → Band
+  | 0, peel, eras, _, _ => ⟨peel, eras⟩
+  | fuel + 1, peel, eras, E, p =>
+    let newly := bandRound w y cand peel E
+    if newly.isEmpty then ⟨peel, eras⟩
+    else
+      let peel' := newly.foldl (fun m i => m.insert i p) peel
+      let E' := newly.foldl (fun s i => (w.slices[i]!).foldl (fun s q => s.insert q) s) E
+      bandScan w y cand fuel peel' (eras.push E') E' (p + 1)
+
 /-- Whole-slice erasure rounds: peels are first-touch rounds (`HasPeel`), `eras[k]` is
 the cells erased before round `k` (`erasedUpTo`). -/
-partial def mkBand (w : Wld) (y : Int) : Band := Id.run do
-  let cand := (List.range w.slices.size).filter fun i => w.lvl[i]! == y || w.lvl[i]! == y + 1
-  let mut peel : Std.HashMap Nat Nat := ∅
-  let mut eras : Array (Std.HashSet C3) := #[∅]
-  let mut E : Std.HashSet C3 := ∅
-  let mut p := 0
-  let mut go := true
-  while go do
-    let reach := flood w y E
-    let newly := cand.filter fun i =>
-      !peel.contains i &&
-      (w.slices[i]!).any fun q =>
-        (q.y == y || q.y == y + 1) &&
-        dirs.any fun d => reach.contains (q.x + d.1, q.z + d.2)
-    if newly.isEmpty then
-      go := false
-    else
-      for i in newly do
-        peel := peel.insert i p
-        for q in w.slices[i]! do
-          E := E.insert q
-      eras := eras.push E
-      p := p + 1
-  return ⟨peel, eras⟩
+def mkBand (w : Wld) (y : Int) : Band :=
+  let cand := bandCand w y
+  bandScan w y cand (cand.length + 1) ∅ #[∅] ∅ 0
 
 structure Data where
   w : Wld
   bands : Std.HashMap Int Band
   leaves : Std.HashMap (Int × Nat) Nat
-  /-- Per band, the deepest charge each slice can be carrying once inheritance is closed over
-  the gate graph — see `Data.inheritedHolds`. Static, so it is computed once. -/
-  holds : Std.HashMap Int (Array (Option Nat))
-
 def Data.hasPeel (D : Data) (y : Int) (i : Nat) : Option Nat :=
   (D.bands.get? y).bind fun b => b.peel.get? i
 
@@ -288,7 +318,7 @@ def Data.erasedUpTo (D : Data) (y : Int) (k : Nat) : Std.HashSet C3 :=
 
 /-- First round whose flood touches slice `i`'s footprint — reaches a column cardinally
 adjacent to one of its columns (`HasLeaveRank`). -/
-partial def leaveRankOf (w : Wld) (b : Band) (y : Int) (i : Nat) : Option Nat := Id.run do
+def leaveRankOf (w : Wld) (b : Band) (y : Int) (i : Nat) : Option Nat := Id.run do
   for d in List.range (b.eras.size + 1) do
     let E := b.eras[min d (b.eras.size - 1)]!
     let reach := flood w y E
@@ -303,60 +333,6 @@ def Data.chargeOf (D : Data) (y : Int) (j : Nat) : Option (Nat × Bool) :=
   if D.w.lvl[j]! == y then (D.hasPeel y j).map ((·, false))
   else if D.w.lvl[j]! == y - 1 then (D.leaves.get? (y, j)).map ((·, true))
   else none
-
-/-- `k`'s RANK in band `y` if the band's flood ranks it at all, charged or not: the reach
-rank at the band's own level (and at the rank-only level above it, which `mkBand` also
-floods), the leave rank one below. This is `SliceManager`'s `Slice.peelByBand`, the value
-`inheritCharges` compares an inherited peel against. `none` for a slice the band never
-sees, which is exactly Java's null lookup. -/
-def Data.rankIn (D : Data) (y : Int) (k : Nat) : Option Nat :=
-  match D.hasPeel y k with
-  | some r => some r
-  | none => D.leaves.get? (y, k)
-
-/-- The deepest charge each slice can be carrying in band `y` once inheritance is closed:
-its own charge, plus every charge that climbs to it up the gate graph.
-
-This is `SliceManager.inheritCharges`, which the peel model itself does not have. When a
-slice unlocks it takes on its gates' `(baseline, peel)` ledger entries, and completing a
-gate only DRAINS its counters — the entries stay on the record for inheritors — so a
-tower's base keeps a deep charge alive to the tip and a low band's floor stays up long
-after the band's own two levels have cleared. The guard skips a peel deeper than the
-slice's own rank there, exactly as Java does. Gates are strictly lower, so one ascending
-pass over the levels closes the graph.
-
-Over-approximate in one direction, deliberately: Java runs the inheritance only at an
-actual unlock, so a slice that never unlocks carries nothing, while this closes over every
-slice. That is why it is read only where it EXCUSES Java from offering work
-(`Data.inheritedHold`), never where it would forbid Java something. -/
-def Data.inheritedHolds (D : Data) (y : Int) : Array (Option Nat) := Id.run do
-  let n := D.w.slices.size
-  let mut holds : Array (Option Nat) := (Array.range n).map fun _ => none
-  if n == 0 then
-    return holds
-  let mut lo := D.w.lvl[0]!
-  let mut hi := D.w.lvl[0]!
-  for l in D.w.lvl do
-    lo := min lo l
-    hi := max hi l
-  for level in intRange lo hi do
-    for k in [0:n] do
-      if D.w.lvl[k]! != level then
-        continue
-      let mut best : Option Nat := (D.chargeOf y k).map (·.1)
-      for g in D.w.gateSlices k do
-        match holds[g]! with
-        | none => pure ()
-        | some d =>
-          -- Java's guard: a slice shallower than the inherited peel is exterior to it and
-          -- does not take it on
-          let takes : Bool := match D.rankIn y k with
-            | some own => decide (d ≤ own)
-            | none => true
-          if takes then
-            best := some (match best with | none => d | some b => max b d)
-      holds := holds.set! k best
-  return holds
 
 def mkData (w : Wld) : Data := Id.run do
   let mut ys : Std.HashSet Int := ∅
@@ -374,11 +350,7 @@ def mkData (w : Wld) : Data := Id.run do
       match leaveRankOf w b y i with
       | some d => leaves := leaves.insert (y, i) d
       | none => pure ()
-  let ranked : Data := ⟨w, bands, leaves, ∅⟩
-  let mut holds : Std.HashMap Int (Array (Option Nat)) := ∅
-  for y in ys do
-    holds := holds.insert y (ranked.inheritedHolds y)
-  return ⟨w, bands, leaves, holds⟩
+  return ⟨w, bands, leaves⟩
 
 -- ---- the menu checks (ports of Strategy.lean's predicates) ----
 
@@ -421,27 +393,6 @@ def Data.eligible (D : Data) (i : Nat) (pending : List Nat) : Bool :=
     match D.hasPeel y i with
     | none => true
     | some r => pending.all fun j => j == i || !D.chargeBlocks y j r
-
-/-- Is `j` peel-eligible by `Data.eligible` — the model's static charges — yet held by
-Java's mutable band floor, which inheritance has raised above them? Some pending slice
-that could have unlocked (its gates are complete) carries, up its gate chain, a charge
-strictly deeper than `j`'s rank in one of `j`'s two body bands.
-
-This is the one place the checker consults `inheritedHolds`, and it is an EXCUSE, never a
-prohibition: `eligible` stays the exact port of `Strategy.lean`'s `PeelEligibleB`, so the
-checker never rejects a placement the model permits. What it stops doing is demanding an
-imprint for an owner Java is legitimately still holding. -/
-def Data.inheritedHold (D : Data) (built : Std.HashSet C3) (pending : List Nat)
-    (j : Nat) : Bool :=
-  [D.w.lvl[j]!, D.w.lvl[j]! - 1].any fun y =>
-    match D.hasPeel y j, D.holds.get? y with
-    | some r, some h =>
-      pending.any fun k =>
-        k != j && gatesOk D.w built k &&
-          match h[k]! with
-          | some d => r < d
-          | none => false
-    | _, _ => false
 
 def Data.waiting (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (D.w.slices[i]!).any fun b =>
@@ -511,7 +462,13 @@ def Data.sealed (D : Data) (begun : Std.HashSet Nat) (i : Nat)
 /-- Java's gate map is SLICE-granular: a gate cell binds its whole owning slice, so a slice
 stays locked until every slice owning one of its gate cells has finished — not merely until
 the individual gate cells land. `gatesOk` is the model's per-block reading and stays the
-model's; this is Java's, and it is the one that decides whether a `Work` is minted at all. -/
+model's; this is Java's.
+
+PHASE-2 ADJUDICATION POINT, not a settled reading. It survives only as a narrowing of the
+no-strand guard's quantification domain, where the model's own quantifier is `Gates` in
+`PillarOperational.guard` / `BraidConforming` — a per-block reading. If the reflection
+phase finds the model demands the wider domain, dropping this becomes a STRENGTHENING of
+the guard and must be re-run against the corpus, not waved through. -/
 def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
   (D.w.slices[i]!).all fun b =>
     b.gateCells.all fun q =>
@@ -520,13 +477,13 @@ def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
         | none => true
         | some g => g == i || !pending.contains g
 
-/-- The stronger state-derived population used by the `WorkAccess` diagnostic. Once a
-slice passes these gates, every unbuilt block is checked, including blocks whose Java
-`Work` is still parked without an imprinted stance. This is intentionally not an exact
-dump of Java's current menu — but a slice whose Java gates are incomplete has no `Work` at
-all, parked or otherwise, so `javaGatesOk` bounds the population rather than widening it.
-Without it a slice reads as owed the moment the particular cells beneath it land, while the
-slice that owns them is still mid-placement. -/
+/-- The no-strand guard's domain: the slices a placement must leave serviceable. Its one
+consumer is `strandReason`'s `owed` list, so this is a quantification domain, not a claim
+about what Java offered — it is reconstructed from the built set and never consulted Java's
+registry even when the trace still carried one. Every unbuilt block of an admitted slice is
+in, whether or not Java has minted work for it, which is what makes the guard stronger than
+Java's own imprinted-work descent check. `javaGatesOk` narrows it, and that narrowing is a
+phase-2 adjudication point — see there. -/
 def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     (begun bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
   gatesOk D.w built i &&
@@ -563,7 +520,18 @@ the block's own column and the four side columns alike, with the cell at `c.down
 the support at `c.down.down`. `c = b` is the gap shape; `c = b.side d` is the two-tall
 diagonal. Its own doc says so - "one plus-column condition covers both shapes" - and
 both stand the player at `b.y - 1` with approach `b.y`. Naming only `gap` here would be
-strictly narrower than the model. -/
+strictly narrower than the model.
+
+The wake arm carries `0 ≤ b.y - 1` because the corridor it claims is a model `Escape`
+at that plane, and `openCol` - the predicate every `Escape` column satisfies - has
+`0 ≤ y` as its first conjunct: the player's feet are above ground. `liveReach` is a
+faithful rendering of the *flood* (`Reflect.liveReach_iff`) but the flood carries no
+height clause, so the ground condition has to be imposed where the model imposes it, at
+the plane the arm claims. Only this arm needs it: post-shift every block sits at
+`b.y ≥ 0` (the replay shifts the terrain top to `y = -1` and skips any trace whose
+terrain is not strictly below the schematic), and every shape's `approach` is `b.y` or
+`b.y + 1`, so the approach arm's plane is never negative while this one is exactly when
+`b.y = 0`. -/
 def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
     (last : Option Nat) (feetY : Int) : Bool :=
   (match last with
@@ -574,7 +542,7 @@ def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
   (sh.approach ≤ feetY &&
     (let reach := liveReach D.w built sh.approach
      dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2))) ||
-  ((sh.name == "gap" || sh.name == "diag2") && feetY == b.y - 1 &&
+  ((sh.name == "gap" || sh.name == "diag2") && feetY == b.y - 1 && 0 ≤ b.y - 1 &&
     (let reach := liveReach D.w built (b.y - 1)
      dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
 
@@ -691,11 +659,6 @@ honest level at that placement, `max(escape guarantee, approach of the highest o
 work)` - the plane the descent invariant entitles the player to claim (see
 `Planner.PlanStep.feetHint`) - together with its escape certificate. `walk` and `ret`
 are the movement script the movement pass validates block-by-block. -/
-structure RecordedWork where
-  scaffold : Bool
-  block : C3
-  stance : C3
-
 inductive TStep where
   | walk (c : C3)
   | place (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
@@ -703,7 +666,6 @@ inductive TStep where
   /-- A transient pillar cell stops existing: it leaves the solid world and stops being footing from
   this instant on. The cell stays EVER-PLACED for the pillar bookkeeping - see `advancePillar`. -/
   | unscaffold (c : C3)
-  | menuSnapshot (works : List RecordedWork)
   | pillarChoice (target : C3) (shape : String) (forced : Bool) (cells : List C3)
   /-- A commitment the planner dropped without running it: a burst runs ONE column and un-commits
   every other column rooted at the same base, which is later pillared to afresh. Recorded BEFORE the
@@ -742,15 +704,6 @@ def parseCells : List Int → Option (List C3)
   | x :: y :: z :: rest => (parseCells rest).map (⟨x, y, z⟩ :: ·)
   | _ => none
 
-def parseWorks : List Int → Option (List RecordedWork)
-  | [] => some []
-  | k :: bx :: byy :: bz :: sx :: sy :: sz :: rest =>
-    if k != 0 && k != 1 then
-      none
-    else
-      (parseWorks rest).map (⟨k == 1, ⟨bx, byy, bz⟩, ⟨sx, sy, sz⟩⟩ :: ·)
-  | _ => none
-
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
@@ -762,13 +715,6 @@ def parseTrace (text : String) : Except String Trace := Id.run do
     match parts with
     | [] => pure ()
     | ["NAME", n] => name := n
-    | "M" :: count :: fields =>
-      match count.toNat?, parseInts fields >>= parseWorks with
-      | some n, some works =>
-        if works.length != n then
-          return .error s!"bad work menu count: {line}"
-        steps := steps.push (.menuSnapshot works)
-      | _, _ => return .error s!"bad work menu: {line}"
     | "A" :: x :: y :: z :: _shape :: _forced :: count :: coords =>
       match x.toInt?, y.toInt?, z.toInt?, count.toNat?, parseInts coords >>= parseCells with
       | some xx, some yy, some zz, some n, some cells =>
@@ -829,90 +775,179 @@ def MC3 (c : C3) (dx dy dz : Int) : C3 := ⟨c.x + dx, c.y + dy, c.z + dz⟩
 def canStand (solid : Std.HashSet C3) (c : C3) : Bool :=
   solid.contains (MC3 c 0 (-1) 0) && !solid.contains c && !solid.contains (MC3 c 0 1 0)
 
+/-! ### The movement pass's four floods
+
+All four are BFSes over a queue with a not-yet-seen push guard, and all four are written
+here as `absorb`-step plus `scan`, the scan structurally recursive on an explicit fuel —
+the same shape as `floodScan`, `bandScan` and `compScan`, and for the same reason: it
+hands the reflection proof an induction principle and equation lemmas for free, and it
+compiles to the same loop. Their FUEL BOUNDS come in two kinds. `flatEscapes` and
+`openRegion` are 2-D and bounded geometrically, by the plane region their pushes can
+reach. `walkConnected` and `climbSet` roam 3-D with no box at all, and are bounded
+SEMANTICALLY: `canStand` guards every push and demands a solid cell one below, and
+`c ↦ c.down` is injective, so the queue injects into `solid` and can never be longer than
+`solid.size`. -/
+
+/-- The twelve moves of the stance repertoire: four cardinal directions, each at
+Δy ∈ {-1, 0, 1}, in the order the BFS's nested `for`s visited them. -/
+def walkMoves : List (Int × Int × Int) :=
+  dirs.flatMap fun d => [(-1 : Int), 0, 1].map fun dy => (d.1, dy, d.2)
+
+/-- Absorb one scanned stance's twelve moves. Exactly the body of the walk BFS's nested
+`for`s: a `foldl` over the move list, in the same order, each move reading the `seen` its
+predecessors left. `none` is the BFS's early exit — this move landed on `to_`. -/
+def walkAbsorb (solid : Std.HashSet C3) (to_ : C3) (a : C3)
+    (st : Std.HashSet C3 × Array C3) : Option (Std.HashSet C3 × Array C3) :=
+  walkMoves.foldl (fun acc m =>
+    match acc with
+    | none => none
+    | some s =>
+      let b := MC3 a m.1 m.2.1 m.2.2
+      if s.1.contains b then some s
+      else if !canStand solid b then some s
+      else if m.2.1 == (-1 : Int) && solid.contains (MC3 b 0 2 0) then some s
+        -- descending drops the head through an extra block: 3-tall destination
+      else if m.2.1 == (1 : Int) && solid.contains (MC3 a 0 2 0) then some s
+        -- ascending needs the same extra clearance above the starting stance
+      else if b == to_ then none
+      else some (s.1.insert b, s.2.push b)) (some st)
+
+/-- Absorb one scanned stance's twelve moves, with no target to stop at. -/
+def climbAbsorb (solid : Std.HashSet C3) (a : C3)
+    (st : Std.HashSet C3 × Array C3) : Std.HashSet C3 × Array C3 :=
+  walkMoves.foldl (fun s m =>
+    let b := MC3 a m.1 m.2.1 m.2.2
+    if s.1.contains b then s
+    else if !canStand solid b then s
+    else if m.2.1 == (-1 : Int) && solid.contains (MC3 b 0 2 0) then s
+    else if m.2.1 == (1 : Int) && solid.contains (MC3 a 0 2 0) then s
+    else (s.1.insert b, s.2.push b)) st
+
+/-- The walk scan. Every push is guarded by `canStand`, which demands a solid cell one
+below, and by `!seen.contains`, so the queue is duplicate-free and injects into `solid`
+under `c ↦ c.down`: it can never exceed `solid.size`, and `walkConnected`'s
+`solid.size + 1` can never bind. -/
+def walkScan (solid : Std.HashSet C3) (to_ : C3) :
+    Nat → Std.HashSet C3 → Array C3 → Nat → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, seen, queue, i =>
+    if h : i < queue.size then
+      match walkAbsorb solid to_ queue[i] (seen, queue) with
+      | none => true
+      | some (seen', queue') => walkScan solid to_ fuel seen' queue' (i + 1)
+    else false
+
 /-- A walk BFS over stances: bounded because every stance rests on a solid cell. Early-exits on
 reaching `to_`. -/
-partial def walkConnected (solid : Std.HashSet C3) (from_ to_ : C3) : Bool := Id.run do
-  if !canStand solid from_ then
-    return false
-  if from_ == to_ then
-    return true
-  let mut seen : Std.HashSet C3 := ∅
-  let mut queue : Array C3 := #[from_]
-  seen := seen.insert from_
-  let mut i := 0
-  while i < queue.size do
-    let a := queue[i]!
-    i := i + 1
-    for (dx, dz) in dirs do
-      for dy in [(-1 : Int), 0, 1] do
-        let b := MC3 a dx dy dz
-        if seen.contains b then
-          continue
-        if !canStand solid b then
-          continue
-        if dy == -1 && solid.contains (MC3 b 0 2 0) then
-          continue -- descending drops the head through an extra block: 3-tall destination
-        if dy == 1 && solid.contains (MC3 a 0 2 0) then
-          continue -- ascending needs the same extra clearance above the starting stance
-        if b == to_ then
-          return true
-        seen := seen.insert b
-        queue := queue.push b
-  return false
+def walkConnected (solid : Std.HashSet C3) (from_ to_ : C3) : Bool :=
+  if !canStand solid from_ then false
+  else if from_ == to_ then true
+  else walkScan solid to_ (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
 
-/-- The flat two-row escape flood (`PlanValidator.openToTheOutside`): from `feet`,
-walking columns whose body rows (`feet.y`, `feet.y + 1`) are clear of SEALING blocks
-(terrain + schematic placements; scaffolds read as air), must leave the schematic's
-x/z bounds. -/
-partial def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (feet : C3) : Bool := Id.run do
-  let mut seen : Std.HashSet Col := ∅
-  let mut queue : Array Col := #[(feet.x, feet.z)]
-  seen := seen.insert (feet.x, feet.z)
-  let mut i := 0
-  while i < queue.size do
-    let (cx, cz) := queue[i]!
-    i := i + 1
-    if sealing.contains ⟨cx, feet.y, cz⟩ || sealing.contains ⟨cx, feet.y + 1, cz⟩ then
-      continue -- body blocked: not walkable through
-    if cx < minX || cx > maxX || cz < minZ || cz > maxZ then
-      return true -- escaped the schematic's bounds
-    for (dx, dz) in dirs do
-      let n : Col := (cx + dx, cz + dz)
-      if !seen.contains n then
-        seen := seen.insert n
-        queue := queue.push n
-  return false
+/-- The same scan, accumulating the reachable set instead of hunting a target. -/
+def climbScan (solid : Std.HashSet C3) :
+    Nat → Std.HashSet C3 → Array C3 → Nat → Std.HashSet C3
+  | 0, seen, _, _ => seen
+  | fuel + 1, seen, queue, i =>
+    if h : i < queue.size then
+      let (seen', queue') := climbAbsorb solid queue[i] (seen, queue)
+      climbScan solid fuel seen' queue' (i + 1)
+    else seen
 
 /-- The climb-reachable stance set: `walkConnected`'s BFS as a set - the navmesh component
 of a stance, by the exact 12-move repertoire over the literal post-placement solids.
 Unlike the withdrawn virtual-footing experiment, every path this computes is directly
 executable by Lean's `Climb`; no owed block or hypothetical pillar is assumed built. -/
-partial def climbSet (solid : Std.HashSet C3) (from_ : C3) :
-    Std.HashSet C3 := Id.run do
-  if !canStand solid from_ then
-    return ∅
-  let mut seen : Std.HashSet C3 := ∅
-  let mut queue : Array C3 := #[from_]
-  seen := seen.insert from_
-  let mut i := 0
-  while i < queue.size do
-    let a := queue[i]!
-    i := i + 1
-    for (dx, dz) in dirs do
-      for dy in [(-1 : Int), 0, 1] do
-        let b := MC3 a dx dy dz
-        if seen.contains b then
-          continue
-        if !canStand solid b then
-          continue
-        if dy == -1 && solid.contains (MC3 b 0 2 0) then
-          continue
-        if dy == 1 && solid.contains (MC3 a 0 2 0) then
-          continue
-        seen := seen.insert b
-        queue := queue.push b
-  return seen
+def climbSet (solid : Std.HashSet C3) (from_ : C3) : Std.HashSet C3 :=
+  if !canStand solid from_ then ∅
+  else climbScan solid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
+
+/-- Absorb one scanned column's four neighbours into the flat flood: unguarded by the
+bounds, because a column outside them ends the flood on the next scan. -/
+def flatAbsorb (st : Std.HashSet Col × Array Col) (c : Col) : Std.HashSet Col × Array Col :=
+  dirs.foldl (fun s d =>
+    let n : Col := (c.1 + d.1, c.2 + d.2)
+    if !s.1.contains n then (s.1.insert n, s.2.push n) else s) st
+
+/-- Only an in-bounds column expands — a blocked one is skipped and an out-of-bounds one
+ends the flood — so every queued column is either the seed or a cardinal neighbour of an
+in-bounds one. The queue therefore lives in the bounds grown by one, and cannot exceed
+that region's area plus the seed. When either axis is empty nothing is ever in bounds, so
+the queue is the seed alone and the two of slack covers it. -/
+def flatFuel (minX maxX minZ maxZ : Int) : Nat :=
+  (maxX - minX + 3).toNat * (maxZ - minZ + 3).toNat + 2
+
+/-- The flat flood's scan: a blocked column is skipped, an out-of-bounds column ends the
+flood, and anything else expands. -/
+def flatScan (sealing : Std.HashSet C3) (fy : Int) (minX maxX minZ maxZ : Int) :
+    Nat → Std.HashSet Col → Array Col → Nat → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, seen, queue, i =>
+    if h : i < queue.size then
+      let c := queue[i]
+      if sealing.contains ⟨c.1, fy, c.2⟩ || sealing.contains ⟨c.1, fy + 1, c.2⟩ then
+        flatScan sealing fy minX maxX minZ maxZ fuel seen queue (i + 1)
+        -- body blocked: not walkable through
+      else if c.1 < minX || c.1 > maxX || c.2 < minZ || c.2 > maxZ then true
+        -- escaped the schematic's bounds
+      else
+        let (seen', queue') := flatAbsorb (seen, queue) c
+        flatScan sealing fy minX maxX minZ maxZ fuel seen' queue' (i + 1)
+    else false
+
+/-- The flat two-row escape flood (`PlanValidator.openToTheOutside`): from `feet`,
+walking columns whose body rows (`feet.y`, `feet.y + 1`) are clear of SEALING blocks
+(terrain + schematic placements; scaffolds read as air), must leave the schematic's
+x/z bounds. -/
+def flatEscapes (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (feet : C3) : Bool :=
+  flatScan sealing feet.y minX maxX minZ maxZ (flatFuel minX maxX minZ maxZ)
+    ((∅ : Std.HashSet Col).insert (feet.x, feet.z)) #[(feet.x, feet.z)] 0
+
+/-- Absorb one scanned column's four neighbours into the region flood, which — unlike the
+flat flood — clips every push to the padded ring's own box. -/
+def openAbsorb (lox hix loz hiz : Int) (st : Std.HashSet Col × Array Col) (c : Col) :
+    Std.HashSet Col × Array Col :=
+  dirs.foldl (fun s d =>
+    let n : Col := (c.1 + d.1, c.2 + d.2)
+    if n.1 ≥ lox && n.1 ≤ hix && n.2 ≥ loz && n.2 ≤ hiz && !s.1.contains n then
+      (s.1.insert n, s.2.push n)
+    else s) st
+
+/-- Every push is clipped to the box and guarded by `seen`, so the queue is a
+duplicate-free subset of the box's area plus the seeded ring. The ring is counted
+separately rather than folded into the area, because a degenerate box — one axis empty,
+the other not — still seeds that axis's two edges; no caller can produce one (the bounds
+come from a single fold over the same block list, so the axes degenerate together), but a
+fuel bound that needed the caller to promise it would be a bound with a side condition. -/
+def openFuel (lox hix loz hiz : Int) : Nat :=
+  (hix - lox + 1).toNat * (hiz - loz + 1).toNat
+    + 2 * (hix - lox + 1).toNat + 2 * (hiz - loz + 1).toNat + 1
+
+/-- The region flood's seeding pass: the padded box's whole boundary ring, walked as two
+folds — the two `z` edges for every `x`, then the two `x` edges for every `z` — in the
+order the two `while`s produced them. -/
+def openSeed (lox hix loz hiz : Int) : Std.HashSet Col × Array Col :=
+  let ins (s : Std.HashSet Col × Array Col) (c : Col) : Std.HashSet Col × Array Col :=
+    if !s.1.contains c then (s.1.insert c, s.2.push c) else s
+  let st := (intRange lox hix).foldl
+    (fun s x => ins (ins s (x, loz)) (x, hiz)) ((∅ : Std.HashSet Col), (#[] : Array Col))
+  (intRange loz hiz).foldl (fun s z => ins (ins s (lox, z)) (hix, z)) st
+
+/-- The region flood's scan: a blocked column is skipped, anything else joins the region
+and expands. -/
+def openScan (sealing : Std.HashSet C3) (p : Int) (lox hix loz hiz : Int) :
+    Nat → Std.HashSet Col → Array Col → Std.HashSet Col → Nat → Std.HashSet Col
+  | 0, _, _, region, _ => region
+  | fuel + 1, seen, queue, region, i =>
+    if h : i < queue.size then
+      let c := queue[i]
+      if sealing.contains ⟨c.1, p, c.2⟩ || sealing.contains ⟨c.1, p + 1, c.2⟩ then
+        openScan sealing p lox hix loz hiz fuel seen queue region (i + 1)
+      else
+        let (seen', queue') := openAbsorb lox hix loz hiz (seen, queue) c
+        openScan sealing p lox hix loz hiz fuel seen' queue' (region.insert c) (i + 1)
+    else region
 
 /-- The candidate stances for placing pending block `w`: its own cell (the jump stance)
 and the four cardinal perches one level up - exactly `Work.potentialStances`. -/
@@ -920,44 +955,28 @@ def stancesOf (w : C3) : List C3 := w :: dirs.map fun d => MC3 w d.1 1 d.2
 
 /-- The columns open to the exterior at feet plane `p`: the two-row flood seeded from the
 ring outside the schematic bounds (padded, so terrain slabs a little wider than the
-schematic do not fake a seal). A cell at plane `p` `flatEscapes` iff its column is
-here. -/
-partial def openRegion (sealing : Std.HashSet C3) (minX maxX minZ maxZ p : Int) :
-    Std.HashSet Col := Id.run do
+schematic do not fake a seal).
+
+**One direction only.** Every column collected here does `flatEscapes` at plane `p`: the
+flood's root sits on the padded ring, already outside the unpadded extents, so its open
+chain is an escape by `flatEscapes`' own reckoning. The converse is false in general —
+`flatEscapes` leaves at the *unpadded* extents while this flood is clipped to the *padded*
+box, so a fence of sealing in the annulus between them (say every column at `x = minX - 2`
+and its three mirrors, at rows `p` and `p + 1`, entirely legal since terrain is
+unconstrained in `x`/`z`) stops this flood at the fence while an interior column still
+escapes past it. The two coincide exactly when no sealing at the plane's two rows sits
+outside the raw extents, which the corpus satisfies because terrain sits below the
+schematic and which nothing here checks. Only the sound direction is ever spent:
+`strandReason` reads `openAt` as a POSITIVE witness, so the gap can only make the guard
+stricter than the model, never looser. -/
+def openRegion (sealing : Std.HashSet C3) (minX maxX minZ maxZ p : Int) :
+    Std.HashSet Col :=
   let lox := minX - 3
   let hix := maxX + 3
   let loz := minZ - 3
   let hiz := maxZ + 3
-  let mut seen : Std.HashSet Col := ∅
-  let mut queue : Array Col := #[]
-  let mut x := lox
-  while x ≤ hix do
-    for z in [loz, hiz] do
-      if !seen.contains (x, z) then
-        seen := seen.insert (x, z)
-        queue := queue.push (x, z)
-    x := x + 1
-  let mut z := loz
-  while z ≤ hiz do
-    for x' in [lox, hix] do
-      if !seen.contains (x', z) then
-        seen := seen.insert (x', z)
-        queue := queue.push (x', z)
-    z := z + 1
-  let mut region : Std.HashSet Col := ∅
-  let mut i := 0
-  while i < queue.size do
-    let (cx, cz) := queue[i]!
-    i := i + 1
-    if sealing.contains ⟨cx, p, cz⟩ || sealing.contains ⟨cx, p + 1, cz⟩ then
-      continue
-    region := region.insert (cx, cz)
-    for (dx, dz) in dirs do
-      let n : Col := (cx + dx, cz + dz)
-      if n.1 ≥ lox && n.1 ≤ hix && n.2 ≥ loz && n.2 ≤ hiz && !seen.contains n then
-        seen := seen.insert n
-        queue := queue.push n
-  return region
+  let st := openSeed lox hix loz hiz
+  openScan sealing p lox hix loz hiz (openFuel lox hix loz hiz) st.1 st.2 ∅ 0
 
 /-- **The anchored no-strand guard** - the menu's accessibility condition, judged on the
 post-placement world from the perch the placement forces (the player ends atop the fresh
@@ -1062,51 +1081,6 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
     return none
 
-/-- The state-local contract shared by every Java work (`Rules.lean`'s
-`ImprintedWork.PhysicallyValid`), checked against a registry snapshot rather than
-reconstructed from the later placement order. Kind affects only the stance repertoire and
-schematic/scaffold ownership; support, headroom, gates, and standability are common.
-Strictly per record: nothing here relates two works, because the contract does not. A gap
-pillar's cell sits exactly one below the block it serves, so its target's work legitimately
-stands in the pillar cell's own landing column whenever that target reached the menu on an
-independent side stance instead of behind the column. -/
-def checkWorkMenu (schem solid : Std.HashSet C3) (works : List RecordedWork) :
-    Option String := Id.run do
-  if works.isEmpty then
-    return some "imprinted work menu is empty before a placement"
-  let mut seen : Std.HashSet C3 := ∅
-  for work in works do
-    if seen.contains work.block then
-      return some s!"two imprinted works occupy {work.block.str}"
-    seen := seen.insert work.block
-    if solid.contains work.block then
-      return some s!"imprinted work {work.block.str} is already solid"
-    if work.scaffold then
-      if schem.contains work.block then
-        return some s!"scaffold work occupies schematic cell {work.block.str}"
-      if work.stance != work.block then
-        return some s!"scaffold work {work.block.str} has non-jump stance {work.stance.str}"
-    else
-      if !schem.contains work.block then
-        return some s!"schematic work {work.block.str} is outside the schematic"
-      if !(work.stance == work.block ||
-          (work.stance.y == work.block.y + 1 &&
-            dirs.any fun d => work.stance == MC3 work.block d.1 1 d.2)) then
-        return some s!"schematic work {work.block.str} has impossible stance {work.stance.str}"
-    if !canStand solid work.stance then
-      return some s!"work {work.block.str} has non-standable stance {work.stance.str}"
-    let faces := (dirs.map fun d => MC3 work.block d.1 0 d.2) ++
-      [MC3 work.block 0 1 0, MC3 work.block 0 (-1) 0]
-    if !(faces.any solid.contains) then
-      return some s!"work {work.block.str} has no placement support"
-    if solid.contains (MC3 work.block 0 1 0) ||
-        solid.contains (MC3 work.block 0 2 0) then
-      return some s!"work {work.block.str} has a blocked landing column"
-    for q in work.block.gateCells do
-      if schem.contains q && !solid.contains q then
-        return some s!"work {work.block.str} is live above unplaced gate {q.str}"
-  return none
-
 /-- The next cell a recorded pillar column still owes, or `none` when the column is fully placed. -/
 def pillarNext (cp : RecordedPillarChoice × Nat) : Option C3 := (cp.1.cells.drop cp.2).head?
 
@@ -1150,7 +1124,6 @@ def findPillar : List (RecordedPillarChoice × Nat) → C3 → List C3 →
 def movementReplay (t : Trace) : Option String := Id.run do
   let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
   let mut sealing : Std.HashSet C3 := ∅ -- terrain + schematic only: what seals corridors
-  let schem : Std.HashSet C3 := t.blocks.foldl (fun s c => s.insert c) ∅
   for c in t.terrain do
     solid := solid.insert c
     sealing := sealing.insert c
@@ -1159,7 +1132,6 @@ def movementReplay (t : Trace) : Option String := Id.run do
   let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
   let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
   let mut player := t.start
-  let mut menuBefore : Option (List RecordedWork) := none
   let mut scafStanding : Std.HashSet C3 := ∅ -- pillar cells solid RIGHT NOW, not ever-placed
   -- The world and the player as the burst's chosen state left them. Every placement of a burst
   -- publishes the claim taken THERE - the plane the player was entitled to when the burst was
@@ -1172,28 +1144,12 @@ def movementReplay (t : Trace) : Option String := Id.run do
   for step in t.steps do
     match step with
     | .walk c =>
-      if menuBefore.isSome then
-        return some "work menu snapshot is not immediately followed by a placement"
       if !canStand solid c then
         return some s!"walk target {c.str} not standable"
       if !walkConnected solid player c then
         return some s!"walk target {c.str} not reachable from {player.str}"
       player := c
-    | .menuSnapshot works =>
-      if menuBefore.isSome then
-        return some "two consecutive work menu snapshots"
-      if let some reason := checkWorkMenu schem solid works then
-        return some s!"WORK MENU: {reason}"
-      menuBefore := some works
     | .place b f es ey cert =>
-      let some works := menuBefore
-        | return some s!"schematic placement {b.str} has no work menu snapshot"
-      let some selected := works.find? fun work => !work.scaffold && work.block == b
-        | return some s!"schematic placement {b.str} is absent from Java's imprinted menu"
-      if selected.stance != player then
-        return some (s!"schematic work {b.str} is imprinted at {selected.stance.str}, " ++
-          s!"not the actual stance {player.str}")
-      menuBefore := none
       let vSolid := if scafStanding.isEmpty then solid else burstSolid
       let vSealing := if scafStanding.isEmpty then sealing else burstSealing
       let vPlayer := if scafStanding.isEmpty then player else burstPlayer
@@ -1224,14 +1180,6 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !flatEscapes sealing minX maxX minZ maxZ player then
         return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
     | .scaffold b f es ey cert =>
-      let some works := menuBefore
-        | return some s!"scaffold placement {b.str} has no work menu snapshot"
-      let some selected := works.find? fun work => work.scaffold && work.block == b
-        | return some s!"scaffold placement {b.str} is absent from Java's imprinted menu"
-      if selected.stance != player then
-        return some (s!"scaffold work {b.str} is imprinted at {selected.stance.str}, " ++
-          s!"not the actual stance {player.str}")
-      menuBefore := none
       if scafStanding.isEmpty then
         -- the burst starts here: this is the state that chose it
         burstSolid := solid
@@ -1255,21 +1203,21 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !canStand solid player then
         return some s!"player stranded unstandable atop scaffold {b.str}"
     | .unscaffold c =>
-      if menuBefore.isSome then
-        return some "work menu snapshot is not immediately followed by a placement"
       if !scafStanding.contains c then
         return some s!"unscaffolding {c.str} which is no standing scaffold of ours"
+      -- The model's `Step` premises are about the LIVE player: `placeBlock` and `scaffold`
+      -- both demand `solid feet.down`, and this is the one arm that shrinks `solid`. At a
+      -- side stance nothing downstream recovers that footing — the placement arms re-test
+      -- clearance and the stance's own shape, never the floor — so either the erase refuses
+      -- the player's own support here or the premise is never checked at all. Exactly that
+      -- missing conjunct and nothing more; this is not a general "the player still stands".
+      if c == MC3 player 0 (-1) 0 then
+        return some s!"unscaffolding {c.str} out from under the player at {player.str}"
       solid := solid.erase c
       scafStanding := scafStanding.erase c
-    | .pillarChoice _ _ _ _ =>
-      if menuBefore.isSome then
-        return some "work menu snapshot is not immediately followed by a placement"
-    | .pillarAbandon _ _ =>
-      if menuBefore.isSome then
-        return some "work menu snapshot is not immediately followed by a placement"
+    | .pillarChoice _ _ _ _ => pure ()
+    | .pillarAbandon _ _ => pure ()
     | .ret c descend =>
-      if menuBefore.isSome then
-        return some "work menu snapshot is not immediately followed by a placement"
       -- The scaffold-free scheduler state, in executable form. A maneuver is the one action that
       -- abandons where the player stands, so a pillar left up across one is a pillar nothing
       -- comes back to break - and `BraidSched.step`'s `σ'.scaf = σ.scaf`, from an empty start,
@@ -1288,8 +1236,6 @@ def movementReplay (t : Trace) : Option String := Id.run do
       if !flatEscapes sealing minX maxX minZ maxZ corridor then
         return some s!"reunion corridor {corridor.str} cannot walk flat out of the schematic bounds"
       player := c
-  if menuBefore.isSome then
-    return some "trace ends after a work menu snapshot"
   if !scafStanding.isEmpty then
     return some "the finished plan leaves scaffolding standing"
   return none
@@ -1374,14 +1320,29 @@ def replay (t : Trace) : Verdict := Id.run do
   -- un-commitment, which Java runs immediately before the top-down vanishing.
   let mut abandonedLocks : List (RecordedPillarChoice × Nat) := []
   let mut scafLive : Std.HashSet C3 := ∅ -- cells a burst is standing on right now
-  -- A placement's anchored no-strand guard, held until the placement's own unlock sweep has been
-  -- heard. Java records the pillar commitments that sweep produces synchronously inside
-  -- `placeWork`, and the trace writes them on the lines after the placement - so judging the guard
-  -- at the placement line would count as owed a slice this very placement re-locked behind a fresh
-  -- column. The fields are the world to judge in, the perch, the escape stance and plane, the
-  -- slice for a schematic block (`none` for a scaffold cell), and the cell as the trace spells it.
-  let mut heldGuard : Option (Std.HashSet C3 × Std.HashSet C3 × C3 × C3 × Int × Option Nat ×
-    String) := none
+  -- A placement's anchored no-strand guard, held until the state it is a claim about arrives.
+  -- Two things defer it, and both are "ask the question where the answer is meaningful".
+  --
+  -- The placement's own unlock sweep must be heard first: Java records the pillar commitments
+  -- that sweep produces synchronously inside `placeWork`, and the trace writes them on the lines
+  -- AFTER the placement, so judging at the placement line would count as owed a slice this very
+  -- placement re-locked behind a fresh column.
+  --
+  -- And a burst is one act. `placePillarBundle` raises a column, serves one block, and brings the
+  -- scaffold set back to where it started, with no scheduler decision anywhere inside: Java never
+  -- evaluates the descent invariant there (there is no loop top until the burst returns), and the
+  -- model never presents those states as scheduler states (`complete_flat` visits only
+  -- `σ.scaf = ∅`; the interior lives inside `placeEntryBlock`'s run, where `Inv` physics holds
+  -- but menu judgments do not). Mid-act the player stands on a one-cell island the act is about to
+  -- dismantle, so a scheduler-level question asked there answers about nobody's state. The guard
+  -- is therefore held across the burst and discharged at the instant the scaffold set empties -
+  -- the burst's closing state, judged against THAT world, from the perch atop the block it served.
+  -- The trace only offers the interior instants because `dumpTrace` snapshots every placement.
+  -- Interior PHYSICS is not deferred: the movement pass walks every cell of every burst.
+  --
+  -- The fields are the perch, the escape stance and plane, the slice for a schematic block
+  -- (`none` for a scaffold cell), and the cell as the trace spells it.
+  let mut heldGuard : Option (C3 × C3 × Int × Option Nat × String) := none
   -- the trailing walk is a sentinel: the order pass ignores walks, so it does nothing except
   -- resolve a guard held by a trace's final placement
   for step in t.steps.push (.walk t.start) do
@@ -1389,8 +1350,8 @@ def replay (t : Trace) : Verdict := Id.run do
       | .pillarChoice .. => true
       | .pillarAbandon .. => true
       | _ => false
-    if !recordsPillar then
-      if let some (gsolid, gsealing, gperch, gpes, gpey, gslice, gname) := heldGuard then
+    if !recordsPillar && scafLive.isEmpty then
+      if let some (gperch, gpes, gpey, gslice, gname) := heldGuard then
         heldGuard := none
         let pillarHeld (j : Nat) : Bool :=
           (pillarChoices ++ abandonedLocks).any fun active =>
@@ -1403,7 +1364,7 @@ def replay (t : Trace) : Verdict := Id.run do
             for q in w.slices[j]! do
               if !built.contains q then
                 owed := q :: owed
-        match strandReason gsolid gsealing w.schem minX maxX minZ maxZ
+        match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ
             gperch gpes gpey owed with
         | some ws =>
           match gslice with
@@ -1430,116 +1391,6 @@ def replay (t : Trace) : Verdict := Id.run do
       | some cp => abandonedLocks := cp :: abandonedLocks
       | none => pure ()
       pillarChoices := dropPillar pillarChoices (sh target) (cells.map sh)
-    | .menuSnapshot works =>
-      -- Menu COMPLETENESS - "everything ready is offered" - is a claim about the states where
-      -- the schedule chooses, and a snapshot taken with a burst's pillar still up is not one of
-      -- them: a cell that column occupies is unstandable, so work rooted there cannot imprint
-      -- until the column comes down (`Navmesh.unscaffold` imprints it then). The two
-      -- completeness checks below therefore run only at scaffold-free instants. Everything else
-      -- here - that the block Java placed WAS on the menu, at the stance Java claimed, with
-      -- gates and peel honoured - is checked at every snapshot.
-      --
-      -- The pillar-lock reading is the other membership claim scoped to decision states, for the
-      -- symmetric reason. A burst's cells make their landing stance standable, and
-      -- `Navmesh.unlockWork` collapses EVERY work parked there onto it, the slice ledger
-      -- unconsulted - so a pillar-locked slice with a side-place over the column can hold a
-      -- momentary imprint. The vanishing takes the stance and the imprint back with it, and Java's
-      -- own loop-top audit (`auditBlackBoxMenu`: "imprinted work belongs to a locked slice") is
-      -- the decision-state form of the same statement. What is NOT scoped, and carries the real
-      -- prohibition, is the per-placement check: no block of a pillar-locked slice may be placed,
-      -- tested at every block below.
-      let lockedBy (l : List (RecordedPillarChoice × Nat)) (j : Nat) : Bool :=
-        l.any fun active =>
-          match w.sliceOf.get? active.1.target with
-          | none => false
-          | some i => i == j && (pillarNext active).isSome
-      -- What Java may not offer is judged against the LIVE commitments; what Java may withhold, the
-      -- completeness direction below, against those plus the abandoned columns still holding their
-      -- edge. The two differ only inside a burst, and only there is Java's ledger stricter than the
-      -- record: an abandonment is written before the cells go up, un-committed after.
-      let pillarLocked (j : Nat) : Bool := lockedBy pillarChoices j
-      let pillarHeld (j : Nat) : Bool := lockedBy (pillarChoices ++ abandonedLocks) j
-      for work in works do
-        let b := sh work.block
-        if work.scaffold then
-          let committed := pillarChoices.any fun choice => pillarNext choice == some b
-          if !committed then
-            return .fail [s!"WORK MENU: scaffold {work.block.str} is not the next " ++
-              "residual cell of any recorded pillar choice"]
-        else
-          let some i := w.sliceOf.get? b
-            | return .fail [s!"WORK MENU: schematic work {work.block.str} has no slice"]
-          if !pending.contains i then
-            return .fail [s!"WORK MENU: schematic work {work.block.str} is in finished slice {i}"]
-          if !gatesOk D.w built i then
-            return .fail [s!"WORK MENU: schematic work {work.block.str} has incomplete gates"]
-          if !D.eligible i pending then
-            return .fail [s!"WORK MENU: schematic work {work.block.str} is not peel-eligible"]
-          if !D.reserveOk built i pending then
-            return .fail [s!"WORK MENU: schematic work {work.block.str} is reserve-frozen"]
-          if pillarLocked i && scafLive.isEmpty then
-            return .fail [s!"WORK MENU: schematic work {work.block.str} is still pillar-locked"]
-      -- Producer completeness, independently reconstructed from the ledger. Java's gate map
-      -- is more conservative than `gatesOk` - a gate cell belongs to an entire slice, and
-      -- Java waits for that whole lower slice to finish - and `owedReady` already carries
-      -- that reading (`Data.javaGatesOk`), so a slice reaching here is gate-ready on Java's
-      -- own grain. What remains is Java's second conservatism: the peel floor is a mutable
-      -- aggregate that charge inheritance (`Data.inheritedHold`) can raise above every static
-      -- charge the model knows, so a statically peel-eligible owner can still be floor-held.
-      -- The next cell of a historical pillar keeps the whole-slice rule spelled out below,
-      -- because a pillar cell is in no slice and `owedReady` never sees it.
-      for j in pending do
-        if D.owedReady built pending begun bornAbove pillarHeld j then
-          let represented := works.any fun work =>
-            !work.scaffold &&
-              match w.sliceOf.get? (sh work.block) with
-              | some i => i == j
-              | none => false
-          -- ...and only if Java COULD have offered it. `owedReady` deliberately admits blocks
-          -- whose Work is parked with no imprinted stance (its own docstring says so), but Java
-          -- cannot imprint a Work until one of its five stances is standable - the jump at the
-          -- block's own cell, or a side-place perch atop a cardinal neighbour. A slice with none
-          -- is registered and waiting, not withheld. Transient pillars make that ordinary rather
-          -- than exotic: a block whose only perch was atop a column has no stance at all once
-          -- the column is broken.
-          let anyStance := (w.slices[j]!).any fun b =>
-            !built.contains b &&
-              (canStand solidLive b || dirs.any fun d => canStand solidLive (MC3 b d.1 1 d.2))
-          if !represented && anyStance && scafLive.isEmpty then
-            if !D.inheritedHold built pending j then
-              return .fail [s!"WORK MENU: ready schematic slice {j} has no imprinted Work " ++
-                "and no inherited band charge: " ++
-                s!"{(w.slices[j]!).map fun c => (⟨c.x, c.y + shift, c.z⟩ : C3).str}"]
-      for choice in pillarChoices do
-        match pillarNext choice with
-        | none => pure ()
-        | some c =>
-          -- The WHOLE remaining column must be gate-clean, not just this cell. A staged
-          -- column - one whose upper cell still waits on schematic work - deliberately has
-          -- no imprinted Work at its base: the burst runs start to finish or not at all, so
-          -- being eligible one cell at a time means nothing (SliceManager.chainFrozen).
-          -- Slice-granular, because Java's gate is: `addPillar` gates a cell on the incomplete
-          -- SLICES in its box, so a built gate BLOCK whose slice still owes a block goes on
-          -- holding the column. `Rules.lean`'s `hgate` is per block, making Java the stricter
-          -- of the two - sound, and the reason menu completeness is judged against Java's
-          -- grain rather than the model's.
-          let clean := (choice.1.cells.drop choice.2).all fun cell =>
-            cell.gateCells.all fun q =>
-              !w.schem.contains q ||
-                match w.sliceOf.get? q with
-                | none => true
-                | some i => !pending.contains i
-          let represented := works.any fun work => work.scaffold && sh work.block == c
-          if clean && !represented && scafLive.isEmpty then
-            let wholeSliceBlocker := c.gateCells.any fun q =>
-              if !w.schem.contains q then false else
-                match w.sliceOf.get? q with
-                | some i => pending.contains i && w.lvl[i]! < c.y
-                | none => false
-            if !wholeSliceBlocker then
-              return .fail [s!"WORK MENU: gate-clean pillar residual {c.str} for " ++
-                s!"{choice.1.shape}@{choice.1.target.str} has no imprinted scaffold Work " ++
-                "and no lower pending whole-slice gate owner"]
     | .pillarChoice target name forced cells =>
       let target' := sh target
       let cells' := cells.map sh
@@ -1598,9 +1449,9 @@ def replay (t : Trace) : Verdict := Id.run do
       -- The staged operational guard/residency check: after the literal scaffold
       -- placement, every future block of every unlocked, unsuspended,
       -- non-pillar-locked target must retain direct/reunion access or its approach
-      -- corridor. This is stronger than Java's imprinted-work descent guard. Held
-      -- until this placement's own pillar commitments are on the record.
-      heldGuard := some (solidLive, sealingLive, MC3 c 0 1 0, sh pes, pey - shift, none, b.str)
+      -- corridor. This is stronger than Java's imprinted-work descent guard. Held,
+      -- and discharged where `heldGuard` says.
+      heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, none, b.str)
     | .place p f pes pey _ =>
       let c := sh p
       match w.sliceOf.get? c with
@@ -1659,9 +1510,18 @@ def replay (t : Trace) : Verdict := Id.run do
         -- the anchored no-strand guard: the placement leaves the player atop the fresh
         -- block, and every future block of a ready slice must retain direct/reunion
         -- access or its approach corridor. Parked blocks are included, so this remains
-        -- a stronger diagnostic rather than an exact Java-menu replay. Held until this
-        -- placement's own pillar commitments are on the record.
-        heldGuard := some (solidLive, sealingLive, MC3 c 0 1 0, sh pes, pey - shift, some i, p.str)
+        -- a stronger diagnostic rather than an exact Java-menu replay. Held, and
+        -- discharged where `heldGuard` says.
+        heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, some i, p.str)
+  -- A guard is discharged at the closing scaffold-free state, so one still outstanding here means
+  -- the trace never produced that state: a burst whose vanishings are missing or truncated away.
+  -- The deferral must not turn a torn trace into a silent pass.
+  if let some (_, _, _, _, gname) := heldGuard then
+    return .fail [s!"the no-strand guard for {gname} was never discharged: the burst it belongs " ++
+      "to never returned to a scaffold-free state"]
+  if !scafLive.isEmpty then
+    return .fail [s!"the finished plan leaves scaffolding standing at " ++
+      s!"{scafLive.toList.map (·.str)}"]
   for choice in pillarChoices do
     if (pillarNext choice).isSome then
       return .fail [s!"pillar choice for {choice.1.target.str} was not fully placed: " ++
