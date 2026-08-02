@@ -12,10 +12,18 @@ kernel `decide`. They do not enter any soundness theorem.
 
 ## Verifying it
 
+The build cache lives **outside this tree**, at `/var/tmp/baritone-lean/lake`. It is
+155k files and 11 GB, so keeping it here puts it inside Dropbox and on the spinning
+array; the bind mount below writes it to local NVMe instead. `-u` keeps the artifacts
+owned by the invoking user rather than root, and non-root needs a writable `HOME`.
+
 ```sh
+mkdir -p /var/tmp/baritone-lean/lake
 docker build -t builder-lean4 .
-docker run --rm -v "$PWD":/work builder-lean4 lake build
-docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
+alias leanrun='docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$PWD":/work -v /var/tmp/baritone-lean/lake:/work/.lake -w /work builder-lean4'
+leanrun lake build
+leanrun lake env lean AxiomCheck.lean
 ```
 
 ## Current proof boundary
@@ -854,7 +862,9 @@ is the substantive per-block guarantee.
 JAVA_HOME=... ./gradlew test --tests 'baritone.builder.Planner*' \
     '-Dbuilder.traceDump=/path/to/traces'
 # Lean side: replay each trace's slice order against the menu
-docker run --rm -v "$PWD":/work -v /path/to/traces:/traces builder-lean4 \
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$PWD":/work -v /var/tmp/baritone-lean/lake:/work/.lake \
+    -v /path/to/traces:/traces -w /work builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
@@ -875,17 +885,37 @@ Immediately before it, an `M` line carries Java's whole imprinted work menu. Thi
 metadata is collected only when trace dumping is enabled, so it does not change the
 production planner's complexity. The movement pass verifies each record's fresh cell,
 legal standable stance, placement support, landing headroom, kind, and gate box. The
-order pass then verifies each schematic record's slice gates, peel eligibility, direct
-support reservation, and pillar lock, and requires each scaffold record to be the next
+order pass then verifies each schematic record's slice gates, peel eligibility, and direct
+support reservation, and requires each scaffold record to be the next
 cell of an active `K` commitment. Finally, the actual placement must be a member of the
-snapshot at its exact recorded stance.
+snapshot at its exact recorded stance. The **pillar lock** is read on the record only at
+scaffold-free instants, and unconditionally at every placement: a burst's cells make their
+landing stance standable and `Navmesh.unlockWork` collapses every work parked there onto
+it without consulting the slice ledger, so a locked slice with a side-place over the column
+holds a momentary imprint that the vanishing takes back. Java's own loop-top audit
+(`auditBlackBoxMenu`) states the invariant at exactly the states where the schedule
+chooses; what the checker never scopes is the prohibition that carries it — no block of a
+pillar-locked slice may be placed.
+
+The **ready population** both the producer direction and the guard below are stated over
+is reconstructed on Java's grain wherever Java's ledger is stricter than the model's: its
+gate map is whole-slice, so a slice is owed only once every slice owning one of its gate
+cells has finished (`Data.javaGatesOk`), not merely once the individual cells land; and its
+peel floor is a mutable aggregate that charge inheritance up the gate chain can raise above
+every static charge (`Data.inheritedHold`), so a statically peel-eligible owner may
+legitimately still be floor-held. `Data.eligible` itself stays the exact port of
+`PeelEligibleB` — the inheritance closure is read only where it EXCUSES Java from offering
+work, never where it would forbid Java something.
 
 The menu also carries the **anchored no-strand guard** (`strandReason`): every
 placement must leave the player — atop the fresh block, by the placement's own
 physics — with a climb or a descending-return route to every owed block (the
 pending, unlocked, unsuspended work minted at or below its unlock instant's
 verified plane), the emitted escape retained only while its stance stays
-climb-reachable from the new perch. `conformance --menu <trace> <k>` evaluates
+climb-reachable from the new perch. It is judged once the placement's own `K`
+lines have been read, because Java records the commitments of the unlock sweep
+synchronously inside `placeWork`: a slice this very placement re-locked behind a
+fresh column is not work the placement had to keep reachable. `conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent

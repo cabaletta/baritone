@@ -36,9 +36,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@link PlannerFuzzTest} (many generated ones) so the two can never drift.
  * <p>
  * When {@code BUILDER_TRACE_DUMP} (env) or {@code builder.traceDump} (system property) names a directory, every plan
- * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, complete imprinted
- * work-menu snapshots, and historical pillar commitments) - the PLAN §13 conformance-harness feed, replayed by
- * {@code lean/Conformance.lean}.
+ * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, pillar vanishings,
+ * complete imprinted work-menu snapshots, and historical pillar commitments) - the PLAN §13 conformance-harness feed,
+ * replayed by {@code lean/Conformance.lean}.
  */
 final class PlanValidator {
 
@@ -235,8 +235,7 @@ final class PlanValidator {
                     sb.append("W ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
                     break;
                 case UNSCAFFOLD_AT:
-                    // Not in the trace format yet: teaching lean/Conformance.lean's reader to un-place a cell is its
-                    // own change. A dump taken now would replay a world with the pillar still standing.
+                    sb.append("U ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z).append('\n');
                     break;
                 case RETURN_MANEUVER_TO:
                     sb.append("R ").append(step.pos.x).append(' ').append(step.pos.y).append(' ').append(step.pos.z)
@@ -262,19 +261,17 @@ final class PlanValidator {
                         sb.append(' ').append(v);
                     }
                     sb.append('\n');
-                    for (Planner.PillarChoice choice : step.pillarChoicesAfter) {
-                        sb.append("K ").append(choice.target.x).append(' ')
-                                .append(choice.target.y).append(' ').append(choice.target.z)
-                                .append(' ').append(choice.shape)
-                                .append(' ').append(choice.forced ? 1 : 0)
-                                .append(' ').append(choice.cells.size());
-                        for (BetterBlockPos cell : choice.cells) {
-                            sb.append(' ').append(cell.x).append(' ')
-                                    .append(cell.y).append(' ').append(cell.z);
-                        }
-                        sb.append('\n');
-                    }
                     break;
+            }
+            // Uniformly, whatever the step was, and commitments before abandonments: a burst drops the columns
+            // it will not run at its own START, which is this step, and the columns it drops were routinely
+            // committed by this very step's unlock sweep. The replay therefore hears every commitment, then
+            // which of them is not the one about to be run - in time to attribute the cells it watches go up.
+            for (Planner.PillarChoice choice : step.pillarChoicesAfter) {
+                appendPillarChoice(sb, 'K', choice);
+            }
+            for (Planner.PillarChoice choice : step.pillarAbandonsAfter) {
+                appendPillarChoice(sb, 'A', choice);
             }
         }
         File out = new File(dir, "trace-" + System.nanoTime() + "-" + TRACE_COUNTER.getAndIncrement() + ".txt");
@@ -282,6 +279,18 @@ final class PlanValidator {
             w.write(sb.toString());
         } catch (IOException ignored) {
         }
+    }
+
+    private static void appendPillarChoice(StringBuilder sb, char tag, Planner.PillarChoice choice) {
+        sb.append(tag).append(' ').append(choice.target.x).append(' ')
+                .append(choice.target.y).append(' ').append(choice.target.z)
+                .append(' ').append(choice.shape)
+                .append(' ').append(choice.forced ? 1 : 0)
+                .append(' ').append(choice.cells.size());
+        for (BetterBlockPos cell : choice.cells) {
+            sb.append(' ').append(cell.x).append(' ').append(cell.y).append(' ').append(cell.z);
+        }
+        sb.append('\n');
     }
 
     /** The outermost test-class frame on the stack, skipping helpers such as solveAndValidate. */

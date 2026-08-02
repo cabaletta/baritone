@@ -837,6 +837,46 @@ public class Navmesh {
     }
 
     /**
+     * The splitter count for a whole pillar burst, judged on the burst's NET effect: the column's cells are air on both
+     * sides of it, exactly one block is added, and the player ends atop that block with the column gone. Asking about the
+     * served block on its own would measure a state the plan never occupies - right now that block is not even reachable,
+     * because its column is not up - so the burst has to be imagined whole.
+     * <p>
+     * Two seeds beyond the block's own severed edges. The new perch, because it is where the player ends; and the cell
+     * the player is standing on NOW, because with the column gone the perch is usually an island and everything the burst
+     * walked away from is a piece in its own right. That departure is the burst's real split, and it is invisible to a
+     * one-block imagination: the block alone severs nothing, while the burst abandons a whole surface.
+     */
+    public int imagineBundleSurfaceCount(BetterBlockPos playerPos, List<BetterBlockPos> cells, BetterBlockPos target) {
+        requireAir(target);
+        List<List<RemovedWorks>> removed = new ArrayList<>(cells.size() + 1);
+        LongSet seeds = new LongOpenHashSet();
+        try {
+            for (BetterBlockPos cell : cells) {
+                removed.add(removeImprintedWorksAt(cell)); // the column's works are spent by the burst
+            }
+            removed.add(removeImprintedWorksAt(target));
+            setBlock(target, true, severed -> seeds.addAll(severed));
+            BetterBlockPos perch = target.up();
+            seeds.add(perch.toLong());
+            seeds.add(playerPos.toLong());
+            int surfaceCount = 0;
+            for (BetterBlockPos prong : distinctComponentReps(seeds)) {
+                if (connGraph.connected(prong.toLong(), perch.toLong())
+                        || lookupRootNodeSummary(prong).hasWork()) {
+                    surfaceCount++;
+                }
+            }
+            return surfaceCount;
+        } finally {
+            setBlock(target, false, null);
+            for (int i = removed.size() - 1; i >= 0; i--) {
+                restoreImprintedWorks(removed.get(i));
+            }
+        }
+    }
+
+    /**
      * The descent invariant, judged exactly as the return maneuver will: the highest owed work anywhere is either
      * connected to the player (walkable - no maneuver, so no landing owed; the placement that would disconnect it is
      * exactly what {@link #imagineDescentThreatIfPlacedAt} judges) or must offer a landing whose plane sits at or

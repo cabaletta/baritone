@@ -814,6 +814,16 @@ public class SliceManager {
         return new Placement(unlocks, retracted);
     }
 
+    /**
+     * Re-run the unlock sweep after something other than a placement changed a FREEZE. Abandoning a pillar column
+     * ({@link #abandonPillarColumn}) drops a {@link #chainFrozen} reason, and a base held only by that column becomes
+     * eligible on the spot - with no floor moving and no slice completing, so nothing else would have looked. Same
+     * discipline as the detour's charge shed: settle at the event, or what it frees strands eligible yet never unlocked.
+     */
+    public List<Unlock> resettle() {
+        return settle(snapshotFloors(), Collections.emptySet());
+    }
+
     private Map<Integer, Integer> snapshotFloors() {
         Map<Integer, Integer> floors = new HashMap<>();
         for (Map.Entry<Integer, Band> entry : bands.entrySet()) {

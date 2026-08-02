@@ -104,6 +104,10 @@ public class Planner {
         // not additional plan actions: PlanValidator dumps them at their true selection instant so
         // the Lean replay need not guess a historical scaffoldOnto choice from a later navmesh.
         public final List<PillarChoice> pillarChoicesAfter = new ArrayList<>();
+        // Pillar commitments DROPPED synchronously after this step, same metadata role: a burst runs one
+        // column and un-commits every other column rooted at the same base, and a replay that never hears
+        // about that goes on believing the dropped column still locks the slice it was reaching for.
+        public final List<PillarChoice> pillarAbandonsAfter = new ArrayList<>();
         // Trace-only snapshot of the complete imprinted registry immediately before this placement.
         public final List<ImprintedWorkSnapshot> workMenuBefore = new ArrayList<>();
 
@@ -331,21 +335,47 @@ public class Planner {
                 throw new IllegalStateException("committed scaffold at " + work.blockPos + " has its landing capped by a"
                         + " block at " + work.blockPos.up().up() + " - the pillar was stranded, which should be impossible");
             }
-            // The splitter gauntlet, for schematic blocks only. A placement that would abandon a work-bearing piece of
-            // the player's surface defers (a 2-splitter waits until nothing better remains) or parks with a deadness
-            // subscription (a 3-splitter, never committed voluntarily), so the schedule spreads out - the
-            // combManyProngs shape - instead of cornering itself.
+            // The splitter gauntlet. A placement that would abandon a work-bearing piece of the player's surface defers
+            // (a 2-splitter waits until nothing better remains) or parks with a deadness subscription (a 3-splitter,
+            // never committed voluntarily), so the schedule spreads out - the combManyProngs shape - instead of
+            // cornering itself.
             //
-            // A PILLAR IS EXEMPT, BECAUSE A TRANSIENT PILLAR CANNOT BE A SPLITTER: the split is undone before the next
-            // choice ({@link #placePillarBundle} vanishes every cell it placed). Deferral and parking exist to keep a
-            // later CHOICE from finding itself cornered by an abandonment an earlier one made, and a pillar's cells
-            // abandon nothing that outlives the placement they serve.
-            if (!work.scaffold) {
-                int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
-                if (TRACE) System.err.println("SELECT block    " + work.blockPos
-                        + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
-                        + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
-                if (testOnlyArbitraryChoices == null && surfaceCount >= 3) {
+            // A pillar runs the gauntlet too, but as ONE UNIT: the column plus the single block it serves. Its cells are
+            // no splitters of their own - they are gone before the next choice - and its served block cannot be judged
+            // alone either, because the world where that block sits by itself is a world the plan never occupies (the
+            // block is out of reach until the column is up). What the next choice actually faces is the burst's net
+            // effect, and THAT is what is counted ({@link Navmesh#imagineBundleSurfaceCount}).
+            int surfaceCount;
+            if (work.scaffold) {
+                PillarChoice serving = bundleServing(work);
+                if (serving == null) {
+                    throw new IllegalStateException("pillar base " + work.blockPos + " is on the menu with no column"
+                            + " that can be run in one stroke - " + sliceManager.describeLock(work.blockPos));
+                }
+                surfaceCount = navmesh.imagineBundleSurfaceCount(playerSuperposition, serving.cells, serving.target);
+            } else {
+                surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
+            }
+            if (TRACE) System.err.println("SELECT " + (work.scaffold ? "pillar   " : "block    ") + work.blockPos
+                    + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
+                    + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
+            if (testOnlyArbitraryChoices == null && work.scaffold) {
+                // A burst DEFERS but never PARKS, however many pieces it would leave. Parking is not a stronger form of
+                // deferral, it is a bet on being woken: the mark rides the BLADE the placement severs, and a probe
+                // walking a freshly-dead region has to meet it at that region's own boundary
+                // ({@link Navmesh#subscribeDeadness}). A burst's probes do not come from there - they fire from the
+                // pillar, at a stance about to stop existing, in the column's component rather than the surface the
+                // parked work lives on - so the wake that should downgrade it never arrives and it surfaces as the area
+                // minimum still parked. Deferring once buys the spread-out schedule; committing a 3-split burst
+                // afterwards costs a few returns, and a split never seals the player.
+                if (surfaceCount >= 2 && work.penalty == 0) {
+                    if (TRACE) System.err.println("  DEFER split " + work.blockPos + " surf=" + surfaceCount);
+                    work.penalty++;
+                    navmesh.propagateUpdatedAttachmentFrom(work);
+                    continue;
+                }
+            } else if (testOnlyArbitraryChoices == null) {
+                if (surfaceCount >= 3) {
                     if (TRACE) System.err.println("  PARK 3split " + work.blockPos);
                     // the dreaded 3-splitter: defer, never commit. park it with a deadness subscription on its blade;
                     // a region dying beside it wakes it back to penalty 1 (Navmesh.fireDeadnessProbe).
@@ -356,16 +386,13 @@ public class Planner {
                     navmesh.propagateUpdatedAttachmentFrom(work);
                     continue;
                 }
-                if (testOnlyArbitraryChoices == null && surfaceCount == 2 && work.penalty == 0) {
+                if (surfaceCount == 2 && work.penalty == 0) {
                     if (TRACE) System.err.println("  DEFER 2split " + work.blockPos);
                     // first sight of a 2-splitter: defer until all non-splitting work is done, then it commits as the min
                     work.penalty++;
                     navmesh.propagateUpdatedAttachmentFrom(work);
                     continue;
                 }
-            } else if (TRACE) {
-                System.err.println("SELECT pillar   " + work.blockPos + " stance=" + work.playerStance
-                        + " pen=" + work.penalty + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
             }
             // THE DESCENT GUARD: the loop-top step invariant, enforced preventively. Imagine the placement - the
             // escape guarantee raises to the new perch, survives while connected, or re-bases down to the perch when
@@ -468,14 +495,15 @@ public class Planner {
      * cell of a pillar and every block it serves ({@link #placePillarBundle}).
      */
     private void placeWork(Work work) {
-        placeWork(work, false);
+        placeWork(work, null);
     }
 
-    private void placeWork(Work work, boolean withinBundle) {
+    /** {@code burstClaim} is non-null for every placement of a pillar burst: the claim taken where the burst was chosen. */
+    private void placeWork(Work work, Claim burstClaim) {
         if (TRACE)
             System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
         plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
-        PlanStep place = placementStep(work, withinBundle);
+        PlanStep place = placementStep(work, burstClaim == null ? claimNow() : burstClaim);
         if (CAPTURE_WORK_MENU) {
             for (Work live : navmesh.testOnlyImprintedWorks()) {
                 place.workMenuBefore.add(new ImprintedWorkSnapshot(live));
@@ -612,8 +640,19 @@ public class Planner {
             throw new IllegalStateException("pillar base " + base.blockPos + " was selected with no column that can be"
                     + " run in one stroke: " + choices.size() + " committed, none runnable");
         }
+        for (PillarChoice abandoned : choices) {
+            if (abandoned != serving) {
+                recordPillarAbandon(abandoned);
+            }
+        }
         pillarsByBase.remove(base.blockPos);
         deferredPillars = new ArrayList<>();
+        // Taken HERE, at the state that chose the burst, and carried by every placement in it. This is a scheduler
+        // state: the loop-top descent check has just passed on it, so the witness is constructible, and the plane it
+        // names is the one the player is actually entitled to. The mid-burst states are not states anything chooses at,
+        // and a claim taken there reads back a plane the player merely happens to be standing on - lower than the
+        // truth, and low enough that the order pass judges the rest of the menu from a floor nobody ever descended to.
+        Claim burstClaim = claimNow();
         int builtBefore = placed.size();
         for (BetterBlockPos cell : serving.cells) {
             Work cellWork = cell.equals(base.blockPos) ? base : scaffoldWorks.get(cell);
@@ -623,7 +662,7 @@ public class Planner {
                         ? "no work is minted for it (" + sliceManager.describeLock(cell) + ")" : "its work is parked")
                         + ", so the column cannot be run in one stroke");
             }
-            placeWork(cellWork, true);
+            placeWork(cellWork, burstClaim);
         }
         Work served = registered.get(serving.target);
         if (served == null || served.playerStance == null) {
@@ -631,7 +670,7 @@ public class Planner {
                     + serving.target + ", is " + (served == null ? "unregistered" : "parked")
                     + " - the scaffold re-lock did not release it onto the pillar we just built");
         }
-        placeWork(served, true);
+        placeWork(served, burstClaim);
         // Un-commit every other column rooted here BEFORE the cells vanish. It is NOT run: a second served block would
         // be a second unit of build growth inside one step. Before, because placing this column's cells can have
         // unlocked and imprinted a cell of a TALLER one - and that cell's floor is about to stop existing, so its work
@@ -667,6 +706,10 @@ public class Planner {
                     + " unit a scheduler step grows by (lean/Braid.lean's BraidSched.step also brings the scaffold set"
                     + " back unchanged), and a burst that lays two decomposes into neither one step nor two");
         }
+        // Dropping those columns, and forgetting the cells this burst spent, lifts freezes: a base held only
+        // because a sibling column could not run is eligible the moment that column stops existing. No floor moved and
+        // no slice completed, so nothing else in the ledger would have looked - settle at the event.
+        admitUnlocks(sliceManager.resettle(), null);
         // and now, with the cells air again, the abandoned columns are pillared to afresh - the same
         // rebuild-rather-than-reuse discipline a vanished cell already imposes on everyone else
         for (PillarChoice abandoned : choices) {
@@ -874,7 +917,8 @@ public class Planner {
     }
 
     /**
-     * The placement step with its feet hint and escape certificate ({@link PlanStep#escapeCert}): the claimed plane
+     * The placement step with its feet hint and escape certificate ({@link PlanStep#escapeCert}), from a {@link Claim}
+     * taken at the state that CHOSE this placement. The claimed plane
      * is max(the escape guarantee, the approach of the highest owed work), and the certificate is the witness chain
      * the Lean movement pass verifies link by link. The chain mirrors what the return machinery would actually do:
      * the highest owed work is walk-connected (mode 1), or reached by exiting at the escape stance, descending
@@ -882,31 +926,43 @@ public class Planner {
      * onto its own jump stance at the escape level. The descent invariant (the loop-top check that just ran on this
      * very state) guarantees one of these witnesses exists; failing to build one is an invariant break.
      */
-    private PlanStep placementStep(Work work, boolean withinBundle) {
-        PlanStep.Type type = work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT;
-        if (withinBundle) {
-            // Inside a pillar bundle there is no superposition to justify. The owed-work claim below - "the player is
-            // entitled to the highest owed work's plane, because the descent invariant says that plane is attainable" -
-            // is a statement about SCHEDULER states, and a bundle's intermediate states are not scheduler states: the
-            // pillar under the player's feet is about to stop existing, and the invariant is restored and re-checked at
-            // the loop top once it has. So certify only what is locally, exactly true - the feet the player actually
-            // has, witnessed by the stance they walked to one action ago.
-            BetterBlockPos here = work.playerStance;
-            int jump = here.equals(work.blockPos) ? 1 : 0; // a jump-place stands you one higher than the stance
-            return new PlanStep(type, work.blockPos, here.y + jump,
-                    new int[]{1, here.x, here.y, here.z, jump}, escapeStance, escapeY);
+    private PlanStep placementStep(Work work, Claim claim) {
+        return new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT,
+                work.blockPos, claim.feet, claim.cert, claim.escapeStance, claim.escapeY);
+    }
+
+    /**
+     * What a placement publishes about the player: the feet plane they are entitled to, the witness chain for it, and
+     * the escape guarantee behind it. Taken once per SCHEDULER STATE and reused by every placement of a burst - the
+     * player's entitlement does not shrink because a pillar of their own is standing, and a burst's intermediate states
+     * are not states anything chooses at.
+     */
+    private static final class Claim {
+        final int feet;
+        final int[] cert;
+        final BetterBlockPos escapeStance;
+        final int escapeY;
+
+        Claim(int feet, int[] cert, BetterBlockPos escapeStance, int escapeY) {
+            this.feet = feet;
+            this.cert = cert;
+            this.escapeStance = escapeStance;
+            this.escapeY = escapeY;
         }
+    }
+
+    private Claim claimNow() {
         Work owedTop = navmesh.highestImprintedWork();
         int bj = escapeY - escapeStance.y; // 1 right after a descend-onto arrival: the guaranteed plane is one above
         if (owedTop == null || Navmesh.approachOf(owedTop) <= escapeY) {
-            return new PlanStep(type, work.blockPos, escapeY,
+            return new Claim(escapeY,
                     new int[]{1, escapeStance.x, escapeStance.y, escapeStance.z, bj}, escapeStance, escapeY);
         }
         int feetHint = Navmesh.approachOf(owedTop);
         BetterBlockPos w = owedTop.playerStance;
         int j = w.equals(owedTop.blockPos) ? 1 : 0;
         if (navmesh.connected(w, playerSuperposition)) {
-            return new PlanStep(type, work.blockPos, feetHint, new int[]{1, w.x, w.y, w.z, j}, escapeStance, escapeY);
+            return new Claim(feetHint, new int[]{1, w.x, w.y, w.z, j}, escapeStance, escapeY);
         }
         Navmesh.SubtreeSummary component = navmesh.lookupRootNodeSummary(w);
         int lowestWorkY = component.minWorkY;
@@ -921,7 +977,7 @@ public class Planner {
             c = w; // the flat leap: land flat on the jump tip's own stance, exactly at the escape level
             cf = 0;
         }
-        return new PlanStep(type, work.blockPos, feetHint, new int[]{2,
+        return new Claim(feetHint, new int[]{2,
                 escapeStance.x, escapeStance.y, escapeStance.z, bj, c.x, c.y, c.z, cf, w.x, w.y, w.z, j},
                 escapeStance, escapeY);
     }
@@ -1193,6 +1249,21 @@ public class Planner {
             }
         }
         admitUnlocks(inserted.unlocks, null);
+    }
+
+    /**
+     * Trace metadata for a commitment the burst is not going to run - the inverse of
+     * {@link #recordPillarChoice}, and it must be recorded BEFORE the burst starts. Several columns can share a base and
+     * therefore their first cells, so a replay told only afterwards which ones were dropped cannot tell which column the
+     * cells it just watched go up belonged to. Said first, it can.
+     */
+    private void recordPillarAbandon(PillarChoice choice) {
+        PlanStep trigger = plan.get(plan.size() - 1);
+        if (trigger.type == PlanStep.Type.WALK_TO) {
+            throw new IllegalStateException("pillar abandonment for " + choice.target
+                    + " was not made at a physical step boundary");
+        }
+        trigger.pillarAbandonsAfter.add(choice);
     }
 
     private void recordPillarChoice(BetterBlockPos target, String shape,

@@ -710,12 +710,17 @@ public class PlannerTest {
     @Test
     public void combManyProngs() {
         AsciiWorld world = AsciiWorld.parse(
-                "B C D E F E D C B",
+                "B C D E F G H I J",
                 "A A A A A A A A A",
                 "XXXXXXXXXXXXXXXXX@",
                 "##################");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAAB-C-D-E-F-E-D-C-B");
+        // Distinct prong letters for the same reason as manyGaps: the start at x=17 breaks the mirror symmetry, so the
+        // sweep has a direction and shared letters would hide it. The bases A are a genuine don't-care and stay shared.
+        // Monotone east to west, with no leap - here the return schedule's largest-x tie-break happens to agree with
+        // proximity, because the player starts at the east end. manyGaps is the same shape with the start on the far
+        // side, and there the two disagree.
+        assertPlacementOrder(world, plan, "XXXXXXXXXXXXXXXXXAAAAAAAAAJ-I-H-G-F-E-D-C-B");
     }
 
 
@@ -758,17 +763,29 @@ public class PlannerTest {
     @Test
     public void manyGaps() {
         // the comb of gaps: every prong is a floating block over a gap, reached by a scaffold pillar rather than a
-        // schematic bottom course. Each pillar is indivisible, so the schedule is no longer combManyProngs' twin: it is
-        // one pillar-plus-tip burst after another, a return between each, because every burst ends with the player on
-        // the tip it just seated and the pillar under them gone. The two outer B's need two cells (they overhang the
-        // slab entirely); the seven inner prongs need one apiece, and they follow the B's rather than leading.
+        // schematic bottom course. Each pillar is indivisible, so the schedule is one pillar-plus-tip burst after
+        // another, a return between each, because every burst ends with the player on the tip it just seated and the
+        // pillar under them gone. The outer prongs B and J overhang the slab entirely and need two pillar cells each
+        // (nothing under them to jump from); the inner seven need one apiece.
+        //
+        // THE LEAP, and pinning it is the whole point of the letters. Every prong gets its own letter here rather than
+        // the usual mirror-sharing, because the start at x=19 breaks this world's symmetry: the order is determined,
+        // not a don't-care, and shared letters spell a sweep and a leap identically - which is exactly how this hid.
+        // B is the west end and J the east end, so "..B-..J-.I-..." is one full-width traversal spent for nothing,
+        // then a clean east-to-west sweep. Every burst abandons the slab, so all nine sit at the same penalty and
+        // nothing separates them but the return schedule's tie-break, which is Navmesh.imprintedByHeight's largest-x
+        // tail - arbitrary, and here deciding everything. Proximity would spell B C D E F G H I J; it is not a sort
+        // this can be fixed by, because the reunion descends to the LOWEST work of the chosen target's component and
+        // different top-tier works sit in different components. (The inner prongs really are 3-splits, cutting the
+        // slab's walk surface at their own column, against the outer pair's 2-splits; a burst defers rather than
+        // parks, so that difference costs nothing in the order.)
         AsciiWorld world = AsciiWorld.parse(
-                "B  C D E F E D C  B",
+                "B  C D E F G H I  J",
                 "                   ",
                 " XXXXXXXXXXXXXXXXX @",
                 "####################");
         List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 17) + "..B-..B-.C-.D-.E-.F-.E-.D-.C");
+        assertPlacementOrder(world, plan, letters('X', 17) + "..B-..J-.I-.H-.G-.F-.E-.D-.C");
     }
 
     @Test
@@ -1316,10 +1333,10 @@ public class PlannerTest {
                         ".......I.J.....",
                         "............K..",
                         "..............."});
-        // The order is the pillars' doing, not the reservation's: one burst raises a column, places ONE block and breaks
-        // the column again, so every ring block costs its own column and the bursts that end on an island are followed by
-        // a return. Both reserves go early here, and the four rings come in one at a time.
-        assertPlacementOrder(world, solveAndValidate(world), "A.BBB.C.E.F..H-..K-.D.G.J-..I");
+        // No order pinned: what this world is for is that the mutual tie does not deadlock and every block lands. Which
+        // reserve goes first is exactly the freedom the seed exemption grants, and the four rings' pillars can interleave
+        // any number of ways.
+        solveAndValidate(world);
     }
 
     @Test
@@ -1382,9 +1399,9 @@ public class PlannerTest {
                         "....F.....",
                         "..........",
                         ".........."});
-        // Each C is reached by its own column - a burst places one block, so the pair costs two - then F rides in on the
-        // next one, before the second B, and E's column closes the plan after the return.
-        assertPlacementOrder(world, solveAndValidate(world), "AAAAAAABB.C.C..F-BD.D.D.E");
+        // No order pinned: what this world is for is that no reservation and no deferral fires at all, so the rings order
+        // freely once their supports land. Pinning one spelling of "freely" would only pin the tie-breaks.
+        solveAndValidate(world);
     }
 
     @Test
@@ -2647,12 +2664,12 @@ public class PlannerTest {
 
     @Test
     public void aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase() {
-        // PlannerFuzzTest broad blob seed 1426, minimized from 66 to 22 blocks. The scored pillar that reaches (6,6,7)
-        // wants to root at (7,5,7) - a cell an EARLIER pillar has already built once, on its way to (7,5,6). A pillar
-        // that stood forever would be scavenged as the base and the second pillar would be a single cell; a pillar
-        // broken inside the placement it serves is simply not there, so the second one rebuilds (7,5,7) itself and
-        // climbs two. That costs a placement and strands nothing: the cell is standable-from-below again the moment it
-        // is air, which is exactly the property that lets the same column be pillared twice.
+        // PlannerFuzzTest broad blob seed 1426, minimized from 66 to 22 blocks. The one world here that pins the pillar
+        // SEARCH's scaffold-blindness (Planner.solidWhenScaffoldFree): the column reaching (6,6,7) would root on
+        // (7,5,7), a cell another pillar is standing on at that very instant, and because the search reads a standing
+        // pillar cell as the air it is about to become, it declines to root there and builds that cell itself instead -
+        // a two-cell column where a persistent pillar would have given a one-cell one. Nowhere else in the suite is the
+        // support under a candidate base another live column's cell.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{"############", "############", "############", "############", "############",
                         "############", "############", "############", "############", "############"},
@@ -2695,6 +2712,7 @@ public class PlannerTest {
         assertTrue("the minimized world must still select the scored pillar to " + target, chose);
         assertEquals("the same column is pillared twice, once per placement it serves", 2, rebuilds);
     }
+
 
 
 }

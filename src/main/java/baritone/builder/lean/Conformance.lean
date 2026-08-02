@@ -39,10 +39,14 @@ selected block and actual stance to be exactly one of those records. The order p
 every schematic record against the reconstructed gate/peel/reservation ledger and every
 scaffold record against the next residual cell of a recorded pillar choice. This is an
 exact snapshot of the Java menu, not the older inference from the chosen placement alone.
-The order pass also checks the producer direction. A reconstructed cell-ready owner or
-gate-clean next pillar residual may be absent only when one of its gate-box cells belongs
-to a strictly lower pending slice. That is Java's conservative whole-slice gate map;
-absence without the explicit descending blocker fails.
+The order pass also checks the producer direction, against Java's grain rather than the
+model's wherever Java's ledger is the stricter of the two. Its gate map is whole-slice — a
+gate cell binds its entire owning slice — so the reconstructed ready population carries
+that reading (`Data.javaGatesOk`) and a gate-clean next pillar residual may be absent while
+one of its gate-box cells belongs to a strictly lower pending slice. Its peel floor is a
+mutable aggregate that charge inheritance can raise above every static charge the model
+knows (`Data.inheritedHold`), so a statically peel-eligible owner may be absent while some
+pending slice carries a deeper charge up its gate chain. Absence with neither excuse fails.
 
 Persistent scaffolding is included as an explicit two-stage trace. A `K` line is
 the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
@@ -183,6 +187,18 @@ def Wld.bottomSupported (w : Wld) : Bool :=
     let noGate := S.all fun b => b.gateCells.all fun q => !w.schem.contains q
     !noGate || S.all fun b => b.y == 0
 
+/-- The slices owning a schematic gate cell of some block of slice `i` — `SliceManager`'s
+`Slice.gates`, the edges charge inheritance climbs. A gate cell lies one or two levels
+below its block, so every gate is strictly lower and the relation is acyclic. -/
+def Wld.gateSlices (w : Wld) (i : Nat) : List Nat := Id.run do
+  let mut out : List Nat := []
+  for b in w.slices[i]! do
+    for q in b.gateCells do
+      match w.sliceOf.get? q with
+      | some g => if g != i && !out.contains g then out := g :: out
+      | none => pure ()
+  return out
+
 /-- Generic band BFS over columns from the exterior boundary ring (`extOf`: every
 column beyond the schematic's xz-bounds; the padded ring represents it); a column is
 blocked iff `blocked` says so. -/
@@ -258,6 +274,9 @@ structure Data where
   w : Wld
   bands : Std.HashMap Int Band
   leaves : Std.HashMap (Int × Nat) Nat
+  /-- Per band, the deepest charge each slice can be carrying once inheritance is closed over
+  the gate graph — see `Data.inheritedHolds`. Static, so it is computed once. -/
+  holds : Std.HashMap Int (Array (Option Nat))
 
 def Data.hasPeel (D : Data) (y : Int) (i : Nat) : Option Nat :=
   (D.bands.get? y).bind fun b => b.peel.get? i
@@ -278,6 +297,67 @@ partial def leaveRankOf (w : Wld) (b : Band) (y : Int) (i : Nat) : Option Nat :=
       return some d
   return none
 
+/-- The charge of pending slice `j` in band `y` — reach form at its own level, leave
+form one below (`Charges`). Returns `(rank, isLeaveForm)`. -/
+def Data.chargeOf (D : Data) (y : Int) (j : Nat) : Option (Nat × Bool) :=
+  if D.w.lvl[j]! == y then (D.hasPeel y j).map ((·, false))
+  else if D.w.lvl[j]! == y - 1 then (D.leaves.get? (y, j)).map ((·, true))
+  else none
+
+/-- `k`'s RANK in band `y` if the band's flood ranks it at all, charged or not: the reach
+rank at the band's own level (and at the rank-only level above it, which `mkBand` also
+floods), the leave rank one below. This is `SliceManager`'s `Slice.peelByBand`, the value
+`inheritCharges` compares an inherited peel against. `none` for a slice the band never
+sees, which is exactly Java's null lookup. -/
+def Data.rankIn (D : Data) (y : Int) (k : Nat) : Option Nat :=
+  match D.hasPeel y k with
+  | some r => some r
+  | none => D.leaves.get? (y, k)
+
+/-- The deepest charge each slice can be carrying in band `y` once inheritance is closed:
+its own charge, plus every charge that climbs to it up the gate graph.
+
+This is `SliceManager.inheritCharges`, which the peel model itself does not have. When a
+slice unlocks it takes on its gates' `(baseline, peel)` ledger entries, and completing a
+gate only DRAINS its counters — the entries stay on the record for inheritors — so a
+tower's base keeps a deep charge alive to the tip and a low band's floor stays up long
+after the band's own two levels have cleared. The guard skips a peel deeper than the
+slice's own rank there, exactly as Java does. Gates are strictly lower, so one ascending
+pass over the levels closes the graph.
+
+Over-approximate in one direction, deliberately: Java runs the inheritance only at an
+actual unlock, so a slice that never unlocks carries nothing, while this closes over every
+slice. That is why it is read only where it EXCUSES Java from offering work
+(`Data.inheritedHold`), never where it would forbid Java something. -/
+def Data.inheritedHolds (D : Data) (y : Int) : Array (Option Nat) := Id.run do
+  let n := D.w.slices.size
+  let mut holds : Array (Option Nat) := (Array.range n).map fun _ => none
+  if n == 0 then
+    return holds
+  let mut lo := D.w.lvl[0]!
+  let mut hi := D.w.lvl[0]!
+  for l in D.w.lvl do
+    lo := min lo l
+    hi := max hi l
+  for level in intRange lo hi do
+    for k in [0:n] do
+      if D.w.lvl[k]! != level then
+        continue
+      let mut best : Option Nat := (D.chargeOf y k).map (·.1)
+      for g in D.w.gateSlices k do
+        match holds[g]! with
+        | none => pure ()
+        | some d =>
+          -- Java's guard: a slice shallower than the inherited peel is exterior to it and
+          -- does not take it on
+          let takes : Bool := match D.rankIn y k with
+            | some own => decide (d ≤ own)
+            | none => true
+          if takes then
+            best := some (match best with | none => d | some b => max b d)
+      holds := holds.set! k best
+  return holds
+
 def mkData (w : Wld) : Data := Id.run do
   let mut ys : Std.HashSet Int := ∅
   for l in w.lvl do
@@ -294,7 +374,11 @@ def mkData (w : Wld) : Data := Id.run do
       match leaveRankOf w b y i with
       | some d => leaves := leaves.insert (y, i) d
       | none => pure ()
-  return ⟨w, bands, leaves⟩
+  let ranked : Data := ⟨w, bands, leaves, ∅⟩
+  let mut holds : Std.HashMap Int (Array (Option Nat)) := ∅
+  for y in ys do
+    holds := holds.insert y (ranked.inheritedHolds y)
+  return ⟨w, bands, leaves, holds⟩
 
 -- ---- the menu checks (ports of Strategy.lean's predicates) ----
 
@@ -323,13 +407,6 @@ def cleanSh (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
 def gatesOk (w : Wld) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (w.slices[i]!).all fun b => b.gateCells.all fun q => !w.schem.contains q || built.contains q
 
-/-- The charge of pending slice `j` in band `y` — reach form at its own level, leave
-form one below (`Charges`). Returns `(rank, isLeaveForm)`. -/
-def Data.chargeOf (D : Data) (y : Int) (j : Nat) : Option (Nat × Bool) :=
-  if D.w.lvl[j]! == y then (D.hasPeel y j).map ((·, false))
-  else if D.w.lvl[j]! == y - 1 then (D.leaves.get? (y, j)).map ((·, true))
-  else none
-
 /-- Does `j`'s charge in band `y` forbid rank `r`? Any charge strictly deeper than `r`
 blocks; ties never do (`PeelEligibleB` — the round-`d` flood already routes around
 every tied column, and completing a held ring's support row at a tie is the
@@ -344,6 +421,27 @@ def Data.eligible (D : Data) (i : Nat) (pending : List Nat) : Bool :=
     match D.hasPeel y i with
     | none => true
     | some r => pending.all fun j => j == i || !D.chargeBlocks y j r
+
+/-- Is `j` peel-eligible by `Data.eligible` — the model's static charges — yet held by
+Java's mutable band floor, which inheritance has raised above them? Some pending slice
+that could have unlocked (its gates are complete) carries, up its gate chain, a charge
+strictly deeper than `j`'s rank in one of `j`'s two body bands.
+
+This is the one place the checker consults `inheritedHolds`, and it is an EXCUSE, never a
+prohibition: `eligible` stays the exact port of `Strategy.lean`'s `PeelEligibleB`, so the
+checker never rejects a placement the model permits. What it stops doing is demanding an
+imprint for an owner Java is legitimately still holding. -/
+def Data.inheritedHold (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (j : Nat) : Bool :=
+  [D.w.lvl[j]!, D.w.lvl[j]! - 1].any fun y =>
+    match D.hasPeel y j, D.holds.get? y with
+    | some r, some h =>
+      pending.any fun k =>
+        k != j && gatesOk D.w built k &&
+          match h[k]! with
+          | some d => r < d
+          | none => false
+    | _, _ => false
 
 def Data.waiting (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (D.w.slices[i]!).any fun b =>
@@ -410,13 +508,29 @@ def Data.sealed (D : Data) (begun : Std.HashSet Nat) (i : Nat)
       (D.w.slices[i]!).any fun p =>
         (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2
 
+/-- Java's gate map is SLICE-granular: a gate cell binds its whole owning slice, so a slice
+stays locked until every slice owning one of its gate cells has finished — not merely until
+the individual gate cells land. `gatesOk` is the model's per-block reading and stays the
+model's; this is Java's, and it is the one that decides whether a `Work` is minted at all. -/
+def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
+  (D.w.slices[i]!).all fun b =>
+    b.gateCells.all fun q =>
+      !D.w.schem.contains q ||
+        match D.w.sliceOf.get? q with
+        | none => true
+        | some g => g == i || !pending.contains g
+
 /-- The stronger state-derived population used by the `WorkAccess` diagnostic. Once a
 slice passes these gates, every unbuilt block is checked, including blocks whose Java
 `Work` is still parked without an imprinted stance. This is intentionally not an exact
-dump of Java's current menu. -/
+dump of Java's current menu — but a slice whose Java gates are incomplete has no `Work` at
+all, parked or otherwise, so `javaGatesOk` bounds the population rather than widening it.
+Without it a slice reads as owed the moment the particular cells beneath it land, while the
+slice that owns them is still mid-placement. -/
 def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     (begun bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
   gatesOk D.w built i &&
+    D.javaGatesOk pending i &&
     !D.waiting built i &&
     !D.sealed begun i pending &&
     D.eligible i pending &&
@@ -441,7 +555,15 @@ def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
     D.walkReach built j (feetY + 1)
 
 /-- The entry corridor (`hentry`): continuation off the just-placed slice, a live
-return walk at the approach band, or the gap wake one below the block. -/
+return walk at the approach band, or the plus-column wake one below the block.
+
+The wake covers BOTH shapes a plus column can carry, because `Strategy.lean`'s
+`GapSeeded` - the condition it renders - names no shape: its `inPlus x c` ranges over
+the block's own column and the four side columns alike, with the cell at `c.down` and
+the support at `c.down.down`. `c = b` is the gap shape; `c = b.side d` is the two-tall
+diagonal. Its own doc says so - "one plus-column condition covers both shapes" - and
+both stand the player at `b.y - 1` with approach `b.y`. Naming only `gap` here would be
+strictly narrower than the model. -/
 def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
     (last : Option Nat) (feetY : Int) : Bool :=
   (match last with
@@ -452,7 +574,7 @@ def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
   (sh.approach ≤ feetY &&
     (let reach := liveReach D.w built sh.approach
      dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2))) ||
-  (sh.name == "gap" && feetY == b.y - 1 &&
+  ((sh.name == "gap" || sh.name == "diag2") && feetY == b.y - 1 &&
     (let reach := liveReach D.w built (b.y - 1)
      dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
 
@@ -578,8 +700,17 @@ inductive TStep where
   | walk (c : C3)
   | place (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
   | scaffold (c : C3) (feet : Int) (es : C3) (ey : Int) (cert : Cert)
+  /-- A transient pillar cell stops existing: it leaves the solid world and stops being footing from
+  this instant on. The cell stays EVER-PLACED for the pillar bookkeeping - see `advancePillar`. -/
+  | unscaffold (c : C3)
   | menuSnapshot (works : List RecordedWork)
   | pillarChoice (target : C3) (shape : String) (forced : Bool) (cells : List C3)
+  /-- A commitment the planner dropped without running it: a burst runs ONE column and un-commits
+  every other column rooted at the same base, which is later pillared to afresh. Recorded BEFORE the
+  burst, so a replay can attribute the cells it then watches go up; Java un-commits AFTER the served
+  block (`SliceManager.abandonPillarColumn`, run just before the top-down vanishing) and skips the
+  cells the run itself placed. The target's lock outlives this record - see `abandonedLocks`. -/
+  | pillarAbandon (target : C3) (cells : List C3)
   | ret (c : C3) (descend : Bool)
 
 structure RecordedPillarChoice where
@@ -638,6 +769,13 @@ def parseTrace (text : String) : Except String Trace := Id.run do
           return .error s!"bad work menu count: {line}"
         steps := steps.push (.menuSnapshot works)
       | _, _ => return .error s!"bad work menu: {line}"
+    | "A" :: x :: y :: z :: _shape :: _forced :: count :: coords =>
+      match x.toInt?, y.toInt?, z.toInt?, count.toNat?, parseInts coords >>= parseCells with
+      | some xx, some yy, some zz, some n, some cells =>
+        if cells.length != n then
+          return .error s!"bad pillar abandon cell count: {line}"
+        steps := steps.push (.pillarAbandon ⟨xx, yy, zz⟩ cells)
+      | _, _, _, _, _ => return .error s!"bad pillar abandon: {line}"
     | "K" :: x :: y :: z :: shape :: forced :: count :: coords =>
       match x.toInt?, y.toInt?, z.toInt?, forced.toInt?, count.toNat?,
           parseInts coords >>= parseCells with
@@ -667,6 +805,7 @@ def parseTrace (text : String) : Except String Trace := Id.run do
           | "T", [x, y, z] => terrain := terrain.push ⟨x, y, z⟩
           | "S", [x, y, z] => blocks := blocks.push ⟨x, y, z⟩
           | "W", [x, y, z] => steps := steps.push (.walk ⟨x, y, z⟩)
+          | "U", [x, y, z] => steps := steps.push (.unscaffold ⟨x, y, z⟩)
           | "R", [x, y, z, d] => steps := steps.push (.ret ⟨x, y, z⟩ (d == 1))
           | _, _ => return .error s!"bad line: {line}"
   match start with
@@ -923,10 +1062,14 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
     return none
 
-/-- The state-local contract shared by every Java work, checked against a registry
-snapshot rather than reconstructed from the later placement order. Kind affects only
-the stance repertoire and schematic/scaffold ownership; support, headroom, gates, and
-standability are common. -/
+/-- The state-local contract shared by every Java work (`Rules.lean`'s
+`ImprintedWork.PhysicallyValid`), checked against a registry snapshot rather than
+reconstructed from the later placement order. Kind affects only the stance repertoire and
+schematic/scaffold ownership; support, headroom, gates, and standability are common.
+Strictly per record: nothing here relates two works, because the contract does not. A gap
+pillar's cell sits exactly one below the block it serves, so its target's work legitimately
+stands in the pillar cell's own landing column whenever that target reached the menu on an
+independent side stance instead of behind the column. -/
 def checkWorkMenu (schem solid : Std.HashSet C3) (works : List RecordedWork) :
     Option String := Id.run do
   if works.isEmpty then
@@ -962,11 +1105,46 @@ def checkWorkMenu (schem solid : Std.HashSet C3) (works : List RecordedWork) :
     for q in work.block.gateCells do
       if schem.contains q && !solid.contains q then
         return some s!"work {work.block.str} is live above unplaced gate {q.str}"
-    if work.scaffold &&
-        works.any fun other =>
-          other.block == MC3 work.block 0 1 0 || other.block == MC3 work.block 0 2 0 then
-      return some s!"scaffold work {work.block.str} has live work in its jump column"
   return none
+
+/-- The next cell a recorded pillar column still owes, or `none` when the column is fully placed. -/
+def pillarNext (cp : RecordedPillarChoice × Nat) : Option C3 := (cp.1.cells.drop cp.2).head?
+
+/-- Advance the first column whose next owed cell is `c`. Progress is counted PER CHOICE rather than
+as one global set of ever-placed cells, because a transient column is broken as soon as the block it
+serves is in and the very same cells are pillared again for the next block - a global set would read
+that rebuild as "already done" and find no column wanting the cell. -/
+def advancePillar : List (RecordedPillarChoice × Nat) → C3 → List (RecordedPillarChoice × Nat)
+  | [], _ => []
+  | cp :: rest, c =>
+    if pillarNext cp == some c then (cp.1, cp.2 + 1) :: rest
+    else cp :: advancePillar rest c
+
+/-- Advance EVERY column that owes `c`. Java's pillar gate is an edge out of the scaffold CELL's own
+slice, so one placement completes it for every column that named the cell, not only the one the
+burst is running. Used for the abandoned columns a burst declines while running a sibling that
+shares their cells. -/
+def advanceAllPillars (l : List (RecordedPillarChoice × Nat)) (c : C3) :
+    List (RecordedPillarChoice × Nat) :=
+  l.map fun cp => if pillarNext cp == some c then (cp.1, cp.2 + 1) else cp
+
+/-- Drop the first commitment with exactly this target and cell list - the column the burst declined
+to run. Matching on both is unambiguous: two columns rooted at one base differ in what they
+serve. -/
+def dropPillar : List (RecordedPillarChoice × Nat) → C3 → List C3 →
+    List (RecordedPillarChoice × Nat)
+  | [], _, _ => []
+  | cp :: rest, target, cells =>
+    if cp.1.target == target && cp.1.cells == cells then rest
+    else cp :: dropPillar rest target cells
+
+/-- The live commitment `dropPillar` removes, so the replay can keep holding its target's lock. -/
+def findPillar : List (RecordedPillarChoice × Nat) → C3 → List C3 →
+    Option (RecordedPillarChoice × Nat)
+  | [], _, _ => none
+  | cp :: rest, target, cells =>
+    if cp.1.target == target && cp.1.cells == cells then some cp
+    else findPillar rest target cells
 
 /-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
 def movementReplay (t : Trace) : Option String := Id.run do
@@ -982,6 +1160,15 @@ def movementReplay (t : Trace) : Option String := Id.run do
   let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
   let mut player := t.start
   let mut menuBefore : Option (List RecordedWork) := none
+  let mut scafStanding : Std.HashSet C3 := ∅ -- pillar cells solid RIGHT NOW, not ever-placed
+  -- The world and the player as the burst's chosen state left them. Every placement of a burst
+  -- publishes the claim taken THERE - the plane the player was entitled to when the burst was
+  -- chosen - so that is where the claim is checked. Against a mid-burst world it would be a
+  -- question about a state nothing chooses at, and would reject witnesses whose stance is
+  -- simply the cell the burst goes on to fill.
+  let mut burstSolid : Std.HashSet C3 := ∅
+  let mut burstSealing : Std.HashSet C3 := ∅
+  let mut burstPlayer : C3 := t.start
   for step in t.steps do
     match step with
     | .walk c =>
@@ -1007,15 +1194,18 @@ def movementReplay (t : Trace) : Option String := Id.run do
         return some (s!"schematic work {b.str} is imprinted at {selected.stance.str}, " ++
           s!"not the actual stance {player.str}")
       menuBefore := none
-      if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
+      let vSolid := if scafStanding.isEmpty then solid else burstSolid
+      let vSealing := if scafStanding.isEmpty then sealing else burstSealing
+      let vPlayer := if scafStanding.isEmpty then player else burstPlayer
+      if let some e := checkCert vSolid vSealing minX maxX minZ maxZ vPlayer f cert then
         return some e
       -- the emitted escape guarantee is a verified fact: standable stance, plane at the
       -- stance or one above, flat corridor open to the exterior
-      if !canStand solid es then
+      if !canStand vSolid es then
         return some s!"escape stance {es.str} not standable"
       if ey != es.y && ey != es.y + 1 then
         return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
-      if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+      if !flatEscapes vSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
         return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
       if solid.contains b then
         return some s!"placing into solid {b.str}"
@@ -1042,28 +1232,50 @@ def movementReplay (t : Trace) : Option String := Id.run do
         return some (s!"scaffold work {b.str} is imprinted at {selected.stance.str}, " ++
           s!"not the actual stance {player.str}")
       menuBefore := none
-      if let some e := checkCert solid sealing minX maxX minZ maxZ player f cert then
+      if scafStanding.isEmpty then
+        -- the burst starts here: this is the state that chose it
+        burstSolid := solid
+        burstSealing := sealing
+        burstPlayer := player
+      if let some e := checkCert burstSolid burstSealing minX maxX minZ maxZ burstPlayer f cert then
         return some e
-      if !canStand solid es then
+      if !canStand burstSolid es then
         return some s!"escape stance {es.str} not standable"
       if ey != es.y && ey != es.y + 1 then
         return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
-      if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+      if !flatEscapes burstSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
         return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
       if solid.contains b then
         return some s!"scaffold into solid {b.str}"
       if player != b then
         return some s!"scaffold not at the player's own feet: {player.str} vs {b.str}"
       solid := solid.insert b
+      scafStanding := scafStanding.insert b
       player := MC3 b 0 1 0
       if !canStand solid player then
         return some s!"player stranded unstandable atop scaffold {b.str}"
+    | .unscaffold c =>
+      if menuBefore.isSome then
+        return some "work menu snapshot is not immediately followed by a placement"
+      if !scafStanding.contains c then
+        return some s!"unscaffolding {c.str} which is no standing scaffold of ours"
+      solid := solid.erase c
+      scafStanding := scafStanding.erase c
     | .pillarChoice _ _ _ _ =>
+      if menuBefore.isSome then
+        return some "work menu snapshot is not immediately followed by a placement"
+    | .pillarAbandon _ _ =>
       if menuBefore.isSome then
         return some "work menu snapshot is not immediately followed by a placement"
     | .ret c descend =>
       if menuBefore.isSome then
         return some "work menu snapshot is not immediately followed by a placement"
+      -- The scaffold-free scheduler state, in executable form. A maneuver is the one action that
+      -- abandons where the player stands, so a pillar left up across one is a pillar nothing
+      -- comes back to break - and `BraidSched.step`'s `σ'.scaf = σ.scaf`, from an empty start,
+      -- is exactly the claim that no scaffold stands where the schedule chooses again.
+      if !scafStanding.isEmpty then
+        return some s!"return to {c.str} launches with scaffolding still standing"
       if !canStand solid c then
         return some s!"reunion cell {c.str} not standable"
       if walkConnected solid player c then
@@ -1078,6 +1290,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
       player := c
   if menuBefore.isSome then
     return some "trace ends after a work menu snapshot"
+  if !scafStanding.isEmpty then
+    return some "the finished plan leaves scaffolding standing"
   return none
 
 inductive Verdict where
@@ -1147,25 +1361,108 @@ def replay (t : Trace) : Verdict := Id.run do
   -- unlocked work" is FALSE exactly for this class)
   let mut unlockSeen : Std.HashSet Nat := ∅
   let mut bornAbove : Std.HashSet Nat := ∅
-  let mut scaffoldBuilt : Std.HashSet C3 := ∅
-  let mut pillarChoices : List RecordedPillarChoice := []
-  for step in t.steps do
+  -- EVER-PLACED, per column, is what the pillar bookkeeping wants; CURRENTLY-SOLID is `solidLive`,
+  -- which a vanishing takes the cell back out of. Conflating the two would read every column as
+  -- unplaced the instant it is broken, and every rebuild as already done.
+  let mut pillarChoices : List (RecordedPillarChoice × Nat) := []
+  -- The columns this burst declined, still holding their targets locked. Java's re-lock is a gate
+  -- edge out of the pillar cell's own slice (`dependSliceOnScaffold`), and the un-commitment that
+  -- deletes it runs only once the served block is in - so between the abandonment record and the
+  -- burst's first vanishing, an abandoned column's target is exactly as locked as a live one's.
+  -- When the running column shares the cells (two targets, one base, one shape), placing them
+  -- completes the edge and releases the target right there; otherwise the release is the
+  -- un-commitment, which Java runs immediately before the top-down vanishing.
+  let mut abandonedLocks : List (RecordedPillarChoice × Nat) := []
+  let mut scafLive : Std.HashSet C3 := ∅ -- cells a burst is standing on right now
+  -- A placement's anchored no-strand guard, held until the placement's own unlock sweep has been
+  -- heard. Java records the pillar commitments that sweep produces synchronously inside
+  -- `placeWork`, and the trace writes them on the lines after the placement - so judging the guard
+  -- at the placement line would count as owed a slice this very placement re-locked behind a fresh
+  -- column. The fields are the world to judge in, the perch, the escape stance and plane, the
+  -- slice for a schematic block (`none` for a scaffold cell), and the cell as the trace spells it.
+  let mut heldGuard : Option (Std.HashSet C3 × Std.HashSet C3 × C3 × C3 × Int × Option Nat ×
+    String) := none
+  -- the trailing walk is a sentinel: the order pass ignores walks, so it does nothing except
+  -- resolve a guard held by a trace's final placement
+  for step in t.steps.push (.walk t.start) do
+    let recordsPillar := match step with
+      | .pillarChoice .. => true
+      | .pillarAbandon .. => true
+      | _ => false
+    if !recordsPillar then
+      if let some (gsolid, gsealing, gperch, gpes, gpey, gslice, gname) := heldGuard then
+        heldGuard := none
+        let pillarHeld (j : Nat) : Bool :=
+          (pillarChoices ++ abandonedLocks).any fun active =>
+            match w.sliceOf.get? active.1.target with
+            | none => false
+            | some k => k == j && (pillarNext active).isSome
+        let mut owed : List C3 := []
+        for j in pending do
+          if D.owedReady built pending begun bornAbove pillarHeld j then
+            for q in w.slices[j]! do
+              if !built.contains q then
+                owed := q :: owed
+        match strandReason gsolid gsealing w.schem minX maxX minZ maxZ
+            gperch gpes gpey owed with
+        | some ws =>
+          match gslice with
+          | some i =>
+            let mut lines := [s!"block {gname} of slice {i} STRANDS the player: owed block " ++
+              s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
+              "return whose landing covers it)"]
+            for j in pending do
+              lines := lines ++ [D.statusLine built pending j]
+            return .fail lines
+          | none =>
+            return .fail [s!"scaffold {gname} STRANDS the player: owed block {ws.str} " ++
+              "is unreachable from the forced perch and verified descending reunion"]
+        | none => pure ()
     match step with
     | .walk _ => pure ()
     | .ret _ _ => pure ()
+    | .unscaffold c =>
+      solidLive := solidLive.erase (sh c)
+      scafLive := scafLive.erase (sh c)
+      abandonedLocks := []
+    | .pillarAbandon target cells =>
+      match findPillar pillarChoices (sh target) (cells.map sh) with
+      | some cp => abandonedLocks := cp :: abandonedLocks
+      | none => pure ()
+      pillarChoices := dropPillar pillarChoices (sh target) (cells.map sh)
     | .menuSnapshot works =>
-      let pillarLocked (j : Nat) : Bool :=
-        pillarChoices.any fun active =>
-          match w.sliceOf.get? active.target with
+      -- Menu COMPLETENESS - "everything ready is offered" - is a claim about the states where
+      -- the schedule chooses, and a snapshot taken with a burst's pillar still up is not one of
+      -- them: a cell that column occupies is unstandable, so work rooted there cannot imprint
+      -- until the column comes down (`Navmesh.unscaffold` imprints it then). The two
+      -- completeness checks below therefore run only at scaffold-free instants. Everything else
+      -- here - that the block Java placed WAS on the menu, at the stance Java claimed, with
+      -- gates and peel honoured - is checked at every snapshot.
+      --
+      -- The pillar-lock reading is the other membership claim scoped to decision states, for the
+      -- symmetric reason. A burst's cells make their landing stance standable, and
+      -- `Navmesh.unlockWork` collapses EVERY work parked there onto it, the slice ledger
+      -- unconsulted - so a pillar-locked slice with a side-place over the column can hold a
+      -- momentary imprint. The vanishing takes the stance and the imprint back with it, and Java's
+      -- own loop-top audit (`auditBlackBoxMenu`: "imprinted work belongs to a locked slice") is
+      -- the decision-state form of the same statement. What is NOT scoped, and carries the real
+      -- prohibition, is the per-placement check: no block of a pillar-locked slice may be placed,
+      -- tested at every block below.
+      let lockedBy (l : List (RecordedPillarChoice × Nat)) (j : Nat) : Bool :=
+        l.any fun active =>
+          match w.sliceOf.get? active.1.target with
           | none => false
-          | some i => i == j && active.cells.any fun q => !scaffoldBuilt.contains q
+          | some i => i == j && (pillarNext active).isSome
+      -- What Java may not offer is judged against the LIVE commitments; what Java may withhold, the
+      -- completeness direction below, against those plus the abandoned columns still holding their
+      -- edge. The two differ only inside a burst, and only there is Java's ledger stricter than the
+      -- record: an abandonment is written before the cells go up, un-committed after.
+      let pillarLocked (j : Nat) : Bool := lockedBy pillarChoices j
+      let pillarHeld (j : Nat) : Bool := lockedBy (pillarChoices ++ abandonedLocks) j
       for work in works do
         let b := sh work.block
         if work.scaffold then
-          let committed := pillarChoices.any fun choice =>
-            match choice.cells.find? fun q => !scaffoldBuilt.contains q with
-            | some q => q == b
-            | none => false
+          let committed := pillarChoices.any fun choice => pillarNext choice == some b
           if !committed then
             return .fail [s!"WORK MENU: scaffold {work.block.str} is not the next " ++
               "residual cell of any recorded pillar choice"]
@@ -1180,39 +1477,60 @@ def replay (t : Trace) : Verdict := Id.run do
             return .fail [s!"WORK MENU: schematic work {work.block.str} is not peel-eligible"]
           if !D.reserveOk built i pending then
             return .fail [s!"WORK MENU: schematic work {work.block.str} is reserve-frozen"]
-          if pillarLocked i then
+          if pillarLocked i && scafLive.isEmpty then
             return .fail [s!"WORK MENU: schematic work {work.block.str} is still pillar-locked"]
-      -- Producer completeness, independently reconstructed from the ledger. Java's
-      -- gate map is intentionally more conservative than `gatesOk`: a gate cell belongs
-      -- to an entire slice, and Java waits for that whole lower slice to finish. Thus a
-      -- cell-ready owner may lack an imprint only with an explicit lower pending slice
-      -- containing one of its gate cells. The minimum-level ready owner cannot take this
-      -- exception. The same rule applies to the next cell of a historical pillar.
+      -- Producer completeness, independently reconstructed from the ledger. Java's gate map
+      -- is more conservative than `gatesOk` - a gate cell belongs to an entire slice, and
+      -- Java waits for that whole lower slice to finish - and `owedReady` already carries
+      -- that reading (`Data.javaGatesOk`), so a slice reaching here is gate-ready on Java's
+      -- own grain. What remains is Java's second conservatism: the peel floor is a mutable
+      -- aggregate that charge inheritance (`Data.inheritedHold`) can raise above every static
+      -- charge the model knows, so a statically peel-eligible owner can still be floor-held.
+      -- The next cell of a historical pillar keeps the whole-slice rule spelled out below,
+      -- because a pillar cell is in no slice and `owedReady` never sees it.
       for j in pending do
-        if D.owedReady built pending begun bornAbove pillarLocked j then
+        if D.owedReady built pending begun bornAbove pillarHeld j then
           let represented := works.any fun work =>
             !work.scaffold &&
               match w.sliceOf.get? (sh work.block) with
               | some i => i == j
               | none => false
-          if !represented then
-            let wholeSliceBlocker := (w.slices[j]!).any fun b =>
-              b.gateCells.any fun q =>
-                if !w.schem.contains q then false else
-                  match w.sliceOf.get? q with
-                  | some i => pending.contains i && w.lvl[i]! < w.lvl[j]!
-                  | none => false
-            if !wholeSliceBlocker then
-              return .fail [s!"WORK MENU: ready schematic slice {j} has no imprinted " ++
-                "Work and no lower pending whole-slice gate owner"]
+          -- ...and only if Java COULD have offered it. `owedReady` deliberately admits blocks
+          -- whose Work is parked with no imprinted stance (its own docstring says so), but Java
+          -- cannot imprint a Work until one of its five stances is standable - the jump at the
+          -- block's own cell, or a side-place perch atop a cardinal neighbour. A slice with none
+          -- is registered and waiting, not withheld. Transient pillars make that ordinary rather
+          -- than exotic: a block whose only perch was atop a column has no stance at all once
+          -- the column is broken.
+          let anyStance := (w.slices[j]!).any fun b =>
+            !built.contains b &&
+              (canStand solidLive b || dirs.any fun d => canStand solidLive (MC3 b d.1 1 d.2))
+          if !represented && anyStance && scafLive.isEmpty then
+            if !D.inheritedHold built pending j then
+              return .fail [s!"WORK MENU: ready schematic slice {j} has no imprinted Work " ++
+                "and no inherited band charge: " ++
+                s!"{(w.slices[j]!).map fun c => (⟨c.x, c.y + shift, c.z⟩ : C3).str}"]
       for choice in pillarChoices do
-        match choice.cells.find? fun q => !scaffoldBuilt.contains q with
+        match pillarNext choice with
         | none => pure ()
         | some c =>
-          let clean := c.gateCells.all fun q =>
-            !w.schem.contains q || built.contains q
+          -- The WHOLE remaining column must be gate-clean, not just this cell. A staged
+          -- column - one whose upper cell still waits on schematic work - deliberately has
+          -- no imprinted Work at its base: the burst runs start to finish or not at all, so
+          -- being eligible one cell at a time means nothing (SliceManager.chainFrozen).
+          -- Slice-granular, because Java's gate is: `addPillar` gates a cell on the incomplete
+          -- SLICES in its box, so a built gate BLOCK whose slice still owes a block goes on
+          -- holding the column. `Rules.lean`'s `hgate` is per block, making Java the stricter
+          -- of the two - sound, and the reason menu completeness is judged against Java's
+          -- grain rather than the model's.
+          let clean := (choice.1.cells.drop choice.2).all fun cell =>
+            cell.gateCells.all fun q =>
+              !w.schem.contains q ||
+                match w.sliceOf.get? q with
+                | none => true
+                | some i => !pending.contains i
           let represented := works.any fun work => work.scaffold && sh work.block == c
-          if clean && !represented then
+          if clean && !represented && scafLive.isEmpty then
             let wholeSliceBlocker := c.gateCells.any fun q =>
               if !w.schem.contains q then false else
                 match w.sliceOf.get? q with
@@ -1220,7 +1538,7 @@ def replay (t : Trace) : Verdict := Id.run do
                 | none => false
             if !wholeSliceBlocker then
               return .fail [s!"WORK MENU: gate-clean pillar residual {c.str} for " ++
-                s!"{choice.shape}@{choice.target.str} has no imprinted scaffold Work " ++
+                s!"{choice.1.shape}@{choice.1.target.str} has no imprinted scaffold Work " ++
                 "and no lower pending whole-slice gate owner"]
     | .pillarChoice target name forced cells =>
       let target' := sh target
@@ -1230,7 +1548,7 @@ def replay (t : Trace) : Verdict := Id.run do
         let mode := if forced then "forced" else "scored"
         return .fail [s!"PILLAR CHOICE {mode} {name}@{target.str} OFF-MENU: {reason}"]
       | none =>
-        pillarChoices := ⟨target', name, forced, cells'⟩ :: pillarChoices
+        pillarChoices := (⟨target', name, forced, cells'⟩, 0) :: pillarChoices
     | .scaffold b f pes pey _ =>
       -- the addScaffold gate: never in a schematic cell, and every schematic cell in the
       -- scaffold's own gate box already built (the model's `Step.scaffold` preconditions)
@@ -1240,23 +1558,17 @@ def replay (t : Trace) : Verdict := Id.run do
       if !(c.gateCells.all fun q => !w.schem.contains q || built.contains q) then
         return .fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
           "cell in its gate box is unbuilt)"]
-      let choice? := pillarChoices.find? fun choice =>
-        match choice.cells.find? fun q => !scaffoldBuilt.contains q with
-        | some q => q == c
-        | none => false
-      let some choice := choice?
+      let some pair := pillarChoices.find? fun choice => pillarNext choice == some c
         | return .fail [
             s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"]
+      let choice := pair.1
       let (shapeNow, cellsNow) :=
-        match choice.cells with
-        | first :: _ =>
-          if scaffoldBuilt.contains first then ("diag1", [c]) else (choice.shape, choice.cells)
-        | [] => (choice.shape, choice.cells)
+        if pair.2 > 0 then ("diag1", [c]) else (choice.shape, choice.cells)
       let stagedDirty :=
-        choice.shape == "diag2" &&
+        choice.shape == "diag2" && pair.2 == 0 &&
           match choice.cells with
           | lower :: upper :: [] =>
-            lower == c && !scaffoldBuilt.contains lower &&
+            lower == c &&
               upper.gateCells.any fun q => w.schem.contains q && !built.contains q
           | _ => false
       match D.checkPillarChoice built solidLive pending begun
@@ -1267,35 +1579,28 @@ def replay (t : Trace) : Verdict := Id.run do
             s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"]
       | none => pure ()
       solidLive := solidLive.insert c
-      scaffoldBuilt := scaffoldBuilt.insert c
-      let pillarLocked (j : Nat) : Bool :=
-        pillarChoices.any fun active =>
-          match w.sliceOf.get? active.target with
+      scafLive := scafLive.insert c
+      pillarChoices := advancePillar pillarChoices c
+      abandonedLocks := advanceAllPillars abandonedLocks c
+      -- the unlock instant asks what Java still holds back, so it counts the abandoned columns too
+      let pillarHeld (j : Nat) : Bool :=
+        (pillarChoices ++ abandonedLocks).any fun active =>
+          match w.sliceOf.get? active.1.target with
           | none => false
-          | some i => i == j && active.cells.any fun q => !scaffoldBuilt.contains q
+          | some i => i == j && (pillarNext active).isSome
       -- A final scaffold can hard-unlock its target. Record that unlock at this
       -- placement's verified superposition plane, just as for a schematic gate.
       for j in pending do
-        if !unlockSeen.contains j && gatesOk D.w built j && !pillarLocked j then
+        if !unlockSeen.contains j && gatesOk D.w built j && !pillarHeld j then
           unlockSeen := unlockSeen.insert j
           if w.lvl[j]! + 1 > f - shift then
             bornAbove := bornAbove.insert j
       -- The staged operational guard/residency check: after the literal scaffold
       -- placement, every future block of every unlocked, unsuspended,
       -- non-pillar-locked target must retain direct/reunion access or its approach
-      -- corridor. This is stronger than Java's imprinted-work descent guard.
-      let mut owed : List C3 := []
-      for j in pending do
-        if D.owedReady built pending begun bornAbove pillarLocked j then
-          for q in w.slices[j]! do
-            if !built.contains q then
-              owed := q :: owed
-      match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ
-          (MC3 c 0 1 0) (sh pes) (pey - shift) owed with
-      | some ws =>
-        return .fail [s!"scaffold {b.str} STRANDS the player: owed block {ws.str} " ++
-          "is unreachable from the forced perch and verified descending reunion"]
-      | none => pure ()
+      -- corridor. This is stronger than Java's imprinted-work descent guard. Held
+      -- until this placement's own pillar commitments are on the record.
+      heldGuard := some (solidLive, sealingLive, MC3 c 0 1 0, sh pes, pey - shift, none, b.str)
     | .place p f pes pey _ =>
       let c := sh p
       match w.sliceOf.get? c with
@@ -1305,12 +1610,13 @@ def replay (t : Trace) : Verdict := Id.run do
         if prevSlice != some i then
           switches := switches + 1
         prevSlice := some i
-        let pillarLocked (j : Nat) : Bool :=
-          pillarChoices.any fun active =>
-            match w.sliceOf.get? active.target with
-            | none => false
-            | some k => k == j && active.cells.any fun q => !scaffoldBuilt.contains q
-        if pillarLocked i then
+        -- the load-bearing pillar prohibition, judged against the LIVE commitments and unscoped:
+        -- no block of a slice a committed column still owes cells to may be placed
+        let pillarLocked := pillarChoices.any fun active =>
+          match w.sliceOf.get? active.1.target with
+          | none => false
+          | some k => k == i && (pillarNext active).isSome
+        if pillarLocked then
           return .fail [s!"block {p.str} of slice {i} is still locked behind a " ++
             "recorded pillar residual"]
         -- the positional serve check, once, when the slice is first served
@@ -1353,27 +1659,13 @@ def replay (t : Trace) : Verdict := Id.run do
         -- the anchored no-strand guard: the placement leaves the player atop the fresh
         -- block, and every future block of a ready slice must retain direct/reunion
         -- access or its approach corridor. Parked blocks are included, so this remains
-        -- a stronger diagnostic rather than an exact Java-menu replay.
-        let mut owed : List C3 := []
-        for j in pending do
-          if D.owedReady built pending begun bornAbove pillarLocked j then
-            for q in w.slices[j]! do
-              if !built.contains q then
-                owed := q :: owed
-        match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ (MC3 c 0 1 0)
-            (sh pes) (pey - shift) owed with
-        | some ws =>
-          let mut lines := [s!"block {p.str} of slice {i} STRANDS the player: owed block " ++
-            s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
-            "return whose landing covers it)"]
-          for j in pending do
-            lines := lines ++ [D.statusLine built pending j]
-          return .fail lines
-        | none => pure ()
+        -- a stronger diagnostic rather than an exact Java-menu replay. Held until this
+        -- placement's own pillar commitments are on the record.
+        heldGuard := some (solidLive, sealingLive, MC3 c 0 1 0, sh pes, pey - shift, some i, p.str)
   for choice in pillarChoices do
-    if choice.cells.any fun c => !scaffoldBuilt.contains c then
-      return .fail [s!"pillar choice for {choice.target.str} was not fully placed: " ++
-        s!"{choice.cells.filter (fun c => !scaffoldBuilt.contains c) |>.map (·.str)}"]
+    if (pillarNext choice).isSome then
+      return .fail [s!"pillar choice for {choice.1.target.str} was not fully placed: " ++
+        s!"{(choice.1.cells.drop choice.2).map (·.str)}"]
   if !pending.isEmpty then
     return .fail [s!"{pending.length} slices left unplaced"]
   if begun.size != w.slices.size then
@@ -1419,6 +1711,8 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
       match step with
       | .scaffold b _ _ _ _ =>
         solidLive := solidLive.insert (sh b)
+      | .unscaffold c =>
+        solidLive := solidLive.erase (sh c)
       | .pillarChoice _ _ _ _ => pure ()
       | .place p f pes pey _ =>
         if nP == k then
