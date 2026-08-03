@@ -4483,6 +4483,57 @@ theorem frozen_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos
     rw [(gapSeeded_iff_end cells hiRlt).mpr hcon] at hgs
     exact absurd hgs (by decide)
 
+/-- **`frozen`'s completeness half**, the direction tranche 1 left unspent and the one the
+pillar row turned out to need: `checkPillarChoice` tests `frozen = false` where
+`PillarOperational.nf` wants `¬ Frozen`, so this reader consumes the row NEGATED and a
+negated Boolean is a model fact only if the row is complete. Mechanical, as the tranche-1
+note predicted — every ingredient is already a biconditional (`drains_iff_end`,
+`gapSeeded_iff_end`) or reads both ways (`unbuiltGate_iff`, `mem_arr_iff_mem_TofOf`), and
+the two index inequalities the checker adds are free: `iR ≠ i` from `R ≠ T`, and `iU ≠ iR`
+from `drains_ne` on a nonempty ring. -/
+theorem frozen_complete (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) B
+      (TofOf (Conformance.mkWld cells) i)) :
+    (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending = true := by
+  obtain ⟨R, hR, hRT, ⟨U, hU, hUT, hdr⟩, ⟨b0, hb0, c0, hplus0, hs0, hu0, hT0⟩, hall, hgs⟩ := h
+  obtain ⟨iR, hiRm, rfl⟩ := List.mem_map.mp hR
+  obtain ⟨iU, hiUm, rfl⟩ := List.mem_map.mp hU
+  have hiRlt := hpr iR hiRm
+  have hiRne : iR ≠ i := fun hh => hRT (by rw [hh])
+  have hiUne : iU ≠ i := fun hh => hUT (by rw [hh])
+  have hRne : (TofOf (Conformance.mkWld cells) iR).Nonempty := mkWld_TofOf_nonempty cells hiRlt
+  have hURne : iU ≠ iR := fun he => (drains_ne hdr hRne) (by rw [he])
+  have hq0 : ofPos c0.down ∈
+      (Conformance.mkData (Conformance.mkWld cells)).unbuiltDirectGates built iR :=
+    (unbuiltGate_iff cells hbuilt iR _).mpr ⟨⟨b0, hb0, c0, hplus0, by simp⟩,
+      by simpa using hs0, by simpa using hu0⟩
+  simp only [Conformance.Data.frozen, mkData_w, List.any_eq_true, Bool.and_eq_true,
+    bne_iff_ne, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true]
+  refine ⟨iR, hiRm, hiRne, ⟨⟨List.ne_nil_of_mem hq0, fun q hq => ?_⟩, ?_⟩,
+    iU, hiUm, ⟨hiUne, hURne⟩, (drains_iff_end cells hiRlt iU).mpr hdr⟩
+  · obtain ⟨⟨b, hb, c, hpl, hqc⟩, hs, hu⟩ := (unbuiltGate_iff cells hbuilt iR q).mp hq
+    exact mem_arr_iff_mem_TofOf.mpr (hqc ▸ hall b hb c hpl (hqc ▸ hs) (hqc ▸ hu))
+  · cases hg : (Conformance.mkData (Conformance.mkWld cells)).gapSeeded iR with
+    | false => rfl
+    | true => exact absurd ((gapSeeded_iff_end cells hiRlt).mp hg) hgs
+
+/-- The form `PillarOperational.nf` consumes. -/
+theorem not_frozen_of_false (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending = false) :
+    ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) B
+      (TofOf (Conformance.mkWld cells) i) := by
+  intro hc
+  rw [frozen_complete cells hbuilt hpr hc] at h
+  exact absurd h (by decide)
+
 theorem reserveOk_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
     {i : ℕ} {pending : List ℕ}
@@ -4551,7 +4602,23 @@ arms actually give.** The `last`-continuation arm is `Cont`'s support condition
 `Escape Ext σ h (sh.support b).col` that the checker never tests; that corridor, if a
 consumer wants it, comes from the placement's own `escapeCert` in the movement pass, and
 must not be conjured here. The approach-band arm is `WalkReach`'s plane bound
-(`Strategy.lean:508`). The wake arm is the plus-column corridor at `b.y - 1`.
+(`Strategy.lean:508`).
+
+**The wake arm is two arms, and finding out which was the round's real work.** Its two
+shapes deliver against DIFFERENT model disjuncts, because they put their first pillar cell
+in different columns. `gap` puts it at `b.down`, whose column is the block's own, and
+`MintTouch` (`Braid.lean:352`) wants a corridor cardinally ADJACENT to that column — so the
+any-neighbour test is exactly right and nothing is owed. `diag2` puts it at
+`(b.side d).down`, one step over; the four columns cardinally adjacent to the BLOCK are
+`b.col ± d` and `b.col ± perp`, and not one of them is adjacent to `b.col + d` (it is that
+column itself, or diagonal, or two steps away), so `MintTouch` is unreachable from the
+any-neighbour test — the intersection is empty, not merely narrow. What does fit is `ContB`
+(`Braid.lean:329`): its altitude disjunct `(sh.support b).y + 1 = h` holds exactly at
+`b.y - 2 + 1 = b.y - 1`, and it wants the corridor AT `(sh.support b).col = b.col + d`,
+which IS one of the four. So the checker now pins that column for `diag2` and keeps
+any-neighbour for `gap`, and the row's third conclusion is the two shapes' two corridor
+forms. `shape_supp_inBox` pays the box side-condition for the pinned column out of the same
+padding, which is why the row also asks for `s ∈ shapes b`.
 
 All three corridor conclusions stop at `FloodReach`, which is exactly what `liveReach_iff`
 delivers: `Escape` additionally demands `openCol` at every column, and
@@ -4595,9 +4662,20 @@ theorem preemptOk_sound (cells : Array C3) {built : Std.HashSet C3} {σ : State}
       (T := TofOf (Conformance.mkWld cells) j) (h := feetY + 1)
       (mkWld_schem cells) hbuilt (fun c => mem_TofOf.symm) hscaf).mp hf
 
+theorem shape_supp_inBox (cells : Array C3) {b : C3} {s : Shp}
+    (hs : s ∈ Conformance.shapes b) (hb : toPos b ∈ SchemOf cells) :
+    (Conformance.mkWld cells).inBox (s.supp.x, s.supp.z) = true := by
+  simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap] at hs
+  rcases hs with rfl | rfl | ⟨d, hd, hmem⟩
+  · exact inBox_plus cells hb (Or.inl rfl)
+  · exact inBox_plus cells hb (Or.inl rfl)
+  · simp only [List.not_mem_nil, or_false] at hmem
+    rw [dirs_eq] at hd
+    rcases hmem with rfl | rfl | rfl <;> exact inBox_plus cells hb (Or.inr ⟨d, hd, rfl⟩)
+
 theorem enterable_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
-    {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    {b : C3} {s : Shp} {S : Shape} (hs : s ∈ Conformance.shapes b) (hcorr : ShpOf b s S)
     (hb : toPos b ∈ SchemOf cells) {last : Option ℕ} {feetY : ℤ}
     (h : (Conformance.mkData (Conformance.mkWld cells)).enterable built b s last feetY = true) :
     (∃ l, last = some l ∧
@@ -4607,9 +4685,11 @@ theorem enterable_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset 
     (approachY S (toPos b) ≤ feetY ∧
       ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B (approachY S (toPos b)) ∅ ct ∧
         colAdj (toPos b).col ct) ∨
-    ((s.name = "gap" ∨ s.name = "diag2") ∧ feetY = (toPos b).y - 1 ∧ 0 ≤ (toPos b).y - 1 ∧
-      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅ ct ∧
-        colAdj (toPos b).col ct) := by
+    (feetY = (toPos b).y - 1 ∧ 0 ≤ (toPos b).y - 1 ∧
+      ((∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅ ct ∧
+          colAdj (toPos b).col ct) ∨
+        FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅
+          (S.support (toPos b)).col)) := by
   obtain ⟨-, hsupp, -, happ⟩ := hcorr
   simp only [Conformance.Data.enterable, mkData_w, Bool.or_eq_true, Bool.and_eq_true,
     List.any_eq_true, beq_iff_eq, decide_eq_true_eq] at h
@@ -4635,8 +4715,16 @@ theorem enterable_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset 
     · simp at h1
   · obtain ⟨hap, d, hd, hc⟩ := h2
     exact Or.inr (Or.inl ⟨happ ▸ hap, happ ▸ hreach s.approach d (by rwa [dirs_eq] at hd) hc⟩)
-  · obtain ⟨⟨⟨hname, hfy⟩, hy0⟩, d, hd, hc⟩ := h3
-    exact Or.inr (Or.inr ⟨hname, hfy, hy0, hreach (b.y - 1) d (by rwa [dirs_eq] at hd) hc⟩)
+  · obtain ⟨⟨-, hfy⟩, hy0⟩ := h3.1
+    refine Or.inr (Or.inr ⟨hfy, hy0, ?_⟩)
+    have hc := h3.2
+    split at hc
+    · refine Or.inr ?_
+      rw [← hsupp]
+      exact (liveReach_iff (w := Conformance.mkWld cells) (B := B) (y := b.y - 1) _ hbuilt
+        (shape_supp_inBox cells hs hb)).mp hc
+    · obtain ⟨d, hd, hcc⟩ := List.any_eq_true.mp hc
+      exact Or.inl (hreach (b.y - 1) d (by rwa [dirs_eq] at hd) hcc)
 
 /-! ### The corridor, at the model's exterior
 
@@ -8544,6 +8632,7 @@ abbrev OSt := MProd (Option Conformance.Verdict)
   (MProd (Std.HashSet Nat)
   (MProd (Std.HashSet Nat)
   (MProd (Std.HashSet C3)
+  (MProd (Option (C3 × Bool))
   (MProd (Option (C3 × C3 × Int × Option Nat × String))
   (MProd (Option Nat)
   (MProd (List Nat)
@@ -8554,26 +8643,30 @@ abbrev OSt := MProd (Option Conformance.Verdict)
   (MProd (Std.HashSet C3)
   (MProd (Std.HashSet C3)
   (MProd Nat
-         (Std.HashSet Nat)))))))))))))))
+         (Std.HashSet Nat))))))))))))))))
 
 def oAband (r : OSt) : List (Conformance.RecordedPillarChoice × Nat) := r.snd.fst
 def oBegun (r : OSt) : Std.HashSet Nat := r.snd.snd.fst
 def oBorn (r : OSt) : Std.HashSet Nat := r.snd.snd.snd.fst
 def oBuilt (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.fst
-def oHeld (r : OSt) : Option (C3 × C3 × Int × Option Nat × String) := r.snd.snd.snd.snd.snd.fst
-def oLast (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.fst
-def oPending (r : OSt) : List Nat := r.snd.snd.snd.snd.snd.snd.snd.fst
+def oBurst (r : OSt) : Option (C3 × Bool) := r.snd.snd.snd.snd.snd.fst
+def oHeld (r : OSt) : Option (C3 × C3 × Int × Option Nat × String) :=
+  r.snd.snd.snd.snd.snd.snd.fst
+def oLast (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.snd.fst
+def oPending (r : OSt) : List Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.fst
 def oChoices (r : OSt) : List (Conformance.RecordedPillarChoice × Nat) :=
-  r.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oPrev (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oRem (r : OSt) : Array Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oScaf (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oSealing (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oSolid (r : OSt) : Std.HashSet C3 :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oPrev (r : OSt) : Option Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oRem (r : OSt) : Array Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oScaf (r : OSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSealing (r : OSt) : Std.HashSet C3 :=
   r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
-def oSwitches (r : OSt) : Nat := r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSolid (r : OSt) : Std.HashSet C3 :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+def oSwitches (r : OSt) : Nat :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
 def oUnlock (r : OSt) : Std.HashSet Nat :=
-  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
 
 def oTop (t : Conformance.Trace) : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
 def oBot (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
@@ -8583,11 +8676,11 @@ def oW (t : Conformance.Trace) : Wld := Conformance.mkWld (t.blocks.map (oSh t))
 def oD (t : Conformance.Trace) : Data := Conformance.mkData (oW t)
 
 def oGo (r : OSt) : ForInStep OSt :=
-  .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+  .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r, oPending r,
     oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
 
 def oFail (r : OSt) (v : Conformance.Verdict) : ForInStep OSt :=
-  .done ⟨some v, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
+  .done ⟨some v, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r, oPending r,
     oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
 
 def oStatusLines (t : Conformance.Trace) (built : Std.HashSet C3) (pending : List Nat)
@@ -8617,15 +8710,20 @@ def oSweepScaf (t : Conformance.Trace) (built : Std.HashSet C3) (held : Nat → 
       else .yield ⟨u.fst, u.snd.insert j⟩
     else .yield ⟨u.fst, u.snd⟩) pending s
 
-/-! ### The `.place` arm's four layers
+/-! ### The `.place` arm's six layers
 
 The arm's own `if`s each duplicate everything after them — `switches`, `begun` and the
 slice-completion test are three nested join points, so the elaborated arm holds EIGHT
 copies of its writing tail. Naming the layers keeps every one of them a small term: it is
 what makes `split` usable on the arm at all (see the slot discipline below), and it is the
-inventory, since each layer is exactly one of the arm's checks. -/
+inventory, since each layer is exactly one of the arm's checks.
 
-/-- `.place`, layer 4 — **the writes.** The block lands, the slice's remaining count drops,
+The two outermost layers are the burst's shape (`oPlaceBurst`) and everything the arm does
+once the shape is settled (`oPlaceRest`). They are split for the same reason as the four
+below: the burst test writes `burst` on the way through, so the source's `match` duplicates
+the whole rest of the arm, and naming the duplicate is what keeps a `split` tractable. -/
+
+/-- `.place`, layer 6 — **the writes.** The block lands, the slice's remaining count drops,
 a slice that just finished leaves `pending` and becomes `last`, the unlock sweep runs at
 this placement's verified plane, and the no-strand guard is HELD. -/
 def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
@@ -8635,19 +8733,19 @@ def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
   let rem := (oRem r).set! i ((oRem r)[i]! - 1)
   let k3 : List Nat → Option Nat → ForInStep OSt := fun pending last =>
     let u := oSweepPlace t built (f - oShift t) pending ⟨oBorn r, oUnlock r⟩
-    .yield ⟨none, oAband r, begun, u.fst, built,
+    .yield ⟨none, oAband r, begun, u.fst, built, oBurst r,
       some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, some i, p.str),
       last, pending, oChoices r, some i, rem, oScaf r, (oSealing r).insert c,
       (oSolid r).insert c, switches, u.snd⟩
   if rem[i]! == 0 then k3 ((oPending r).filter (· != i)) (some i)
   else k3 (oPending r) (oLast r)
 
-/-- `.place`, layer 3 — **the ledger, rechecked at EVERY block.** `gatesOk` is the `hgate`
+/-- `.place`, layer 5 — **the ledger, rechecked at EVERY block.** `gatesOk` is the `hgate`
 obligation; `eligible` is the peel charge row; `reserveOk` is the direct-support
 reservation. -/
 def oPlaceLedger (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
     (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
-  let b1 : OSt := ⟨r.fst, oAband r, begun, oBorn r, oBuilt r, oHeld r, oLast r,
+  let b1 : OSt := ⟨r.fst, oAband r, begun, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
   if !Conformance.gatesOk (oD t).w (oBuilt r) i then
     oFail b1 (.fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"])
@@ -8661,12 +8759,12 @@ def oPlaceLedger (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
         "unseeded ring)"]))
   else oPlaceCommit t p pes f pey i switches begun r
 
-/-- `.place`, layer 2 — **the positional serve check, once per slice.** `checkStep` is the
+/-- `.place`, layer 4 — **the positional serve check, once per slice.** `checkStep` is the
 menu's own membership test and runs only at the slice's first block; `begun` is stamped
 past it. -/
 def oPlaceServe (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
     (r : OSt) : ForInStep OSt :=
-  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r,
+  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
   if !(oBegun r).contains i then
     match (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i with
@@ -8678,11 +8776,11 @@ def oPlaceServe (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches :
     | none => oPlaceLedger t p pes f pey i switches ((oBegun r).insert i) r
   else oPlaceLedger t p pes f pey i switches (oBegun r) r
 
-/-- `.place`, layer 1 — **the load-bearing pillar prohibition**, judged against the LIVE
+/-- `.place`, layer 3 — **the load-bearing pillar prohibition**, judged against the LIVE
 commitments: no block of a slice a committed column still owes cells to may be placed. -/
 def oPlaceLock (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
     (r : OSt) : ForInStep OSt :=
-  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r,
+  let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r⟩
   let pillarLocked := (oChoices r).any fun active =>
     match (oW t).sliceOf.get? active.1.target with
@@ -8693,23 +8791,63 @@ def oPlaceLock (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : 
       "recorded pillar residual"])
   else oPlaceServe t p pes f pey i switches r
 
+/-- `.place`, layer 2 — **the slice the block belongs to**, and the span bookkeeping the
+index drives: a placement outside the schematic is rejected here, and a placement that
+changes the slice bumps `switches`. -/
+def oPlaceRest (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) : ForInStep OSt :=
+  match (oW t).sliceOf.get? (oSh t p) with
+  | none => oFail r (.fail [s!"placement {p.str} not in schematic"])
+  | some i =>
+    if oPrev r != some i then oPlaceLock t p pes f pey i (oSwitches r + 1) r
+    else oPlaceLock t p pes f pey i (oSwitches r) r
+
+/-- `.place`, layer 1 — **the burst's shape.** Outside a burst this is the identity. Inside
+one it is the whole of the owner's ruling on the executable side: the act may serve the
+target its own column was committed for, and may serve it once. The write it makes is the
+other half of the ruling — the flag `.unscaffold` reads at the closing state to know that
+the burst it is dismantling did serve. -/
+def oPlaceBurst (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) : ForInStep OSt :=
+  match oBurst r with
+  | some (btarget, bserved) =>
+    if bserved then
+      oFail r (.fail [s!"block {p.str} is a SECOND schematic placement inside the burst on " ++
+        s!"the column serving {btarget.str}: a bundle grows the build by exactly one block"])
+    else if oSh t p != btarget then
+      oFail r (.fail [s!"block {p.str} is placed mid-burst but is not {btarget.str}, the " ++
+        "target the burst's own pillar column was committed for"])
+    else
+      oPlaceRest t p pes f pey ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r,
+        some (btarget, true), oHeld r, oLast r, oPending r, oChoices r, oPrev r, oRem r,
+        oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+  | none => oPlaceRest t p pes f pey r
+
 def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
   match step with
   | .walk _ => oGo r
   | .ret _ _ => oGo r
   | .unscaffold c =>
-    .yield ⟨none, [], oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
-      oChoices r, oPrev r, oRem r, (oScaf r).erase (oSh t c), oSealing r,
-      (oSolid r).erase (oSh t c), oSwitches r, oUnlock r⟩
+    let k : Option (C3 × Bool) → OSt := fun burst =>
+      ⟨none, [], oBegun r, oBorn r, oBuilt r, burst, oHeld r, oLast r, oPending r,
+        oChoices r, oPrev r, oRem r, (oScaf r).erase (oSh t c), oSealing r,
+        (oSolid r).erase (oSh t c), oSwitches r, oUnlock r⟩
+    if ((oScaf r).erase (oSh t c)).isEmpty then
+      match oBurst r with
+      | some (btarget, false) =>
+        oFail (k (oBurst r))
+          (.fail [s!"the burst on the column serving {btarget.str} broke its cells " ++
+            "without ever placing that block: a bundle raises a column, serves the ONE block " ++
+            "the column was committed for, and only then vanishes"])
+      | _ => .yield (k none)
+    else .yield (k (oBurst r))
   | .pillarAbandon target cells =>
     match Conformance.findPillar (oChoices r) (oSh t target) (cells.map (oSh t)) with
     | some cp =>
-      .yield ⟨none, cp :: oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
-        Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
+      .yield ⟨none, cp :: oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
+        oPending r, Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
     | none =>
-      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
-        Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
+      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
+        oPending r, Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
   | .pillarChoice target name forced cells =>
     let target' := oSh t target
@@ -8720,8 +8858,8 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
       let mode := if forced then "forced" else "scored"
       oFail r (.fail [s!"PILLAR CHOICE {mode} {name}@{target.str} OFF-MENU: {reason}"])
     | none =>
-      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oHeld r, oLast r, oPending r,
-        (⟨target', name, forced, cells'⟩, 0) :: oChoices r,
+      .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
+        oPending r, (⟨target', name, forced, cells'⟩, 0) :: oChoices r,
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
   | .scaffold b f pes pey _ =>
     let c := oSh t b
@@ -8756,20 +8894,19 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
               | none => false
               | some i => i == j && (Conformance.pillarNext active).isSome
           let u := oSweepScaf t (oBuilt r) held (f - oShift t) (oPending r) ⟨oBorn r, oUnlock r⟩
-          .yield ⟨none, Conformance.advanceAllPillars (oAband r) c, oBegun r, u.fst, oBuilt r,
-            some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
-            oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
-            oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
-            oSwitches r, u.snd⟩
+          -- the burst-open `if` comes BEFORE every write below it in the source, so it holds two
+          -- copies of them; `ite c (k a) (k b)` is not the same term as `k (ite c a b)`
+          let k : Option (C3 × Bool) → ForInStep OSt := fun burst =>
+            .yield ⟨none, Conformance.advanceAllPillars (oAband r) c, oBegun r, u.fst, oBuilt r,
+              burst, some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
+              oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
+              oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
+              oSwitches r, u.snd⟩
+          if (oScaf r).isEmpty then k (some (choice.target, false)) else k (oBurst r)
       | _ =>
         oFail r (.fail [
           s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"])
-  | .place p f pes pey _ =>
-    match (oW t).sliceOf.get? (oSh t p) with
-    | none => oFail r (.fail [s!"placement {p.str} not in schematic"])
-    | some i =>
-      if oPrev r != some i then oPlaceLock t p pes f pey i (oSwitches r + 1) r
-      else oPlaceLock t p pes f pey i (oSwitches r) r
+  | .place p f pes pey _ => oPlaceBurst t p pes f pey r
 
 def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
   if !oRecordsPillar step && (oScaf r).isEmpty then
@@ -8787,8 +8924,9 @@ def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
               if !(oBuilt r).contains q then .yield (q :: owed) else .yield owed)
               ((oW t).slices[j]!).toList owed)
           else .yield owed) (oPending r) []
-      let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, none, oLast r, oPending r,
-        oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r⟩
+      let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, none, oLast r,
+        oPending r, oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r,
+        oUnlock r⟩
       match Conformance.strandReason (oSolid r) (oSealing r) (oW t).schem
           (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed with
       | some ws =>
@@ -8837,7 +8975,7 @@ def oterr (t : Conformance.Trace) : MProd (Std.HashSet C3) (Std.HashSet C3) :=
     t.terrain.toList ⟨∅, ∅⟩
 
 def oinit (t : Conformance.Trace) : OSt :=
-  ⟨none, [], ∅, ∅, ∅, none, none, List.range (oW t).slices.size, [], none,
+  ⟨none, [], ∅, ∅, ∅, none, none, none, List.range (oW t).slices.size, [], none,
     (Array.range (oW t).slices.size).map (fun i => ((oW t).slices[i]!).size), ∅,
     (oterr t).fst, (oterr t).snd, 0, ∅⟩
 
@@ -8918,8 +9056,11 @@ at the burst's closing state. Then, if a guard is held:
 **`.walk` / `.ret`** — no-ops (`oGo`). The pushed `.walk t.start` sentinel exists only to
 give a trace's last placement a P1–P3 instant.
 
-**`.unscaffold c`** — no tests. Erases `sh c` from `solidLive` and `scafLive` and drops
-every abandoned lock (`abandonedLocks := []`).
+**`.unscaffold c`** — one test, and only at the burst's closing cell. Erases `sh c` from
+`solidLive` and `scafLive` and drops every abandoned lock (`abandonedLocks := []`); then, if
+that erase emptied `scafLive`, **U1**: the burst being dismantled must have served its
+target (`burst` is `some (_, true)`), and `burst` is cleared. Away from a burst's last cell
+the arm still runs no test.
 
 **`.pillarAbandon target cells`** — no tests. `findPillar` decides whether the dropped
 commitment is remembered as an abandoned lock; `dropPillar` runs on BOTH paths (the source's
@@ -8939,28 +9080,35 @@ commitment, against the pre-burst world. Menu fact.
 * **S4** `checkPillarChoice … (!stagedDirty)` at the staged shape. Menu fact, and also the
   source of `Step.scaffold`'s `hstand` (`solidLive.contains sh.supp`).
 
-then: `solidLive`/`scafLive` gain the cell, the two pillar lists advance, the unlock sweep
-runs (`oSweepScaf`, which unlike `.place`'s carries the extra `!pillarHeld j` conjunct), and
-the no-strand guard is held with `gslice = none`.
+then: if `scafLive` was empty this cell OPENS a burst, and `burst` records the target of the
+very column S3 found; `solidLive`/`scafLive` gain the cell, the two pillar lists advance, the
+unlock sweep runs (`oSweepScaf`, which unlike `.place`'s carries the extra `!pillarHeld j`
+conjunct), and the no-strand guard is held with `gslice = none`.
 
-**`.place p f pes pey _`** — six tests across four layers:
+**`.place p f pes pey _`** — eight tests across six layers:
 
-* **L0** (`oarms`) `w.sliceOf.get? (sh p)` answers `some i` — supplies **`hb`**, through
+* **L1** (`oPlaceBurst`) mid-burst, `burst` is `some (target, false)` — not `true`, so the
+  act has not already served, and the block is `target`, so it is the block the burst's own
+  column was committed for. Outside a burst the layer is the identity and tests nothing.
+* **L2** (`oPlaceRest`) `w.sliceOf.get? (sh p)` answers `some i` — supplies **`hb`**, through
   `mkWld_sliceOf_mem` then `mkWld_slices_sub` then `mkWld_schem` (`obody_place_hb`).
-* **L1** (`oPlaceLock`) no live column still owes slice `i` — the load-bearing pillar
+* **L3** (`oPlaceLock`) no live column still owes slice `i` — the load-bearing pillar
   prohibition.
-* **L2** (`oPlaceServe`) `checkStep built pending last feetY i`, ONLY at
+* **L4** (`oPlaceServe`) `checkStep built pending last feetY i`, ONLY at
   `¬begun.contains i`. Menu fact — the positional serve check.
-* **L3** (`oPlaceLedger`) `gatesOk w built i` — supplies **`hgate`**, through `gatesOk_iff`
+* **L5** (`oPlaceLedger`) `gatesOk w built i` — supplies **`hgate`**, through `gatesOk_iff`
   at `TofOf w i` and `gate_transport` (`obody_place_hgate`).
-* **L3** (`oPlaceLedger`) `eligible i pending` — menu fact, the peel charge row
+* **L5** (`oPlaceLedger`) `eligible i pending` — menu fact, the peel charge row
   (`eligible_iff_end`).
-* **L3** (`oPlaceLedger`) `reserveOk built i pending` — menu fact, the direct-support
+* **L5** (`oPlaceLedger`) `reserveOk built i pending` — menu fact, the direct-support
   reservation.
-* **L4** (`oPlaceCommit`) no tests: the writes, the unlock sweep, the held guard.
+* **L6** (`oPlaceCommit`) no tests: the writes, the unlock sweep, the held guard.
 
-`switches`/`prevSlice` is bookkeeping for the `interleaved` flag and is updated ahead of
-L1; it is the outermost of the arm's three join points.
+L1 is asked FIRST because it is a question about the SHAPE of the act rather than about the
+menu: a burst that lays two blocks is neither one scheduler step nor two, and its second
+block has no model state to be judged at. `switches`/`prevSlice` is bookkeeping for the
+`interleaved` flag and is updated ahead of L3; it is the outermost of the arm's three join
+points below L2.
 
 **Tail** (`otail`), five checks in order: an undischarged held guard, scaffolding still
 standing, an unfinished pillar column (a `stepRun` over `pillarChoices` with an early
@@ -8972,7 +9120,7 @@ append one `statusLine` per pending slice before returning. They are ordinary fo
 (`oStatusLines`) and a soundness-only reflection never reads them — they shape a rejection
 message and nothing else.
 
-**Where the menu theorem will start.** `checkStep` (L2), `eligible` and `reserveOk` (L3),
+**Where the menu theorem will start.** `checkStep` (L4), `eligible` and `reserveOk` (L5),
 `checkPillarChoice` (S4 and the `.pillarChoice` arm). The charge row already renders
 `eligible`; `checkStep`, `enterable`, `preemptOk` and `strandReason` are the unreflected
 remainder, and they are all reachable from the same decomposition — which is the argument
@@ -9014,13 +9162,25 @@ theorem oPlaceLock_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i sw
   repeat' split
   all_goals first | exact oFail_slot _ _ | apply oPlaceServe_slot
 
+theorem oPlaceRest_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) :
+    OSlotOk (oPlaceRest t p pes f pey r) := by
+  simp only [oPlaceRest]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oPlaceLock_slot
+
+theorem oPlaceBurst_slot (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) :
+    OSlotOk (oPlaceBurst t p pes f pey r) := by
+  simp only [oPlaceBurst]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oPlaceRest_slot
+
 theorem oarms_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
     OSlotOk (oarms t step r) := by
   cases step <;> simp only [oarms] <;> (repeat' split) <;>
     first
       | exact oGo_slot _
       | exact oFail_slot _ _
-      | apply oPlaceLock_slot
+      | apply oPlaceBurst_slot
       | rfl
 
 theorem obody_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
@@ -9153,16 +9313,27 @@ theorem oPlaceLock_gates {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   repeat' split at h
   all_goals first | injection h | exact oPlaceServe_gates h
 
+theorem oPlaceRest_tests {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true := by
+  simp only [oPlaceRest, oFail] at h
+  split at h
+  · injection h
+  · rename_i i heq
+    exact ⟨i, heq, by (repeat' split at h); all_goals exact oPlaceLock_gates h⟩
+
+/-- The burst layer writes only `burst`, so every field the tests below name is defeq across
+it and the layer reduces away by `exact`. That is the pattern for all four `oarms_place_*`
+readings. -/
 theorem oarms_place_tests {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
     (h : oarms t (.place p f pes pey cert) r = .yield r') :
     ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
       Conformance.gatesOk (oW t) (oBuilt r) i = true := by
-  simp only [oarms, oFail] at h
-  split at h
-  · injection h
-  · rename_i i heq
-    exact ⟨i, heq, by (repeat' split at h); all_goals exact oPlaceLock_gates h⟩
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_tests h; exact hh)
 
 theorem oarms_scaffold_tests {t : Conformance.Trace} {b pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
@@ -9408,13 +9579,20 @@ theorem oPlaceLock_built {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   repeat' split at h
   all_goals first | injection h | exact oPlaceServe_built h
 
+theorem oPlaceRest_built {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    oBuilt r' = (oBuilt r).insert (oSh t p) := by
+  simp only [oPlaceRest, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLock_built h
+
 theorem oarms_built_place {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
     (h : oarms t (.place p f pes pey cert) r = .yield r') :
     oBuilt r' = (oBuilt r).insert (oSh t p) := by
-  simp only [oarms, oFail] at h
+  simp only [oarms, oPlaceBurst, oFail] at h
   repeat' split at h
-  all_goals first | injection h | exact oPlaceLock_built h
+  all_goals first | injection h | (have hh := oPlaceRest_built h; exact hh)
 
 theorem oarms_built_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
     (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
@@ -9815,17 +9993,24 @@ theorem oPlaceLock_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   repeat' split at h
   all_goals first | injection h | exact oPlaceServe_step h
 
-theorem oarms_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
-    {cert : Conformance.Cert} {r r' : OSt}
-    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+theorem oPlaceRest_step {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
     ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧ OStep t p i r r' := by
-  simp only [oarms, oFail] at h
+  simp only [oPlaceRest, oFail] at h
   split at h
   · injection h
   · rename_i i heq
     refine ⟨i, heq, ?_⟩
     repeat' split at h
     all_goals exact oPlaceLock_step h
+
+theorem oarms_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧ OStep t p i r r' := by
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_step h; exact hh)
 
 theorem obody_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
@@ -10165,26 +10350,2407 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {n : Nat} {σ₀
   rw [hempty, Finset.empty_union] at hsup
   exact ⟨es, σ, hrun, hbl, hIσ, hmr, Finset.Subset.antisymm hsup hsub⟩
 
+/-! ## The serve check: `Data.checkStep` against `Conforming`
+
+The order pass's L2 test, and the first loop in this file whose body carries an
+ACCUMULATOR. `checkStep` scans every block of the served slice and every shape of every
+block, keeping a `bestRank`/`best` pair whose only purpose is a diagnostic message, and
+`return none` — acceptance — is reached exactly when one (block, shape) pair clears all
+five filters. So the reading is: reflect the loop, prove the accumulator cannot reach the
+accepting exit on its own, and read the five filters off the `.done` that does.
+
+**Factor before you split.** The round-22 lesson applies twice over here, because the four
+`if bestRank < k` bumps are join points on top of the five `continue`s. The elaborated body
+is a chain of nine `have __do_jp := fun best bestRank y => …`, so nothing is duplicated —
+but a `split` that walks into it produces the whole chain as one term and dies. One named
+definition per `continue`, innermost first, keeps every layer a three-line `if`:
+
+    csEnter  the entry corridor        (entered with the rank already bumped to 4)
+    csPre    the preemption guard      → bump 4 → csEnter
+    csBelow  `sh.supp.y < feetY`       → bump 3 → csPre
+    csClean  `cleanSh`                 → bump 2 → csBelow
+    csFit    `fits`                    → bump 1 → csClean
+
+with the bump belonging to the layer BEFORE the test it precedes, which is the source's own
+order. `bestRank`/`best` thread as an `MProd` in ALPHABETICAL order under the early-return
+slot — `MProd (Option (Option String)) (MProd String Nat)` — and the loop body ignores the
+incoming slot entirely (the elaborator's `have r := r.snd` discards it), so the layers take
+the two variables unpacked and only `csShape` repacks.
+
+**The accumulator is never reflected.** Every `.yield` a layer emits carries `fst = none`
+and the single `.done` carries `fst = some none`; that is `CsSlotOk`, and it is the whole
+content of "the `bestRank` writes cannot reach the accepting exit". The messages are copied
+verbatim because the bridge to the elaborated term is `rfl` and a `s!` string is part of the
+term — nothing reads them. -/
+
+abbrev CSt := MProd (Option (Option String)) (MProd String Nat)
+
+/-- `checkStep`, layer 5 — **the entry corridor.** The only layer that can accept. -/
+def csEnter (D : Data) (built : Std.HashSet C3) (last : Option Nat) (feetY : Int)
+    (b : C3) (sh : Shp) (best : String) (bestRank : Nat) : ForInStep CSt :=
+  if !D.enterable built b sh last feetY then .yield ⟨none, best, bestRank⟩
+  else .done ⟨some none, best, bestRank⟩
+
+/-- `checkStep`, layer 4 — **the preemption guard**, then the rank-4 bump. -/
+def csPre (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
+    ForInStep CSt :=
+  if !D.preemptOk built i pending feetY then .yield ⟨none, best, bestRank⟩
+  else if bestRank < 4 then
+    csEnter D built last feetY b sh
+      s!"shape {sh.name}@{b.str} conforming but no entry corridor (feet {feetY})" 4
+  else csEnter D built last feetY b sh best bestRank
+
+/-- `checkStep`, layer 3 — **the support strictly below the feet hint**, then the bump. -/
+def csBelow (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
+    ForInStep CSt :=
+  if sh.supp.y ≥ feetY then .yield ⟨none, best, bestRank⟩
+  else if bestRank < 3 then
+    csPre D built pending last feetY i b sh
+      s!"shape {sh.name}@{b.str} admissible but preemption fails" 3
+  else csPre D built pending last feetY i b sh best bestRank
+
+/-- `checkStep`, layer 2 — **the pillar cells' own gate boxes**, then the bump. -/
+def csClean (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
+    ForInStep CSt :=
+  if !Conformance.cleanSh D.w built sh then .yield ⟨none, best, bestRank⟩
+  else if bestRank < 2 then
+    csBelow D built pending last feetY i b sh
+      s!"shape {sh.name}@{b.str} clean but support {sh.supp.y} ≥ feet {feetY}" 2
+  else csBelow D built pending last feetY i b sh best bestRank
+
+/-- `checkStep`, layer 1 — **the shape fits**, then the bump. The inner loop's body. -/
+def csFit (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
+    ForInStep CSt :=
+  if !Conformance.fits D.w built sh then .yield ⟨none, best, bestRank⟩
+  else if bestRank < 1 then
+    csClean D built pending last feetY i b sh
+      s!"shape {sh.name}@{b.str} fits but dirty pillar" 1
+  else csClean D built pending last feetY i b sh best bestRank
+
+/-- The inner loop's body, with the accumulator unpacked out of the loop state. -/
+def csShape (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (s : CSt) : ForInStep CSt :=
+  csFit D built pending last feetY i b sh s.snd.fst s.snd.snd
+
+/-- The outer loop's body: run the shape loop from the current accumulator and propagate
+its early return. -/
+def csBlock (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (s : CSt) : ForInStep CSt :=
+  let r := stepRun (csShape D built pending last feetY i b) (Conformance.shapes b)
+    ⟨none, s.snd.fst, s.snd.snd⟩
+  match r.fst with
+  | none => .yield ⟨none, r.snd.fst, r.snd.snd⟩
+  | some a => .done ⟨some a, r.snd.fst, r.snd.snd⟩
+
+/-- **`checkStep` as a structural recursion.** The three pre-loop guards, then the block
+loop over `slices[i]!` with the shape loop inside it, then the accumulator's message. -/
+def csRun (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) : Option String :=
+  if !Conformance.gatesOk D.w built i then
+    some "gates incomplete"
+  else if !D.eligible i pending then
+    some "not peel-eligible (deeper pending charge)"
+  else if !D.reserveOk built i pending then
+    some "reserve-forbidden (last direct support of a dangerous unseeded ring)"
+  else
+    let r := stepRun (csBlock D built pending last feetY i) (D.w.slices[i]!).toList
+      ⟨none, "no fitting shape", 0⟩
+    match r.fst with
+    | none => some r.snd.fst
+    | some a => a
+
+/-- The rendering is the checker, on the nose. -/
+theorem checkStep_eq (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) :
+    D.checkStep built pending last feetY i = csRun D built pending last feetY i := by
+  unfold Conformance.Data.checkStep csRun
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_step', id_pure_eq]
+  rfl
+
+
+
+/-- The five filters one accepted (block, shape) pair clears. -/
+def CsTests (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) : Prop :=
+  Conformance.fits D.w built sh = true ∧ Conformance.cleanSh D.w built sh = true ∧
+    sh.supp.y < feetY ∧ D.preemptOk built i pending feetY = true ∧
+    D.enterable built b sh last feetY = true
+
+theorem csEnter_done (D : Data) (built : Std.HashSet C3) (last : Option Nat) (feetY : Int)
+    (b : C3) (sh : Shp) (best : String) (bestRank : Nat) {s' : CSt}
+    (h : csEnter D built last feetY b sh best bestRank = .done s') :
+    D.enterable built b sh last feetY = true := by
+  simp only [csEnter] at h
+  split at h
+  · injection h
+  · exact bool_of_not_not (by assumption)
+
+theorem csPre_done (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
+    (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) {s' : CSt}
+    (h : csPre D built pending last feetY i b sh best bestRank = .done s') :
+    D.preemptOk built i pending feetY = true ∧ D.enterable built b sh last feetY = true := by
+  simp only [csPre] at h
+  split at h
+  · injection h
+  · refine ⟨bool_of_not_not (by assumption), ?_⟩
+    split at h
+    · exact csEnter_done _ _ _ _ _ _ _ _ h
+    · exact csEnter_done _ _ _ _ _ _ _ _ h
+
+theorem csBelow_done (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) {s' : CSt}
+    (h : csBelow D built pending last feetY i b sh best bestRank = .done s') :
+    sh.supp.y < feetY ∧ D.preemptOk built i pending feetY = true ∧
+      D.enterable built b sh last feetY = true := by
+  simp only [csBelow] at h
+  split at h
+  · injection h
+  · refine ⟨by omega, ?_⟩
+    split at h
+    · exact csPre_done _ _ _ _ _ _ _ _ _ _ h
+    · exact csPre_done _ _ _ _ _ _ _ _ _ _ h
+
+theorem csClean_done (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) {s' : CSt}
+    (h : csClean D built pending last feetY i b sh best bestRank = .done s') :
+    Conformance.cleanSh D.w built sh = true ∧ sh.supp.y < feetY ∧
+      D.preemptOk built i pending feetY = true ∧
+      D.enterable built b sh last feetY = true := by
+  simp only [csClean] at h
+  split at h
+  · injection h
+  · refine ⟨bool_of_not_not (by assumption), ?_⟩
+    split at h
+    · exact csBelow_done _ _ _ _ _ _ _ _ _ _ h
+    · exact csBelow_done _ _ _ _ _ _ _ _ _ _ h
+
+theorem csFit_done (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) {s' : CSt}
+    (h : csFit D built pending last feetY i b sh best bestRank = .done s') :
+    CsTests D built pending last feetY i b sh := by
+  simp only [csFit] at h
+  split at h
+  · injection h
+  · refine ⟨bool_of_not_not (by assumption), ?_⟩
+    split at h
+    · exact csClean_done _ _ _ _ _ _ _ _ _ _ h
+    · exact csClean_done _ _ _ _ _ _ _ _ _ _ h
+
+/-- **The scan's slot discipline** — the `checkStep` analogue of `OSlotOk`. Every `.yield`
+leaves the early-return slot empty and the single `.done` fills it with the accepting
+`some none`, which is what makes "the run's slot is full" the same statement as "some pair
+cleared every filter". -/
+def CsSlotOk (s : ForInStep CSt) : Prop :=
+  match s with
+  | .done r => r.fst = some none
+  | .yield r => r.fst = none
+
+theorem csEnter_slot (D : Data) (built : Std.HashSet C3) (last : Option Nat) (feetY : Int)
+    (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
+    CsSlotOk (csEnter D built last feetY b sh best bestRank) := by
+  simp only [csEnter]; split <;> rfl
+
+theorem csPre_slot (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) : CsSlotOk (csPre D built pending last feetY i b sh best bestRank) := by
+  simp only [csPre]
+  repeat' split
+  all_goals first | apply csEnter_slot | rfl
+
+theorem csBelow_slot (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) : CsSlotOk (csBelow D built pending last feetY i b sh best bestRank) := by
+  simp only [csBelow]
+  repeat' split
+  all_goals first | apply csPre_slot | rfl
+
+theorem csClean_slot (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) : CsSlotOk (csClean D built pending last feetY i b sh best bestRank) := by
+  simp only [csClean]
+  repeat' split
+  all_goals first | apply csBelow_slot | rfl
+
+theorem csFit_slot (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String)
+    (bestRank : Nat) : CsSlotOk (csFit D built pending last feetY i b sh best bestRank) := by
+  simp only [csFit]
+  repeat' split
+  all_goals first | apply csClean_slot | rfl
+
+theorem csShape_yield (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) (sh : Shp) {s s' : CSt}
+    (h : csShape D built pending last feetY i b sh s = .yield s') : s'.fst = none := by
+  have hs := csFit_slot D built pending last feetY i b sh s.snd.fst s.snd.snd
+  rw [show csFit D built pending last feetY i b sh s.snd.fst s.snd.snd
+      = csShape D built pending last feetY i b sh s from rfl, h] at hs
+  exact hs
+
+theorem csShape_run (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) (b : C3) :
+    ∀ (l : List Shp) (s : CSt), s.fst = none →
+      (stepRun (csShape D built pending last feetY i b) l s).fst = none ∨
+      ∃ sh ∈ l, CsTests D built pending last feetY i b sh := by
+  intro l
+  induction l with
+  | nil => intro s hs; exact Or.inl hs
+  | cons a t ih =>
+    intro s hs
+    rw [stepRun]
+    cases hg : csShape D built pending last feetY i b a s with
+    | done r =>
+      exact Or.inr ⟨a, List.mem_cons_self, csFit_done _ _ _ _ _ _ _ _ _ _ hg⟩
+    | yield r =>
+      rcases ih r (csShape_yield _ _ _ _ _ _ _ _ hg) with hl | ⟨sh, hsh, ht⟩
+      · exact Or.inl hl
+      · exact Or.inr ⟨sh, List.mem_cons_of_mem _ hsh, ht⟩
+
+theorem csBlock_run (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat) :
+    ∀ (l : List C3) (s : CSt), s.fst = none →
+      (stepRun (csBlock D built pending last feetY i) l s).fst = none ∨
+      ∃ b ∈ l, ∃ sh ∈ Conformance.shapes b, CsTests D built pending last feetY i b sh := by
+  intro l
+  induction l with
+  | nil => intro s hs; exact Or.inl hs
+  | cons a t ih =>
+    intro s hs
+    rw [stepRun]
+    rcases csShape_run D built pending last feetY i a (Conformance.shapes a)
+        ⟨none, s.snd.fst, s.snd.snd⟩ rfl with hl | ⟨sh, hsh, ht⟩
+    · simp only [csBlock, hl]
+      rcases ih ⟨none, _, _⟩ rfl with h2 | ⟨b', hb', sh', hsh', ht'⟩
+      · exact Or.inl h2
+      · exact Or.inr ⟨b', List.mem_cons_of_mem _ hb', sh', hsh', ht'⟩
+    · exact Or.inr ⟨a, List.mem_cons_self, sh, hsh, ht⟩
+
+/-- **What an accepted serve check says.** The three pre-loop guards, and a block of the
+slice with a shape that clears all five filters. -/
+theorem checkStep_none (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (last : Option Nat) (feetY : Int) (i : Nat)
+    (h : D.checkStep built pending last feetY i = none) :
+    Conformance.gatesOk D.w built i = true ∧ D.eligible i pending = true ∧
+      D.reserveOk built i pending = true ∧
+      ∃ b ∈ (D.w.slices[i]!).toList, ∃ sh ∈ Conformance.shapes b,
+        CsTests D built pending last feetY i b sh := by
+  rw [checkStep_eq] at h
+  simp only [csRun] at h
+  split at h
+  · exact absurd h (by simp)
+  refine ⟨bool_of_not_not (by assumption), ?_⟩
+  split at h
+  · exact absurd h (by simp)
+  refine ⟨bool_of_not_not (by assumption), ?_⟩
+  split at h
+  · exact absurd h (by simp)
+  refine ⟨bool_of_not_not (by assumption), ?_⟩
+  rcases csBlock_run D built pending last feetY i (D.w.slices[i]!).toList
+      ⟨none, "no fitting shape", 0⟩ rfl with hl | hr
+  · rw [hl] at h; exact absurd h (by simp)
+  · exact hr
+
+
+
+/-! ### The model side: `Conforming`, and the two reunions the feet hint owes
+
+Eight of `Conforming`'s nine fields come straight off the rows already banked:
+`gatesOk_iff`, `eligible_iff_end`, `fits_iff`, `cleanSh_iff` and the reservation, with the
+membership and block fields read off the scan. The other two are the positional pair, and
+they are where the trace's feet HINT meets the model's player.
+
+**Why the hint does not simply reconcile.** `feetY` is `max(escape guarantee, highest owed
+approach)` — the superposition plane, deliberately at or ABOVE the player's true feet, and
+unrelated to the placed block's own level. `Conforming.below` wants
+`(sh.support bT).y < σ.feet.y` and the checker gives `< feetY`; `Conforming.preempt` wants
+`WalkReach … (bT.y + 1)` and `preemptOk_sound` gives `WalkReach … (feetY + 1)`, which is
+weaker exactly when `feetY > bT.y`. Neither gap closes from `checkStep`'s own tests: a
+`direct` shape at `feetY = b.y + 5` passes every filter, so `feetY ≤ bT.y` is not derivable
+and stating it as a hypothesis would be stating something false of real traces.
+
+What carries both gaps is the model's OWN second disjunct — `AccessAll`, the anchored
+no-strand guard — and that is a different check of the order pass (P3, `strandReason`), not
+this one. So the reconciliation is named here as `MenuReunion` and consumed as a hypothesis:
+one obligation per positional field, each discharged either by the hint reconciling or by
+the guard. `WalkReach`'s two monotonicities (upward in the slice, upward in the plane) are
+`walkReach_up`, and `¬ Waiting` transports the other way because `Waiting` is an existential
+over the slice — `Conforming` states its guard at the raw `T'` where `BraidConforming` and
+the checker state theirs at `T' \ σ.built`. -/
+
+theorem walkReach_up {schematic : Finset Pos} {σ : State} {T T' : Finset Pos} {h H : ℤ}
+    (hsub : T ⊆ T') (hh : h ≤ H) (hw : WalkReach schematic σ T h) :
+    WalkReach schematic σ T' H := by
+  obtain ⟨b, hb, sh, hfit, hcl, hy⟩ := hw
+  exact ⟨b, hsub hb, sh, hfit, hcl, le_trans hy hh⟩
+
+theorem waiting_up {schematic : Finset Pos} {σ : State} {T T' : Finset Pos}
+    (hsub : T ⊆ T') (hw : Waiting schematic σ T) : Waiting schematic σ T' := by
+  obtain ⟨b, hb, sh, hfit, hrest⟩ := hw
+  exact ⟨b, hsub hb, sh, hfit, hrest⟩
+
+/-- `reserveOk` in `Conforming.reserve`'s own shape. `reserveOk_sound` packages the row at
+the POST-slice state (`Reserved` at `remaining` minus `T`, `built` plus `T`); the menu's
+field wants the pre-state form with the reserve cell outside `T`, which is the same content
+read the other way — the index filter is discharged from `R ≠ T` alone, with no injectivity,
+because a filtered index that named `T` would name `T`. -/
+theorem reserveOk_reserveFor (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (h : (Conformance.mkData (Conformance.mkWld cells)).reserveOk built i pending = true) :
+    ReserveFor (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) B
+      (TofOf (Conformance.mkWld cells) i) := by
+  intro R hR hRT hdanger
+  obtain ⟨iR, hiRm, rfl⟩ := List.mem_map.mp hR
+  obtain ⟨U, hU, hUT, hdr⟩ := hdanger
+  obtain ⟨iU, hiUm, rfl⟩ := List.mem_map.mp hU
+  have hiRne : iR ≠ i := fun hh => hRT (by rw [hh])
+  have hiUne : iU ≠ i := fun hh => hUT (by rw [hh])
+  have hkey := reserveOk_sound cells hbuilt hpr h
+    (TofOf (Conformance.mkWld cells) iR)
+    (List.mem_map.mpr ⟨iR, List.mem_filter.mpr ⟨hiRm, by simpa using hiRne⟩, rfl⟩)
+    ⟨TofOf (Conformance.mkWld cells) iU,
+      List.mem_map.mpr ⟨iU, List.mem_filter.mpr ⟨hiUm, by simpa using hiUne⟩, rfl⟩, hdr⟩
+  rcases hkey with ⟨b', hb', c, hplus, hs, hnu⟩ | hgs
+  · rw [Finset.mem_union, not_or] at hnu
+    exact Or.inl ⟨b', hb', c, hplus, hs, hnu.1, hnu.2⟩
+  · exact Or.inr hgs
+
+/-- The reconciliation the trace's feet HINT owes the model, named once. `feetY` is
+`max(escape guarantee, highest owed approach)` and may legitimately sit ABOVE the player's
+true feet and above the placement's own plane; where it does, the model's positional fields
+are carried by their second disjunct — the anchored no-strand guard, which the order pass
+checks at P3 (`strandReason`) and not here. -/
+def MenuReunion (cells : Array C3) (σ : State) (remaining : List (Finset Pos))
+    (T : Finset Pos) (b : Pos) (feetY : ℤ) : Prop :=
+  (feetY ≤ σ.feet.y ∨ AccessAll (extOf (SchemOf cells)) (SchemOf cells) σ T) ∧
+    (feetY ≤ b.y ∨ ∀ T' ∈ remaining, T' ≠ T →
+      AccessAll (extOf (SchemOf cells)) (SchemOf cells) ⟨σ.built ∪ T, σ.scaf, b.up⟩ T')
+
+/-- **The serve check is a conforming choice**, at the block and shape the scan accepted and
+under the reunion the feet hint owes. -/
+theorem conforming_of_csTests (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    {i : ℕ} {pending : List ℕ} {last : Option ℕ} {feetY : ℤ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size) (hi : i ∈ pending)
+    (hgates : Conformance.gatesOk (Conformance.mkWld cells) built i = true)
+    (helig : (Conformance.mkData (Conformance.mkWld cells)).eligible i pending = true)
+    (hres : (Conformance.mkData (Conformance.mkWld cells)).reserveOk built i pending = true)
+    {b : C3} {s : Shp} {S : Shape}
+    (hb : b ∈ (Conformance.mkWld cells).slices[i]!) (hcorr : ShpOf b s S)
+    (ht : CsTests (Conformance.mkData (Conformance.mkWld cells)) built pending last feetY i b s)
+    (hre : MenuReunion cells σ (pending.map (TofOf (Conformance.mkWld cells)))
+      (TofOf (Conformance.mkWld cells) i) (toPos b) feetY) :
+    Conforming (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) σ
+      (TofOf (Conformance.mkWld cells) i) (toPos b) S := by
+  obtain ⟨hfit, hcl, hsupp, hpre, -⟩ := ht
+  obtain ⟨hbelow, hplane⟩ := hre
+  have hschem := mkWld_schem cells
+  refine
+    { mem := List.mem_map.mpr ⟨i, hi, rfl⟩
+      gates := ⟨(gatesOk_iff (w := Conformance.mkWld cells) (i := i)
+        (T := TofOf (Conformance.mkWld cells) i) hschem hbuilt
+        (fun c => mem_TofOf.symm)).mp hgates, by simp⟩
+      elig := (eligible_iff_end cells i pending (hpr i hi)).mp helig
+      block := mem_TofOf.mpr hb
+      fit := (fits_iff hcorr hschem hbuilt hscaf).mp hfit
+      clean := (cleanSh_iff hcorr hschem hbuilt).mp hcl
+      below := ?_
+      preempt := ?_
+      reserve := ?_ }
+  · rcases hbelow with hfe | hacc
+    · exact Or.inl (by rw [← hcorr.2.1]; simpa using lt_of_lt_of_le hsupp hfe)
+    · exact Or.inr hacc
+  · intro T' hT' hne hg hnw hnh hnf
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hT'
+    rcases hplane with hfe | hacc
+    · refine Or.inl (walkReach_up
+        (T := TofOf (Conformance.mkWld cells) j \ σ.built)
+        (h := feetY + 1) (H := (toPos b).y + 1) Finset.sdiff_subset (by omega) ?_)
+      exact preemptOk_sound cells hbuilt hscaf hpr hpre hj
+        (fun hji => hne (by rw [hji])) hg
+        (fun hcon => hnw (waiting_up Finset.sdiff_subset hcon))
+        (not_held_iff_elig.mp hnh) hnf
+    · exact Or.inr (hacc _ hT' hne)
+  · exact reserveOk_reserveFor cells hbuilt hpr hres
+
+
+
+/-! ## The pillar choice: `checkPillarChoice` against `PillarOperational`
+
+The `.pillarChoice` arm's only test and the `.scaffold` arm's S4. Structurally easier than
+`checkStep` — no accumulator, so every layer is a plain guard — and harder in one place: it
+has THREE `Option` matches (`sliceOf.get?`, `traceShape`, `cells.head?`) and two nested
+early-return loops, and both cost something.
+
+**The match-order trap, new this round.** A `let some x := e | return m` desugars to
+`match e with | some x => … | x => m`, and the match compiler emits the alternatives in the
+order written. A rendering that spells the same match `| none => m | some x => …` compiles
+to a DIFFERENT matcher constant, and on a stuck scrutinee neither side reduces, so the
+`rfl` bridge fails with two visually identical terms on the screen. Write the alternatives
+in the source's order. (`checkStep` has no `Option` match, which is why its bridge closed on
+the first try and this one did not.)
+
+**The loops are constant-bodied.** Neither guard loop has a mutable variable, so the state
+is `MProd (Option (Option String)) PUnit` and the body ignores it — which is worth spelling
+out in the rendering (`fun a (_ : PSt) => g a`), because it turns the two induction lemmas
+into one pair over an arbitrary `g`: `constRun_pass` (the run passed ⇒ every element's body
+yielded) and `constRun_res` (the run's slot is `none` or a real message). `PSlotOk` carries
+`∃ m, r.fst = some (some m)` rather than `r.fst ≠ none` precisely so that `constRun_res` can
+rule out the accepting `some none` that a `checkStep`-shaped loop would emit.
+
+**And what the tests actually give.** Ten of `PillarOperational`'s sixteen fields, no more:
+`mem`/`block`/`unbuilt`/`unbeg`/`gates`/`elig`/`noseal`/`fit`/`cellMem`/`cellLow`, with
+`clean` conditional on the caller's `requireClean`. Four are NOT delivered and are named as
+hypotheses of `PillarChoiceSide.toOperational`:
+
+* `nf` — the checker tests `frozen = false` and the model wants `¬ Frozen`, which is the
+  COMPLETENESS half of the `frozen` row. Tranche 1 proved soundness only and
+  `preemptOk_sound` was careful not to need the other half; this reader does need it, and it
+  is the one genuinely new proof obligation the pillar row uncovers.
+* `braid` — the level order on begun slices. `checkPillarChoice` tests the seal overlap and
+  not the level, so this comes from the braid invariant, not from here.
+* `route`, `guard`, `esc` — deferred by construction: the recorded route is the movement
+  pass's business and the post-state certificates are the no-strand pass's, which is what
+  the checker's own docstring says.
+
+`fit` reads `solidLive`, not `built`, so it takes the model's solid PREDICATE as its
+correspondence (`hsolid`, the `canStand_iff` shape) — and inherits the `y < 0` ingestion
+assumption the `solidLive` section records, since the cells-are-air test needs the equality
+direction. -/
+
+abbrev PSt := MProd (Option (Option String)) PUnit
+
+/-- The seal loop's inner body: one block of the target slice against one begun slice. -/
+def cpSeal (D : Data) (j : Nat) (p : C3) : ForInStep PSt :=
+  if (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2 then
+    .done ⟨some (some s!"target slice overlaps begun slice {j}'s sealed columns"), PUnit.unit⟩
+  else .yield ⟨none, PUnit.unit⟩
+
+/-- The seal loop's outer body: one begun pending slice, or a pass. -/
+def cpSealJ (D : Data) (begun : Std.HashSet Nat) (i : Nat) (j : Nat) : ForInStep PSt :=
+  if j != i && begun.contains j then
+    match (stepRun (fun p (_ : PSt) => cpSeal D j p) (D.w.slices[i]!).toList
+        ⟨none, PUnit.unit⟩).fst with
+    | none => .yield ⟨none, PUnit.unit⟩
+    | some a => .done ⟨some a, PUnit.unit⟩
+  else .yield ⟨none, PUnit.unit⟩
+
+/-- The full-shape clean loop's inner body: one gate cell of one pillar cell. -/
+def cpClean (D : Data) (built : Std.HashSet C3) (c : C3) (q : C3) : ForInStep PSt :=
+  if D.w.schem.contains q && !built.contains q then
+    .done ⟨some (some
+      s!"FULL-SHAPE CLEAN: pillar cell {c.str} is still gated on schematic {q.str}"), PUnit.unit⟩
+  else .yield ⟨none, PUnit.unit⟩
+
+/-- The full-shape clean loop's outer body: one pillar cell's whole gate box. -/
+def cpCleanC (D : Data) (built : Std.HashSet C3) (c : C3) : ForInStep PSt :=
+  match (stepRun (fun q (_ : PSt) => cpClean D built c q) c.gateCells ⟨none, PUnit.unit⟩).fst with
+  | none => .yield ⟨none, PUnit.unit⟩
+  | some a => .done ⟨some a, PUnit.unit⟩
+
+def cpSealAll (D : Data) (begun : Std.HashSet Nat) (i : Nat) (pending : List Nat) :
+    Option String :=
+  match (stepRun (fun j (_ : PSt) => cpSealJ D begun i j) pending ⟨none, PUnit.unit⟩).fst with
+  | none => none
+  | some a => a
+
+def cpHead (D : Data) (begun : Std.HashSet Nat) (i : Nat) (pending : List Nat)
+    (cells : List C3) (first : C3) : Option String :=
+  if !(cells.all fun c => first.y ≤ c.y) then
+    some "the first committed pillar cell is not bottommost"
+  else cpSealAll D begun i pending
+
+def cpKc (D : Data) (begun : Std.HashSet Nat) (i : Nat) (pending : List Nat)
+    (cells : List C3) : Option String :=
+  match cells.head? with
+  | some first => cpHead D begun i pending cells first
+  | _ => some "a pillar commitment has no cells"
+
+def cpCleanAll (D : Data) (built : Std.HashSet C3) (sh : Shp) (kc : Option String) :
+    Option String :=
+  match (stepRun (fun c (_ : PSt) => cpCleanC D built c) sh.cells ⟨none, PUnit.unit⟩).fst with
+  | none => kc
+  | some a => a
+
+def cpShape (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
+    (begun : Std.HashSet Nat) (cells : List C3) (requireClean : Bool) (i : Nat) (sh : Shp) :
+    Option String :=
+  if !solidLive.contains sh.supp then
+    some s!"shape support {sh.supp.str} is not solid in Java's live world"
+  else if !(sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) then
+    some "a committed pillar cell is solid or schematic"
+  else
+    if requireClean then cpCleanAll D built sh (cpKc D begun i pending cells)
+    else cpKc D begun i pending cells
+
+def cpAt (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
+    (begun : Std.HashSet Nat) (target : C3) (name : String) (cells : List C3)
+    (requireClean : Bool) (i : Nat) : Option String :=
+  if !pending.contains i then
+    some s!"target slice {i} is not pending"
+  else if built.contains target then
+    some s!"target {target.str} is already built"
+  else if begun.contains i then
+    some s!"target slice {i} is already begun"
+  else if !Conformance.gatesOk D.w built i then
+    some s!"target slice {i} has incomplete schematic gates"
+  else if !D.eligible i pending then
+    some s!"target slice {i} is not peel-eligible"
+  else if D.frozen built i pending then
+    some s!"target slice {i} is reserve-frozen"
+  else
+    match Conformance.traceShape target name cells with
+    | some sh => cpShape D built solidLive pending begun cells requireClean i sh
+    | _ => some s!"{name}{cells.map (·.str)} is not a shape at {target.str}"
+
+/-- **`checkPillarChoice` as a structural recursion.** -/
+def cpRun (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
+    (begun : Std.HashSet Nat) (target : C3) (name : String) (cells : List C3)
+    (requireClean : Bool) : Option String :=
+  match D.w.sliceOf.get? target with
+  | some i => cpAt D built solidLive pending begun target name cells requireClean i
+  | _ => some s!"target {target.str} is not schematic"
+
+/-- The rendering is the checker. The `Option` matches are written in the SOURCE's
+alternative order; see the trap above. -/
+theorem cpRun_eq (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
+    (begun : Std.HashSet Nat) (target : C3) (name : String) (cells : List C3)
+    (requireClean : Bool) :
+    D.checkPillarChoice built solidLive pending begun target name cells requireClean
+      = cpRun D built solidLive pending begun target name cells requireClean := by
+  unfold Conformance.Data.checkPillarChoice cpRun cpAt cpShape cpKc cpHead cpSealAll cpCleanAll
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_step', id_pure_eq]
+  rfl
+
+/-- The guard loops' slot discipline: a pass leaves the slot empty, a rejection fills it
+with a real message — never with the accepting `some none`, which is what lets a caller
+read `some a` as "a rejection happened". -/
+def PSlotOk (s : ForInStep PSt) : Prop :=
+  match s with
+  | .yield r => r.fst = none
+  | .done r => ∃ m, r.fst = some (some m)
+
+/-- **A constant-bodied guard loop that passed passed at every element.** -/
+theorem constRun_pass {α : Type} (g : α → ForInStep PSt) (hg : ∀ a, PSlotOk (g a)) :
+    ∀ (l : List α) (s : PSt), s.fst = none →
+      (stepRun (fun a (_ : PSt) => g a) l s).fst = none →
+      ∀ a ∈ l, ∃ s', g a = .yield s' := by
+  intro l
+  induction l with
+  | nil => intro s _ _ a ha; exact absurd ha List.not_mem_nil
+  | cons x t ih =>
+    intro s hs hrun a ha
+    rw [stepRun] at hrun
+    have hx := hg x
+    cases hgx : g x with
+    | done r =>
+      rw [hgx] at hrun hx
+      obtain ⟨m, hm⟩ := hx
+      rw [hm] at hrun
+      exact absurd hrun (by simp)
+    | yield r =>
+      rw [hgx] at hrun hx
+      rcases List.mem_cons.mp ha with rfl | ha'
+      · exact ⟨r, hgx⟩
+      · exact ih r hx hrun a ha'
+
+/-- …and its slot is either empty or a real message. -/
+theorem constRun_res {α : Type} (g : α → ForInStep PSt) (hg : ∀ a, PSlotOk (g a)) :
+    ∀ (l : List α) (s : PSt), s.fst = none →
+      (stepRun (fun a (_ : PSt) => g a) l s).fst = none ∨
+      ∃ m, (stepRun (fun a (_ : PSt) => g a) l s).fst = some (some m) := by
+  intro l
+  induction l with
+  | nil => intro s hs; exact Or.inl hs
+  | cons x t ih =>
+    intro s hs
+    rw [stepRun]
+    have hx := hg x
+    cases hgx : g x with
+    | done r => rw [hgx] at hx; exact Or.inr hx
+    | yield r => rw [hgx] at hx; exact ih r hx
+
+theorem cpSeal_slot (D : Data) (j : Nat) (p : C3) : PSlotOk (cpSeal D j p) := by
+  simp only [cpSeal]; split
+  · exact ⟨_, rfl⟩
+  · rfl
+
+theorem cpClean_slot (D : Data) (built : Std.HashSet C3) (c q : C3) :
+    PSlotOk (cpClean D built c q) := by
+  simp only [cpClean]; split
+  · exact ⟨_, rfl⟩
+  · rfl
+
+theorem cpSealJ_slot (D : Data) (begun : Std.HashSet Nat) (i j : Nat) :
+    PSlotOk (cpSealJ D begun i j) := by
+  simp only [cpSealJ]
+  split
+  · rcases constRun_res (cpSeal D j) (cpSeal_slot D j) (D.w.slices[i]!).toList
+      ⟨none, PUnit.unit⟩ rfl with hn | ⟨m, hm⟩
+    · rw [hn]; rfl
+    · rw [hm]; exact ⟨m, rfl⟩
+  · rfl
+
+theorem cpCleanC_slot (D : Data) (built : Std.HashSet C3) (c : C3) :
+    PSlotOk (cpCleanC D built c) := by
+  simp only [cpCleanC]
+  rcases constRun_res (cpClean D built c) (cpClean_slot D built c) c.gateCells
+    ⟨none, PUnit.unit⟩ rfl with hn | ⟨m, hm⟩
+  · rw [hn]; rfl
+  · rw [hm]; exact ⟨m, rfl⟩
+
+theorem cpSeal_pass {D : Data} {j : Nat} {p : C3} {s' : PSt} (h : cpSeal D j p = .yield s') :
+    ((D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2) = false := by
+  simp only [cpSeal] at h
+  split at h
+  · injection h
+  · exact bool_of_not (by assumption)
+
+theorem cpClean_pass {D : Data} {built : Std.HashSet C3} {c q : C3} {s' : PSt}
+    (h : cpClean D built c q = .yield s') :
+    D.w.schem.contains q = true → built.contains q = true := by
+  simp only [cpClean] at h
+  split at h
+  · injection h
+  · rename_i hh
+    intro hs
+    simp only [Bool.and_eq_true, Bool.not_eq_true', hs, true_and] at hh
+    exact bool_of_not_not (by simpa using hh)
+
+theorem cpSealJ_pass {D : Data} {begun : Std.HashSet Nat} {i j : Nat} {s' : PSt}
+    (h : cpSealJ D begun i j = .yield s') (hj : j ≠ i) (hb : begun.contains j = true) :
+    ∀ p ∈ (D.w.slices[i]!).toList,
+      ((D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2) = false := by
+  intro p hp
+  simp only [cpSealJ, hb, bne_iff_ne, ne_eq, hj, Bool.and_true, if_true,
+    not_false_eq_true] at h
+  cases hrun : (stepRun (fun p (_ : PSt) => cpSeal D j p) (D.w.slices[i]!).toList
+      ⟨none, PUnit.unit⟩).fst with
+  | some a => rw [hrun] at h; injection h
+  | none =>
+    obtain ⟨s'', hs''⟩ := constRun_pass (cpSeal D j) (cpSeal_slot D j) _ _ rfl hrun p hp
+    exact cpSeal_pass hs''
+
+theorem cpCleanC_pass {D : Data} {built : Std.HashSet C3} {c : C3} {s' : PSt}
+    (h : cpCleanC D built c = .yield s') :
+    ∀ q ∈ c.gateCells, D.w.schem.contains q = true → built.contains q = true := by
+  intro q hq
+  simp only [cpCleanC] at h
+  cases hrun : (stepRun (fun q (_ : PSt) => cpClean D built c q) c.gateCells
+      ⟨none, PUnit.unit⟩).fst with
+  | some a => rw [hrun] at h; injection h
+  | none =>
+    obtain ⟨s'', hs''⟩ :=
+      constRun_pass (cpClean D built c) (cpClean_slot D built c) _ _ rfl hrun q hq
+    exact cpClean_pass hs''
+
+/-- `cases h : e` generalizes `e` in the GOAL, which is wrong when the goal is the
+existential that mentions `e`; this is the case split that leaves the goal alone. -/
+theorem option_eq_cases {α : Type} (o : Option α) : o = none ∨ ∃ a, o = some a := by
+  cases o
+  · exact Or.inl rfl
+  · exact Or.inr ⟨_, rfl⟩
+
+theorem cpSealAll_none {D : Data} {begun : Std.HashSet Nat} {i : Nat} {pending : List Nat}
+    (h : cpSealAll D begun i pending = none) :
+    ∀ j ∈ pending, j ≠ i → begun.contains j = true → ∀ p ∈ (D.w.slices[i]!).toList,
+      ((D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2) = false := by
+  unfold cpSealAll at h
+  cases hz : (stepRun (fun j (_ : PSt) => cpSealJ D begun i j) pending
+      ⟨none, PUnit.unit⟩).fst with
+  | none =>
+    intro j hj hji hbj
+    obtain ⟨s'', hs''⟩ :=
+      constRun_pass (cpSealJ D begun i) (cpSealJ_slot D begun i) _ _ rfl hz j hj
+    exact cpSealJ_pass hs'' hji hbj
+  | some a =>
+    rw [hz] at h
+    rcases constRun_res (cpSealJ D begun i) (cpSealJ_slot D begun i) pending
+      ⟨none, PUnit.unit⟩ rfl with hn | ⟨m, hm⟩
+    · rw [hz] at hn; exact absurd hn (by simp)
+    · rw [hz] at hm
+      have hae : a = some m := by injection hm
+      subst hae
+      exact absurd h (Option.some_ne_none _)
+
+theorem cpKc_none {D : Data} {begun : Std.HashSet Nat} {i : Nat} {pending : List Nat}
+    {cells : List C3} (h : cpKc D begun i pending cells = none) :
+    ∃ first, cells.head? = some first ∧ (cells.all fun c => first.y ≤ c.y) = true ∧
+      ∀ j ∈ pending, j ≠ i → begun.contains j = true → ∀ p ∈ (D.w.slices[i]!).toList,
+        ((D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2) = false := by
+  unfold cpKc at h
+  rcases option_eq_cases cells.head? with hhd | ⟨first, hhd⟩
+  · rw [hhd] at h; exact absurd h (Option.some_ne_none _)
+  · rw [hhd] at h
+    have h' : cpHead D begun i pending cells first = none := h
+    unfold cpHead at h'
+    split at h'
+    · exact absurd h' (Option.some_ne_none _)
+    · exact ⟨first, hhd, bool_of_not_not (by assumption), cpSealAll_none h'⟩
+
+theorem cpCleanAll_none {D : Data} {built : Std.HashSet C3} {sh : Shp} {kc : Option String}
+    (h : cpCleanAll D built sh kc = none) :
+    (∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
+      D.w.schem.contains q = true → built.contains q = true) ∧ kc = none := by
+  unfold cpCleanAll at h
+  cases hz : (stepRun (fun c (_ : PSt) => cpCleanC D built c) sh.cells
+      ⟨none, PUnit.unit⟩).fst with
+  | none =>
+    rw [hz] at h
+    refine ⟨fun c hc => ?_, h⟩
+    obtain ⟨s'', hs''⟩ :=
+      constRun_pass (cpCleanC D built) (cpCleanC_slot D built) _ _ rfl hz c hc
+    exact cpCleanC_pass hs''
+  | some a =>
+    rw [hz] at h
+    rcases constRun_res (cpCleanC D built) (cpCleanC_slot D built) sh.cells
+      ⟨none, PUnit.unit⟩ rfl with hn | ⟨m, hm⟩
+    · rw [hz] at hn; exact absurd hn (by simp)
+    · rw [hz] at hm
+      have hae : a = some m := by injection hm
+      subst hae
+      exact absurd h (Option.some_ne_none _)
+
+theorem cpShape_none {D : Data} {built solidLive : Std.HashSet C3} {pending : List Nat}
+    {begun : Std.HashSet Nat} {cells : List C3} {requireClean : Bool} {i : Nat} {sh : Shp}
+    (h : cpShape D built solidLive pending begun cells requireClean i sh = none) :
+    solidLive.contains sh.supp = true ∧
+      (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
+      (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
+        D.w.schem.contains q = true → built.contains q = true) ∧
+      cpKc D begun i pending cells = none := by
+  unfold cpShape at h
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i hs1
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i hs2
+  refine ⟨bool_of_not_not hs1, bool_of_not_not hs2, ?_, ?_⟩
+  · intro hrc
+    rw [if_pos hrc] at h
+    exact (cpCleanAll_none h).1
+  · cases hrc : requireClean with
+    | true => rw [hrc, if_pos rfl] at h; exact (cpCleanAll_none h).2
+    | false => rw [hrc] at h; simpa using h
+
+theorem cpAt_none {D : Data} {built solidLive : Std.HashSet C3} {pending : List Nat}
+    {begun : Std.HashSet Nat} {target : C3} {name : String} {cells : List C3}
+    {requireClean : Bool} {i : Nat}
+    (h : cpAt D built solidLive pending begun target name cells requireClean i = none) :
+    pending.contains i = true ∧ built.contains target = false ∧ begun.contains i = false ∧
+      Conformance.gatesOk D.w built i = true ∧ D.eligible i pending = true ∧
+      D.frozen built i pending = false ∧
+      ∃ sh, Conformance.traceShape target name cells = some sh ∧
+        cpShape D built solidLive pending begun cells requireClean i sh = none := by
+  unfold cpAt at h
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h1
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h2
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h3
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h4
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h5
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i h6
+  refine ⟨bool_of_not_not h1, bool_of_not h2, bool_of_not h3, bool_of_not_not h4,
+    bool_of_not_not h5, bool_of_not h6, ?_⟩
+  rcases option_eq_cases (Conformance.traceShape target name cells) with hts | ⟨sh, hts⟩
+  · rw [hts] at h; exact absurd h (Option.some_ne_none _)
+  · exact ⟨sh, hts, by rw [hts] at h; exact h⟩
+
+/-- **Every Boolean an accepted pillar choice asserts.** -/
+theorem checkPillarChoice_none {D : Data} {built solidLive : Std.HashSet C3}
+    {pending : List Nat} {begun : Std.HashSet Nat} {target : C3} {name : String}
+    {cells : List C3} {requireClean : Bool}
+    (h : D.checkPillarChoice built solidLive pending begun target name cells requireClean
+      = none) :
+    ∃ i sh first, D.w.sliceOf.get? target = some i ∧
+      Conformance.traceShape target name cells = some sh ∧ cells.head? = some first ∧
+      pending.contains i = true ∧ built.contains target = false ∧
+      begun.contains i = false ∧ Conformance.gatesOk D.w built i = true ∧
+      D.eligible i pending = true ∧ D.frozen built i pending = false ∧
+      solidLive.contains sh.supp = true ∧
+      (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
+      (cells.all fun c => first.y ≤ c.y) = true ∧
+      (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
+        D.w.schem.contains q = true → built.contains q = true) ∧
+      (∀ j ∈ pending, j ≠ i → begun.contains j = true → ∀ p ∈ (D.w.slices[i]!).toList,
+        ((D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2) = false) := by
+  rw [cpRun_eq] at h
+  unfold cpRun at h
+  rcases option_eq_cases (D.w.sliceOf.get? target) with hsl | ⟨i, hsl⟩
+  · rw [hsl] at h; exact absurd h (Option.some_ne_none _)
+  · have hat : cpAt D built solidLive pending begun target name cells requireClean i = none := by
+      rw [hsl] at h; exact h
+    obtain ⟨h1, h2, h3, h4, h5, h6, sh, hts, hsp⟩ := cpAt_none hat
+    obtain ⟨hsupp, hfree, hclean, hkc⟩ := cpShape_none hsp
+    obtain ⟨first, hhd, hbot, hseal⟩ := cpKc_none hkc
+    exact ⟨i, sh, first, hsl, hts, hhd, h1, h2, h3, h4, h5, h6, hsupp, hfree, hbot,
+      hclean, hseal⟩
+
+/-- A named Java commitment is one of the five shapes, with the recorded cells. -/
+theorem traceShape_sound {target : C3} {name : String} {pcells : List C3} {sh : Shp}
+    (h : Conformance.traceShape target name pcells = some sh) :
+    sh ∈ Conformance.shapes target ∧ sh.cells = pcells := by
+  unfold Conformance.traceShape at h
+  refine ⟨List.mem_of_find?_eq_some h, ?_⟩
+  have hp := List.find?_some h
+  simp only [Bool.and_eq_true, beq_iff_eq] at hp
+  exact hp.2
+
+/-- **What `checkPillarChoice` gives, in the model's vocabulary** — ten of
+`PillarOperational`'s fields, named after them. The six it does not give are the hypotheses
+of `toOperational`; see the section header for why each is missing. -/
+structure PillarChoiceSide (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (σ : State)
+    (T : Finset Pos) (b c : Pos) (S : Shape) : Prop where
+  mem : T ∈ remaining
+  block : b ∈ T
+  unbuilt : b ∉ σ.built
+  unbeg : ¬ Begun σ T
+  gates : Gates schematic σ.built T
+  elig : PeelEligibleB Ext schematic slices remaining T
+  noseal : ∀ C ∈ remaining, C ≠ T → Begun σ C → ∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C
+  fit : ShapeFits schematic σ b S
+  cellMem : c ∈ S.cells b
+  cellLow : ∀ c' ∈ S.cells b, c.y ≤ c'.y
+
+/-- The pillar row, sound direction. -/
+theorem checkPillarChoice_side (cells : Array C3) {built solidLive : Std.HashSet C3}
+    {σ : State} {begun : Std.HashSet Nat} {pending : List Nat}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hsolid : ∀ q : C3, solidLive.contains q = true ↔ σ.solid (toPos q))
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔ Begun σ (TofOf (Conformance.mkWld cells) j))
+    {target : C3} {name : String} {pcells : List C3} {requireClean : Bool}
+    (h : (Conformance.mkData (Conformance.mkWld cells)).checkPillarChoice built solidLive
+      pending begun target name pcells requireClean = none) :
+    ∃ i s S first, (Conformance.mkWld cells).sliceOf.get? target = some i ∧
+      s ∈ Conformance.shapes target ∧ ShpOf target s S ∧ s.cells = pcells ∧
+      pcells.head? = some first ∧
+      PillarChoiceSide (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+        (pending.map (TofOf (Conformance.mkWld cells))) σ
+        (TofOf (Conformance.mkWld cells) i) (toPos target) (toPos first) S ∧
+      (requireClean = true →
+        ∀ cc ∈ S.cells (toPos target), ∀ q ∈ SchemOf cells, gateBox cc q → q ∈ σ.built) := by
+  obtain ⟨i, s, first, hsl, hts, hhd, hpend, hbt, hbeg, hgates, helig, -,
+    hsupp, hfree, hbot, hclean, hseal⟩ := checkPillarChoice_none h
+  simp only [mkData_w] at hgates hfree hclean hseal
+  obtain ⟨hsm, hcells⟩ := traceShape_sound hts
+  obtain ⟨S, hcorr⟩ := shapes_sound target hsm
+  have hschem := mkWld_schem cells
+  have hilt : i < (Conformance.mkWld cells).slices.size := mkWld_sliceOf_lt cells hsl
+  have hi : i ∈ pending := by simpa using hpend
+  have hfirst : first ∈ s.cells := by rw [hcells]; exact List.mem_of_mem_head? hhd
+  have hfitm : ShapeFits (SchemOf cells) σ (toPos target) S := by
+    refine ⟨hcorr.1, ?_, ?_⟩
+    · rw [← hcorr.2.1]; exact (hsolid s.supp).mp hsupp
+    · intro c hc
+      rw [← hcorr.2.2.1, List.mem_map] at hc
+      obtain ⟨c', hc', rfl⟩ := hc
+      have hx := Bool.and_eq_true .. |>.mp (List.all_eq_true.mp hfree c' hc')
+      refine ⟨fun hsol => ?_, fun hsc => ?_⟩
+      · rw [(hsolid c').mpr hsol] at hx; exact absurd hx.1 (by decide)
+      · rw [(hschem c').mpr hsc] at hx; exact absurd hx.2 (by decide)
+  refine ⟨i, s, S, first, hsl, hsm, hcorr, hcells, hhd, ?_, ?_⟩
+  · refine
+      { mem := List.mem_map.mpr ⟨i, hi, rfl⟩
+        block := mem_TofOf.mpr (mkWld_sliceOf_mem cells hsl)
+        unbuilt := ?_
+        unbeg := ?_
+        gates := ⟨(gatesOk_iff (w := Conformance.mkWld cells) (i := i)
+          (T := TofOf (Conformance.mkWld cells) i) hschem hbuilt
+          (fun c => mem_TofOf.symm)).mp hgates, by simp⟩
+        elig := (eligible_iff_end cells i pending hilt).mp helig
+        noseal := ?_
+        fit := hfitm
+        cellMem := ?_
+        cellLow := ?_ }
+    · intro hc
+      rw [(hbuilt target).mpr hc] at hbt
+      exact absurd hbt (by decide)
+    · intro hc
+      rw [(hbegun i).mpr hc] at hbeg
+      exact absurd hbeg (by decide)
+    · intro C hC hCT hbC p hp
+      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hC
+      have hji : j ≠ i := fun hh => hCT (by rw [hh])
+      have hbj : begun.contains j = true := (hbegun j).mpr hbC
+      have hf := hseal j hj hji hbj (ofPos p)
+        (Array.mem_toList_iff.mpr (mem_TofOf.mp (by simpa using hp)))
+      constructor
+      · intro hc
+        have hy : ((Conformance.mkWld cells).slices[j]!).any
+            (fun q => q == (ofPos p).down 1 || q == (ofPos p).down 2) = true := by
+          refine Array.any_eq_true'.mpr ⟨ofPos p.down, mem_TofOf.mp (by simpa using hc), ?_⟩
+          simp [Conformance.C3.down, ofPos, Pos.down]
+        rw [hy] at hf; exact absurd hf (by decide)
+      · intro hc
+        have hy : ((Conformance.mkWld cells).slices[j]!).any
+            (fun q => q == (ofPos p).down 1 || q == (ofPos p).down 2) = true := by
+          refine Array.any_eq_true'.mpr ⟨ofPos p.down.down, mem_TofOf.mp (by simpa using hc), ?_⟩
+          simp [Conformance.C3.down, ofPos, Pos.down]
+          omega
+        rw [hy] at hf; exact absurd hf (by decide)
+    · rw [← hcorr.2.2.1]; exact List.mem_map.mpr ⟨first, hfirst, rfl⟩
+    · intro c' hc'
+      rw [← hcorr.2.2.1, List.mem_map] at hc'
+      obtain ⟨c'', hc'', rfl⟩ := hc'
+      have := List.all_eq_true.mp hbot c'' (by rw [← hcells]; exact hc'')
+      simpa using this
+  · intro hrc
+    have hcs : Conformance.cleanSh (Conformance.mkWld cells) built s = true := by
+      simp only [Conformance.cleanSh, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true']
+      intro c hc q hq
+      by_cases hsq : (Conformance.mkWld cells).schem.contains q = true
+      · exact Or.inr (hclean hrc c hc q hq hsq)
+      · exact Or.inl (bool_of_not hsq)
+    exact (cleanSh_iff hcorr hschem hbuilt).mp hcs
+
+
+/-! ### Reading the two menu tests off an accepted step
+
+The `_gates` template, three more times: kill the `.done` exits by `injection`, read the
+survivor's Boolean by `bool_of_not_not`, chain upward through the four `.place` layers and
+then through `obody`'s prologue. `checkStep` runs only at `¬ begun.contains i`, so its
+lemma is stated under that hypothesis rather than unconditionally — the ledger row (L3) is
+what every block of the slice carries. -/
+
+theorem oPlaceLedger_elig {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {begun : Std.HashSet ℕ} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    (oD t).eligible i (oPending r) = true := by
+  simp only [oPlaceLedger, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · exact bool_of_not_not (by assumption)
+
+theorem oPlaceLedger_reserve {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {begun : Std.HashSet ℕ} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
+  simp only [oPlaceLedger, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · split at h
+      · injection h
+      · exact bool_of_not_not (by assumption)
+
+theorem oPlaceServe_ledger {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    (oD t).eligible i (oPending r) = true ∧
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact ⟨oPlaceLedger_elig h, oPlaceLedger_reserve h⟩
+
+theorem oPlaceLock_ledger {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    (oD t).eligible i (oPending r) = true ∧
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_ledger h
+
+theorem oPlaceServe_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r')
+    (hb : (oBegun r).contains i = false) :
+    (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none := by
+  rw [oPlaceServe, if_pos (show (!(oBegun r).contains i) = true by rw [hb]; rfl)] at h
+  rcases option_eq_cases ((oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i)
+    with hcs | ⟨reason, hcs⟩
+  · exact hcs
+  · rw [hcs] at h; exact absurd h (by simp [oFail])
+
+theorem oPlaceLock_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r')
+    (hb : (oBegun r).contains i = false) :
+    (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_menu h hb
+
+theorem oPlaceRest_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
+      (oD t).eligible i (oPending r) = true ∧
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      ((oBegun r).contains i = false →
+        (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
+  simp only [oPlaceRest, oFail] at h
+  split at h
+  · injection h
+  · rename_i i heq
+    refine ⟨i, heq, ?_⟩
+    (repeat' split at h)
+    all_goals exact ⟨oPlaceLock_gates h, (oPlaceLock_ledger h).1, (oPlaceLock_ledger h).2,
+      fun hb => oPlaceLock_menu h hb⟩
+
+theorem oarms_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
+      (oD t).eligible i (oPending r) = true ∧
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      ((oBegun r).contains i = false →
+        (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_menu h; exact hh)
+
+theorem obody_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
+      (oD t).eligible i (oPending r) = true ∧
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      ((oBegun r).contains i = false →
+        (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_menu h; exact hh)
+
+theorem oarms_pillarChoice_menu {t : Conformance.Trace} {target : C3} {name : String}
+    {forced : Bool} {pcells : List C3} {r r' : OSt}
+    (h : oarms t (.pillarChoice target name forced pcells) r = .yield r') :
+    (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+      (oSh t target) name (pcells.map (oSh t)) false = none := by
+  simp only [oarms, oFail] at h
+  rcases option_eq_cases ((oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r)
+    (oBegun r) (oSh t target) name (pcells.map (oSh t)) false) with hcp | ⟨reason, hcp⟩
+  · exact hcp
+  · rw [hcp] at h; exact absurd h (by simp)
+
+theorem obody_pillarChoice_menu {t : Conformance.Trace} {target : C3} {name : String}
+    {forced : Bool} {pcells : List C3} {r r' : OSt}
+    (h : obody t (.pillarChoice target name forced pcells) r = .yield r') :
+    (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+      (oSh t target) name (pcells.map (oSh t)) false = none := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_pillarChoice_menu h; exact hh)
+
+/-- **The assembly, with the residue named.** `clean` is the caller's `requireClean` half;
+`nf` is `frozen`'s unspent completeness; `braid` is the level order; `route`, `guard` and
+`esc` are the movement and no-strand passes' business. -/
+theorem PillarChoiceSide.toOperational {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {owed : Finset Pos → Finset Pos}
+    {W : Finset Pos} {σ : State} {T : Finset Pos} {b c : Pos} {S : Shape}
+    (hs : PillarChoiceSide Ext schematic slices remaining σ T b c S)
+    (hclean : ∀ cc ∈ S.cells b, ∀ q ∈ schematic, gateBox cc q → q ∈ σ.built)
+    (hnf : ¬ Frozen Ext schematic slices remaining σ.built T)
+    (hbraid : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C ≤ b.y)
+    (hroute : PlacedPillarRun Ext schematic σ c)
+    (hguard : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' (owed T') σ.scaf →
+      ¬ Waiting schematic σ (T' \ σ.built) →
+      ¬ SealedOn σ remaining T' →
+      ¬ Held Ext schematic slices remaining T' →
+      ¬ Frozen Ext schematic slices remaining σ.built T' →
+      ¬ ((⟨σ.built, insert c σ.scaf, c.up⟩ : State).scaf.Nonempty ∧
+        ∃ h, StandingDep schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (T' \ σ.built) h) →
+      DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
+        (W.filter (fun q => q.y = b.y)) (T' \ σ.built))
+    (hesc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
+      (b.y + 1) ⟨σ.built, insert c σ.scaf, c.up⟩) :
+    PillarOperational Ext schematic slices remaining owed W σ T b c S :=
+  { mem := hs.mem, block := hs.block, unbuilt := hs.unbuilt, unbeg := hs.unbeg,
+    gates := hs.gates, elig := hs.elig, nf := hnf, noseal := hs.noseal,
+    fit := hs.fit, clean := hclean, cellMem := hs.cellMem, cellLow := hs.cellLow,
+    braid := hbraid, route := hroute, guard := hguard, esc := hesc }
+
+/-! ## `MenuSide`: the menu theorem's per-step payload
+
+The second end theorem's payload, and the frame is the opposite choice from
+`replay_physics`'s: SHIFTED, because `Conforming`'s `σ` is the ORDER pass's state and every
+row above is stated at `SchemOf (t.blocks.map (oSh t))`. The transport to the raw frame is
+left at the boundary for the consumer.
+
+**`σ` is not free.** It is whatever the order state renders — `oBuilt`, `oScaf`, `oSolid`
+and `oBegun` against `σ.built`, `σ.scaf`, `σ.solid` and `Begun` — so `MenuSide` universally
+quantifies it under `ORender`, exactly as `OrderAlong` quantifies under `MReplay`. The one
+non-state conjunct `ORender` carries is the pending-range fact, which is a fact of `r`
+alone and is what every `TofOf` row needs to know that an index names a real slice.
+
+**Three obligations are named rather than discharged**, and each is a fact of the loop or
+of the guard, not of the tests this row reflects:
+
+* `i ∈ oPending r` — the served slice is still pending. The `.place` arm never tests it;
+  it is the `remCount`/`pending` invariant of the completeness tail.
+* `(oScaf r).isEmpty` — `Conforming` is `Strategy.lean`'s scaffold-FREE menu, and the
+  checker's `solid built p` has no scaffold disjunct, so the correspondence needs
+  `σ.scaf = ∅`. The braid form (`BraidConforming`) is what lifts this, and it is a much
+  larger row.
+* `MenuReunion` — the feet hint's two reunions, above.
+
+Everything else is proved: the ledger half of the menu at EVERY block of the slice, and the
+positional half at the slice's first block, along the whole accepted run. `.scaffold` carries
+nothing HERE — its S4 is a fact about a target read out of `oChoices r` rather than out of the
+step, and it belongs to the burst payload, where the choice `find?` names is also the column
+the burst runs (`BurstSide`, `scaffold_opens_burst_item`). -/
+
+/-- The order state, read as a model state — plus the one structural fact about the state
+that is not about `σ` at all: every pending index names a real slice. -/
+def ORender (t : Conformance.Trace) (r : OSt) (σ : State) : Prop :=
+  (∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built) ∧
+    (∀ c : C3, (oScaf r).contains c = true ↔ toPos c ∈ σ.scaf) ∧
+    (∀ c : C3, (oSolid r).contains c = true ↔ σ.solid (toPos c)) ∧
+    (∀ j : ℕ, (oBegun r).contains j = true ↔ Begun σ (TofOf (oW t) j)) ∧
+    (∀ j ∈ oPending r, j < (oW t).slices.size)
+
+theorem scaf_empty_of_render {t : Conformance.Trace} {r : OSt} {σ : State}
+    (h : ORender t r σ) (he : (oScaf r).isEmpty = true) : σ.scaf = ∅ := by
+  by_contra hne
+  obtain ⟨p, hp⟩ := Finset.nonempty_iff_ne_empty.mpr hne
+  have hc := (h.2.1 (ofPos p)).mpr (by simpa using hp)
+  rw [contains_false_of_isEmpty he (ofPos p)] at hc
+  exact absurd hc (by decide)
+
+/-- **The menu theorem's per-step payload.** A `.place` carries the ledger half of
+`Conforming` at every block and the whole of it at the slice's first block; a
+`.pillarChoice` carries what `checkPillarChoice` gives. Every other arm carries nothing,
+which is the truth about them: they run no menu test. -/
+def MenuSide (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : Prop :=
+  ∀ σ : State, ORender t r σ →
+    match step with
+    | .place p f _ _ _ =>
+        ∀ i, (oW t).sliceOf.get? (oSh t p) = some i → i ∈ oPending r →
+          LedgerStep (extOf (SchemOf (t.blocks.map (oSh t))))
+              (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+              ((oPending r).map (TofOf (oW t))) σ.built (TofOf (oW t) i) ∧
+            ((oScaf r).isEmpty = true → (oBegun r).contains i = false →
+              ∃ (b : Pos) (S : Shape),
+                MenuReunion (t.blocks.map (oSh t)) σ ((oPending r).map (TofOf (oW t)))
+                    (TofOf (oW t) i) b (f - oShift t) →
+                  Conforming (extOf (SchemOf (t.blocks.map (oSh t))))
+                    (SchemOf (t.blocks.map (oSh t)))
+                    (theSlices (SchemOf (t.blocks.map (oSh t))))
+                    ((oPending r).map (TofOf (oW t))) σ (TofOf (oW t) i) b S)
+    | .pillarChoice target _ _ _ =>
+        ∀ i, (oW t).sliceOf.get? (oSh t target) = some i →
+          ∃ (c : Pos) (S : Shape),
+            PillarChoiceSide (extOf (SchemOf (t.blocks.map (oSh t))))
+              (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+              ((oPending r).map (TofOf (oW t))) σ (TofOf (oW t) i)
+              (toPos (oSh t target)) c S
+    | _ => True
+
+/-- One accepted step's menu facts. -/
+theorem menuSide_of_yield {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (h : obody t step r = .yield r') : MenuSide t step r := by
+  intro σ hren
+  obtain ⟨hbuilt, hscafr, hsolid, hbegun, hpr⟩ := hren
+  cases step
+  case place p f pes pey cert =>
+    obtain ⟨i', hi', hg, he, hres, hcs⟩ := obody_place_menu h
+    intro i hi hip
+    have hii : i' = i := by rw [hi'] at hi; injection hi
+    subst hii
+    have hilt := hpr i' hip
+    have hschem := mkWld_schem (t.blocks.map (oSh t))
+    refine ⟨⟨List.mem_map.mpr ⟨i', hip, rfl⟩,
+      ⟨(gatesOk_iff (w := oW t) (i := i') (T := TofOf (oW t) i') hschem hbuilt
+        (fun c => mem_TofOf.symm)).mp hg, by simp⟩,
+      (eligible_iff_end (t.blocks.map (oSh t)) i' (oPending r) hilt).mp he,
+      reserveOk_reserveFor (t.blocks.map (oSh t)) hbuilt hpr hres⟩, ?_⟩
+    intro hsc hb
+    obtain ⟨-, -, -, bb, hbb, ss, hss, ht⟩ := checkStep_none (oD t) (oBuilt r) (oPending r)
+      (oLast r) (f - oShift t) i' (hcs hb)
+    obtain ⟨S, hcorr⟩ := shapes_sound bb hss
+    refine ⟨toPos bb, S, fun hre => ?_⟩
+    exact conforming_of_csTests (t.blocks.map (oSh t)) hbuilt
+      (scaf_empty_of_render ⟨hbuilt, hscafr, hsolid, hbegun, hpr⟩ hsc) hpr hip hg he hres
+      (Array.mem_toList_iff.mp hbb) hcorr ht hre
+  case pillarChoice target name forced pcells =>
+    intro i hi
+    obtain ⟨i₀, s₀, S₀, first₀, hsl₀, -, -, -, -, hside, -⟩ :=
+      checkPillarChoice_side (t.blocks.map (oSh t)) hbuilt hsolid hbegun
+        (obody_pillarChoice_menu h)
+    have hii : i₀ = i := Option.some.inj (hsl₀.symm.trans hi)
+    subst hii
+    exact ⟨toPos first₀, S₀, hside⟩
+  all_goals trivial
+
+/-- **The menu theorem, at the order loop.** `along_of_sync` with the relation taken to be
+equality is the single-loop reading of the two-loop skeleton — the movement pass plays no
+part here, because the menu is a fact of the ORDER state. -/
+theorem menuAlong_of_pass {t : Conformance.Trace} {x : Bool} {n : Nat}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x n) :
+    Along (MenuSide t) (obody t) t.steps.toList (oinit t) := by
+  obtain ⟨-, htail⟩ := orderReplay_pass hterr h
+  refine along_of_sync (f := obody t) (g := obody t) (R := fun (b c : OSt) => b = c)
+    (P := MenuSide t) (Q := fun cc => ∃ y m, otail t cc = .pass y m)
+    (sfx := [Conformance.TStep.walk t.start])
+    (fun a cc cc' hd => ?_) (fun a b c c' hR hy => ?_) (fun a b b' c c' hR hf hg => ?_)
+    t.steps.toList (oinit t) (oinit t) rfl ?_
+  · obtain ⟨d, hd'⟩ := obody_done_fail hd
+    rintro ⟨y, m, hx⟩
+    rw [otail_of_fail hd'] at hx
+    exact absurd hx (by simp)
+  · subst hR; exact menuSide_of_yield hy
+  · subst hR
+    rw [hf] at hg
+    exact congrArg (fun z : ForInStep OSt => match z with | .yield y => y | .done y => y) hg
+  · rw [← Array.toList_push]; exact ⟨x, n, htail⟩
+
+/-! ## The burst's shape: the owner's ruling, along an accepted run
+
+A BURST is the span between the scaffold that raises a pillar column's first cell and the
+vanishing that takes its last one away. The order pass defers the descent question across
+that span (`oHeld`) precisely because the interior states are nobody's scheduler state —
+Java evaluates no invariant there and the model's schedule visits only `σ.scaf = ∅` — so the
+interior is the one place in a plan that no other judgment reaches. The owner's ruling
+closes it: a burst is ONE act with a form, and the form is now verified.
+
+**Where the executable asks it.** L1 (`oPlaceBurst`) is the placement half: inside a burst
+the block must be the target the burst's own column was committed for, and the served flag
+must still be `false`, so the act serves at most once. U1 (the `.unscaffold` arm at the cell
+whose removal empties the scaffold set) is the other end: the flag must be `true` there, so
+the act served at all. The flag is written once and one-way, so "at most one" and "at least
+one" compose into EXACTLY one with no counter anywhere.
+
+**What this section adds.** `OBurstInv` ties `burst` to `scafLive` — live exactly while
+scaffolding stands. It is not a test the loop runs; it is the bookkeeping's own consistency,
+and it is what makes "mid-burst" and "scaffolded" the same instants. Without it the payload
+below could not split a `.place` by `(oScaf r).isEmpty` alone, which is the split `MenuSide`
+already gates on. `BurstSide` is the per-step reading, `burstAlong_of_pass` carries it along
+an accepted run — the invariant rides in `along_of_sync`'s RELATION, which is what a
+single-loop `Along` with a state invariant costs — and `menuOrBurstAlong_of_pass` is the
+composite: a scaffold-free `.place` is a `Conforming` menu item, and a mid-burst `.place` is
+not offered as an item at all. It is the single service of a column that WAS offered, as a
+`PillarChoiceSide` item, at the scaffold that opened the burst. -/
+
+/-- Erasing from an empty set leaves it empty. The one `Std.HashSet` fact the bookkeeping
+needs, and it is needed because the two arms test DIFFERENT sets: `.scaffold` asks whether
+the set was empty BEFORE its insert, `.unscaffold` whether it is empty AFTER its erase, and
+nothing but this connects the two questions. -/
+theorem isEmpty_erase_of_isEmpty {s : Std.HashSet C3} (a : C3) (h : s.isEmpty = true) :
+    (s.erase a).isEmpty = true := by
+  rw [Std.HashSet.isEmpty_erase, h]
+  rfl
+
+/-- **The burst invariant.** `burst` is `some` exactly while scaffolding stands. -/
+def OBurstInv (r : OSt) : Prop :=
+  ((oScaf r).isEmpty = true → oBurst r = none) ∧
+    ((oScaf r).isEmpty = false → (oBurst r).isSome = true)
+
+theorem oburstInv_init (t : Conformance.Trace) : OBurstInv (oinit t) := by
+  constructor <;> simp [oinit, oScaf, oBurst]
+
+/-! ### The burst and scaffold fields, arm by arm
+
+The five inner `.place` layers touch neither field, so the whole chain is one `rfl` per
+layer; L1 is the only writer and it writes `burst` alone. -/
+
+theorem oPlaceCommit_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') :
+    oBurst r' = oBurst r ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceCommit] at h
+  split at h <;> (injection h with h; subst h; exact ⟨rfl, rfl⟩)
+
+theorem oPlaceLedger_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    oBurst r' = oBurst r ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceCommit_keep h
+
+theorem oPlaceServe_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    oBurst r' = oBurst r ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_keep h
+
+theorem oPlaceLock_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    oBurst r' = oBurst r ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_keep h
+
+theorem oPlaceRest_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    oBurst r' = oBurst r ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceRest, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLock_keep h
+
+/-- L1 writes `burst` and only `burst`, and it never turns it off: `isSome` is preserved. -/
+theorem oPlaceBurst_keep {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceBurst t p pes f pey r = .yield r') :
+    (oBurst r').isSome = (oBurst r).isSome ∧ oScaf r' = oScaf r := by
+  simp only [oPlaceBurst, oFail] at h
+  split at h
+  · rename_i bt bs hb
+    repeat' split at h
+    all_goals first
+      | injection h
+      | (have hh := oPlaceRest_keep h; exact ⟨by rw [hh.1, hb]; rfl, hh.2⟩)
+  · have hh := oPlaceRest_keep h
+    exact ⟨by rw [hh.1], hh.2⟩
+
+/-- **The ruling, read off an accepted `.place`.** Mid-burst the block is the target and the
+act has not served before. -/
+theorem oPlaceBurst_shape {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceBurst t p pes f pey r = .yield r') :
+    ∀ bt bs, oBurst r = some (bt, bs) → bs = false ∧ oSh t p = bt := by
+  intro bt bs hb
+  simp only [oPlaceBurst, hb, oFail] at h
+  split at h
+  · injection h
+  · rename_i hbs
+    split at h
+    · injection h
+    · rename_i hne
+      exact ⟨by simpa using hbs, by simpa using hne⟩
+
+theorem oarms_place_burst {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    ∀ bt bs, oBurst r = some (bt, bs) → bs = false ∧ oSh t p = bt := by
+  simp only [oarms] at h
+  exact oPlaceBurst_shape h
+
+theorem obody_place_burst {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    ∀ bt bs, oBurst r = some (bt, bs) → bs = false ∧ oSh t p = bt := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_burst h; exact hh)
+
+/-- **The other end of the ruling.** A vanishing that empties the scaffold set closes a burst
+that served. -/
+theorem oarms_unscaffold_burst {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : oarms t (.unscaffold c) r = .yield r') :
+    ((oScaf r).erase (oSh t c)).isEmpty = true →
+      ∀ bt bs, oBurst r = some (bt, bs) → bs = true := by
+  intro he bt bs hb
+  cases bs with
+  | true => rfl
+  | false =>
+    exfalso
+    simp only [oarms, oFail] at h
+    rw [he, hb] at h
+    simp at h
+
+theorem obody_unscaffold_burst {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : obody t (.unscaffold c) r = .yield r') :
+    ((oScaf r).erase (oSh t c)).isEmpty = true →
+      ∀ bt bs, oBurst r = some (bt, bs) → bs = true := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_unscaffold_burst h; exact hh)
+
+/-- **The burst's opening, and S4's target named at last.** The arm calls
+`checkPillarChoice` at a target it reads out of `oChoices r` rather than out of the step,
+which is why the inventory's S4 stood at `True`: the row was proved, but nothing named the
+choice it was about. `find?` names it here, and the same record is what the burst records as
+its target — so the column a burst runs is a column that was on the pillar menu at the
+instant the burst opened. -/
+theorem oarms_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.scaffold b f pes pey cert) r = .yield r') :
+    ∃ (pair : Conformance.RecordedPillarChoice × Nat) (sname : String) (scells : List C3)
+        (sclean : Bool),
+      (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
+          = some pair ∧
+        (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+            pair.1.target sname scells sclean = none ∧
+        ((oScaf r).isEmpty = true → oBurst r' = some (pair.1.target, false)) := by
+  simp only [oarms, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · split at h
+      · rename_i pair hfind
+        split at h
+        · injection h
+        · rename_i hcp
+          refine ⟨pair, _, _, _, hfind, hcp, ?_⟩
+          intro hemp
+          rw [if_pos hemp] at h
+          injection h with h
+          subst h
+          rfl
+      · injection h
+
+theorem obody_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    ∃ (pair : Conformance.RecordedPillarChoice × Nat) (sname : String) (scells : List C3)
+        (sclean : Bool),
+      (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
+          = some pair ∧
+        (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+            pair.1.target sname scells sclean = none ∧
+        ((oScaf r).isEmpty = true → oBurst r' = some (pair.1.target, false)) := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_scaffold_choice h; exact hh)
+
+/-! ### The invariant is preserved -/
+
+theorem oarms_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OBurstInv r) (h : oarms t step r = .yield r') : OBurstInv r' := by
+  cases step
+  case walk c => simp only [oarms, oGo] at h; injection h with h; subst h; exact hinv
+  case ret c d => simp only [oarms, oGo] at h; injection h with h; subst h; exact hinv
+  case unscaffold c =>
+    simp only [oarms, oFail] at h
+    split at h
+    · rename_i he
+      split at h
+      · injection h
+      · injection h with h
+        subst h
+        refine ⟨fun _ => rfl, fun hf => absurd hf ?_⟩
+        change ¬ (((oScaf r).erase (oSh t c)).isEmpty = false)
+        rw [he]; decide
+    · rename_i hne
+      injection h with h
+      subst h
+      refine ⟨fun hemp => absurd hemp ?_, fun _ => ?_⟩
+      · change ¬ (((oScaf r).erase (oSh t c)).isEmpty = true)
+        exact hne
+      · change (oBurst r).isSome = true
+        refine hinv.2 ?_
+        cases hs : (oScaf r).isEmpty with
+        | false => rfl
+        | true => exact absurd (isEmpty_erase_of_isEmpty (oSh t c) hs) hne
+  case pillarAbandon target cells =>
+    simp only [oarms] at h
+    split at h <;> (injection h with h; subst h; exact hinv)
+  case pillarChoice target name forced pcells =>
+    simp only [oarms, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
+  case scaffold bb ff pp pyy cc =>
+    simp only [oarms, oFail] at h
+    repeat' split at h
+    -- `injection` SUCCEEDS on a `.yield X = .yield r'` leaf without closing anything, so the
+    -- closing alternative has to come first (`done` is what makes it closing)
+    all_goals first
+      | (injection h; done)
+      | (injection h with h
+         subst h
+         refine ⟨fun hemp => absurd hemp ?_, fun _ => ?_⟩
+         · change ¬ (((oScaf r).insert (oSh t bb)).isEmpty = true)
+           simp
+         · first
+             | rfl
+             | (change (oBurst r).isSome = true
+                exact hinv.2 (by simpa using (by assumption : ¬ ((oScaf r).isEmpty = true)))))
+  case place p f pes pey cert =>
+    simp only [oarms] at h
+    obtain ⟨hsome, hscaf⟩ := oPlaceBurst_keep h
+    refine ⟨fun he => ?_, fun hf => ?_⟩
+    · have hnone : oBurst r = none := hinv.1 (by rw [← hscaf]; exact he)
+      have hfalse : (oBurst r').isSome = false := by rw [hsome, hnone]; rfl
+      cases hb : oBurst r' with
+      | none => rfl
+      | some x => rw [hb] at hfalse; simp at hfalse
+    · rw [hsome]; exact hinv.2 (by rw [← hscaf]; exact hf)
+
+theorem obody_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OBurstInv r) (h : obody t step r = .yield r') : OBurstInv r' := by
+  simp only [obody, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (refine oarms_burstInv ?_ h; exact hinv)
+
+/-! ### The payload, and the run -/
+
+/-- **The burst's shape, as a per-step payload.** The invariant travels with it because the
+two clauses are only about bursts once "mid-burst" and "scaffolded" are the same instants. -/
+def BurstSide (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : Prop :=
+  OBurstInv r ∧
+    match step with
+    | .place p _ _ _ _ =>
+        ∀ bt bs, oBurst r = some (bt, bs) → bs = false ∧ oSh t p = bt
+    | .unscaffold c =>
+        ((oScaf r).erase (oSh t c)).isEmpty = true →
+          ∀ bt bs, oBurst r = some (bt, bs) → bs = true
+    | .scaffold b f pes pey cert =>
+        (oScaf r).isEmpty = true →
+          ∃ (pair : Conformance.RecordedPillarChoice × Nat) (sname : String) (scells : List C3)
+              (sclean : Bool),
+            (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
+                = some pair ∧
+              (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+                  pair.1.target sname scells sclean = none ∧
+              oBurst ((obody t (.scaffold b f pes pey cert) r).value)
+                = some (pair.1.target, false)
+    | _ => True
+
+theorem burstSide_of_yield {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OBurstInv r) (h : obody t step r = .yield r') : BurstSide t step r := by
+  refine ⟨hinv, ?_⟩
+  cases step
+  case place p f pes pey cert => exact obody_place_burst h
+  case unscaffold c => exact obody_unscaffold_burst h
+  case scaffold b f pes pey cert =>
+    intro hemp
+    obtain ⟨pair, sname, scells, sclean, hfind, hcp, hburst⟩ := obody_scaffold_choice h
+    exact ⟨pair, sname, scells, sclean, hfind, hcp, by rw [h]; exact hburst hemp⟩
+  all_goals trivial
+
+/-- **The burst theorem, at the order loop.** Same skeleton as `menuAlong_of_pass`, with the
+invariant carried in the relation rather than proved separately: `along_of_sync`'s `R` is the
+only place a single-loop `Along` can put a state invariant. -/
+theorem burstAlong_of_pass {t : Conformance.Trace} {x : Bool} {n : Nat}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x n) :
+    Along (BurstSide t) (obody t) t.steps.toList (oinit t) := by
+  obtain ⟨-, htail⟩ := orderReplay_pass hterr h
+  refine along_of_sync (f := obody t) (g := obody t)
+    (R := fun (b c : OSt) => b = c ∧ OBurstInv c)
+    (P := BurstSide t) (Q := fun cc => ∃ y m, otail t cc = .pass y m)
+    (sfx := [Conformance.TStep.walk t.start])
+    (fun a cc cc' hd => ?_) (fun a b c c' hR hy => ?_) (fun a b b' c c' hR hf hg => ?_)
+    t.steps.toList (oinit t) (oinit t) ⟨rfl, oburstInv_init t⟩ ?_
+  · obtain ⟨d, hd'⟩ := obody_done_fail hd
+    rintro ⟨y, m, hx⟩
+    rw [otail_of_fail hd'] at hx
+    exact absurd hx (by simp)
+  · obtain ⟨rfl, hinv⟩ := hR
+    exact burstSide_of_yield hinv hy
+  · obtain ⟨rfl, hinv⟩ := hR
+    rw [hf] at hg
+    have heq : b' = c' :=
+      congrArg (fun z : ForInStep OSt => match z with | .yield y => y | .done y => y) hg
+    exact ⟨heq, heq ▸ obody_burstInv hinv hf⟩
+  · rw [← Array.toList_push]; exact ⟨x, n, htail⟩
+
+/-- **The composite the ruling implies**, along the whole accepted run: every step carries
+both readings at once. -/
+theorem menuOrBurstAlong_of_pass {t : Conformance.Trace} {x : Bool} {n : Nat}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x n) :
+    Along (fun step r => MenuSide t step r ∧ BurstSide t step r) (obody t)
+      t.steps.toList (oinit t) :=
+  along_and t.steps.toList (oinit t) (menuAlong_of_pass hterr h) (burstAlong_of_pass hterr h)
+
+/-- **One accepted placement, adjudicated.** Off a burst it is a menu item and `MenuSide`
+says which; inside one it is not adjudicated as an item at all — the burst is live, it has
+not served, and the block is the target its column was committed for. The two cases are
+exhaustive because `OBurstInv` says `burst` is live exactly while scaffolding stands. -/
+theorem place_burst_item {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r : OSt}
+    (hb : BurstSide t (.place p f pes pey cert) r) (hne : (oScaf r).isEmpty = false) :
+    ∃ bt, oBurst r = some (bt, false) ∧ oSh t p = bt := by
+  obtain ⟨binv, hplace⟩ := hb
+  have hs := binv.2 hne
+  cases hbb : oBurst r with
+  | none => rw [hbb] at hs; exact absurd hs (by decide)
+  | some y =>
+    obtain ⟨bt, bs⟩ := y
+    obtain ⟨h1, h2⟩ := hplace bt bs hbb
+    subst h1
+    exact ⟨bt, rfl, h2⟩
+
+/-- **The burst's one item.** At the scaffold that OPENS a burst, the column the burst is
+about to run is on the pillar menu — `PillarChoiceSide` at its target, the whole of what
+`checkPillarChoice` gives — and that target is exactly what the burst records. With
+`place_burst_item` at the other end, the pair is the owner's reading of a burst: one item,
+the pillar choice, and one block, the target it was committed for. -/
+theorem scaffold_opens_burst_item {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r : OSt} {σ : State}
+    (hren : ORender t r σ) (hb : BurstSide t (.scaffold b f pes pey cert) r)
+    (hemp : (oScaf r).isEmpty = true) :
+    ∃ (tgt : C3) (i : ℕ) (c : Pos) (S : Shape),
+      (oW t).sliceOf.get? tgt = some i ∧
+        oBurst ((obody t (.scaffold b f pes pey cert) r).value) = some (tgt, false) ∧
+          PillarChoiceSide (extOf (SchemOf (t.blocks.map (oSh t))))
+            (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+            ((oPending r).map (TofOf (oW t))) σ (TofOf (oW t) i) (toPos tgt) c S := by
+  obtain ⟨hbuilt, -, hsolid, hbegun, -⟩ := hren
+  obtain ⟨-, hsc⟩ := hb
+  obtain ⟨pair, sname, scells, sclean, -, hcp, hburst⟩ := hsc hemp
+  obtain ⟨i, s, S, first, hsl, -, -, -, -, hside, -⟩ :=
+    checkPillarChoice_side (t.blocks.map (oSh t)) hbuilt hsolid hbegun hcp
+  exact ⟨pair.1.target, i, toPos first, S, hsl, hburst, hside⟩
+
+/-! ## The no-strand guard: `strandReason` against `AccessibleFrom`
+
+The order pass's P3, the last unreflected check, and the row the endgame turns on: its
+output is exactly the second disjunct of both positional fields of `Conforming`, so it is
+what `MenuReunion` was named for.
+
+**Six loops, and only one of them has an early return.** The five accumulating loops
+(`planes` twice, `regions`, `exitPlane`, `L`) always `yield`, so they are `List.foldl` —
+which means the bridge needs `ite_pure_yield` BEFORE `forIn_id_foldl`, and
+`forIn_id_step'` strictly AFTER both, since `forIn_id_step'` is unconditional and will
+otherwise claim every loop for `stepRun`. Three separate `simp only` calls in that order;
+one call with all four lemmas renders the folds as scans and the `rfl` bridge dies.
+
+**Nothing is reflected that is not read.** The `planes` list never appears in a conclusion:
+`srRegions_get` says every value the map holds is the `openRegion` of its own key
+regardless of which keys were inserted, so `srOpenAt`'s soundness is independent of the
+plane list. The other three accumulators get one soundness lemma each, all of the same
+shape — the fold either left the initial value alone or produced a witness.
+
+**And what the row does NOT give.** Four places where the checker is looser than
+`AccessibleFrom`, all in the permissive direction, all found here for the first time. Two
+are closed on the spot; two are named hypotheses and are the honest residue.
+
+* **The landing column, CLOSED.** `corridorOpen l` accepts an open column at `l`'s own
+  column *or any of the four cardinals* — the stance repertoire's columns — while the model
+  asks for `Escape Ext σ (l.y + 1) l.col` at `l`'s own. The gap closes through the plus
+  constraint rather than through the checker: a cardinal neighbour that escapes steps to
+  `l.col` by `Escape.step`, and `openCol` at `l.col` is exactly `Inv.openSky` at the two
+  cells above an unbuilt schematic block (`escape_at_work`). It costs `Inv` and
+  `habove`, which every consumer of this row already carries.
+* **The exit's nonnegativity, CLOSED** by restricting `hopen` to `0 ≤ p`; the only plane
+  the row floods at is `l.y + 1` for an owed block, and `habove` bounds it.
+* **The raised exit plane, NAMED.** The `exitPlane` scan admits `p = s.y + 1` — the at-feet
+  jump — with no further test, where the model's raised arm additionally demands the exit
+  cell be non-schematic, have jump headroom (`¬ σ.solid e.up.up`) and be gate-clean. Those
+  three are exactly what makes the jump executable, and `strandReason` does not check them.
+  `srExit_climb` supplies everything else (the climb and the corridor), so `hexit` is
+  precisely the residue and nothing more. Narrowing the scan to `[s.y]` would discharge it
+  outright — an EXECUTABLE change, hence a corpus re-run and out of scope for a pure-proof
+  round; recorded as an adjudication point.
+* **The stanceless corridor, NAMED.** `strandReason` accepts an owed block on
+  `corridorOpen w` ALONE, with no standable stance anywhere on `w` — and the model's arm 2
+  cannot express that, because both `stanceOK σ sl` and `Climb σ sl sw` want real footing.
+  This is the exact residue of the checker's own recorded decision to drop virtual footing
+  (see `strandReason`'s docstring: "An earlier version added every owed block and every
+  hypothetical delivery-pillar cell as virtual footing"), and it is visible here for the
+  first time as a model-side obligation rather than as a Java-side simplification.
+  `hstand` states it: every owed block has a standable stance. Note where it is NOT needed
+  — whenever `w` has a standable stance and `corridorOpen w`, `w`'s own stances are already
+  in `L`, so the first disjunct fires and `hstand` is unused. It is the empty-stance case
+  alone that the model cannot see.
+
+The exit is threaded as an abstract plane `ep` with an abstract `openAt`, so `srTail_sound`
+is stated once and instantiated twice — at the escape guarantee's plane `ey` and at the
+scan's own maximum — and the `ey` arm's own obligation (`ey` is `es.y` or `es.y + 1`, which
+`checkCert` guarantees and `strandReason` cannot see) folds into the same `hexit`. -/
+
+abbrev SSt := MProd (Option (Option C3)) PUnit
+
+/-- One `planes` insertion. -/
+def srAddPlane (planes : List Int) (p : Int) : List Int :=
+  if !planes.contains p then p :: planes else planes
+
+/-- Every plane the guard floods at: the escape guarantee's, both rows of every
+climb-reachable stance, and every owed block's approach band. -/
+def srPlanes (R owed : List C3) (ey : Int) : List Int :=
+  owed.foldl (fun planes w => srAddPlane planes (w.y + 1))
+    (R.foldl (fun planes s => [s.y, s.y + 1].foldl srAddPlane planes) [ey])
+
+/-- The plane → open-region map, as the fold of inserts that builds it. -/
+def srRegions (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) (planes : List Int) :
+    Std.HashMap Int (Std.HashSet Col) :=
+  planes.foldl
+    (fun regions p => regions.insert p (Conformance.openRegion sealing minX maxX minZ maxZ p)) ∅
+
+/-- The guard's column test, with the missing-plane default. -/
+def srOpenAt (regions : Std.HashMap Int (Std.HashSet Col)) (p : Int) (c : Col) : Bool :=
+  ((regions.get? p).map (·.contains c)).getD false
+
+/-- One stance's contribution to the exit plane: its own row, then the at-feet jump. -/
+def srExitStep (openAt : Int → Col → Bool) (exitPlane : Int) (s : C3) : Int :=
+  [s.y, s.y + 1].foldl
+    (fun exitPlane p => if exitPlane < p && openAt p (s.x, s.z) then p else exitPlane) exitPlane
+
+def srExit (openAt : Int → Col → Bool) (R : List C3) : Int :=
+  R.foldl (srExitStep openAt) (-1000000)
+
+/-- A work's approach corridor: its band at or below the exit plane, open at one of its
+stance columns. -/
+def srCorridorOpen (openAt : Int → Col → Bool) (exitPlane : Int) (w : C3) : Bool :=
+  w.y + 1 ≤ exitPlane &&
+    ((w.x, w.z) :: Conformance.dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1))
+
+/-- The reunion landings: everything climb-reachable from a standable stance of an owed
+block whose corridor is open. -/
+def srL (solid : Std.HashSet C3) (co : C3 → Bool) (owed : List C3) : Std.HashSet C3 :=
+  owed.foldl (fun L l =>
+    if co l then
+      (Conformance.stancesOf l).foldl (fun L sl =>
+        if Conformance.canStand solid sl && !L.contains sl then
+          (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
+        else L) L
+    else L) ∅
+
+/-- The guard's verdict at a fixed exit plane — the shared join point of the escape
+guarantee's two branches. -/
+def srTail (solid : Std.HashSet C3) (R : Std.HashSet C3) (owed : List C3)
+    (openAt : Int → Col → Bool) (exitPlane : Int) : Option C3 :=
+  let co := srCorridorOpen openAt exitPlane
+  let L := srL solid co owed
+  match (stepRun (fun w (_ : SSt) =>
+      if (!(Conformance.stancesOf w).any fun s => R.contains s || L.contains s) && !co w then
+        (.done ⟨some (some w), PUnit.unit⟩ : ForInStep SSt)
+      else .yield ⟨none, PUnit.unit⟩) owed ⟨none, PUnit.unit⟩).fst with
+  | none => none
+  | some a => a
+
+def srOpen (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) (perch : C3)
+    (owed : List C3) (ey : Int) : Int → Col → Bool :=
+  srOpenAt (srRegions sealing minX maxX minZ maxZ
+    (srPlanes (Conformance.climbSet solid perch).toList owed ey))
+
+/-- The exit plane the guard actually judges at: the scan's maximum, or the retained
+escape guarantee when that is higher and its stance is still climb-reachable. -/
+def srEP (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch es : C3) (ey : Int) (owed : List C3) : Int :=
+  if srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+        (Conformance.climbSet solid perch).toList < ey &&
+      (Conformance.climbSet solid perch).contains es &&
+      srOpen solid sealing minX maxX minZ maxZ perch owed ey ey (es.x, es.z) then ey
+  else srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+    (Conformance.climbSet solid perch).toList
+
+/-- **`strandReason` as a structural recursion.** -/
+def srRun (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch es : C3) (ey : Int) (owed : List C3) : Option C3 :=
+  if owed.isEmpty then none
+  else if srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+        (Conformance.climbSet solid perch).toList < ey &&
+      (Conformance.climbSet solid perch).contains es &&
+      srOpen solid sealing minX maxX minZ maxZ perch owed ey ey (es.x, es.z) then
+    srTail solid (Conformance.climbSet solid perch) owed
+      (srOpen solid sealing minX maxX minZ maxZ perch owed ey) ey
+  else
+    srTail solid (Conformance.climbSet solid perch) owed
+      (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+      (srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+        (Conformance.climbSet solid perch).toList)
+
+/-- The rendering is the checker. The three `simp only` calls are ordered on purpose; see
+the section header. -/
+theorem srRun_eq (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch es : C3) (ey : Int) (owed : List C3) :
+    Conformance.strandReason solid sealing schem minX maxX minZ maxZ perch es ey owed
+      = srRun solid sealing minX maxX minZ maxZ perch es ey owed := by
+  unfold Conformance.strandReason srRun srOpen srTail srL srExit srExitStep srRegions
+    srPlanes srOpenAt srCorridorOpen
+  simp only [Id.run, id_bind_eq]
+  simp only [ite_pure_yield]
+  simp only [forIn_id_foldl]
+  simp only [forIn_id_step', id_pure_eq]
+  rfl
+
+/-- The final scan's body: the one loop here that returns early. -/
+def srScanBody (R L : Std.HashSet C3) (co : C3 → Bool) (w : C3) : ForInStep SSt :=
+  if (!(Conformance.stancesOf w).any fun s => R.contains s || L.contains s) && !co w then
+    .done ⟨some (some w), PUnit.unit⟩
+  else .yield ⟨none, PUnit.unit⟩
+
+theorem srTail_eq (solid : Std.HashSet C3) (R : Std.HashSet C3) (owed : List C3)
+    (openAt : Int → Col → Bool) (exitPlane : Int) :
+    srTail solid R owed openAt exitPlane =
+      (match (stepRun (fun w (_ : SSt) =>
+          srScanBody R (srL solid (srCorridorOpen openAt exitPlane) owed)
+            (srCorridorOpen openAt exitPlane) w) owed ⟨none, PUnit.unit⟩).fst with
+       | none => none
+       | some a => a) := rfl
+
+theorem srScan_res (R L : Std.HashSet C3) (co : C3 → Bool) :
+    ∀ (l : List C3) (s : SSt), s.fst = none →
+      (stepRun (fun w (_ : SSt) => srScanBody R L co w) l s).fst = none ∨
+        ∃ w, (stepRun (fun w (_ : SSt) => srScanBody R L co w) l s).fst = some (some w) := by
+  intro l
+  induction l with
+  | nil => intro s hs; exact Or.inl hs
+  | cons a t ih =>
+    intro s hs
+    rw [stepRun]
+    by_cases hc : ((!(Conformance.stancesOf a).any fun s' => R.contains s' || L.contains s') &&
+        !co a) = true
+    · simp only [srScanBody, if_pos hc]
+      exact Or.inr ⟨a, rfl⟩
+    · simp only [srScanBody, if_neg hc]
+      exact ih ⟨none, PUnit.unit⟩ rfl
+
+theorem srScan_pass (R L : Std.HashSet C3) (co : C3 → Bool) :
+    ∀ (l : List C3) (s : SSt), s.fst = none →
+      (stepRun (fun w (_ : SSt) => srScanBody R L co w) l s).fst = none →
+      ∀ w ∈ l, ((Conformance.stancesOf w).any fun s' => R.contains s' || L.contains s') = true ∨
+        co w = true := by
+  intro l
+  induction l with
+  | nil => intro s _ _ w hw; exact absurd hw List.not_mem_nil
+  | cons a t ih =>
+    intro s hs hrun w hw
+    rw [stepRun] at hrun
+    by_cases hc : ((!(Conformance.stancesOf a).any fun s' => R.contains s' || L.contains s') &&
+        !co a) = true
+    · rw [show srScanBody R L co a = .done ⟨some (some a), PUnit.unit⟩ from
+        by simp only [srScanBody, if_pos hc]] at hrun
+      exact absurd hrun (by simp)
+    · rw [show srScanBody R L co a = .yield (⟨none, PUnit.unit⟩ : SSt) from
+        by simp only [srScanBody, if_neg hc]] at hrun
+      rcases List.mem_cons.mp hw with rfl | hw'
+      · rw [Bool.and_eq_true, Bool.not_eq_true', Bool.not_eq_true', Bool.eq_false_iff,
+          Bool.eq_false_iff, not_and_or, not_not, not_not] at hc
+        exact hc
+      · exact ih ⟨none, PUnit.unit⟩ rfl hrun w hw'
+
+/-! ### The four accumulators, read for soundness -/
+
+theorem srRegions_get (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) :
+    ∀ (planes : List Int) (m : Std.HashMap Int (Std.HashSet Col)),
+      (∀ p X, m.get? p = some X → X = Conformance.openRegion sealing minX maxX minZ maxZ p) →
+      ∀ p X, (planes.foldl (fun regions p =>
+          regions.insert p (Conformance.openRegion sealing minX maxX minZ maxZ p)) m).get? p
+        = some X → X = Conformance.openRegion sealing minX maxX minZ maxZ p := by
+  intro planes
+  induction planes with
+  | nil => intro m hm p X h; exact hm p X h
+  | cons a t ih =>
+    intro m hm p X h
+    refine ih _ (fun p' X' h' => ?_) p X h
+    rw [Std.HashMap.get?_insert] at h'
+    split at h'
+    · have hpa : a = p' := by simpa using (by assumption : (a == p') = true)
+      subst hpa
+      injection h' with h'
+      exact h'.symm
+    · exact hm p' X' h'
+
+/-- Whatever plane list was built, a positive column test is a column of that plane's own
+open region. -/
+theorem srOpenAt_sound (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (planes : List Int) (p : Int) (c : Col)
+    (h : srOpenAt (srRegions sealing minX maxX minZ maxZ planes) p c = true) :
+    (Conformance.openRegion sealing minX maxX minZ maxZ p).contains c = true := by
+  simp only [srOpenAt, Option.getD_eq_iff, Option.map_eq_some_iff] at h
+  rcases h with ⟨X, hX, hc⟩ | ⟨-, hbad⟩
+  · rw [srRegions_get sealing minX maxX minZ maxZ planes ∅ (fun p X h => by simp at h) p X hX]
+      at hc
+    exact hc
+  · exact absurd hbad (by simp)
+
+theorem srInsertFold_sound : ∀ (l : List C3) (L : Std.HashSet C3) (s : C3),
+    (l.foldl (fun L r => L.insert r) L).contains s = true → L.contains s = true ∨ s ∈ l := by
+  intro l
+  induction l with
+  | nil => intro L s h; exact Or.inl h
+  | cons a t ih =>
+    intro L s h
+    rcases ih (L.insert a) s h with h1 | h1
+    · rw [Std.HashSet.contains_insert] at h1
+      rcases Bool.or_eq_true .. |>.mp h1 with h2 | h2
+      · exact Or.inr (List.mem_cons.mpr (Or.inl (show a = s by simpa using h2).symm))
+      · exact Or.inl h2
+    · exact Or.inr (List.mem_cons_of_mem _ h1)
+
+theorem srStanceFold_sound (solid : Std.HashSet C3) : ∀ (sts : List C3)
+    (L : Std.HashSet C3) (s : C3),
+    (sts.foldl (fun L sl =>
+      if Conformance.canStand solid sl && !L.contains sl then
+        (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
+      else L) L).contains s = true →
+    L.contains s = true ∨ ∃ sl ∈ sts, Conformance.canStand solid sl = true ∧
+      (Conformance.climbSet solid sl).contains s = true := by
+  intro sts
+  induction sts with
+  | nil => intro L s h; exact Or.inl h
+  | cons a t ih =>
+    intro L s h
+    by_cases hc : (Conformance.canStand solid a && !L.contains a) = true
+    · rw [List.foldl_cons, if_pos hc] at h
+      rcases ih _ s h with h1 | ⟨sl, hsl, hst, hcl⟩
+      · rcases srInsertFold_sound _ L s h1 with h2 | h2
+        · exact Or.inl h2
+        · exact Or.inr ⟨a, List.mem_cons_self, (Bool.and_eq_true .. |>.mp hc).1,
+            by simpa using h2⟩
+      · exact Or.inr ⟨sl, List.mem_cons_of_mem _ hsl, hst, hcl⟩
+    · rw [List.foldl_cons, if_neg hc] at h
+      rcases ih L s h with h1 | ⟨sl, hsl, hst, hcl⟩
+      · exact Or.inl h1
+      · exact Or.inr ⟨sl, List.mem_cons_of_mem _ hsl, hst, hcl⟩
+
+theorem srL_fold_sound (solid : Std.HashSet C3) (co : C3 → Bool) : ∀ (owed : List C3)
+    (L : Std.HashSet C3) (s : C3),
+    (owed.foldl (fun L l =>
+      if co l then
+        (Conformance.stancesOf l).foldl (fun L sl =>
+          if Conformance.canStand solid sl && !L.contains sl then
+            (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
+          else L) L
+      else L) L).contains s = true →
+    L.contains s = true ∨ ∃ l ∈ owed, co l = true ∧ ∃ sl ∈ Conformance.stancesOf l,
+      Conformance.canStand solid sl = true ∧ (Conformance.climbSet solid sl).contains s = true := by
+  intro owed
+  induction owed with
+  | nil => intro L s h; exact Or.inl h
+  | cons a t ih =>
+    intro L s h
+    by_cases hc : co a = true
+    · rw [List.foldl_cons, if_pos hc] at h
+      rcases ih _ s h with h1 | ⟨l, hl, hco, hrest⟩
+      · rcases srStanceFold_sound solid _ L s h1 with h2 | ⟨sl, hsl, hst, hcl⟩
+        · exact Or.inl h2
+        · exact Or.inr ⟨a, List.mem_cons_self, hc, sl, hsl, hst, hcl⟩
+      · exact Or.inr ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩
+    · rw [List.foldl_cons, if_neg hc] at h
+      rcases ih L s h with h1 | ⟨l, hl, hco, hrest⟩
+      · exact Or.inl h1
+      · exact Or.inr ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩
+
+/-- A reunion landing came from an owed block with an open corridor and a standable
+stance. -/
+theorem srL_sound (solid : Std.HashSet C3) (co : C3 → Bool) (owed : List C3) (s : C3)
+    (h : (srL solid co owed).contains s = true) :
+    ∃ l ∈ owed, co l = true ∧ ∃ sl ∈ Conformance.stancesOf l,
+      Conformance.canStand solid sl = true ∧
+      (Conformance.climbSet solid sl).contains s = true := by
+  rcases srL_fold_sound solid co owed ∅ s h with h1 | h1
+  · exact absurd h1 (by simp)
+  · exact h1
+
+theorem srExitStep_sound (openAt : Int → Col → Bool) (e : Int) (s : C3) :
+    srExitStep openAt e s = e ∨
+      ((srExitStep openAt e s = s.y ∨ srExitStep openAt e s = s.y + 1) ∧
+        openAt (srExitStep openAt e s) (s.x, s.z) = true) := by
+  simp only [srExitStep, List.foldl_cons, List.foldl_nil]
+  by_cases h1 : (decide (e < s.y) && openAt s.y (s.x, s.z)) = true
+  · rw [if_pos h1]
+    by_cases h2 : (decide (s.y < s.y + 1) && openAt (s.y + 1) (s.x, s.z)) = true
+    · rw [if_pos h2]; exact Or.inr ⟨Or.inr rfl, (Bool.and_eq_true .. |>.mp h2).2⟩
+    · rw [if_neg h2]; exact Or.inr ⟨Or.inl rfl, (Bool.and_eq_true .. |>.mp h1).2⟩
+  · rw [if_neg h1]
+    by_cases h2 : (decide (e < s.y + 1) && openAt (s.y + 1) (s.x, s.z)) = true
+    · rw [if_pos h2]; exact Or.inr ⟨Or.inr rfl, (Bool.and_eq_true .. |>.mp h2).2⟩
+    · rw [if_neg h2]; exact Or.inl rfl
+
+theorem srExit_fold_sound (openAt : Int → Col → Bool) : ∀ (R : List C3) (e0 : Int),
+    R.foldl (srExitStep openAt) e0 = e0 ∨
+      ∃ s ∈ R, ((R.foldl (srExitStep openAt) e0 = s.y) ∨
+          (R.foldl (srExitStep openAt) e0 = s.y + 1)) ∧
+        openAt (R.foldl (srExitStep openAt) e0) (s.x, s.z) = true := by
+  intro R
+  induction R with
+  | nil => intro e0; exact Or.inl rfl
+  | cons a t ih =>
+    intro e0
+    rw [List.foldl_cons]
+    rcases ih (srExitStep openAt e0 a) with h1 | ⟨s, hs, hpl, hop⟩
+    · rw [h1]
+      rcases srExitStep_sound openAt e0 a with h2 | ⟨hpl, hop⟩
+      · exact Or.inl h2
+      · exact Or.inr ⟨a, List.mem_cons_self, hpl, hop⟩
+    · exact Or.inr ⟨s, List.mem_cons_of_mem _ hs, hpl, hop⟩
+
+/-- A nontrivial exit plane is some climb-reachable stance's own row or its jump row, open
+to the exterior there. -/
+theorem srExit_sound (openAt : Int → Col → Bool) (R : List C3)
+    (hne : (-1000000 : Int) < srExit openAt R) :
+    ∃ s ∈ R, (srExit openAt R = s.y ∨ srExit openAt R = s.y + 1) ∧
+      openAt (srExit openAt R) (s.x, s.z) = true := by
+  rcases srExit_fold_sound openAt R (-1000000) with h1 | h1
+  · rw [srExit] at hne; omega
+  · exact h1
+
+/-! ### The model side -/
+
+/-- `stancesOf` is `workStance`: the jump stance and the four cardinal perches. -/
+theorem workStance_of_mem {w s : C3} (h : s ∈ Conformance.stancesOf w) :
+    workStance (toPos w) (toPos s) := by
+  simp only [Conformance.stancesOf, List.mem_cons, List.mem_map] at h
+  rcases h with rfl | ⟨d, hd, rfl⟩
+  · exact Or.inl rfl
+  · refine Or.inr ⟨d, by rwa [dirs_eq] at hd, ?_⟩
+    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.side, Pos.up]
+
+/-- **The landing column, closed.** An escape at a cardinal neighbour of an unbuilt
+schematic block's column is an escape at the block's own column — `Escape.step` plus
+`Inv.openSky` at the two cells over the block. -/
+theorem escape_at_work {Ext : ℤ × ℤ → Prop} {cells : Array C3} {σ : State}
+    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
+    {l : C3} (hlm : toPos l ∈ SchemOf cells) (hlu : toPos l ∉ σ.built)
+    {c : Col} (hc : Escape Ext σ (l.y + 1) c) (hadj : c = (l.x, l.z) ∨ colAdj c (l.x, l.z)) :
+    Escape Ext σ (l.y + 1) (l.x, l.z) := by
+  rcases hadj with rfl | hadj
+  · exact hc
+  have hsky := hI.openSky habove (toPos l) hlm hlu
+  have h1 : ¬ σ.solid (toPos l).up := hsky _ ⟨toPos l, Or.inl rfl, Or.inl rfl⟩
+  have h2 : ¬ σ.solid (toPos l).up.up := hsky _ ⟨toPos l, Or.inl rfl, Or.inr rfl⟩
+  have hy : 0 ≤ l.y := habove _ hlm
+  refine hc.step hadj ⟨by omega, ?_, ?_⟩
+  · intro hb
+    exact h1 (Or.inr (Or.inl (by simpa [colPos, toPos, Pos.up] using hb)))
+  · intro hb
+    exact h2 (Or.inr (Or.inl (by
+      simpa [colPos, toPos, Pos.up, show l.y + 1 + 1 = l.y + 1 + 1 from rfl] using hb)))
+
+/-- **The guard's verdict at a fixed exit plane is `AccessibleFrom`, per owed block.** -/
+theorem srTail_sound {Ext : ℤ × ℤ → Prop} (cells : Array C3) {solid : Std.HashSet C3}
+    {σ : State} {perch : C3} {owed : List C3} {openAt : Int → Col → Bool} {ep : Int}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hperch : Conformance.canStand solid perch = true)
+    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
+    (howed : ∀ w ∈ owed, toPos w ∈ SchemOf cells ∧ toPos w ∉ σ.built)
+    (hopen : ∀ (p : Int) (c : Col), 0 ≤ p → openAt p c = true → Escape Ext σ p c)
+    (hexit : ∀ l ∈ owed, srCorridorOpen openAt ep l = true →
+      ∃ e, Climb σ (toPos perch) e ∧
+        (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ SchemOf cells ∧ ¬ σ.solid e.up.up ∧
+          ∀ q ∈ SchemOf cells, gateBox e q → q ∈ σ.built)) ∧
+        Escape Ext σ ep e.col)
+    (hstand : ∀ w ∈ owed, ∃ sl ∈ Conformance.stancesOf w,
+      Conformance.canStand solid sl = true)
+    (h : srTail solid (Conformance.climbSet solid perch) owed openAt ep = none) :
+    ∀ w ∈ owed, AccessibleFrom Ext (SchemOf cells) σ
+      {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) := by
+  rw [srTail_eq] at h
+  have hrun : (stepRun (fun w (_ : SSt) =>
+      srScanBody (Conformance.climbSet solid perch)
+        (srL solid (srCorridorOpen openAt ep) owed) (srCorridorOpen openAt ep) w) owed
+      ⟨none, PUnit.unit⟩).fst = none := by
+    rcases srScan_res (Conformance.climbSet solid perch)
+      (srL solid (srCorridorOpen openAt ep) owed) (srCorridorOpen openAt ep) owed
+      ⟨none, PUnit.unit⟩ rfl with h1 | ⟨w, hw⟩
+    · exact h1
+    · rw [hw] at h; exact absurd h (by simp)
+  have hdisj := srScan_pass (Conformance.climbSet solid perch)
+    (srL solid (srCorridorOpen openAt ep) owed) (srCorridorOpen openAt ep) owed
+    ⟨none, PUnit.unit⟩ rfl hrun
+  have hcorr : ∀ l ∈ owed, srCorridorOpen openAt ep l = true →
+      l.y + 1 ≤ ep ∧ Escape Ext σ (l.y + 1) (l.x, l.z) := by
+    intro l hl hco
+    obtain ⟨hle, hany⟩ := Bool.and_eq_true .. |>.mp hco
+    refine ⟨by simpa using hle, ?_⟩
+    obtain ⟨c, hcm, hcop⟩ := List.any_eq_true.mp hany
+    refine escape_at_work habove hI (howed l hl).1 (howed l hl).2
+      (hopen _ _ (by have hy : (0 : Int) ≤ l.y := habove _ (howed l hl).1; omega) hcop) ?_
+    rcases List.mem_cons.mp hcm with rfl | hcm
+    · exact Or.inl rfl
+    · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hcm
+      exact Or.inr (colAdj_symm ⟨d, by rwa [dirs_eq] at hd, rfl⟩)
+  intro w hw
+  rcases hdisj w hw with hA | hC
+  · obtain ⟨s, hs, hsRL⟩ := List.any_eq_true.mp hA
+    rcases Bool.or_eq_true .. |>.mp hsRL with hR | hL
+    · exact Or.inl ⟨toPos s, workStance_of_mem hs, (climbSet_iff hsolid hperch s).mp hR⟩
+    · obtain ⟨l, hl, hco, sl, hsl, hst, hcl⟩ := srL_sound solid _ owed s hL
+      obtain ⟨e, hce, hpl, hesc⟩ := hexit l hl hco
+      obtain ⟨hle, hescl⟩ := hcorr l hl hco
+      exact Or.inr ⟨e, ep, hce, hpl, hesc, toPos l, ⟨(howed l hl).1, (howed l hl).2⟩,
+        by simpa using hle, hescl, toPos sl, toPos s, workStance_of_mem hsl,
+        (canStand_iff sl hsolid).mp hst, workStance_of_mem hs,
+        (climbSet_iff hsolid hst s).mp hcl⟩
+  · obtain ⟨e, hce, hpl, hesc⟩ := hexit w hw hC
+    obtain ⟨hle, hescw⟩ := hcorr w hw hC
+    obtain ⟨sl, hsl, hst⟩ := hstand w hw
+    exact Or.inr ⟨e, ep, hce, hpl, hesc, toPos w, ⟨(howed w hw).1, (howed w hw).2⟩,
+      by simpa using hle, hescw, toPos sl, toPos sl, workStance_of_mem hsl,
+      (canStand_iff sl hsolid).mp hst, workStance_of_mem hsl, .refl⟩
+
+/-- Everything `hexit` needs except the raised arm's three executability conditions. -/
+theorem srExit_climb {Ext : ℤ × ℤ → Prop} {solid : Std.HashSet C3} {σ : State} {perch : C3}
+    {openAt : Int → Col → Bool}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hperch : Conformance.canStand solid perch = true)
+    (hopen : ∀ (p : Int) (c : Col), 0 ≤ p → openAt p c = true → Escape Ext σ p c)
+    (hep : 0 ≤ srExit openAt (Conformance.climbSet solid perch).toList)
+    (hne : (-1000000 : Int) < srExit openAt (Conformance.climbSet solid perch).toList) :
+    ∃ e, Climb σ (toPos perch) e ∧
+      (srExit openAt (Conformance.climbSet solid perch).toList = e.y ∨
+        srExit openAt (Conformance.climbSet solid perch).toList = e.y + 1) ∧
+      Escape Ext σ (srExit openAt (Conformance.climbSet solid perch).toList) e.col := by
+  obtain ⟨s, hs, hpl, hop⟩ := srExit_sound openAt _ hne
+  refine ⟨toPos s, (climbSet_iff hsolid hperch s).mp (by simpa using hs), hpl, ?_⟩
+  exact hopen _ _ hep hop
+
+/-- **The no-strand guard is the model's anchored accessibility.** The two named
+hypotheses are the two gaps the section header records: `hexit` (the exit plane's
+realizability, which `srExit_climb` reduces to the raised arm's three conditions) and
+`hstand` (the stanceless-corridor case). Everything else is discharged. -/
+theorem strandReason_sound {Ext : ℤ × ℤ → Prop} (cells : Array C3)
+    {solid sealing schem : Std.HashSet C3} {σ : State} {minX maxX minZ maxZ : ℤ}
+    {perch es : C3} {ey : ℤ} {owed : List C3}
+    (hsolid : ∀ c : C3, solid.contains c = true ↔ σ.solid (toPos c))
+    (hseal : ∀ (c : Col) (yy : ℤ), sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built)
+    (hring : ∀ c : Col, RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3) c → Ext c)
+    (hperch : Conformance.canStand solid perch = true)
+    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
+    (howed : ∀ w ∈ owed, toPos w ∈ SchemOf cells ∧ toPos w ∉ σ.built)
+    (hexit : ∀ l ∈ owed,
+      srCorridorOpen (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+        (srEP solid sealing minX maxX minZ maxZ perch es ey owed) l = true →
+      ∃ e, Climb σ (toPos perch) e ∧
+        (srEP solid sealing minX maxX minZ maxZ perch es ey owed = e.y ∨
+          (srEP solid sealing minX maxX minZ maxZ perch es ey owed = e.y + 1 ∧
+            e ∉ SchemOf cells ∧ ¬ σ.solid e.up.up ∧
+            ∀ q ∈ SchemOf cells, gateBox e q → q ∈ σ.built)) ∧
+        Escape Ext σ (srEP solid sealing minX maxX minZ maxZ perch es ey owed) e.col)
+    (hstand : ∀ w ∈ owed, ∃ sl ∈ Conformance.stancesOf w,
+      Conformance.canStand solid sl = true)
+    (h : Conformance.strandReason solid sealing schem minX maxX minZ maxZ perch es ey owed
+      = none) :
+    ∀ w ∈ owed, AccessibleFrom Ext (SchemOf cells) σ
+      {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) := by
+  have hopen : ∀ (p : Int) (c : Col), 0 ≤ p →
+      srOpen solid sealing minX maxX minZ maxZ perch owed ey p c = true →
+      Escape Ext σ p c := by
+    intro p c hp hc
+    exact escape_extMono hring (openRegion_sound hp (fun c yy _ => hseal c yy) c
+      (srOpenAt_sound sealing minX maxX minZ maxZ _ p c hc))
+  rw [srRun_eq] at h
+  unfold srRun at h
+  by_cases he : owed.isEmpty = true
+  · intro w hw
+    rw [List.isEmpty_iff.mp he] at hw
+    exact absurd hw List.not_mem_nil
+  rw [if_neg he] at h
+  unfold srEP at hexit
+  by_cases hc : (decide (srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
+      (Conformance.climbSet solid perch).toList < ey) &&
+      (Conformance.climbSet solid perch).contains es &&
+      srOpen solid sealing minX maxX minZ maxZ perch owed ey ey (es.x, es.z)) = true
+  · rw [if_pos hc] at h
+    rw [if_pos hc] at hexit
+    exact srTail_sound cells hsolid hperch habove hI howed hopen hexit hstand h
+  · rw [if_neg hc] at h
+    rw [if_neg hc] at hexit
+    exact srTail_sound cells hsolid hperch habove hI howed hopen hexit hstand h
+
+/-! ## Adjudication: `javaGatesOk`, and what the guard's domain really is
+
+`Data.javaGatesOk`'s docstring calls itself a PHASE-2 ADJUDICATION POINT and asks the
+reflection phase to decide whether the model demands the wider domain. This section decides
+it. The answer is that the narrowing splits cleanly in two, that one half is redundant and
+the other half is unjustified, and therefore that `javaGatesOk` should be DROPPED — which is
+a strengthening of the guard and so an executable change, not a proof step.
+
+**Why the question is live at all.** `owedReady` is `javaGatesOk`'s only consumer, and its
+one consumer in turn is `strandReason`'s `owed` list. The sweep reads `owedReady`
+POSITIVELY — it decides which slices are *included* — so threading `strandReason_sound` into
+`AccessAll` needs `owedReady` COMPLETE, not sound, and a narrowing conjunct is exactly what
+completeness cannot afford. (The polarity is the opposite of the one the docstring's own
+note assumes, which is why this was not visible until the guard row was proved.)
+
+**The split.** `javaGatesOk` fails for slice `T'` when some schematic cell `q` of some
+block `b ∈ T'`'s gate box is owned by a pending slice `g ≠ T'`. `gateCells b` is
+`plus b × {down 1, down 2}`, so `q` sits either under `b`'s OWN column or under one of the
+four plus-side columns.
+
+* **Own column — REDUNDANT.** `Gates` (the model's precondition) puts `q` in `σ.built`, so
+  `g` is `Begun`; `g` is pending and distinct; and `q = b.down` or `b.down.down` for
+  `b ∈ T'` is literally `SealedOn`'s witness shape. So the model's own
+  `¬ SealedOn σ remaining T'` precondition ALREADY excludes such a `T'` from the guard's
+  domain — and so does the checker's own `!D.sealed` conjunct, which `sealed_iff` proves is
+  the same predicate. `sealedOn_of_own_column_gate` is that argument.
+* **Plus side — UNJUSTIFIED, and sharply so.** Here `SealedOn` cannot fire: it quantifies
+  over `p.down`/`p.down.down` for `p ∈ T'`, and a plus-side cell is under a neighbouring
+  column that need not hold a block of `T'`. But the case is narrower than it looks, because
+  the slicer closes slices under cardinal adjacency: if the own-column cell at the SAME depth
+  were also schematic it would be in the same slice `g` (`plus_side_gate_forces_own`), which
+  is the own-column case again. So the whole operative content of `javaGatesOk` is:
+
+      a plus-side gate cell is schematic and owned by a pending slice, while the
+      own-column cell at that depth is NOT schematic.
+
+**A witness, at the granularity the checker runs at.** Levels `L`, `L-1`; `T' = {(0,L,0)}`,
+a singleton component. `(0,L-1,0)` and `(0,L-2,0)` non-schematic, so `T'` is a cantilever.
+`g = {(1,L-1,0),(2,L-1,0),(3,L-1,0),(4,L-1,0),(5,L-1,0)}`, a strip at `L-1`, with everything
+but `(5,L-1,0)` built. Then: `Gates σ.built T'` holds (its only schematic gate cell is
+`(1,L-1,0)`, built); `T'` is not `Waiting` (its one fitting shape is `diag1` off
+`(1,L-1,0)`, whose pillar cell `(1,L,0)` has a clean gate box); `T'` is not `SealedOn`
+(nothing of `T'`'s own column is schematic below it); `Held`/`Frozen` are arrangeable away.
+So `BraidConforming.guard` demands `DeliveredB` for `T'` — and `javaGatesOk` is false at
+`T'` because `(1,L-1,0)`'s owner `g` is still pending, so the sweep never puts `T'` in
+`owed` and `strandReason` never checks it. That is a REAL gap between checker and model, not
+a modelling artifact.
+
+**Two things that bound the damage, and neither closes it.** `Data.preemptOk` does NOT apply
+`javaGatesOk` — its domain is the model's own (`gatesOk`, `¬waiting`, `eligible`,
+`¬frozen`) — so the guard's FIRST disjunct, `WalkReach` at the superposition plane, IS
+checked for such a `T'`. The hole is confined to the second disjunct, `AccessAll`, i.e. to
+the reunion case where the feet hint sits above the placement's plane. And the corpus is
+evidence only that no accepted trace exercised the hole, never that it is absent.
+
+**What the corpus says, and why the recommendation is NOT "drop it".** Deleting
+`D.javaGatesOk pending i` and re-running the whole corpus gives **2 failures in 91,004**
+(baseline 0). Two is not zero, so the strengthening is not corpus-free and cannot be waved
+through. Both failures have the same shape: a slice one level ABOVE the placement, newly
+admitted to the owed set because its gate cells belong to a still-pending slice, judged
+unreachable from the forced perch. Both worlds are pillar-heavy (11 and 9 recorded pillar
+choices), which matters because `strandReason` deliberately uses the LITERAL post-placement
+solid set — its own recorded conservatism — so a block whose delivery pillar is not yet
+standing can be reported unreachable although Java will reach it once the pillar lands.
+
+So the two failures are consistent with either reading, and the distinction is exactly the
+adjudication:
+
+* if they are genuine, then Java does not maintain the wider invariant — which would be
+  unsurprising, since `Navmesh.descentThreat` ranges only over IMPRINTED work and Java's
+  gate map is slice-granular, so `javaGatesOk` is a faithful rendering of the invariant Java
+  actually keeps. The mismatch would then be in the MODEL: `BraidConforming.guard`'s domain
+  (per-block `Gates`) is wider than the implementation it describes, and the repair is to
+  give the model a slice-granular gate precondition.
+* if they are `strandReason`'s literal-footing conservatism, the narrowing is unnecessary and
+  the guard can be widened to the model's domain at the cost of two traces' worth of
+  re-inspection.
+
+Either way this is a change to a pinned artifact or to the model, so it is the owner's call,
+and the two traces are the whole evidence base: inspect them with `conformance --menu` at the
+failing instants. What is settled here is the shape of the question — the own-column half is
+redundant, the plus-side half is the entire live issue, and it costs exactly two traces. -/
+
+/-- **The own-column half is redundant.** A schematic gate cell under a block's OWN column,
+built (which `Gates` gives) and owned by another pending slice, is exactly `SealedOn`'s
+witness: the owner holds a built cell, so it is `Begun`. The model's `¬ SealedOn`
+precondition therefore already excludes such a `T'` from the guard's domain — and so does
+the checker's own `!D.sealed`, which `sealed_iff` proves is the same predicate. -/
+theorem sealedOn_of_own_column_gate {σ : State} {remaining : List (Finset Pos)}
+    {T' g : Finset Pos} (hg : g ∈ remaining) (hne : g ≠ T')
+    {b : Pos} (hb : b ∈ T') {q : Pos} (hq : q = b.down ∨ q = b.down.down)
+    (hqg : q ∈ g) (hqb : q ∈ σ.built) : SealedOn σ remaining T' := by
+  refine ⟨g, hg, hne, ⟨q, hqg, hqb⟩, b, hb, ?_⟩
+  rcases hq with rfl | rfl
+  · exact Or.inl hqg
+  · exact Or.inr hqg
+
+/-- **…and the plus-side half is a cantilever condition.** The slicer closes a slice under
+cardinal adjacency (`mkWld_slices_closed`), so a plus-side gate cell and the own-column cell
+at the SAME depth are in the same slice whenever both are schematic. Hence the only
+configurations `javaGatesOk` rules out that `!sealed` does not are those where the
+own-column cell is not schematic at all — the block overhangs. -/
+theorem plus_side_gate_forces_own (cells : Array C3) {g : ℕ} {b : C3} {d : Int × Int}
+    (hd : d ∈ Conformance.dirs) (k : Int)
+    (hq : ((b.side d).down k) ∈ (Conformance.mkWld cells).slices[g]!)
+    (hown : (Conformance.mkWld cells).schem.contains (b.down k) = true) :
+    (b.down k) ∈ (Conformance.mkWld cells).slices[g]! := by
+  have hneg : (-d.1, -d.2) ∈ Conformance.dirs := by
+    simp only [Conformance.dirs, List.mem_cons, List.not_mem_nil, or_false] at hd ⊢
+    rcases hd with rfl | rfl | rfl | rfl <;> simp
+  have he : ((b.side d).down k).side (-d.1, -d.2) = b.down k := by
+    simp only [Conformance.C3.side, Conformance.C3.down, Conformance.C3.mk.injEq]
+    refine ⟨by ring, trivial, by ring⟩
+  rw [← he]
+  exact mkWld_slices_closed cells g _ hq _ hneg (by rw [he]; exact hown)
+
+/-! ### The served slice is still pending
+
+`MenuSide`'s first named obligation, discharged — but note WHERE it can be discharged. The
+`.place` arm never tests `i ∈ pending`, and nothing in the order pass does; what rules it out
+is the MOVEMENT pass's freshness test, through `OSync`. So this is a two-pass fact and cannot
+live inside an order-pass-only predicate: `replay_menu` has to be stated through `OFull`,
+exactly as `replay_physics` is, and `MenuSide` keeps the hypothesis. -/
+
+/-- **`i ∈ oPending r`.** A slice off the pending list is fully built (`ODone`); the placed
+cell belongs to slice `i` and the movement pass just refused it as already-solid if it were
+built (`oplace_fresh`). -/
+theorem oplace_pending {t : Conformance.Trace} {minX maxX minZ maxZ : Int}
+    {p pes : C3} {f pey : Int} {cert : Conformance.Cert} {b b' : MSt} {c : OSt} {i : ℕ}
+    (hfull : OFull t b c)
+    (hm : mbody minX maxX minZ maxZ (.place p f pes pey cert) b = .yield b')
+    (hi : (oW t).sliceOf.get? (oSh t p) = some i) :
+    i ∈ oPending c := by
+  by_contra hni
+  have hb := hfull.2.2.2.2 i hni (oSh t p) (mkWld_sliceOf_mem _ hi)
+  rw [oplace_fresh hfull.1 hfull.2.1 hm] at hb
+  exact absurd hb (by decide)
+
+/-! ## Adjudication: the raised exit, and why `hexit` cannot be discharged
+
+The other named residue of the guard row, settled empirically against the whole corpus
+(91,004 traces, baseline `65159 pass / 25845 pass-interleaved / 0 skip / 0 fail`). Three
+routes were tried and all three are closed.
+
+* **Narrow the scan to the flat row** (`for p in [s.y]`): **2,775 failures**, every one of
+  them a `STRANDS` verdict and nothing else. The at-feet jump row is LOAD-BEARING — Java's
+  escape certificates use it deliberately (`bonus = +1`), so this is the opposite of the
+  `diag2` case, where narrowing was corpus-free. The narrowing is refuted.
+* **Keep the raised row but gate it on the model's own conditions** — `e ∉ schematic` and
+  `¬ σ.solid e.up.up`, the two of `AccessibleFrom`'s three that `strandReason` has the data
+  to test: **321 failures**. So 2,454 of the 2,775 raised-row traces do satisfy the model's
+  conditions, and 321 do not. Strengthening the checker to match the model is therefore also
+  refuted, and by a margin far too large to be noise.
+* **Read the conditions off the trace.** They are not there. `checkCert`'s `.maneuver` arm
+  tests `canStand solid b` and `flatEscapes` at the raised plane and nothing else, so the
+  movement pass never establishes them either; and `strandReason`'s exit stance is a
+  COUNTERFACTUAL stance out of the climb set, not a cell the trace ever acts on, so there is
+  no scaffold line to read them from.
+
+**What the 321 mean.** `AccessibleFrom`'s raised arm is modelled as execution by a transient
+FEET SCAFFOLD — hence `e ∉ schematic` (you may not scaffold into the schematic), the gate
+condition, and `¬ σ.solid e.up.up` (head clearance once the feet rise). Java's raised exit is
+not a scaffold placement, it is a JUMP: the certificate's `j` flag claims feet at
+`stance.y + 1` for the instant the corridor is judged at. Those two readings agree on 2,454
+traces and disagree on 321. That is a model-versus-implementation divergence in the exit
+arm's semantics, not a checker bug and not a proof gap, and reconciling it is a change to
+`Rules.lean`'s `AccessibleFrom` or to the certificate's contract — the owner's call.
+
+Until it is made, `hexit` stays a hypothesis of `strandReason_sound`, and it is an honest
+one: it names exactly the fact that no pass establishes. -/
+
 /-! ## Handoff: the remaining track
 
 One track is left. It is written here at the level of detail that made the last five rounds
 cheap: the statement, the order, and the traps already found.
 
+**A standing gate for any round that touches `Conformance.lean`.** `Conformance` is only a
+`lean_exe` root, not in `defaultTargets`, and **`Reflect`'s module trace does not record it
+as a dependency at all**. So `lake build` leaves `Reflect`'s olean cached against a
+`Conformance` that no longer exists, and `lake build conformance` first is NOT enough —
+that rebuilds the exe and silently widens the inconsistency. `touch` does not help either
+(lake hashes content, not mtime). The only way to recompile `Reflect` against a changed
+`Conformance` is to delete `.lake/build/lib/lean/Reflect.olean` (and its `.trace`), or to
+edit `Reflect.lean` in the same round. A round that changes only `Conformance.lean` and
+reports a green `lake build` has verified nothing.
+
+**The pin.** `Conformance.lean` is `84511698acf009cb41a3ebfc14a97844`. A pure-proof round
+must leave it untouched; an executable round replaces it and re-runs the whole Track-A
+protocol (unit, the five tamper cases, the 91,004-trace sweep against
+`618ba31591fc44e71dc2c5f647304ebc`) before recording a new one.
+
+**All six rows are landed, and S4's target is named.** What is left is not a row but an
+ASSEMBLY, and it is blocked on two things that are decisions rather than proofs — see "The
+three obligations" below and "What blocks `replay_menu`" at the end. The burst ruling
+(`BurstSide` and its two corollaries) is the ASSEMBLY's other half and is landed: it says what
+a burst contributes as a menu item, which is the one thing the item-by-item reading of a run
+was previously silent about.
+
 ### The menu theorem
 
-**The statement.** A second end theorem over the SAME decomposition, and the reason round 22
-was worth doing once:
+**The statement, landed.** `MenuSide` and `menuAlong_of_pass` are above. The end theorem
+`replay_menu` is one `Along`-consumption away and is deliberately not written yet: it should
+be written once the three obligations `MenuSide` names are discharged, so that the headline
+does not carry hypotheses that read as scope caveats.
 
-    theorem replay_menu (t) (hterr) (h : Conformance.replay t = .pass x n) :
-      ∀ step ∈ t.steps, ∀ (r : OSt), <r is the order state at that step> →
-        MenuSide (SchemOf (t.blocks.map (oSh t))) step r
-
-where `MenuSide` says, for `.place p …`, that slice `sliceOf (oSh t p)` is on the proven
-menu at the reflected state — `BraidSched`'s frontier, i.e. the conjunction
-`Conforming`/`eligible`/`ReserveFor`/`Escape` that `Data.checkStep` decides — and for
-`.scaffold`, that the recorded column is a `PillarConforming` choice. The physics theorem is
-about `Step`; this one is about the SCHEDULE, and it is what makes the corpus evidence about
-`BlockSched`/`BraidSched` rather than about physics. Do not fuse them.
+The physics theorem is about `Step`; this one is about the SCHEDULE, and it is what makes
+the corpus evidence about `BlockSched`/`BraidSched` rather than about physics. Do not fuse
+them.
 
 **What it needs, in dependency order.** Only the SOUND direction of each row is needed
 (checker accepts ⇒ model proposition); a checker stricter than the model costs nothing —
@@ -10202,82 +12768,157 @@ except where a row is consumed NEGATED, and then the biconditional is compulsory
    `ContB` demands `Escape Ext σ h (sh.support b).col` and the checker's arm does not test
    it. Take that corridor from the placement's `escapeCert` in the movement pass; do not
    conjure it.
-   (b) **OPEN, and it is not the level-flatness issue the first scout named.** `MintTouch`
-   (`Braid.lean:352`) wants `colAdj ct c₀.col` where `c₀` is the shape's FIRST cell. For
-   `"gap"` — `⟨"gap", b.down 2, [b.down 1], b.y⟩` — `c₀.col = b.col` and the checker's arm,
-   which tests a flooded column cardinally adjacent to `b`'s OWN column, is exactly right.
-   For `"diag2"` — `⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩` —
-   `c₀.col = b.col + d`, one step over, and a column adjacent to `b.col` is *never*
-   adjacent to `b.col + d` (it is `c₀.col` itself, or diagonal, or two steps away). So the
-   wake arm does not deliver `MintTouch` for `diag2` as written. `ContB`'s third disjunct
-   fits the altitude exactly (`(sh.support b).y + 1 = b.y - 1 = h`) but wants the corridor
-   AT `(b.side d).col`, which the checker also does not pin. Two ways out, and they are not
-   equivalent: narrow the checker's arm to test the shape's own column — a STRENGTHENING,
-   so corpus-verified against the bar, never waved through — or find/state the model arm
-   that accepts a corridor beside the block. Price this before touching `checkStep`; the
-   `diag2` wake is the only place the two disagree, and `"gap"` needs nothing.
+   (b) **RESOLVED, by narrowing the checker.** The wake arm's two shapes deliver against
+   different model disjuncts — `gap` against `MintTouch` (its first pillar cell is
+   `b.down`, so the any-neighbour test is exactly the model's `colAdj`), `diag2` against
+   `ContB` (first cell one step over; the four block-adjacent columns are *disjoint* from
+   `MintTouch`'s targets, while `ContB` wants the corridor AT `(sh.support b).col`, which
+   is one of them). `Data.enterable` now pins that column for `diag2` and keeps
+   any-neighbour for `gap`. Corpus-free, and verified as such: 91,004 traces, 0 skip,
+   0 fail, verdict-lines md5 `618ba31591fc44e71dc2c5f647304ebc` — the standing bar,
+   byte-for-byte. Every real `diag2` wake corridor was already at the support column.
    (c) `MintTouch`'s opening `∀ q ∈ R, q.y = h + 1` still closes on `mkWld_lvl_of` /
    `level_iff` — that part of the first scout stands.
 3. **LANDED (`preemptOk_sound`).** Stated at the checker's own plane, unconditional. Note
    for whoever spends the completeness half of `frozen`: `preemptOk` does NOT need it —
    `¬ Frozen` is consumed by contradiction against the checker's positive disjunct, so
    `frozen_sound` suffices.
-4. `Data.checkStep` — **next**, the assembly of (1)–(3) plus `gatesOk`/`eligible` into
-   `Conforming`. Of the nine fields, `mem`/`gates`/`elig`/`block`/`fit`/`clean` are the
-   three pre-loop guards plus the loop's own `fits`/`cleanSh`, `preempt` and `reserve` are
-   rows (1) and (3), and `below` is the `sh.supp.y < feetY` test plus the plane
-   reconciliation row (3) deferred. **Factor before you split** — the round-22 lesson, and
-   this loop is worse than `oarms` was, because the `bestRank` accumulator makes every
-   `continue` a join point. The decomposition that mirrors the source is one named
-   definition per `continue`, innermost first:
+4. **LANDED (`checkStep_eq`, `checkStep_none`, `conforming_of_csTests`).** The five-layer
+   decomposition is as drafted, and the drafting was right down to the `MProd` order; the
+   only surprise was pleasant, that the elaborated body is a chain of nine real join points
+   (`have __do_jp := fun best bestRank y => …`) and duplicates nothing, so the layers close
+   the `rfl` bridge on the first attempt. What the row does NOT give is the two positional
+   fields unconditionally: `below` and `preempt` are stated under `MenuReunion`, and the
+   section header above records why the feet hint cannot be made to reconcile from
+   `checkStep`'s own tests. `preemptOk_sound`'s plane note was exactly right — the residue
+   is `AccessAll`, i.e. row (5).
+5. **LANDED (`srRun_eq`, `srTail_sound`, `strandReason_sound`), with two named residues and
+   a correction.** The conclusion is per-owed-block `AccessibleFrom` at the perch — exactly
+   `AccessAll`'s content, so it meets `MenuReunion` with no adapter, as intended. The
+   "no unknowns" assessment was wrong in one direction and right in another: the loop
+   machinery held no surprises, but the row uncovered FOUR places where the checker is
+   looser than the model, all permissive. Two closed (the landing column, through
+   `Inv.openSky`; the flood plane's sign). Two named: `hexit` — the `exitPlane` scan admits
+   the at-feet jump row `s.y + 1` with none of the model's three executability conditions on
+   the exit cell, and `srExit_climb` reduces the hypothesis to exactly those three — and
+   `hstand` — the checker admits an owed block on an open corridor with NO standable stance,
+   which `AccessibleFrom` cannot express at all. The second is the residue of the checker's
+   own recorded decision to drop virtual footing; the first would be discharged by narrowing
+   the scan to `[s.y]`, which is an EXECUTABLE change and therefore an adjudication point.
+   Neither is a proof gap that more effort closes.
+6. **LANDED (`checkPillarChoice_none`, `checkPillarChoice_side`), and one obligation
+   uncovered.** Ten of `PillarOperational`'s sixteen fields, with `clean` conditional on
+   `requireClean`; `PillarChoiceSide.toOperational` names the residue. The one that is not
+   simply deferred to another pass is **`nf`**: the checker tests `frozen = false` and the
+   model wants `¬ Frozen`, so this reader needs the COMPLETENESS half of the `frozen` row,
+   which tranche 1 did not prove and `preemptOk_sound` was careful not to need. Whoever
+   takes it should note that `frozen`'s completeness needs `gapSeeded`'s soundness and
+   `drains`' — both biconditional already — plus the `unbuiltDirectGates` row read the other
+   way, so it is a contained job. The `.scaffold` arm's S4 was the same row at a target read
+   out of `oChoices r`; **that bookkeeping is done** — `oarms_scaffold_choice` names the
+   target with `find?` and `scaffold_opens_burst_item` runs the row at it.
 
-       csFit    : the `fits` filter                     (rank 1)
-       csClean  : `cleanSh`, given `csFit`              (rank 2)
-       csBelow  : `sh.supp.y < feetY`, given `csClean`  (rank 3)
-       csPre    : `preemptOk`, given `csBelow`          (rank 4)
-       csEnter  : `enterable`, given `csPre`            → `return none`
+**The statement, as it landed.** Both drafted caveats held: the frame is SHIFTED and the
+state enters under `ORender`, universally quantified, exactly mirroring `OrderAlong`'s
+`∀ σ, MReplay σ b → …`. `along_of_sync` turned out to serve the single-loop reading too —
+instantiate its relation at equality and `f = g = obody t`, and the two-loop skeleton
+degenerates to the one-loop one with no new induction.
 
-   with `bestRank`/`best` threaded as an `MProd` exactly as `OSt` threads the order loop's
-   sixteen variables (ALPHABETICAL order — the round-22 trap). The only fact any consumer
-   needs off the scan is the `return none` exit, so the reading is `stepRun`-shaped over
-   `slices[i]!` with an inner `stepRun` over `shapes b`, and the `bestRank` writes are
-   irrelevant to it — do not reflect them, only prove they cannot reach the `none` exit.
-   Difficulty: MEDIUM-HIGH, entirely in the loop's shape.
-5. `strandReason`, soundness only, against the guard's `DeliveredB`. Every ingredient is
-   reflected except `owedReady`; the round-14 `openRegion` soundness (`openRegion_sound`,
-   `openRegion_flatEscapes`) is banked and is the load-bearing half, since `strandReason`
-   reads `openAt` as a POSITIVE witness. The prologue's P3 is where it sits. Difficulty:
-   HIGH — the largest row, but no unknowns.
-6. `Data.checkPillarChoice` — mostly `gatesOk`/`eligible`/`frozen` plus `shapes`, a finite
-   table. Low risk; it is the `.scaffold` arm's S4 and the `.pillarChoice` arm.
+**Its three named obligations, and where each one lives.** None of them is a fact of the
+tests `checkStep` runs, which is why none of them could be discharged in this row.
 
-**The statement, drafted.** `MenuSide` is a predicate on one accepted step at the reflected
-state, and the end theorem quantifies it over the run the way `OrderSide`/`OrderAlong`
-already do — same `along_of_sync` skeleton, a different per-step payload:
+* `i ∈ oPending r` at the served slice — the `.place` arm never tests it. It is the
+  `remCount`/`pending` invariant of the completeness tail (`### The order pass's
+  `remCount`/`pending` writes`), and that section already has the pieces. Still open, but
+  it is ordinary work.
+* `(oScaf r).isEmpty` — **answered, and the answer is no.** `obody`'s prologue gates only
+  the no-strand guard's DISCHARGE on a scaffold-free state; `oarms` runs the `.place` arm
+  unconditionally, and `oScaf` is non-empty for exactly the span of a delivery burst — which
+  is when Java places the blocks a pillar was built to serve. So a `.place` mid-burst is
+  normal and `MenuSide`'s scaffold-free gate genuinely excludes it. It is not repairable
+  inside `Conforming`: the checker's `solid built p` has no scaffold disjunct, and
+  `Strategy.lean`'s menu has no `scaf` field to put one in. Lifting means restating the
+  payload at `BraidConforming` — a much larger row (owed gates, the window, `DeliveredB`,
+  `ResidentCert`) — and that is the standing DECISION, deliberately not taken here.
+* `MenuReunion` — row (5)'s output, and the two now meet: `strandReason_sound` concludes
+  `AccessibleFrom … σ.feet w` for every owed `w`, which is `AccessAll` verbatim. What is
+  NOT yet done is the threading, and it is a real piece of work — see below.
 
-    def MenuSide (cells : Array C3) (σ : State) (built : Std.HashSet C3)
-        (pending : List ℕ) (last : Option ℕ) : Conformance.TStep → Prop
-      | .place p f _ _ _ => ∀ i, (Conformance.mkWld cells).sliceOf.get? p = some i →
-          ∃ bT sh, Conforming (extOf (SchemOf cells)) (SchemOf cells)
-            (theSlices (SchemOf cells)) (pending.map (TofOf (Conformance.mkWld cells)))
-            σ (TofOf (Conformance.mkWld cells) i) bT sh
-      | .scaffold b _ _ _ _ => PillarConforming … (recorded column, at its choice instant)
-      | _ => True
+`.scaffold`'s S4 is **no longer at `True`.** It calls `checkPillarChoice` at a target found
+by `pillarNext` in `oChoices r`, not at the step's own cell; `oarms_scaffold_choice` names
+that record with `find?`, and `scaffold_opens_burst_item` points `checkPillarChoice_side` at
+it. The same record is the one the burst writes as its target, which is why the row landed as
+part of the burst payload rather than as a fifth clause of `MenuSide`.
 
-    theorem replay_menu (hterr) (hpos) (h : Conformance.replay t = .pass x n) :
-      Along (MenuSide …) (obody t) t.steps.toList (oinit t)
+### The owner's burst ruling, and what it did and did not settle
 
-Two things to fix before writing it down for real. The frame is SHIFTED here, not raw:
-every row above is stated at `SchemOf cells` for `cells = t.blocks.map (oSh t)`, and the
-order pass is the shifted one, so `MenuSide` should be stated shifted and the transport left
-at the boundary — the opposite choice from `replay_physics`, and deliberately so, because
-`Conforming`'s `σ` is the ORDER pass's state, not the movement pass's. Second, `σ` is not a
-free parameter: it has to be the model state the order pass's `oBuilt`/`oScaf` render, so
-`MenuSide` wants an `OSync`-shaped hypothesis exactly as `OrderSide` did, and the cleanest
-form is likely `∀ σ, ORender t r σ → …` with the state universally quantified, mirroring
-`OrderAlong`'s `∀ σ, MReplay σ b → OrderSide … σ step`.
+The executable half is L1/U1 and is corpus-free (91,004 traces, verdict lines byte-identical
+to the standing bar — Java asserts exactly these facts, so a divergence would have been a
+finding about Java, not about the checker). The proof half is `BurstSide` /
+`burstAlong_of_pass` / `menuOrBurstAlong_of_pass`, and the two corollaries that read it:
+`scaffold_opens_burst_item` at the opening scaffold, `place_burst_item` at the served block.
 
-**Where each one is read off the loop.** The arm inventory names them: L2 (`checkStep`), L3
+**What is NOT proved, and why it is not a gap in the ruling.** The ruling's "k ∈ {1,2}
+scaffolds that are exactly the checked choice's cells" is not a separate check, and adding
+one was deliberately declined. `k` is bounded by the shape menu, which `checkPillarChoice`
+already tests at every cell (S3/S4), and "the burst's cells are the choice's cells" is what
+`advancePillar` walking one record's residual MEANS — a mid-burst scaffold that belonged to
+another column would have to be that column's next residual, and its target would then be a
+different `pair.1.target` at a later `find?`. A checker that additionally demanded SAME-record
+for every cell of a burst is strictly stronger than Java's own assert, and a stronger checker
+is only free where the corpus says it is; that experiment was not run and should be run before
+any successor adds it. What IS closed is exactly what Java asserts and what the model needs:
+one act, one served block, that block the committed target, and no scaffolding left over.
+
+**The order the executable asks its questions in is load-bearing.** L1 runs BEFORE the
+`sliceOf` lookup and before every menu test, because a two-block burst is a question about
+the shape of the act rather than about the menu; putting it later would report the second
+block's menu verdict instead, which is a verdict about a state the model does not have. The
+`twoplace` tamper case is the regression for that ordering: with a control that truncates at
+the same point WITHOUT the injection, the two verdicts differ, so the message is caused by
+the second placement and not by the truncation.
+
+### What blocks `replay_menu`, precisely
+
+`replay_menu` is NOT one `Along`-consumption away any more; that estimate was made before
+row (5) exposed what P3 actually needs. Four things stand between `strandReason_sound` and
+an unconditional `MenuSide`, and they are listed in the order they must be done.
+
+1. **The owed sweep, and a polarity correction.** `strandReason_sound` takes `owed` as a
+   list; `AccessAll` quantifies over the unbuilt blocks of a PARTICULAR slice `T'`. So the
+   threading needs "every unbuilt block of `T'` is in `owed`", which is P2's fold read in
+   the INCLUSIVE direction — and therefore `owedReady` read POSITIVELY, i.e. its
+   COMPLETENESS half. That reverses the standing assessment: `javaGatesOk`'s narrowing is
+   free for `owedReady`'s soundness, but the sweep does not read `owedReady` soundly, it
+   reads it as an inclusion test, so the narrowing is NOT free here and is a second
+   adjudication point beside the one the checker's own docstring already records. Whoever
+   takes this should check that first, before writing any Lean.
+2. **`oSolid`/`oSealing` as model state.** `strandReason_sound` wants `hsolid` against
+   `σ.solid` and `hseal` against `σ.built`. The `solidLive` section already says exactly
+   what that costs (equality only at `0 ≤ y`, plus the filled-half-space ingestion
+   assumption), and `ORender` carries `oSolid`; `oSealing` needs the same treatment.
+3. **The perch.** `AccessAll`'s judgment is at `σ.feet` for `below` and at the post-placement
+   perch `⟨σ.built ∪ T, σ.scaf, b.up⟩` for `preempt`, while P3 judges at the HELD perch
+   recorded by `oHeld` one burst earlier. Relating those two is the guard-deferral argument
+   and has no reflection yet.
+4. **The two residues of (5) and the two obligations above.** `hexit` and `hstand` do not
+   go away by being threaded; they arrive at `replay_menu` unchanged.
+
+The honest stop is therefore the named-residue form, and that is still where this stands. A
+successor should NOT write `replay_menu` with these carried as hypotheses — a headline
+theorem with six scope caveats is worse than no headline. Do (1) first, since a bad answer
+there invalidates the shape of everything after it.
+
+**The one obligation that has moved is `i ∈ oPending r`, and the shape of its discharge is
+now known.** `oplace_pending` proves it, but only from `OFull`, so it cannot enter an
+order-pass-only payload. The threading is `along_of_sync` run the OTHER way round from
+`orderAlong_of_pass`: take `f := obody t` (the payload side, an ORDER-state payload),
+`g := mbody …` (the acceptance side), and `R b c := OFull t c b`. Then `hP` receives the
+movement arm's `.yield` — which is exactly `oplace_pending`'s second hypothesis — and `hR` is
+`ofull_yield` with its two arguments swapped. That is the whole of it; it was not done this
+round only because it is the assembly and the assembly is blocked on (1).
+
+**Where each one is read off the loop.** The arm inventory names them: L4 (`checkStep`), L5
 (`eligible`, `reserveOk`), S4 and `.pillarChoice` (`checkPillarChoice`), P3
 (`strandReason`). Each is one `_gates`-shaped layer chain away from an accepted `.yield`,
 and `oPlaceLedger_gates`/`oPlaceServe_gates`/`oPlaceLock_gates` are the template: kill the

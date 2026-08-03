@@ -514,13 +514,19 @@ def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List
 /-- The entry corridor (`hentry`): continuation off the just-placed slice, a live
 return walk at the approach band, or the plus-column wake one below the block.
 
-The wake covers BOTH shapes a plus column can carry, because `Strategy.lean`'s
-`GapSeeded` - the condition it renders - names no shape: its `inPlus x c` ranges over
+The wake covers both shapes a plus column can carry, but not with one test, and the
+distinction belongs to DELIVERY rather than to eligibility. `Strategy.lean`'s
+`GapSeeded` - the eligibility condition - names no shape: its `inPlus x c` ranges over
 the block's own column and the four side columns alike, with the cell at `c.down` and
-the support at `c.down.down`. `c = b` is the gap shape; `c = b.side d` is the two-tall
-diagonal. Its own doc says so - "one plus-column condition covers both shapes" - and
-both stand the player at `b.y - 1` with approach `b.y`. Naming only `gap` here would be
-strictly narrower than the model.
+the support at `c.down.down`, and both shapes stand the player at `b.y - 1` with
+approach `b.y`. Delivery does distinguish them, because the two shapes put their first
+pillar cell in different columns. For `gap` that cell is `b.down`, whose column IS the
+block's, and the model's delivery arm there (`MintTouch`, `Braid.lean:352`) asks for a
+corridor cardinally ADJACENT to it - exactly the any-neighbour test below. For `diag2`
+it is `(b.side d).down`, one step over, and no cardinal neighbour of the block's column
+is adjacent to that one; the arm that fits is `ContB` (`Braid.lean:329`), whose altitude
+disjunct `(support).y + 1 = h` holds exactly here, and it asks for the corridor AT the
+support's own column. So `diag2` pins `sh.supp`'s column and `gap` keeps any neighbour.
 
 The wake arm carries `0 ≤ b.y - 1` because the corridor it claims is a model `Escape`
 at that plane, and `openCol` - the predicate every `Escape` column satisfies - has
@@ -544,7 +550,8 @@ def Data.enterable (D : Data) (built : Std.HashSet C3) (b : C3) (sh : Shp)
      dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2))) ||
   ((sh.name == "gap" || sh.name == "diag2") && feetY == b.y - 1 && 0 ≤ b.y - 1 &&
     (let reach := liveReach D.w built (b.y - 1)
-     dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
+     if sh.name == "diag2" then reach.contains (sh.supp.x, sh.supp.z)
+     else dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
 
 /-- Menu membership for serving slice `i` next; `none` = on the menu, `some reason`
 otherwise. -/
@@ -1320,6 +1327,23 @@ def replay (t : Trace) : Verdict := Id.run do
   -- un-commitment, which Java runs immediately before the top-down vanishing.
   let mut abandonedLocks : List (RecordedPillarChoice × Nat) := []
   let mut scafLive : Std.HashSet C3 := ∅ -- cells a burst is standing on right now
+  -- THE BURST'S SHAPE, verified rather than assumed. A burst is not a stretch of plan the checker
+  -- merely tolerates while it waits for the scaffold set to empty again: it is ONE act with a form.
+  -- `placePillarBundle` raises the cells of one committed column, serves EXACTLY ONE schematic
+  -- block - the block that column was committed for - and vanishes the cells again. Java asserts
+  -- the middle clause outright and throws when a bundle grows the build by anything other than one
+  -- block, because one block is the unit a scheduler step grows by; `BraidSched.step` says the same
+  -- thing from the model side, returning the scaffold set unchanged around a single unit of growth.
+  --
+  -- The interior of a burst is the one span whose states nothing else judges - `heldGuard` defers
+  -- the descent question across it precisely because mid-act states are nobody's scheduler state -
+  -- so without this field a trace could smuggle a second placement in there and be read, item by
+  -- item, as a legal schedule it is not. The menu theorem treats a burst as one menu item; that
+  -- reading is only about the plan in hand if the burst really placed one block.
+  --
+  -- The field is the target the burst's own column named (read off the choice whose residual the
+  -- first cell fills - the same record `advancePillar` then walks) and whether it is in yet.
+  let mut burst : Option (C3 × Bool) := none
   -- A placement's anchored no-strand guard, held until the state it is a claim about arrives.
   -- Two things defer it, and both are "ask the question where the answer is meaningful".
   --
@@ -1386,6 +1410,14 @@ def replay (t : Trace) : Verdict := Id.run do
       solidLive := solidLive.erase (sh c)
       scafLive := scafLive.erase (sh c)
       abandonedLocks := []
+      -- the burst closes when the last of its cells goes: the act is over, so its shape is due
+      if scafLive.isEmpty then
+        match burst with
+        | some (btarget, false) =>
+          return .fail [s!"the burst on the column serving {btarget.str} broke its cells " ++
+            "without ever placing that block: a bundle raises a column, serves the ONE block " ++
+            "the column was committed for, and only then vanishes"]
+        | _ => burst := none
     | .pillarAbandon target cells =>
       match findPillar pillarChoices (sh target) (cells.map sh) with
       | some cp => abandonedLocks := cp :: abandonedLocks
@@ -1429,6 +1461,10 @@ def replay (t : Trace) : Verdict := Id.run do
           s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
             s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"]
       | none => pure ()
+      -- the burst opens on the column this first cell belongs to, and that column's target is the
+      -- one block the act is entitled to serve
+      if scafLive.isEmpty then
+        burst := some (choice.target, false)
       solidLive := solidLive.insert c
       scafLive := scafLive.insert c
       pillarChoices := advancePillar pillarChoices c
@@ -1454,6 +1490,20 @@ def replay (t : Trace) : Verdict := Id.run do
       heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, none, b.str)
     | .place p f pes pey _ =>
       let c := sh p
+      -- Mid-burst the only admissible placement is the burst's own target, and only once. This is
+      -- a question about the SHAPE of the act, prior to every menu question below, so it is asked
+      -- first: a burst that lays two blocks decomposes into neither one scheduler step nor two, and
+      -- there is no state in the model to judge its second block against.
+      match burst with
+      | some (btarget, bserved) =>
+        if bserved then
+          return .fail [s!"block {p.str} is a SECOND schematic placement inside the burst on " ++
+            s!"the column serving {btarget.str}: a bundle grows the build by exactly one block"]
+        if c != btarget then
+          return .fail [s!"block {p.str} is placed mid-burst but is not {btarget.str}, the " ++
+            "target the burst's own pillar column was committed for"]
+        burst := some (btarget, true)
+      | none => pure ()
       match w.sliceOf.get? c with
       | none => return .fail [s!"placement {p.str} not in schematic"]
       | some i =>

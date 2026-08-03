@@ -918,7 +918,20 @@ the burst served. Only the trace offers the interior instants at all, because
 movement pass walks every cell of every burst. A guard still outstanding at the
 end of a trace is its own failure, so a torn burst — a deleted or truncated-away
 vanishing — is rejected by the order pass on its own, not only by the movement
-pass's standing-scaffold check. `conformance --menu <trace> <k>` evaluates
+pass's standing-scaffold check.
+
+Deferring judgment across a burst is only sound if the burst is one act, so the
+**burst's shape is verified rather than assumed**. The order pass records, at the
+scaffold that raises a column's first cell, which committed column the burst is
+running; inside the burst the only admissible schematic placement is that column's
+own target, and only one such placement may occur; and at the vanishing that empties
+the scaffold set, that placement must have happened. This is Java's own assertion —
+`placePillarBundle` throws if a bundle grows the build by anything but one block,
+because one block is the unit a scheduler step grows by — turned into a check, so
+the interior of a burst (the one span no other judgment reaches) cannot hide work.
+The Lean side reads it back: `BurstSide` is the per-step statement, and a burst's
+menu item is the *pillar choice* (`PillarChoiceSide` at the column's target, at the
+opening state) plus the single block it serves. `conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent

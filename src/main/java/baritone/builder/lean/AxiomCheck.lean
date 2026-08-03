@@ -1546,6 +1546,14 @@ open Proof3Splitters
 #print axioms Reflect.frozen_sound
 #print axioms Reflect.reserveOk_sound
 
+-- Round 30: `frozen`'s completeness half, the direction tranche 1 left unspent. It is what
+-- `PillarOperational.nf` needs, since `checkPillarChoice` tests `frozen = false` where the
+-- model wants `¬ Frozen` — the polarity law a third time. Mechanical: `drains` and
+-- `gapSeeded` were already biconditional for exactly this kind of reader, and the checker's
+-- two extra index inequalities are free (`iR ≠ i` from `R ≠ T`, `iU ≠ iR` from `drains_ne`).
+#print axioms Reflect.frozen_complete
+#print axioms Reflect.not_frozen_of_false
+
 -- Round 27, Track B tranche 2: the positional cluster. `preemptOk_sound` is stated at the
 -- CHECKER's plane (`feetY + 1`), which is what makes the old "plane mismatch" vanish:
 -- `WalkReach` is monotone in its plane, so the checker's arm gives `Conforming.preempt`'s
@@ -1561,3 +1569,196 @@ open Proof3Splitters
 -- `escape_of_floodReach` charges ingestion for it.
 #print axioms Reflect.preemptOk_sound
 #print axioms Reflect.enterable_sound
+
+-- Round 28: the `diag2` wake, resolved by narrowing the checker. The arm's two shapes
+-- deliver against different model disjuncts — `gap` against `MintTouch` (first pillar cell
+-- `b.down`, own column, so the any-neighbour test IS the model's `colAdj`), `diag2` against
+-- `ContB` (first cell one step over; the four block-adjacent columns are DISJOINT from
+-- `MintTouch`'s targets, while `ContB`'s altitude disjunct `(support).y + 1 = h` holds
+-- exactly and its corridor sits AT `(sh.support b).col`, one of the four). The checker now
+-- pins that column for `diag2`; the 91,004-trace sweep is byte-identical, so the narrowing
+-- is corpus-free. `shape_supp_inBox` pays the pinned column's box side-condition.
+#print axioms Reflect.shape_supp_inBox
+
+-- Round 29, Track B tranche 3: the menu row. `checkStep`'s five-layer decomposition
+-- (`csFit`/`csClean`/`csBelow`/`csPre`/`csEnter`, one per `continue`, the rank bump belonging
+-- to the layer before the test it precedes) closes the `rfl` bridge to the elaborated scan,
+-- and `CsSlotOk` is the whole content of "the `bestRank` writes cannot reach the accepting
+-- exit" — every `.yield` leaves the early-return slot empty and the single `.done` fills it.
+-- `conforming_of_csTests` is eight of `Conforming`'s nine fields off the banked rows plus the
+-- two positional ones under `MenuReunion`: the trace's feet hint is `max(escape guarantee,
+-- highest owed approach)` and legitimately sits above both the player's feet and the placed
+-- block's plane, so `below` and `preempt` are carried by the model's own second disjunct —
+-- `AccessAll`, the anchored no-strand guard, which is `strandReason`'s row and not this one.
+-- `reserveOk_reserveFor` re-reads tranche 1's post-slice packaging in `Conforming.reserve`'s
+-- own pre-state shape, with the index filter discharged from `R ≠ T` alone.
+#print axioms Reflect.checkStep_eq
+#print axioms Reflect.csEnter_done
+#print axioms Reflect.csPre_done
+#print axioms Reflect.csBelow_done
+#print axioms Reflect.csClean_done
+#print axioms Reflect.csFit_done
+#print axioms Reflect.csEnter_slot
+#print axioms Reflect.csPre_slot
+#print axioms Reflect.csBelow_slot
+#print axioms Reflect.csClean_slot
+#print axioms Reflect.csFit_slot
+#print axioms Reflect.csShape_yield
+#print axioms Reflect.csShape_run
+#print axioms Reflect.csBlock_run
+#print axioms Reflect.checkStep_none
+#print axioms Reflect.walkReach_up
+#print axioms Reflect.waiting_up
+#print axioms Reflect.reserveOk_reserveFor
+#print axioms Reflect.conforming_of_csTests
+
+-- The pillar choice. No accumulator, so every layer is a plain guard; the cost is elsewhere,
+-- in three `Option` matches (whose ALTERNATIVE ORDER is part of the term — a rendering that
+-- writes `| none => … | some x => …` where the source wrote `| some x => … | x => …` compiles
+-- to a different matcher and the `rfl` bridge fails on a stuck scrutinee) and two
+-- constant-bodied guard loops, which `constRun_pass`/`constRun_res` handle once for all.
+-- `PSlotOk` carries `∃ m, r.fst = some (some m)` rather than `≠ none` precisely so that
+-- `constRun_res` rules out the accepting `some none` a `checkStep`-shaped loop would emit.
+-- `checkPillarChoice_side` delivers TEN of `PillarOperational`'s sixteen fields (with `clean`
+-- conditional on `requireClean`); `toOperational` names the residue, and the one piece of it
+-- that is a real new proof obligation rather than another pass's business is `nf` — the
+-- checker tests `frozen = false` and the model wants `¬ Frozen`, i.e. the completeness half
+-- of the `frozen` row that tranche 1 left unspent.
+#print axioms Reflect.cpRun_eq
+#print axioms Reflect.constRun_pass
+#print axioms Reflect.constRun_res
+#print axioms Reflect.cpSeal_slot
+#print axioms Reflect.cpClean_slot
+#print axioms Reflect.cpSealJ_slot
+#print axioms Reflect.cpCleanC_slot
+#print axioms Reflect.cpSeal_pass
+#print axioms Reflect.cpClean_pass
+#print axioms Reflect.cpSealJ_pass
+#print axioms Reflect.cpCleanC_pass
+#print axioms Reflect.option_eq_cases
+#print axioms Reflect.cpSealAll_none
+#print axioms Reflect.cpKc_none
+#print axioms Reflect.cpCleanAll_none
+#print axioms Reflect.cpShape_none
+#print axioms Reflect.cpAt_none
+#print axioms Reflect.checkPillarChoice_none
+#print axioms Reflect.traceShape_sound
+#print axioms Reflect.checkPillarChoice_side
+#print axioms Reflect.PillarChoiceSide.toOperational
+
+-- The two menu tests read off an accepted step, and `MenuSide` along the whole run. The
+-- frame is SHIFTED — the opposite choice from `replay_physics`, because `Conforming`'s `σ` is
+-- the ORDER pass's state — and `σ` enters under `ORender` universally quantified, mirroring
+-- `OrderAlong`'s `∀ σ, MReplay σ b → …`. `along_of_sync` serves the single-loop reading with
+-- its relation taken at equality, so no new induction was needed. Three obligations are
+-- NAMED rather than discharged, none of them a fact of the tests this row reflects: the
+-- served slice is still pending (the completeness tail's `remCount`/`pending` invariant), the
+-- scaffold set is empty (`Conforming` is the scaffold-free menu; lifting it means restating
+-- at `BraidConforming`), and `MenuReunion` (which is `strandReason`'s output).
+#print axioms Reflect.oPlaceLedger_elig
+#print axioms Reflect.oPlaceLedger_reserve
+#print axioms Reflect.oPlaceServe_ledger
+#print axioms Reflect.oPlaceLock_ledger
+#print axioms Reflect.oPlaceServe_menu
+#print axioms Reflect.oPlaceLock_menu
+#print axioms Reflect.oarms_place_menu
+#print axioms Reflect.obody_place_menu
+#print axioms Reflect.oarms_pillarChoice_menu
+#print axioms Reflect.obody_pillarChoice_menu
+#print axioms Reflect.scaf_empty_of_render
+#print axioms Reflect.menuSide_of_yield
+#print axioms Reflect.menuAlong_of_pass
+
+-- Round 30, row 5: the no-strand guard. `strandReason` is six loops, five of them pure
+-- accumulators; the bridge needs `ite_pure_yield` BEFORE `forIn_id_foldl` and
+-- `forIn_id_step'` strictly after both, since the unconditional scan lemma will otherwise
+-- claim every loop. Nothing is reflected that is not read: the `planes` list never reaches a
+-- conclusion, because `srRegions_get` holds whatever keys were inserted. `srTail_sound` is
+-- stated at an ABSTRACT exit plane and instantiated twice (the escape guarantee's plane and
+-- the scan's maximum), which is what keeps the `ey` arm's own obligation inside `hexit`
+-- rather than duplicating the proof.
+--
+-- FOUR places where the checker is looser than `AccessibleFrom`, all permissive, all found
+-- here. Two are closed: the landing column (the checker accepts any of the five stance
+-- columns, the model wants the block's own — `escape_at_work` steps there by `Escape.step`
+-- and `Inv.openSky`), and the flood plane's nonnegativity. Two are named and are the honest
+-- residue: `hexit` (the `exitPlane` scan admits the at-feet jump row `s.y + 1` without the
+-- model's three executability conditions on the exit cell; `srExit_climb` supplies
+-- everything else, so `hexit` is exactly those three — narrowing the scan to `[s.y]` would
+-- discharge it, an EXECUTABLE change and so an adjudication point, not a proof step), and
+-- `hstand` (the checker admits an owed block on an open corridor with NO standable stance
+-- anywhere on it — the residue of the checker's own recorded decision to drop virtual
+-- footing, and unused whenever a stance does exist, since then the block's stances are
+-- already reunion landings).
+#print axioms Reflect.srRun_eq
+#print axioms Reflect.srTail_eq
+#print axioms Reflect.srScan_res
+#print axioms Reflect.srScan_pass
+#print axioms Reflect.srRegions_get
+#print axioms Reflect.srOpenAt_sound
+#print axioms Reflect.srInsertFold_sound
+#print axioms Reflect.srStanceFold_sound
+#print axioms Reflect.srL_fold_sound
+#print axioms Reflect.srL_sound
+#print axioms Reflect.srExitStep_sound
+#print axioms Reflect.srExit_fold_sound
+#print axioms Reflect.srExit_sound
+#print axioms Reflect.workStance_of_mem
+#print axioms Reflect.escape_at_work
+#print axioms Reflect.srTail_sound
+#print axioms Reflect.srExit_climb
+#print axioms Reflect.strandReason_sound
+
+-- Round 31: the two adjudication points, investigated. `javaGatesOk` splits cleanly —
+-- `sealedOn_of_own_column_gate` shows the own-column half is REDUNDANT (the model's
+-- `¬ SealedOn` precondition and the checker's own `!sealed` already exclude those slices),
+-- and `plus_side_gate_forces_own` shows the plus-side half can only bite where the block
+-- overhangs, since the slicer closes slices under cardinal adjacency. Dropping the conjunct
+-- costs 2 traces in 91,004 — not zero, so not waveable; both are a slice one level above the
+-- placement in a pillar-heavy world, which is also the profile of `strandReason`'s recorded
+-- literal-footing conservatism, so the two readings (Java does not maintain the wider
+-- invariant / the checker is conservative) are not yet separated. `oplace_pending` closes
+-- `MenuSide`'s pending obligation, but only as a TWO-PASS fact: it needs the movement arm's
+-- freshness through `OSync`, so `replay_menu` must be stated through `OFull`.
+#print axioms Reflect.sealedOn_of_own_column_gate
+#print axioms Reflect.plus_side_gate_forces_own
+#print axioms Reflect.oplace_pending
+
+-- Round 32: the owner's ruling on bursts, both halves. The executable half is the order
+-- pass's L1 (`oPlaceBurst`) and U1 (the `.unscaffold` arm at the burst's closing cell): a
+-- burst may serve the target its own committed column names, and may serve it exactly once.
+-- The proof half is `OBurstInv` — `burst` is live exactly while scaffolding stands, which is
+-- what makes "mid-burst" and "scaffolded" the same instants — plus the per-step reading
+-- `BurstSide`, carried along an accepted run by `burstAlong_of_pass` with the invariant in
+-- `along_of_sync`'s relation. `scaffold_opens_burst_item` retires the arm inventory's S4
+-- residue: `find?` names the column `checkPillarChoice` was run at, so a burst's item IS a
+-- `PillarChoiceSide` item, and `place_burst_item` says the block it serves is that item's
+-- target.
+#print axioms Reflect.isEmpty_erase_of_isEmpty
+#print axioms Reflect.oburstInv_init
+#print axioms Reflect.oPlaceRest_slot
+#print axioms Reflect.oPlaceBurst_slot
+#print axioms Reflect.oPlaceRest_tests
+#print axioms Reflect.oPlaceRest_built
+#print axioms Reflect.oPlaceRest_step
+#print axioms Reflect.oPlaceRest_menu
+#print axioms Reflect.oPlaceCommit_keep
+#print axioms Reflect.oPlaceLedger_keep
+#print axioms Reflect.oPlaceServe_keep
+#print axioms Reflect.oPlaceLock_keep
+#print axioms Reflect.oPlaceRest_keep
+#print axioms Reflect.oPlaceBurst_keep
+#print axioms Reflect.oPlaceBurst_shape
+#print axioms Reflect.oarms_place_burst
+#print axioms Reflect.obody_place_burst
+#print axioms Reflect.oarms_unscaffold_burst
+#print axioms Reflect.obody_unscaffold_burst
+#print axioms Reflect.oarms_scaffold_choice
+#print axioms Reflect.obody_scaffold_choice
+#print axioms Reflect.oarms_burstInv
+#print axioms Reflect.obody_burstInv
+#print axioms Reflect.burstSide_of_yield
+#print axioms Reflect.burstAlong_of_pass
+#print axioms Reflect.menuOrBurstAlong_of_pass
+#print axioms Reflect.place_burst_item
+#print axioms Reflect.scaffold_opens_burst_item
