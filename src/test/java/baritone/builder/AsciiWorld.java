@@ -122,7 +122,18 @@ final class AsciiWorld {
 
     /** A fresh navmesh with only the terrain built - call again for an independent replay copy. */
     Navmesh buildNavmesh() {
-        Navmesh nav = new Navmesh(32, 32, 32);
+        int maxX = 0, maxY = 0, maxZ = 0;
+        for (BetterBlockPos t : terrain) {
+            maxX = Math.max(maxX, t.x);
+            maxY = Math.max(maxY, t.y);
+            maxZ = Math.max(maxZ, t.z);
+        }
+        for (BetterBlockPos s : schematic) {
+            maxX = Math.max(maxX, s.x);
+            maxY = Math.max(maxY, s.y);
+            maxZ = Math.max(maxZ, s.z);
+        }
+        Navmesh nav = new Navmesh(maxX + 1, maxY + 1, maxZ + 1);
         for (BetterBlockPos t : terrain) {
             nav.testOnlyManualPlace(t);
         }
