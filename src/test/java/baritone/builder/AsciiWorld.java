@@ -27,9 +27,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A test world drawn as a vertical cross-section at z=0: rows top to bottom are decreasing Y, columns are X.
+ * A test world drawn on an implicit, solid buildplate at y=0. A cross-section's rows run top to bottom from decreasing
+ * Y through y=1, and a 3D world's first supplied level is y=1; columns are X and plan-view rows are Z.
  * <ul>
- * <li>{@code '#'} pre-existing terrain (solid before the plan starts);
  * <li>{@code '.'} or {@code ' '} air;
  * <li>{@code '@'} the player's start (an air cell, standable once terrain is built);
  * <li>{@code 'A'}-{@code 'Z'} a schematic block. Letters may repeat for anonymous blocks (conventionally {@code 'X'});
@@ -48,34 +48,58 @@ final class AsciiWorld {
     static AsciiWorld parse(String... rows) {
         AsciiWorld world = new AsciiWorld();
         for (int r = 0; r < rows.length; r++) {
-            int y = rows.length - 1 - r;
+            int y = rows.length - r;
             for (int x = 0; x < rows[r].length(); x++) {
                 world.consume(rows[r].charAt(x), new BetterBlockPos(x, y, 0));
             }
         }
+        world.addBuildplate(maxWidth(rows), 1);
         return world;
     }
 
     /**
      * A fully 3D test world drawn as stacked plan views, for shapes a cross-section cannot express - genuine
      * enclosure needs a ring. Each level is a grid of rows-of-z by columns-of-x at one Y; levels are given bottom to
-     * top, the first at y=0. Same characters as {@link #parse}.
+     * top, the first at y=1. Same characters as {@link #parse}.
      */
     static AsciiWorld parseLevels(String[]... levels) {
         AsciiWorld world = new AsciiWorld();
         for (int y = 0; y < levels.length; y++) {
             for (int z = 0; z < levels[y].length; z++) {
                 for (int x = 0; x < levels[y][z].length(); x++) {
-                    world.consume(levels[y][z].charAt(x), new BetterBlockPos(x, y, z));
+                    world.consume(levels[y][z].charAt(x), new BetterBlockPos(x, y + 1, z));
                 }
             }
         }
+        int width = 0;
+        int depth = 0;
+        for (String[] level : levels) {
+            width = Math.max(width, maxWidth(level));
+            depth = Math.max(depth, level.length);
+        }
+        world.addBuildplate(width, depth);
         return world;
+    }
+
+    private static int maxWidth(String[] rows) {
+        int width = 0;
+        for (String row : rows) {
+            width = Math.max(width, row.length());
+        }
+        return width;
+    }
+
+    private void addBuildplate(int width, int depth) {
+        for (int z = 0; z < depth; z++) {
+            for (int x = 0; x < width; x++) {
+                terrain.add(new BetterBlockPos(x, 0, z));
+            }
+        }
     }
 
     private void consume(char c, BetterBlockPos pos) {
         if (c == '#') {
-            terrain.add(pos);
+            throw new IllegalArgumentException("'#' is implicit: AsciiWorld always supplies a solid buildplate at y=0");
         } else if (c == '@') {
             if (start != null) {
                 throw new IllegalArgumentException("two player starts");

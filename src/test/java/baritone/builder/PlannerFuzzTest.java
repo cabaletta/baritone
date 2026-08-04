@@ -312,7 +312,7 @@ public class PlannerFuzzTest {
         for (long cell : s) {
             maxY = Math.max(maxY, uy(cell));
         }
-        String[] rows = new String[maxY + 1];
+        String[] rows = new String[maxY];
         for (int y = maxY; y >= 1; y--) {
             StringBuilder row = new StringBuilder();
             for (int x = 0; x < w; x++) {
@@ -320,11 +320,6 @@ public class PlannerFuzzTest {
             }
             rows[maxY - y] = row.toString();
         }
-        StringBuilder terrain = new StringBuilder();
-        for (int x = 0; x < w; x++) {
-            terrain.append('#');
-        }
-        rows[maxY] = terrain.toString();
         return AsciiWorld.parse(rows);
     }
 
@@ -374,7 +369,7 @@ public class PlannerFuzzTest {
         for (long cell : s) {
             maxY = Math.max(maxY, uy(cell));
         }
-        String[] rows = new String[maxY + 1];
+        String[] rows = new String[maxY];
         for (int y = maxY; y >= 1; y--) {
             StringBuilder row = new StringBuilder();
             for (int x = 0; x < w; x++) {
@@ -382,11 +377,6 @@ public class PlannerFuzzTest {
             }
             rows[maxY - y] = row.toString();
         }
-        StringBuilder terrain = new StringBuilder();
-        for (int x = 0; x < w; x++) {
-            terrain.append('#');
-        }
-        rows[maxY] = terrain.toString();
         return AsciiWorld.parse(rows);
     }
 
@@ -563,21 +553,19 @@ public class PlannerFuzzTest {
         return toWorld(blocks, gw, gd);
     }
 
-    /** Level 0 terrain over the whole grid, levels 1.. from the schematic set, the player at the (0,1,0) margin. */
+    /** Levels 1.. from the schematic set, the player at the (0,1,0) margin; AsciiWorld supplies the level-0 plate. */
     private static AsciiWorld toWorld(Set<Long> schematic, int gw, int gd) {
         int maxY = 1;
         for (long k : schematic) {
             maxY = Math.max(maxY, BetterBlockPos.fromLong(k).y);
         }
-        String[][] levels = new String[maxY + 1][];
-        for (int y = 0; y <= maxY; y++) {
+        String[][] levels = new String[maxY][];
+        for (int y = 1; y <= maxY; y++) {
             String[] level = new String[gd];
             for (int z = 0; z < gd; z++) {
                 StringBuilder row = new StringBuilder();
                 for (int x = 0; x < gw; x++) {
-                    if (y == 0) {
-                        row.append('#');
-                    } else if (x == 0 && y == 1 && z == 0) {
+                    if (x == 0 && y == 1 && z == 0) {
                         row.append('@');
                     } else {
                         row.append(schematic.contains(new BetterBlockPos(x, y, z).toLong()) ? 'X' : '.');
@@ -585,7 +573,7 @@ public class PlannerFuzzTest {
                 }
                 level[z] = row.toString();
             }
-            levels[y] = level;
+            levels[y - 1] = level;
         }
         return AsciiWorld.parseLevels(levels);
     }

@@ -83,8 +83,7 @@ public class PlannerTest {
 
         AsciiWorld world = AsciiWorld.parse(
                 "..FED.",
-                "@.ABC.",
-                "######");
+                "@.ABC.");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "ABCDEF");
 
@@ -92,8 +91,7 @@ public class PlannerTest {
                 "..F..",
                 "..E..",
                 "..D..",
-                "@.ABC",
-                "#####");
+                "@.ABC");
         plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "ABCDEF");
     }
@@ -107,8 +105,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "..BBBB",
                 "..A...",
-                "@.A...",
-                "######");
+                "@.A...");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "AABBBB");
     }
@@ -130,8 +127,7 @@ public class PlannerTest {
                 "C E C",
                 "B D B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         // middle prong is always middle, left or right prong is always first and last:
         assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BC");
@@ -141,8 +137,7 @@ public class PlannerTest {
                 "C E C",
                 "B D B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         plan = solveAndValidate(world);
         // the roof cannot begin until the last prong is done:
         assertPlacementOrder(world, plan, "XXXXXAAABC-DE-BCWYZYW");
@@ -151,8 +146,7 @@ public class PlannerTest {
                 " YZY ",
                 "B C B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         plan = solveAndValidate(world);
         // diagonal still creates the same proximity dependency, roof *still* cannot begin until last prong is done
         assertPlacementOrder(world, plan, "XXXXXAAAB-C-B.YZY");
@@ -162,8 +156,7 @@ public class PlannerTest {
                 "  D  ",
                 "B C B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         plan = solveAndValidate(world);
         // even still, 1 gap vertical also creates proximity dependency:
         assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B.WYZYW");
@@ -173,8 +166,7 @@ public class PlannerTest {
                 "  D  ",
                 "B C B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         plan = solveAndValidate(world);
         // even still, 1 gap vertical AND diagonal STILL creates proximity dependency:
         assertPlacementOrder(world, plan, "XXXXXAAAB-CD-B..YZY");
@@ -185,8 +177,7 @@ public class PlannerTest {
                 "  D  ",
                 "B C B",
                 "A A A",
-                "XXXXX@",
-                "######");
+                "XXXXX@");
         plan = solveAndValidate(world);
         // 2 block vertical gap changes the order, now we build the full central prong in between
         assertPlacementOrder(world, plan, "XXXXXAAAB-CDEZYWYW-B");
@@ -206,14 +197,6 @@ public class PlannerTest {
         // thing the floor's completion unlocks; the ring B - without the peel barrier the greedy would start on it,
         // it's nearer - stays locked until the fountain drain is exhausted, whole sculpture then whole wall
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{
                         "@......",
                         ".XXXXX.",
@@ -254,14 +237,6 @@ public class PlannerTest {
         // promise at its freshly imprinted stance in the severed floor piece, and the repair, running after, finds
         // that piece already promised and leaves it alone.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{
                         "@......",
                         ".XXXXX.",
@@ -319,16 +294,6 @@ public class PlannerTest {
         // scaffold beside D, up from the fragment whose completion freed it.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########",
-                        "#########"},
-                new String[]{
                         "@........",
                         ".XXXXXXX.",
                         ".XXXXXXX.",
@@ -376,8 +341,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "B.",
                 "..",
-                "A@",
-                "##");
+                "A@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "A.B");
         assertEquals(world.pos('A').up(), scaffoldPositions(plan).get(0)); // in the gap, directly beneath B
@@ -390,8 +354,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 ".C",
                 "B.",
-                "A@",
-                "##");
+                "A@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "AB.C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0)); // atop the wall, beside C
@@ -405,8 +368,7 @@ public class PlannerTest {
                 ".C",
                 "..",
                 "B.",
-                "A@",
-                "##");
+                "A@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "AB..C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0));
@@ -424,14 +386,6 @@ public class PlannerTest {
         // landing wherever the Euler-tour nearest reaches B's pillar - an unpinnable point, so we assert validity and
         // the pillar shape, not a placement string.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{
                         "@......",
                         ".XXXXX.",
@@ -466,14 +420,6 @@ public class PlannerTest {
     @Test
     public void courtyardPyramid() {
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{
                         "@......",
                         ".XXXXX.",
@@ -528,22 +474,6 @@ public class PlannerTest {
         // everything inside it is genuinely built.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############"},
-                new String[]{
                         "@..............",
                         ".XXXXXXXXXXXXX.",
                         ".XXXXXXXXXXXXX.",
@@ -594,18 +524,6 @@ public class PlannerTest {
         // platform plus ring-top stand two above the slab, more than a walkable step. the one-high D never hinders
         // either return (it sits below both walk planes).
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########"},
                 new String[]{
                         "@..........",
                         ".XXXXXXXXX.",
@@ -668,10 +586,6 @@ public class PlannerTest {
         // fails the one-bottom check before planning starts.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "###",
-                        "###",
-                        "###"},
-                new String[]{
                         "X..",
                         "...",
                         "..@"},
@@ -703,8 +617,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "BC FEDEF CB",
                 "A    A    A",
-                "XXXXXXXXXXX@",
-                "############");
+                "XXXXXXXXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "XXXXXXXXXXXAAABC-DEFEF-BC");
     }
@@ -714,8 +627,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "B C D E F G H I J",
                 "A A A A A A A A A",
-                "XXXXXXXXXXXXXXXXX@",
-                "##################");
+                "XXXXXXXXXXXXXXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         // Distinct prong letters for the same reason as manyGaps: the start at x=17 breaks the mirror symmetry, so the
         // sweep has a direction and shared letters would hide it. The bases A are a genuine don't-care and stay shared.
@@ -741,8 +653,7 @@ public class PlannerTest {
                 "C C       C C",
                 "AAAAB   BAAAA",
                 "AAAAA   AAAAA",
-                "AAAAAAAAAAAAA@",
-                "##############");
+                "AAAAAAAAAAAAA@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('A', 31) + "BCCD-D-BCCD-D");
     }
@@ -756,8 +667,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "B   B ",
                 "      ",
-                " XXX @",
-                "######");
+                " XXX @");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "XXX..B-..B");
     }
@@ -784,8 +694,7 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "B  C D E F G H I  J",
                 "                   ",
-                " XXXXXXXXXXXXXXXXX @",
-                "####################");
+                " XXXXXXXXXXXXXXXXX @");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 17) + "..B-..J-.I-.H-.G-.F-.E-.D-.C");
     }
@@ -796,8 +705,7 @@ public class PlannerTest {
                 " C ",
                 "B B",
                 "   ",
-                " X @",
-                "####");
+                " X @");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable. C's own
         // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from a pillar
@@ -811,8 +719,7 @@ public class PlannerTest {
                 "   ",
                 "B B",
                 "   ",
-                " X @",
-                "####");
+                " X @");
         plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "X..B-..B..C"); // same here, and the same column rebuilt for the second B
 
@@ -820,8 +727,7 @@ public class PlannerTest {
                 "  D",
                 "C  ",
                 " B ",
-                "@ X ",
-                "####");
+                "@ X ");
         plan = solveAndValidate(world);
         // D's column is committed while C is still pending in its upper cell's gate box, so it is STAGED: the base waits,
         // C is reached by its own one-cell column off the same base, and D's column is then rebuilt in full - two cells.
@@ -841,8 +747,7 @@ public class PlannerTest {
                 "X.X...",
                 ".....X",
                 ".XX...",
-                "@XXXX.",
-                "######"));
+                "@XXXX."));
     }
 
     @Test
@@ -857,8 +762,7 @@ public class PlannerTest {
                 "..X..",
                 "X..X.",
                 "..X.X",
-                "XXXX@",
-                "#####"));
+                "XXXX@"));
     }
 
     @Test
@@ -874,14 +778,6 @@ public class PlannerTest {
         // finished ring. Every other order holds: A before B before the ring before D, the ring never built early to
         // reach D.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "########",
-                        "########",
-                        "########",
-                        "########",
-                        "########",
-                        "########",
-                        "########"},
                 new String[]{
                         "@.......",
                         ".XXXXXX.",
@@ -918,14 +814,6 @@ public class PlannerTest {
         // held with the wall, not built as interior: the centre A (the genuine interior) goes first, then B, then the
         // ring C that rests on it. ABC.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{ // y=1 floor
                         "@......",
                         ".XXXXX.",
@@ -963,18 +851,6 @@ public class PlannerTest {
      */
     private static String[][] suggestion2Levels() {
         return new String[][]{
-                new String[]{ // y=0 terrain
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########"},
                 new String[]{ // y=1 floor
                         "@..........",
                         ".XXXXXXXXX.",
@@ -1056,9 +932,9 @@ public class PlannerTest {
         String[][] levels = suggestion2Levels();
         for (int i = 0; i < clears.length; i += 4) {
             Integer y = (Integer) clears[i], x = (Integer) clears[i + 1], z = (Integer) clears[i + 2];
-            char[] row = levels[y][z].toCharArray();
+            char[] row = levels[y - 1][z].toCharArray();
             row[x] = (Character) clears[i + 3];
-            levels[y][z] = new String(row);
+            levels[y - 1][z] = new String(row);
         }
         return AsciiWorld.parseLevels(levels);
     }
@@ -1139,21 +1015,6 @@ public class PlannerTest {
     @Test
     public void multiProngHorribleCounterexample() {
         String[][] strWorld = new String[][]{
-                new String[]{
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########"},
                 new String[]{
                         "@..........",
                         ".XXXXXXXXX.",
@@ -1261,7 +1122,7 @@ public class PlannerTest {
 
         // now let's connect the three A pillars, right beneath D (D is at y=5, so connect at y=4).
         // rename from A to E to avoid pinning nondetermined behavior
-        strWorld[4] = new String[]{
+        strWorld[3] = new String[]{
                         "...........",
                         "...........",
                         "...........",
@@ -1300,13 +1161,6 @@ public class PlannerTest {
         // so the reservation exempts them and either reserve may go first: build B, then C, then pillar up to each
         // ring from the supports they left (lean/Strategy.lean's GapSeeded exemption, "build either one").
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############"},
                 new String[]{ // y=1
                         "@..............",
                         "...............",
@@ -1351,16 +1205,6 @@ public class PlannerTest {
         // that skips covered columns reads a depth-1 charge out of the pocket between B's own dependents here and
         // defers E behind a drain that does not exist.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########",
-                        "##########"},
                 new String[]{ // y=1  the A staircase
                         "@.........",
                         "..........",
@@ -1420,32 +1264,6 @@ public class PlannerTest {
         // band) wait for both snakes, and the fortress dissolves into a plain bottom-up build. P: sacrificial
         // canopies grading the flood ranks; A: their anchors; G: the shared ground slab (v0 wants one bottom slice).
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################",
-                        "#####################"},
                 new String[]{
                         "@....................",
                         ".GGGGGGGGGGGGGGGGGGG.",
@@ -1577,18 +1395,6 @@ public class PlannerTest {
         // entombs the player atop B. The greedy dodges the trap on its own; parking the start by the ring makes
         // this pin the ledger's refusal, not the dodge.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########",
-                        "###########"},
                 new String[]{ // y=1  the slab
                         "...........",
                         "...........",
@@ -1656,12 +1462,6 @@ public class PlannerTest {
         // only when B completes - as a peel advance, with the player stranded atop B. C has no stance at all, so it is
         // reached by scaffolding from afar: descend, pillar into the gap below it, jump-place it, then build the cross.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "######",
-                        "######",
-                        "######",
-                        "######",
-                        "######"},
                 new String[]{ // y=1
                         "@.....",
                         "......",
@@ -1695,14 +1495,6 @@ public class PlannerTest {
         // drain's landing - which is exactly R's own band. The assertion pins that shape: every y1 cell before V, V
         // before every R cell, one scaffold for R's re-entry stance, and no return maneuvers at all.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######",
-                        "#######"},
                 new String[]{ // y=1  R's gap-gate footprint X, and the interior post S under the skylight centre
                         "@......",
                         ".XXXXX.",
@@ -1737,12 +1529,6 @@ public class PlannerTest {
         // column reads enclosed under the plate, so the peel holds it until the column completes - stanceless, it
         // pillars two scaffolds off C's western block and is sneak-placed from atop them before the plate closes over.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####"},
                 new String[]{ // y=1
                         "@....",
                         ".....",
@@ -1788,12 +1574,6 @@ public class PlannerTest {
         // below and only the plate above it. Gated on C, held by the peel until the column completes, stanceless: one
         // scaffold placed on C's northern block gives the perch to sneak-place E before the plate seals its column.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####"},
                 new String[]{ // y=1
                         "@....",
                         ".....",
@@ -1835,12 +1615,6 @@ public class PlannerTest {
         // below and nothing beside. Each is scaffolded when its turn comes: C jump-placed off a scaffold in the
         // terrain gap below it, G sneak-placed off a two-tall pillar on D's southern arm, I jump-placed atop G.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####"},
                 new String[]{ // y=1
                         "@....",
                         ".....",
@@ -1905,13 +1679,6 @@ public class PlannerTest {
         // that vacuous depth (B in band 1 is C's wall-top, C in band 0 is B's), so with neither charging, A -> C ->
         // B -> ring just builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "######",
-                        "######",
-                        "######",
-                        "######",
-                        "######",
-                        "######"},
                 new String[]{ // y=1  the plus A
                         "@.....",
                         "...A..",
@@ -1947,13 +1714,6 @@ public class PlannerTest {
         // exactly the charges holding the pillar's own transitive prerequisites and settles at the shed, so the floor
         // over D and E drops the moment F detours and the whole storey builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "######",
-                        "######",
-                        "######",
-                        "######",
-                        "######",
-                        "######"},
                 new String[]{ // y=1  the ground pair A
                         "@.....",
                         "......",
@@ -1995,13 +1755,6 @@ public class PlannerTest {
         // cell's jump-place is re-imprinted to the neighbour's side-place, which stands atop a placed block and so is
         // always flat-open. The last cell is now side-placed from atop the roof with no return owed at all.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####",
-                        "#####"},
                 new String[]{ // y=1  the lone ground block A
                         "@....",
                         ".....",
@@ -2044,13 +1797,6 @@ public class PlannerTest {
         // that a scaffold gates only on pending SCHEMATIC blocks (open-sky) and the scaffold directly beneath it, never
         // on a sibling pillar - so the E pillar goes while the player still stands on D, and the whole thing builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=0 terrain
-                        "########",
-                        "########",
-                        "########",
-                        "########",
-                        "########",
-                        "########"},
                 new String[]{ // y=1  ground pair A
                         "@.......",
                         "........",
@@ -2101,17 +1847,7 @@ public class PlannerTest {
         // A broader-blob search found this case outside PlannerFuzzTest's generators: before return landings were
         // filtered for flat openness, the plan returned to the y6 cell at x3,z5 after later roof pieces had closed the
         // escape plane around that exact cell.
-        String[] ground = {
-                "#########",
-                "#########",
-                "#########",
-                "#########",
-                "#########",
-                "#########",
-                "#########",
-                "#########"};
         solveAndValidate(AsciiWorld.parseLevels(
-                ground,
                 new String[]{
                         "@........",
                         ".........",
@@ -2184,7 +1920,6 @@ public class PlannerTest {
         // its (y+1,y+2) plane open. The flat return would land at the sealed stance; instead the descend-onto return
         // travels the open (y+1,y+2) plane and drops its last block onto the work. Fixed - this is a regression test.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########"},
                 new String[]{"@.......", "........", "........", "........", "........", "........", "....XX..", "....XX..", ".....X..", ".....X..", "........", "........"},
                 new String[]{"........", "........", "........", "........", "........", "........", "...X..X.", "...X....", "........", "...XX...", "........", "........"},
                 new String[]{"........", "........", "........", "........", "........", "........", "..XXX...", "..X.....", "...X.X..", ".....X..", "........", "........"},
@@ -2201,7 +1936,6 @@ public class PlannerTest {
         // openness check - and that cell is sealed. There is an open work-stance to enter at instead (a lower work in
         // the same component), so the fix is to retarget the fallback to an in-component work rather than any stance.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"#############", "#############", "#############", "#############", "#############", "#############", "#############", "#############", "#############"},
                 new String[]{"@............", ".............", ".............", ".............", "...........X.", "...........X.", "..........XX.", ".........XX..", "............."},
                 new String[]{".............", ".............", ".............", ".............", ".........XXX.", ".............", ".............", "........X....", "............."},
                 new String[]{".............", ".............", ".............", "...........X.", "...........X.", "........XX...", "........XX...", "..........X..", "............."},
@@ -2221,7 +1955,6 @@ public class PlannerTest {
         // enough to descend onto it. (Its cousin danglerStrandedByDescentWithNoGroundConnectorToRecover proves recovery
         // could not have substituted for prevention.)
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
                 new String[]{"@         ", "          ", "          ", "    F     ", "    GDE   ", "    BC    ", "    A     ", "    .     ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "    .     ", "      I   ", "    ..    ", "          ", "    H     ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "    S     ", "          ", "   L.JK   ", "          ", "    .     ", "          ", "          ", "          ", "          "},
@@ -2242,7 +1975,6 @@ public class PlannerTest {
         // to 5, and only then returned to X - too low. The guard returns to X at the severance, before the descent.
         // Legend: A..N placed in order, X the dangler, '.' scaffold at the stall instant, ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"############", "############", "############", "############", "############", "############", "############", "############", "############", "############", "############"},
                 new String[]{"@           ", "            ", "            ", "            ", "            ", "      B     ", "      A     ", "            ", "            ", "            ", "            "},
                 new String[]{"            ", "            ", "            ", "            ", "      D     ", "      C     ", "      .     ", "            ", "            ", "            ", "            "},
                 new String[]{"            ", "            ", "            ", "            ", "      .     ", "            ", "     E.H    ", "     F      ", "            ", "            ", "            "},
@@ -2260,7 +1992,6 @@ public class PlannerTest {
         // the dangler by proximity. This remains the focused regression for a disconnected peel pillar whose base is
         // force-imprinted and reached by the return schedule rather than from the player's current component.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"########", "########", "########", "########", "########", "########", "########", "########", "########", "########", "########"},
                 new String[]{"@.......", "........", "........", "........", "........", "........", "........", "...XXX..", "........", "........", "........"},
                 new String[]{"........", "........", "........", "........", "........", "........", "...X....", "...X....", "........", "........", "........"},
                 new String[]{"........", "........", "........", "........", "........", "...X....", "........", ".....X..", "........", "........", "........"},
@@ -2280,7 +2011,6 @@ public class PlannerTest {
         // Then the descent proceeds. Legend: letters are distinct schematic blocks, '.' a cell that becomes scaffolding,
         // ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############", "###############"},
                 new String[]{"@              ", "               ", "               ", "               ", "        GFED   ", "        H  C   ", "        .  B   ", "          .A   ", "               ", "               ", "               ", "               "},
                 new String[]{"               ", "               ", "               ", "               ", "          I    ", "               ", "        K      ", "          J    ", "               ", "               ", "               ", "               "},
                 new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "         O     ", "        PNL    ", "          M    ", "               ", "               ", "               "},
@@ -2300,7 +2030,6 @@ public class PlannerTest {
         // last gate) rather than welded to the foreign spiral. Legend: letters are distinct schematic blocks, '.' a cell
         // that becomes scaffolding, ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
                 new String[]{"@         ", "          ", "          ", "          ", "   A      ", "          ", "          ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "          ", "   .      ", "          ", "          ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "    C     ", "   .B     ", "    D     ", "    E     ", "  HGF     ", "          ", "          ", "          "},
@@ -2319,8 +2048,7 @@ public class PlannerTest {
                 "     X  A  ",
                 " B  XXX X  ",
                 " X XXXXXXX ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 23) + "A-A-B");
     }
@@ -2336,7 +2064,6 @@ public class PlannerTest {
         // loudly). This is the one way the escape level ever moves DOWN between returns, and the descent guard
         // imagines exactly this drop when judging each placement.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"#####", "#####", "#####", "#####", "#####", "#####", "#####", "#####", "#####"},
                 new String[]{"@....", ".....", ".....", ".....", ".....", "...X.", "...X.", ".....", "....."},
                 new String[]{".....", ".....", ".....", ".....", ".....", "..X..", ".....", ".....", "....."},
                 new String[]{".....", ".....", ".....", ".....", "..X..", ".....", "...X.", ".....", "....."},
@@ -2360,8 +2087,7 @@ public class PlannerTest {
                 " X   M     ",
                 " X   X   B ",
                 " X  XXX  X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 16) + "B-M-XXS");
     }
@@ -2383,8 +2109,7 @@ public class PlannerTest {
                 "     XXXXX X  ",
                 " B  XXXXXXXX  ",
                 " X XXXXXXXXX  ",
-                "XXXXXXXXXXXXX@",
-                "##############");
+                "XXXXXXXXXXXXX@");
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 41) + "M-S-B");
     }
@@ -2403,12 +2128,6 @@ public class PlannerTest {
         // support as the proximity surface, and the slice rides in off it after the drain. Any schematic above level
         // superflat terrain solves and validates; this pins that guarantee for the sandwich.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "#############",
-                        "#############",
-                        "#############",
-                        "#############",
-                        "#############"},
                 new String[]{
                         ".SSSSSSSSSSS.",
                         ".SSSSSSSSSSS.",
@@ -2461,7 +2180,7 @@ public class PlannerTest {
         // state but is SEEDED and re-enters on its own (its ".": the wake serve); this world is unseeded, so the
         // reserve is the only surface the ring can be served from.
         //
-        // The world, phase by phase (all superflat: terrain '#' at y0 only, schematic y>=1, player @ on the floor):
+        // The world, phase by phase (implicit superflat terrain at y0, schematic y>=1, player @ on the floor):
         //  - X: the FLOOR slab at y1, the single bottommost slice; the player @ steps east onto it.
         //  - A: three pillars (prongs) at x=6, z=9/11/13, rising y2..y3, each carrying one cap.
         //  - E: the connector at y4 - a COMB. From each pillar-top (6,4,z) a tooth reaches east (7,4,z),(8,4,z) to a
@@ -2512,26 +2231,6 @@ public class PlannerTest {
         // plane - its own level - so y <= feet passes), and the ring unlocks by PROXIMITY off the frozen cap the
         // player stands on, served with zero new move shapes: two caps early, the reserve after the drain, ring last.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y0  bedrock: superflat terrain, one solid layer
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############",
-                        "###############"},
                 new String[]{ // y1  the FLOOR slab X (one slice, the sole bottom); the player @ steps east onto it
                         "...............",
                         ".XXXXXXXXXXXXX.",
@@ -2673,8 +2372,6 @@ public class PlannerTest {
         // a two-cell column where a persistent pillar would have given a one-cell one. Nowhere else in the suite is the
         // support under a candidate base another live column's cell.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"############", "############", "############", "############", "############",
-                        "############", "############", "############", "############", "############"},
                 new String[]{"@...........", "............", "............", "............", "............",
                         "......X.....", "......XX.X..", ".......XXX..", "............", "............"},
                 new String[]{"............", "............", "............", "............", "......X.....",
@@ -2814,18 +2511,16 @@ public class PlannerTest {
                 }
             }
         }
-        String[][] padded = new String[levels.length + 1][];
-        for (int y = 0; y <= levels.length; y++) {
+        String[][] padded = new String[levels.length][];
+        for (int y = 0; y < levels.length; y++) {
             String[] rows = new String[gd];
             for (int z = 0; z < gd; z++) {
                 StringBuilder row = new StringBuilder();
                 for (int x = 0; x < gw; x++) {
-                    if (y == 0) {
-                        row.append('#');
-                    } else if (x == 0 && y == 1 && z == 0) {
+                    if (x == 0 && y == 0 && z == 0) {
                         row.append('@');
                     } else {
-                        String[] level = levels[y - 1];
+                        String[] level = levels[y];
                         row.append(z < level.length && x < level[z].length() && level[z].charAt(x) == 'X' ? 'X' : '.');
                     }
                 }

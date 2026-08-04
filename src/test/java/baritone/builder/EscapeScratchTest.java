@@ -51,24 +51,21 @@ public class EscapeScratchTest {
                 "     X  M  ",
                 " B  XXX X  ",
                 " X XXXXXXX ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // tallest at the far END, mid interior, short near player: interior mid should park; first = taller end = S
         show("tall-end(heights S5 mid-M4-interior B3)",
                 " S         ",
                 " X   M     ",
                 " X   X   B ",
                 " X  XXX  X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // shortest interior: short parks; first = taller end
         show("short-interior(S5 end, B3 interior, M4 end)",
                 " S         ",
                 " X         ",
                 " X   B   M ",
                 " X   X   X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // height gaps of 2: S6 interior, M4 end, B2 end - does descending survive bigger deltas?
         show("gap2(tall-interior S6, M4 end-right, B2 end-left)",
                 "     S     ",
@@ -77,8 +74,7 @@ public class EscapeScratchTest {
                 "     X  X  ",
                 " B  XXX X  ",
                 " X XXXXXXX ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // two tallest both interior (4 prongs): both park; first = taller END; shortest end still last?
         show("four-prongs(ends B3,C4; interiors S6,T5)",
                 "    S      ",
@@ -86,32 +82,28 @@ public class EscapeScratchTest {
                 "    X X  C ",
                 " B  X X  X ",
                 " X XXXXX X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // equal-height ends, taller interior
         show("equal-ends(B3,B3 ends, S5 interior)",
                 "     S     ",
                 "     X     ",
                 " B   X   B ",
                 " X  XXX  X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // strictly ascending toward the player: no interior taller - is it just descending-by-return?
         show("staircase(B3 far, M4 mid, S5 near)",
                 "         S ",
                 "     M   X ",
                 " B   X   X ",
                 " X  XXX  X ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // the committed wavyTrident mirrored left-right: does the M-first S-second B-last role assignment survive?
         show("mirrored-original(heights S5 M4 B3)",
                 "     S     ",
                 "  M  X     ",
                 "  X XXX  B ",
                 " XXXXXXX X ",
-                "@XXXXXXXXXX",
-                "###########");
+                "@XXXXXXXXXX");
         // the 30/50/40 question scaled to 3/7/5: gaps of 2 between prong tops, same wavy staircase profile
         show("biggap(B3, S7 interior, M5 end)",
                 "     S     ",
@@ -120,8 +112,7 @@ public class EscapeScratchTest {
                 "     X  X  ",
                 " B  XXX X  ",
                 " X XXXXXXX ",
-                "XXXXXXXXXX@",
-                "###########");
+                "XXXXXXXXXX@");
         // the worked example: B stands alone (descend pad at x2, so its perch is a genuine 2-drop), then a 1-step
         // staircase climbs to S's cap; S is interior (wave crossable pre-cap, parks as a 3-splitter on placement);
         // M stands alone past a 2-drop on the right. Expected: M first (highest pen-1), then the return to S is
@@ -133,8 +124,7 @@ public class EscapeScratchTest {
                 "     XXXXX X  ",
                 " B  XXXXXXXX  ",
                 " X XXXXXXXXX  ",
-                "XXXXXXXXXXXXX@",
-                "##############");
+                "XXXXXXXXXXXXX@");
         // counterfactual: same world minus B (and its pad). S no longer parks (2-split, pen 1), so what
         // prevents the M-first stranding - the maxY guard, or the abandon-from-the-top forced phase?
         show("biggap-staircase-noB(staircase to S7, M5 end)",
@@ -144,8 +134,7 @@ public class EscapeScratchTest {
                 "     XXXXX X  ",
                 "    XXXXXXXX  ",
                 "   XXXXXXXXX  ",
-                "XXXXXXXXXXXXX@",
-                "##############");
+                "XXXXXXXXXXXXX@");
     }
 
     /**
@@ -161,17 +150,14 @@ public class EscapeScratchTest {
         String[] withStart = {"@......", ".XXXXX.", ".X...X.", ".X...X.", ".X...X.", ".XXXXX.", "......."};
         String[] withDangler = {".......", ".XXXXX.", ".X...X.", ".XA..X.", ".X...X.", ".XXXXX.", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                withStart, flat, flat, flat, withDangler);
+withStart, flat, flat, flat, withDangler);
         System.err.println("DANGLER-YARD-TOP => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                withStart, flat, withDangler, flat, flat);
+withStart, flat, withDangler, flat, flat);
         System.err.println("DANGLER-YARD-MID => " + orderOf(world));
         // and one where the interior-face block sits at y2, unlocking while the interior is only 1-course walled
         world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                withStart, withDangler, flat, flat, flat);
+withStart, withDangler, flat, flat, flat);
         System.err.println("DANGLER-YARD-LOW => " + orderOf(world));
     }
 
@@ -190,16 +176,13 @@ public class EscapeScratchTest {
         String[] ringPillar = {".......", ".XXXXX.", ".X...X.", ".X.P.X.", ".X...X.", ".XXXXX.", "......."};
         String[] pillarOnly = {".......", ".......", ".......", "...P...", ".......", ".......", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                ringStart, ringPillar, ring, ring);
+ringStart, ringPillar, ring, ring);
         System.err.println("SEAL-RACE-4 => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                ringStart, ringPillar, pillarOnly, ring, ring, ring);
+ringStart, ringPillar, pillarOnly, ring, ring, ring);
         System.err.println("SEAL-RACE-TALLPILLAR => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
-                ringStart, ringPillar, ring, ring, ring, ring);
+ringStart, ringPillar, ring, ring, ring, ring);
         System.err.println("SEAL-RACE-5 => " + orderOf(world));
     }
 
@@ -213,7 +196,6 @@ public class EscapeScratchTest {
     public void p2Reproducers() {
         // freed=(6,7,1) placed=(7,5,5), 37 blocks
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"###########", "###########", "###########", "###########", "###########", "###########", "###########", "###########", "###########"},
                 new String[]{"@..........", "...........", "...........", "...........", "...........", "......X....", "...........", "...........", "..........."},
                 new String[]{"...........", "...........", "...........", "......X....", "......X....", ".....X.X...", "......X....", "...........", "..........."},
                 new String[]{"...........", "...........", ".....XX....", "......X....", ".....XX....", "......X....", "...........", "...........", "..........."},
@@ -224,7 +206,6 @@ public class EscapeScratchTest {
         System.err.println("P2-W2 => " + orderOf(world));
         // freed=(5,5,6) placed=(5,3,3), 33 blocks
         world = AsciiWorld.parseLevels(
-                new String[]{"##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########", "##########"},
                 new String[]{"@.........", "..........", "..........", "..........", "....XXX...", "....XXX...", "..........", "..........", ".........."},
                 new String[]{"..........", "..........", "..........", "..........", "...XXXXX..", "..........", "..........", "..........", ".........."},
                 new String[]{"..........", "..........", "..........", ".....X....", ".....XX...", "..........", "....XX....", "..........", ".........."},
@@ -250,7 +231,6 @@ public class EscapeScratchTest {
         String[] tops = {".........", ".XXXXXXX.", ".X.....X.", ".X.ABA.X.", ".X.....X.", ".XXXXXXX.", "........."};
         String[] centerTop = {".........", ".XXXXXXX.", ".X.....X.", ".X..C..X.", ".X.....X.", ".XXXXXXX.", "........."};
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"#########", "#########", "#########", "#########", "#########", "#########", "#########"},
                 y1, bases, tops, centerTop, ringRow);
         System.err.println("TRIDENT-YARD => " + orderOf(world));
     }
@@ -263,7 +243,6 @@ public class EscapeScratchTest {
     @Test
     public void courtyardInteriorRoofSeals() {
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"#######", "#######", "#######", "#######", "#######", "#######", "#######"},
                 new String[]{"@......", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", "......."},
                 new String[]{".......", ".BBBBB.", ".B...B.", ".B.A.B.", ".B...B.", ".BBBBB.", "......."},
                 new String[]{".......", ".BBBBB.", ".B...B.", ".B...B.", ".B...B.", ".BBBBB.", "......."});
