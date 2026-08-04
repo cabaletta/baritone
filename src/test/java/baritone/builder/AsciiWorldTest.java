@@ -54,4 +54,9 @@ public class AsciiWorldTest {
     public void rejectsExplicitTerrain() {
         AsciiWorld.parse("#");
     }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsMissingPlayerStart() {
+        AsciiWorld.parse("A");
+    }
 }

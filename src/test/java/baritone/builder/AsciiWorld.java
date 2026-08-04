@@ -49,6 +49,7 @@ final class AsciiWorld {
                 world.consume(rows[r].charAt(x), new BetterBlockPos(x, y, 0));
             }
         }
+        world.requireStart();
         world.addBuildplate(maxWidth(rows), 1);
         return world;
     }
@@ -74,6 +75,7 @@ final class AsciiWorld {
             width = Math.max(width, maxWidth(level));
             depth = Math.max(depth, level.length);
         }
+        world.requireStart();
         world.addBuildplate(width, depth);
         return world;
     }
@@ -91,6 +93,12 @@ final class AsciiWorld {
             for (int x = 0; x < width; x++) {
                 terrain.add(new BetterBlockPos(x, 0, z));
             }
+        }
+    }
+
+    private void requireStart() {
+        if (start == null) {
+            throw new IllegalArgumentException("missing player start '@'");
         }
     }
 
