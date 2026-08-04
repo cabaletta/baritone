@@ -65,7 +65,7 @@ final class AsciiWorld {
      */
     static AsciiWorld parseLevels(String[]... levels) {
         AsciiWorld world = new AsciiWorld();
-        for (int level = levels.length - 1; level >= 0; level--) {
+        for (int level = 0; level < levels.length; level++) {
             int y = levels.length - level;
             for (int z = 0; z < levels[level].length; z++) {
                 for (int x = 0; x < levels[level][z].length(); x++) {

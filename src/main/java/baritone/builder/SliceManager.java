@@ -234,6 +234,7 @@ public class SliceManager {
                 continue;
             }
             Slice slice = new Slice();
+            slice.level = seed.y;
             Deque<BetterBlockPos> frontier = new ArrayDeque<>();
             frontier.push(seed);
             while (!frontier.isEmpty()) {
@@ -251,7 +252,6 @@ public class SliceManager {
             allSlices.add(slice);
         }
         for (Slice slice : allSlices) {
-            slice.level = slice.blocks.get(0).y;
             Set<Slice> gates = new LinkedHashSet<>();
             for (BetterBlockPos block : slice.blocks) {
                 // G-1's gate box: every slice one or two levels beneath the block's plus-dilated footprint. dy=1,

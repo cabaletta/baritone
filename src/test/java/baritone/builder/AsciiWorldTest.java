@@ -20,6 +20,9 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -44,6 +47,7 @@ public class AsciiWorldTest {
         assertEquals(new BetterBlockPos(0, 3, 0), world.pos('A'));
         assertEquals(new BetterBlockPos(0, 2, 0), world.pos('B'));
         assertEquals(new BetterBlockPos(0, 1, 0), world.start);
+        assertEquals(Arrays.asList(world.pos('A'), world.pos('B')), new ArrayList<>(world.schematic));
     }
 
     @Test(expected = IllegalArgumentException.class)
