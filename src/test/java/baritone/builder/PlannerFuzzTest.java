@@ -573,7 +573,7 @@ public class PlannerFuzzTest {
                 }
                 level[z] = row.toString();
             }
-            levels[y - 1] = level;
+            levels[maxY - y] = level;
         }
         return AsciiWorld.parseLevels(levels);
     }

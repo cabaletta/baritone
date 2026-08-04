@@ -28,7 +28,8 @@ import java.util.Set;
 
 /**
  * A test world drawn on an implicit, solid buildplate at y=0. A cross-section's rows run top to bottom from decreasing
- * Y through y=1, and a 3D world's first supplied level is y=1; columns are X and plan-view rows are Z.
+ * Y through y=1, and a 3D world's levels likewise run top to bottom with the last supplied level at y=1; columns are
+ * X and plan-view rows are Z.
  * <ul>
  * <li>{@code '.'} or {@code ' '} air;
  * <li>{@code '@'} the player's start (an air cell, standable once terrain is built);
@@ -59,15 +60,16 @@ final class AsciiWorld {
 
     /**
      * A fully 3D test world drawn as stacked plan views, for shapes a cross-section cannot express - genuine
-     * enclosure needs a ring. Each level is a grid of rows-of-z by columns-of-x at one Y; levels are given bottom to
-     * top, the first at y=1. Same characters as {@link #parse}.
+     * enclosure needs a ring. Each level is a grid of rows-of-z by columns-of-x at one Y; levels are given top to
+     * bottom, the last at y=1. Same characters as {@link #parse}.
      */
     static AsciiWorld parseLevels(String[]... levels) {
         AsciiWorld world = new AsciiWorld();
-        for (int y = 0; y < levels.length; y++) {
-            for (int z = 0; z < levels[y].length; z++) {
-                for (int x = 0; x < levels[y][z].length(); x++) {
-                    world.consume(levels[y][z].charAt(x), new BetterBlockPos(x, y + 1, z));
+        for (int level = levels.length - 1; level >= 0; level--) {
+            int y = levels.length - level;
+            for (int z = 0; z < levels[level].length; z++) {
+                for (int x = 0; x < levels[level][z].length(); x++) {
+                    world.consume(levels[level][z].charAt(x), new BetterBlockPos(x, y, z));
                 }
             }
         }

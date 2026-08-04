@@ -198,12 +198,12 @@ public class PlannerTest {
         // it's nearer - stays locked until the fountain drain is exhausted, whole sculpture then whole wall
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
+                        ".......",
+                        ".BBBBB.",
+                        ".B...B.",
+                        ".B...B.",
+                        ".B...B.",
+                        ".BBBBB.",
                         "......."},
                 new String[]{
                         ".......",
@@ -214,12 +214,12 @@ public class PlannerTest {
                         ".BBBBB.",
                         "......."},
                 new String[]{
-                        ".......",
-                        ".BBBBB.",
-                        ".B...B.",
-                        ".B...B.",
-                        ".B...B.",
-                        ".BBBBB.",
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 25) + "A" + letters('B', 32));
@@ -238,28 +238,12 @@ public class PlannerTest {
         // that piece already promised and leaves it alone.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        "......."},
-                new String[]{
                         ".......",
-                        ".CCCCC.",
-                        ".C...C.",
-                        ".C.A.C.",
-                        ".C...C.",
-                        ".CCCCC.",
-                        "......."},
-                new String[]{
-                        ".......",
-                        ".CCCCC.",
-                        ".C...C.",
-                        ".C.B.C.",
-                        ".C...C.",
-                        ".CCCCC.",
+                        ".GGGGG.",
+                        ".G...G.",
+                        ".G.E.G.",
+                        ".G...G.",
+                        ".GGGGG.",
                         "......."},
                 new String[]{
                         ".......",
@@ -271,11 +255,27 @@ public class PlannerTest {
                         "......."},
                 new String[]{
                         ".......",
-                        ".GGGGG.",
-                        ".G...G.",
-                        ".G.E.G.",
-                        ".G...G.",
-                        ".GGGGG.",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C.B.C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C.A.C.",
+                        ".C...C.",
+                        ".CCCCC.",
+                        "......."},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
@@ -294,26 +294,6 @@ public class PlannerTest {
         // scaffold beside D, up from the fragment whose completion freed it.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@........",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        ".XXXXXXX.",
-                        "........."},
-                new String[]{
-                        ".........",
-                        ".AAAA.AA.",
-                        ".AAAA.AA.",
-                        ".AAAA.AA.",
-                        ".AAA.AAA.",
-                        ".AAA.AAA.",
-                        ".AAA.AAA.",
-                        ".AAA.AAA.",
-                        "........."},
-                new String[]{
                         ".........",
                         ".CCCCCCC.",
                         ".C.....C.",
@@ -322,6 +302,26 @@ public class PlannerTest {
                         ".C.....C.",
                         ".C.....C.",
                         ".CCCCCCC.",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".AAAA.AA.",
+                        ".AAAA.AA.",
+                        ".AAAA.AA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        ".AAA.AAA.",
+                        "........."},
+                new String[]{
+                        "@........",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
+                        ".XXXXXXX.",
                         "........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
@@ -387,28 +387,28 @@ public class PlannerTest {
         // the pillar shape, not a placement string.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        "......."},
-                new String[]{
-                        ".......",
-                        ".AAAAA.",
-                        ".A...A.",
-                        ".A...A.",
-                        ".A...A.",
-                        ".AAAAA.",
-                        "......."},
-                new String[]{
                         ".......",
                         "...CCC.",
                         "..B..C.",
                         ".C...C.",
                         ".C...C.",
                         ".CCCCC.",
+                        "......."},
+                new String[]{
+                        ".......",
+                        ".AAAAA.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".AAAAA.",
+                        "......."},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         BetterBlockPos pillar = scaffoldPositions(plan).get(0);
@@ -421,20 +421,12 @@ public class PlannerTest {
     public void courtyardPyramid() {
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        "......."},
-                new String[]{
                         ".......",
-                        ".AAAAA.",
-                        ".A...A.",
-                        ".A...A.",
-                        ".A...A.",
-                        ".AAAAA.",
+                        ".......",
+                        ".......",
+                        "...C...",
+                        ".......",
+                        ".......",
                         "......."},
                 new String[]{
                         ".......",
@@ -446,11 +438,19 @@ public class PlannerTest {
                         "......."},
                 new String[]{
                         ".......",
-                        ".......",
-                        ".......",
-                        "...C...",
-                        ".......",
-                        ".......",
+                        ".AAAAA.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".A...A.",
+                        ".AAAAA.",
+                        "......."},
+                new String[]{
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
@@ -474,22 +474,6 @@ public class PlannerTest {
         // everything inside it is genuinely built.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@..............",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        "..............."},
-                new String[]{
                         "...............",
                         ".DDDDDDDDDDDDD.",
                         ".D...........D.",
@@ -504,6 +488,22 @@ public class PlannerTest {
                         ".D.CCCCCCCCC.D.",
                         ".D...........D.",
                         ".DDDDDDDDDDDDD.",
+                        "..............."},
+                new String[]{
+                        "@..............",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
                         "..............."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
@@ -525,28 +525,16 @@ public class PlannerTest {
         // either return (it sits below both walk planes).
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@..........",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        "..........."},
-                new String[]{
                         "...........",
-                        ".DDDDDDDDD.",
-                        ".D.......D.",
-                        ".D.AAAAA.D.",
-                        ".D.AAAAA.D.",
-                        ".D.AAAAA.D.",
-                        ".D.AAAAA.D.",
-                        ".D.AAAAA.D.",
-                        ".D.......D.",
-                        ".DDDDDDDDD.",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....B.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
                         "..........."},
                 new String[]{
                         "...........",
@@ -562,15 +550,27 @@ public class PlannerTest {
                         "..........."},
                 new String[]{
                         "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....B.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
+                        ".DDDDDDDDD.",
+                        ".D.......D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.AAAAA.D.",
+                        ".D.......D.",
+                        ".DDDDDDDDD.",
+                        "..........."},
+                new String[]{
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
                         "..........."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan,
@@ -586,17 +586,17 @@ public class PlannerTest {
         // fails the one-bottom check before planning starts.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "X..",
                         "...",
-                        "..@"},
+                        ".W.",
+                        "..."},
                 new String[]{
                         "X..",
                         "...",
                         "..."},
                 new String[]{
+                        "X..",
                         "...",
-                        ".W.",
-                        "..."});
+                        "..@"});
         try {
             new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
             fail("expected the multiple-bottoms reject");
@@ -779,12 +779,12 @@ public class PlannerTest {
         // reach D.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@.......",
-                        ".XXXXXX.",
-                        ".XXXXXX.",
-                        ".XXXXXX.",
-                        ".XXXXXX.",
-                        ".XXXXXX.",
+                        "........",
+                        "........",
+                        "........",
+                        "...B.D..",
+                        "........",
+                        "........",
                         "........"},
                 new String[]{
                         "........",
@@ -795,12 +795,12 @@ public class PlannerTest {
                         ".CCCCCC.",
                         "........"},
                 new String[]{
-                        "........",
-                        "........",
-                        "........",
-                        "...B.D..",
-                        "........",
-                        "........",
+                        "@.......",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
+                        ".XXXXXX.",
                         "........"});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
@@ -814,13 +814,13 @@ public class PlannerTest {
         // held with the wall, not built as interior: the centre A (the genuine interior) goes first, then B, then the
         // ring C that rests on it. ABC.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1 floor
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
+                new String[]{ // y=3  the enclosing ring, one course high
+                        ".......",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".CCCCC.",
                         "......."},
                 new String[]{ // y=2  B under the ring's north wall, A at the centre
                         ".......",
@@ -830,13 +830,13 @@ public class PlannerTest {
                         ".......",
                         ".......",
                         "......."},
-                new String[]{ // y=3  the enclosing ring, one course high
-                        ".......",
-                        ".CCCCC.",
-                        ".C...C.",
-                        ".C...C.",
-                        ".C...C.",
-                        ".CCCCC.",
+                new String[]{ // y=1 floor
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, letters('X', 25) + "AB" + letters('C', 16));
@@ -851,37 +851,25 @@ public class PlannerTest {
      */
     private static String[][] suggestion2Levels() {
         return new String[][]{
-                new String[]{ // y=1 floor
-                        "@..........",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
-                        ".XXXXXXXXX.",
+                new String[]{ // y=6  A fans into a one-course ring (C) enclosing B's tip
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....CCCCC.",
+                        ".....C...C.",
+                        ".....C.B.C.",
+                        ".....C...C.",
+                        ".....CCCCC.",
+                        "...........",
+                        "...........",
                         "..........."},
-                new String[]{ // y=2  outer Z ring -- air gap -- B ring around the A column
-                        "...........",
-                        ".ZZZZZZZZZ.",
-                        ".Z.......Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.B.A.B.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.......Z.",
-                        ".ZZZZZZZZZ.",
-                        "..........."},
-                new String[]{ // y=3  A column, B column - two apart, no proximity
+                new String[]{ // y=5  A column tops out into boundary (drawn C); B column continues
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....A.B...",
+                        ".....C.B...",
                         "...........",
                         "...........",
                         "...........",
@@ -899,29 +887,41 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "..........."},
-                new String[]{ // y=5  A column tops out into boundary (drawn C); B column continues
+                new String[]{ // y=3  A column, B column - two apart, no proximity
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....C.B...",
+                        ".....A.B...",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "..........."},
-                new String[]{ // y=6  A fans into a one-course ring (C) enclosing B's tip
+                new String[]{ // y=2  outer Z ring -- air gap -- B ring around the A column
                         "...........",
-                        "...........",
-                        "...........",
-                        ".....CCCCC.",
-                        ".....C...C.",
-                        ".....C.B.C.",
-                        ".....C...C.",
-                        ".....CCCCC.",
-                        "...........",
-                        "...........",
+                        ".ZZZZZZZZZ.",
+                        ".Z.......Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.A.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.......Z.",
+                        ".ZZZZZZZZZ.",
+                        "..........."},
+                new String[]{ // y=1 floor
+                        "@..........",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
+                        ".XXXXXXXXX.",
                         "..........."}};
     }
 
@@ -932,9 +932,10 @@ public class PlannerTest {
         String[][] levels = suggestion2Levels();
         for (int i = 0; i < clears.length; i += 4) {
             Integer y = (Integer) clears[i], x = (Integer) clears[i + 1], z = (Integer) clears[i + 2];
-            char[] row = levels[y - 1][z].toCharArray();
+            int level = levels.length - y;
+            char[] row = levels[level][z].toCharArray();
             row[x] = (Character) clears[i + 3];
-            levels[y - 1][z] = new String(row);
+            levels[level][z] = new String(row);
         }
         return AsciiWorld.parseLevels(levels);
     }
@@ -1016,6 +1017,86 @@ public class PlannerTest {
     public void multiProngHorribleCounterexample() {
         String[][] strWorld = new String[][]{
                 new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "....CCCCCCC",
+                        "....CCCCCCC",
+                        "....CC...CC",
+                        "....CC...CC",
+                        "....CC...CC",
+                        "....CCCCCCC",
+                        "....CCCCCCC",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        ".....D.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        ".....A.B...",
+                        "...........",
+                        ".....A.....",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "...........",
+                        "..........."},
+                new String[]{
+                        "...........",
+                        ".ZZZZZZZZZ.",
+                        ".Z.......Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.B.L.B.Z.",
+                        ".Z.B...B.Z.",
+                        ".Z.BBBBB.Z.",
+                        ".Z.......Z.",
+                        ".ZZZZZZZZZ.",
+                        "..........."},
+                new String[]{
                         "@..........",
                         ".XXXXXXXXX.",
                         ".XXXXXXXXX.",
@@ -1029,86 +1110,6 @@ public class PlannerTest {
                         ".XXXXXXXXX.",
                         ".XXXXXXXXX.",
                         ".XXXXXXXXX.",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        ".ZZZZZZZZZ.",
-                        ".Z.......Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.B.L.B.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.B.L.B.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.B.L.B.Z.",
-                        ".Z.B...B.Z.",
-                        ".Z.BBBBB.Z.",
-                        ".Z.......Z.",
-                        ".ZZZZZZZZZ.",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....A.....",
-                        "...........",
-                        ".....A.B...",
-                        "...........",
-                        ".....A.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....A.....",
-                        "...........",
-                        ".....A.B...",
-                        "...........",
-                        ".....A.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....D.....",
-                        "...........",
-                        ".....D.....",
-                        "...........",
-                        ".....D.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."},
-                new String[]{
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "....CCCCCCC",
-                        "....CCCCCCC",
-                        "....CC...CC",
-                        "....CC...CC",
-                        "....CC...CC",
-                        "....CCCCCCC",
-                        "....CCCCCCC",
-                        "...........",
-                        "...........",
-                        "...........",
                         "..........."}};
         AsciiWorld world = AsciiWorld.parseLevels(strWorld);
         assertPlacementOrder(world, solveAndValidate(world),
@@ -1122,7 +1123,7 @@ public class PlannerTest {
 
         // now let's connect the three A pillars, right beneath D (D is at y=5, so connect at y=4).
         // rename from A to E to avoid pinning nondetermined behavior
-        strWorld[3] = new String[]{
+        strWorld[strWorld.length - 4] = new String[]{
                         "...........",
                         "...........",
                         "...........",
@@ -1161,19 +1162,12 @@ public class PlannerTest {
         // so the reservation exempts them and either reserve may go first: build B, then C, then pillar up to each
         // ring from the supports they left (lean/Strategy.lean's GapSeeded exemption, "build either one").
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1
-                        "@..............",
+                new String[]{ // y=4  the rings: I and J gate only on B, H and K only on C
                         "...............",
                         "...............",
-                        "...........A...",
-                        "...............",
-                        "..............."},
-                new String[]{ // y=2  B and C: mutual drains, and each side's rings' last supports
-                        "...............",
-                        "...............",
-                        "...............",
-                        "........BBB.C..",
-                        "...............",
+                        "............H..",
+                        ".......I.J.....",
+                        "............K..",
                         "..............."},
                 new String[]{ // y=3  the walls that enclose B's and C's leftover columns in band 2
                         "...............",
@@ -1182,12 +1176,19 @@ public class PlannerTest {
                         "...........E.F.",
                         "..........G....",
                         "..............."},
-                new String[]{ // y=4  the rings: I and J gate only on B, H and K only on C
+                new String[]{ // y=2  B and C: mutual drains, and each side's rings' last supports
                         "...............",
                         "...............",
-                        "............H..",
-                        ".......I.J.....",
-                        "............K..",
+                        "...............",
+                        "........BBB.C..",
+                        "...............",
+                        "..............."},
+                new String[]{ // y=1
+                        "@..............",
+                        "...............",
+                        "...............",
+                        "...........A...",
+                        "...............",
                         "..............."});
         // No order pinned: what this world is for is that the mutual tie does not deadlock and every block lands. Which
         // reserve goes first is exactly the freedom the seed exemption grants, and the four rings' pillars can interleave
@@ -1205,14 +1206,24 @@ public class PlannerTest {
         // that skips covered columns reads a depth-1 charge out of the pocket between B's own dependents here and
         // defers E behind a drain that does not exist.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  the A staircase
-                        "@.........",
+                new String[]{ // y=4  E: the dangerously held ring over B's plane; F: a ring over a C
                         "..........",
                         "..........",
-                        ".......A..",
-                        "......AA..",
-                        ".....AA...",
-                        "....AA....",
+                        "..........",
+                        "..........",
+                        ".......E..",
+                        "..........",
+                        "....F.....",
+                        "..........",
+                        ".........."},
+                new String[]{ // y=3  D: the cluster whose supports the C's carry
+                        "..........",
+                        "..........",
+                        ".......D..",
+                        "......D.D.",
+                        "..........",
+                        "..........",
+                        "..........",
                         "..........",
                         ".........."},
                 new String[]{ // y=2  B: the deep-leave drain; C: the two diagonal reserves
@@ -1225,24 +1236,14 @@ public class PlannerTest {
                         "...C......",
                         "....C.....",
                         ".........."},
-                new String[]{ // y=3  D: the cluster whose supports the C's carry
+                new String[]{ // y=1  the A staircase
+                        "@.........",
                         "..........",
                         "..........",
-                        ".......D..",
-                        "......D.D.",
-                        "..........",
-                        "..........",
-                        "..........",
-                        "..........",
-                        ".........."},
-                new String[]{ // y=4  E: the dangerously held ring over B's plane; F: a ring over a C
-                        "..........",
-                        "..........",
-                        "..........",
-                        "..........",
-                        ".......E..",
-                        "..........",
-                        "....F.....",
+                        ".......A..",
+                        "......AA..",
+                        ".....AA...",
+                        "....AA....",
                         "..........",
                         ".........."});
         // No order pinned: what this world is for is that no reservation and no deferral fires at all, so the rings order
@@ -1265,30 +1266,56 @@ public class PlannerTest {
         // canopies grading the flood ranks; A: their anchors; G: the shared ground slab (v0 wants one bottom slice).
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
-                        "@....................",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
-                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".....................",
+                        "..PPPPPPPPP..........",
+                        ".P.........P.........",
+                        ".P.QQQQQQQ.P.........",
+                        ".P.QQQQQQQ.PPPPPPPPP.",
+                        ".P.QQQQQQQ.P..P....P.",
+                        ".P.QQQ.QQQ.P..P....P.",
+                        ".P.QQQQQQQ.P..P....P.",
+                        ".P.QQQQQQQ.PPPPPPPPP.",
+                        ".P.QQQQQQQ.P.........",
+                        ".P...Q.Q...P.........",
+                        "..PPP...PPP..........",
+                        ".....................",
+                        "..PPPPPPPPP..........",
+                        ".P.........P.........",
+                        ".P.RRRRRRR.P.........",
+                        ".P.RRRRRRR.PPPPPPPPP.",
+                        ".P.RRRRRRR.P..P....P.",
+                        ".P.RRR.RRR.P..P....P.",
+                        ".P.RRRRRRR.P..P....P.",
+                        ".P.RRRRRRR.PPPPPPPPP.",
+                        ".P.RRRRRRR.P.........",
+                        ".P...R.R...P.........",
+                        "..PPP...PPP..........",
+                        "....................."},
+                new String[]{
+                        ".....................",
+                        "..........A..........",
+                        "...SSSSSSS...........",
+                        "..SSSSSSSSS..........",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSS......CCC.CCCC..",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.SSSS..........",
+                        ".A.SS...SS...........",
+                        "..A.......A..........",
+                        ".....................",
+                        "..........A..........",
+                        "...SSSSSSS...........",
+                        "..SSSSSSSSS..........",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSS......CCC.CCCC..",
+                        "..SSSS.....CCC.CCCC..",
+                        "..SSSSSSSSS..........",
+                        "..SSSS.SSSS..........",
+                        ".A.SS...SS...........",
+                        "..A.......A..........",
                         "....................."},
                 new String[]{
                         ".....................",
@@ -1317,56 +1344,30 @@ public class PlannerTest {
                         ".....................",
                         "....................."},
                 new String[]{
-                        ".....................",
-                        "..........A..........",
-                        "...SSSSSSS...........",
-                        "..SSSSSSSSS..........",
-                        "..SSSSSSSSS..........",
-                        "..SSSS.....CCC.CCCC..",
-                        "..SSS......CCC.CCCC..",
-                        "..SSSS.....CCC.CCCC..",
-                        "..SSSSSSSSS..........",
-                        "..SSSS.SSSS..........",
-                        ".A.SS...SS...........",
-                        "..A.......A..........",
-                        ".....................",
-                        "..........A..........",
-                        "...SSSSSSS...........",
-                        "..SSSSSSSSS..........",
-                        "..SSSSSSSSS..........",
-                        "..SSSS.....CCC.CCCC..",
-                        "..SSS......CCC.CCCC..",
-                        "..SSSS.....CCC.CCCC..",
-                        "..SSSSSSSSS..........",
-                        "..SSSS.SSSS..........",
-                        ".A.SS...SS...........",
-                        "..A.......A..........",
-                        "....................."},
-                new String[]{
-                        ".....................",
-                        "..PPPPPPPPP..........",
-                        ".P.........P.........",
-                        ".P.QQQQQQQ.P.........",
-                        ".P.QQQQQQQ.PPPPPPPPP.",
-                        ".P.QQQQQQQ.P..P....P.",
-                        ".P.QQQ.QQQ.P..P....P.",
-                        ".P.QQQQQQQ.P..P....P.",
-                        ".P.QQQQQQQ.PPPPPPPPP.",
-                        ".P.QQQQQQQ.P.........",
-                        ".P...Q.Q...P.........",
-                        "..PPP...PPP..........",
-                        ".....................",
-                        "..PPPPPPPPP..........",
-                        ".P.........P.........",
-                        ".P.RRRRRRR.P.........",
-                        ".P.RRRRRRR.PPPPPPPPP.",
-                        ".P.RRRRRRR.P..P....P.",
-                        ".P.RRR.RRR.P..P....P.",
-                        ".P.RRRRRRR.P..P....P.",
-                        ".P.RRRRRRR.PPPPPPPPP.",
-                        ".P.RRRRRRR.P.........",
-                        ".P...R.R...P.........",
-                        "..PPP...PPP..........",
+                        "@....................",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
+                        ".GGGGGGGGGGGGGGGGGGG.",
                         "....................."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         int lastSnake = -1, firstSeal = Integer.MAX_VALUE;
@@ -1395,25 +1396,13 @@ public class PlannerTest {
         // entombs the player atop B. The greedy dodges the trap on its own; parking the start by the ring makes
         // this pin the ledger's refusal, not the dodge.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  the slab
-                        "...........",
-                        "...........",
-                        "..AAAAAAA..",
-                        "..AAAAAAA..",
-                        "..AAAAAAA..",
-                        "..AAAAAAA.@",
-                        "..AAAAAAA..",
-                        "..AAAAAAA..",
-                        "..AAAAAAA..",
-                        "...........",
-                        "..........."},
-                new String[]{ // y=2  B: the buried block
+                new String[]{ // y=4  D: the canopy over B; E: the lip over the hole
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....B.....",
+                        ".....D.E...",
                         "...........",
                         "...........",
                         "...........",
@@ -1431,16 +1420,28 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "..........."},
-                new String[]{ // y=4  D: the canopy over B; E: the lip over the hole
+                new String[]{ // y=2  B: the buried block
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....D.E...",
+                        ".....B.....",
                         "...........",
                         "...........",
                         "...........",
+                        "...........",
+                        "..........."},
+                new String[]{ // y=1  the slab
+                        "...........",
+                        "...........",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA.@",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
+                        "..AAAAAAA..",
                         "...........",
                         "..........."});
         assertPlacementOrder(world, solveAndValidate(world),
@@ -1462,11 +1463,11 @@ public class PlannerTest {
         // only when B completes - as a peel advance, with the player stranded atop B. C has no stance at all, so it is
         // reached by scaffolding from afar: descend, pillar into the gap below it, jump-place it, then build the cross.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1
-                        "@.....",
+                new String[]{ // y=3  the cross resting on B, A's column, and C
                         "......",
-                        "..AA..",
-                        "......",
+                        "..D...",
+                        ".DDDD.",
+                        "..D...",
                         "......"},
                 new String[]{ // y=2  B the centre column, C the dangler (air below, nothing beside)
                         "......",
@@ -1474,11 +1475,11 @@ public class PlannerTest {
                         "..B.C.",
                         "......",
                         "......"},
-                new String[]{ // y=3  the cross resting on B, A's column, and C
+                new String[]{ // y=1
+                        "@.....",
                         "......",
-                        "..D...",
-                        ".DDDD.",
-                        "..D...",
+                        "..AA..",
+                        "......",
                         "......"});
         solveAndValidate(world);
     }
@@ -1495,13 +1496,13 @@ public class PlannerTest {
         // drain's landing - which is exactly R's own band. The assertion pins that shape: every y1 cell before V, V
         // before every R cell, one scaffold for R's re-entry stance, and no return maneuvers at all.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  R's gap-gate footprint X, and the interior post S under the skylight centre
-                        "@......",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
-                        ".XXXXX.",
+                new String[]{ // y=3  the slab R with a plus skylight over the column
+                        ".......",
+                        ".RRRRR.",
+                        ".RR.RR.",
+                        ".R...R.",
+                        ".RR.RR.",
+                        ".RRRRR.",
                         "......."},
                 new String[]{ // y=2  the interior column V - outside every R gate box, deeper than R in band 2
                         ".......",
@@ -1511,13 +1512,13 @@ public class PlannerTest {
                         ".......",
                         ".......",
                         "......."},
-                new String[]{ // y=3  the slab R with a plus skylight over the column
-                        ".......",
-                        ".RRRRR.",
-                        ".RR.RR.",
-                        ".R...R.",
-                        ".RR.RR.",
-                        ".RRRRR.",
+                new String[]{ // y=1  R's gap-gate footprint X, and the interior post S under the skylight centre
+                        "@......",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
+                        ".XXXXX.",
                         "......."});
         assertPlacementOrder(world, solveAndValidate(world), letters('X', 25) + "V." + letters('R', 20));
     }
@@ -1529,16 +1530,22 @@ public class PlannerTest {
         // column reads enclosed under the plate, so the peel holds it until the column completes - stanceless, it
         // pillars two scaffolds off C's western block and is sneak-placed from atop them before the plate closes over.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1
-                        "@....",
+                new String[]{ // y=6  the plate G
                         ".....",
-                        ".A...",
-                        ".....",
+                        "..G..",
+                        ".GGG.",
+                        ".GG..",
                         "....."},
-                new String[]{ // y=2
+                new String[]{ // y=5  E continues the column; F dangles under the plate's south-west corner
                         ".....",
                         ".....",
-                        ".B...",
+                        "..E..",
+                        ".F...",
+                        "....."},
+                new String[]{ // y=4
+                        ".....",
+                        ".....",
+                        "..D..",
                         ".....",
                         "....."},
                 new String[]{ // y=3
@@ -1547,23 +1554,17 @@ public class PlannerTest {
                         ".CC..",
                         ".....",
                         "....."},
-                new String[]{ // y=4
+                new String[]{ // y=2
                         ".....",
                         ".....",
-                        "..D..",
+                        ".B...",
                         ".....",
                         "....."},
-                new String[]{ // y=5  E continues the column; F dangles under the plate's south-west corner
+                new String[]{ // y=1
+                        "@....",
                         ".....",
+                        ".A...",
                         ".....",
-                        "..E..",
-                        ".F...",
-                        "....."},
-                new String[]{ // y=6  the plate G
-                        ".....",
-                        "..G..",
-                        ".GGG.",
-                        ".GG..",
                         "....."});
         solveAndValidate(world);
     }
@@ -1574,16 +1575,16 @@ public class PlannerTest {
         // below and only the plate above it. Gated on C, held by the peel until the column completes, stanceless: one
         // scaffold placed on C's northern block gives the perch to sneak-place E before the plate seals its column.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1
-                        "@....",
+                new String[]{ // y=5  the plate F
                         ".....",
-                        "..A..",
-                        ".....",
+                        "..FF.",
+                        ".FFF.",
+                        "..F..",
                         "....."},
-                new String[]{ // y=2
+                new String[]{ // y=4  D continues the column; E dangles diagonal to it
                         ".....",
-                        ".....",
-                        "..B..",
+                        "...E.",
+                        "..D..",
                         ".....",
                         "....."},
                 new String[]{ // y=3
@@ -1592,17 +1593,17 @@ public class PlannerTest {
                         "..C..",
                         ".....",
                         "....."},
-                new String[]{ // y=4  D continues the column; E dangles diagonal to it
+                new String[]{ // y=2
                         ".....",
-                        "...E.",
-                        "..D..",
+                        ".....",
+                        "..B..",
                         ".....",
                         "....."},
-                new String[]{ // y=5  the plate F
+                new String[]{ // y=1
+                        "@....",
                         ".....",
-                        "..FF.",
-                        ".FFF.",
-                        "..F..",
+                        "..A..",
+                        ".....",
                         "....."});
         solveAndValidate(world);
     }
@@ -1615,16 +1616,28 @@ public class PlannerTest {
         // below and nothing beside. Each is scaffolded when its turn comes: C jump-placed off a scaffold in the
         // terrain gap below it, G sneak-placed off a two-tall pillar on D's southern arm, I jump-placed atop G.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1
-                        "@....",
+                new String[]{ // y=7  the roof J
                         ".....",
-                        "..AA.",
                         ".....",
+                        ".....",
+                        ".JJJ.",
                         "....."},
-                new String[]{ // y=2  B under the cross's west arm, C dangling under its north arm
+                new String[]{ // y=6  H continues up; I dangles under the roof
                         ".....",
-                        "...C.",
-                        "..B..",
+                        ".....",
+                        ".....",
+                        ".I.H.",
+                        "....."},
+                new String[]{ // y=5  F turns the corner; G dangles two levels under the roof's far end
+                        ".....",
+                        ".....",
+                        "...F.",
+                        ".G.F.",
+                        "....."},
+                new String[]{ // y=4
+                        ".....",
+                        ".....",
+                        "...E.",
                         ".....",
                         "....."},
                 new String[]{ // y=3  the cross D
@@ -1633,29 +1646,17 @@ public class PlannerTest {
                         ".DDD.",
                         "..D..",
                         "....."},
-                new String[]{ // y=4
+                new String[]{ // y=2  B under the cross's west arm, C dangling under its north arm
                         ".....",
-                        ".....",
-                        "...E.",
+                        "...C.",
+                        "..B..",
                         ".....",
                         "....."},
-                new String[]{ // y=5  F turns the corner; G dangles two levels under the roof's far end
+                new String[]{ // y=1
+                        "@....",
                         ".....",
+                        "..AA.",
                         ".....",
-                        "...F.",
-                        ".G.F.",
-                        "....."},
-                new String[]{ // y=6  H continues up; I dangles under the roof
-                        ".....",
-                        ".....",
-                        ".....",
-                        ".I.H.",
-                        "....."},
-                new String[]{ // y=7  the roof J
-                        ".....",
-                        ".....",
-                        ".....",
-                        ".JJJ.",
                         "....."});
         solveAndValidate(world);
     }
@@ -1679,12 +1680,12 @@ public class PlannerTest {
         // that vacuous depth (B in band 1 is C's wall-top, C in band 0 is B's), so with neither charging, A -> C ->
         // B -> ring just builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  the plus A
-                        "@.....",
-                        "...A..",
-                        "..AAA.",
-                        "...A..",
+                new String[]{ // y=3  the diamond ring D around the column above C
                         "......",
+                        "......",
+                        "..D...",
+                        ".D.D..",
+                        "..D...",
                         "......"},
                 new String[]{ // y=2  B on the plus's centre, C floating diagonally off its south arm
                         "......",
@@ -1693,12 +1694,12 @@ public class PlannerTest {
                         "..C...",
                         "......",
                         "......"},
-                new String[]{ // y=3  the diamond ring D around the column above C
+                new String[]{ // y=1  the plus A
+                        "@.....",
+                        "...A..",
+                        "..AAA.",
+                        "...A..",
                         "......",
-                        "......",
-                        "..D...",
-                        ".D.D..",
-                        "..D...",
                         "......"});
         solveAndValidate(world);
     }
@@ -1714,18 +1715,11 @@ public class PlannerTest {
         // exactly the charges holding the pillar's own transitive prerequisites and settles at the shed, so the floor
         // over D and E drops the moment F detours and the whole storey builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  the ground pair A
-                        "@.....",
+                new String[]{ // y=4  three floaters F diagonally over the L
                         "......",
-                        "......",
-                        "...A..",
-                        "...A..",
-                        "......"},
-                new String[]{ // y=2  B cantilevers diagonally off A
-                        "......",
-                        "...B..",
-                        "...B..",
-                        "......",
+                        "...F..",
+                        "..F...",
+                        "...F..",
                         "......",
                         "......"},
                 new String[]{ // y=3  the L-shaped slice C, floaters D and E
@@ -1735,12 +1729,19 @@ public class PlannerTest {
                         ".C....",
                         "..D...",
                         "......"},
-                new String[]{ // y=4  three floaters F diagonally over the L
+                new String[]{ // y=2  B cantilevers diagonally off A
                         "......",
-                        "...F..",
-                        "..F...",
-                        "...F..",
+                        "...B..",
+                        "...B..",
                         "......",
+                        "......",
+                        "......"},
+                new String[]{ // y=1  the ground pair A
+                        "@.....",
+                        "......",
+                        "......",
+                        "...A..",
+                        "...A..",
                         "......"});
         solveAndValidate(world);
     }
@@ -1755,19 +1756,12 @@ public class PlannerTest {
         // cell's jump-place is re-imprinted to the neighbour's side-place, which stands atop a placed block and so is
         // always flat-open. The last cell is now side-placed from atop the roof with no return owed at all.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  the lone ground block A
-                        "@....",
+                new String[]{ // y=4  the plate D with a one-cell hole
                         ".....",
-                        ".....",
-                        ".....",
-                        "..A..",
-                        "....."},
-                new String[]{ // y=2  the strip B, its south end diagonally over A
-                        ".....",
-                        "..B..",
-                        "..B..",
-                        "..B..",
-                        ".....",
+                        "..D..",
+                        ".D.D.",
+                        ".DDD.",
+                        ".DDD.",
                         "....."},
                 new String[]{ // y=3  the dangler C, touching only the plate above
                         ".....",
@@ -1776,12 +1770,19 @@ public class PlannerTest {
                         ".C...",
                         ".....",
                         "....."},
-                new String[]{ // y=4  the plate D with a one-cell hole
+                new String[]{ // y=2  the strip B, its south end diagonally over A
                         ".....",
-                        "..D..",
-                        ".D.D.",
-                        ".DDD.",
-                        ".DDD.",
+                        "..B..",
+                        "..B..",
+                        "..B..",
+                        ".....",
+                        "....."},
+                new String[]{ // y=1  the lone ground block A
+                        "@....",
+                        ".....",
+                        ".....",
+                        ".....",
+                        "..A..",
                         "....."});
         solveAndValidate(world);
     }
@@ -1797,18 +1798,25 @@ public class PlannerTest {
         // that a scaffold gates only on pending SCHEMATIC blocks (open-sky) and the scaffold directly beneath it, never
         // on a sibling pillar - so the E pillar goes while the player still stands on D, and the whole thing builds.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y=1  ground pair A
-                        "@.......",
+                new String[]{ // y=6  floating fragment E, pillared up to off D
                         "........",
                         "........",
-                        ".....AA.",
+                        ".....E..",
+                        ".....E..",
+                        "......E.",
+                        "........"},
+                new String[]{ // y=5  (empty gap - the E pillar rises through here off D)
+                        "........",
+                        "........",
+                        "........",
+                        "........",
                         "........",
                         "........"},
-                new String[]{ // y=2  B, corner-diagonal off A
+                new String[]{ // y=4  D, carries the fragment above
                         "........",
                         "........",
-                        "......B.",
                         "........",
+                        "......D.",
                         "........",
                         "........"},
                 new String[]{ // y=3  C, reached by its own pillar
@@ -1818,26 +1826,19 @@ public class PlannerTest {
                         "........",
                         ".....C..",
                         "........"},
-                new String[]{ // y=4  D, carries the fragment above
+                new String[]{ // y=2  B, corner-diagonal off A
                         "........",
                         "........",
-                        "........",
-                        "......D.",
-                        "........",
-                        "........"},
-                new String[]{ // y=5  (empty gap - the E pillar rises through here off D)
-                        "........",
-                        "........",
-                        "........",
+                        "......B.",
                         "........",
                         "........",
                         "........"},
-                new String[]{ // y=6  floating fragment E, pillared up to off D
+                new String[]{ // y=1  ground pair A
+                        "@.......",
                         "........",
                         "........",
-                        ".....E..",
-                        ".....E..",
-                        "......E.",
+                        ".....AA.",
+                        "........",
                         "........"});
         solveAndValidate(world);
     }
@@ -1849,20 +1850,38 @@ public class PlannerTest {
         // escape plane around that exact cell.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{
-                        "@........",
                         ".........",
                         ".........",
-                        "...XX....",
                         ".........",
+                        "....X....",
                         ".........",
+                        ".X..X....",
                         ".........",
                         "........."},
                 new String[]{
                         ".........",
                         ".........",
                         ".........",
-                        ".....XX..",
                         ".........",
+                        "..XX.....",
+                        ".........",
+                        "..XX.....",
+                        "........."},
+                new String[]{
+                        ".........",
+                        ".........",
+                        ".........",
+                        "...X...X.",
+                        "....XX...",
+                        "..XX.....",
+                        ".........",
+                        "........."},
+                new String[]{
+                        ".........",
+                        "....XX...",
+                        "..X......",
+                        "..XXX....",
+                        "..X......",
                         ".........",
                         ".........",
                         "........."},
@@ -1877,38 +1896,20 @@ public class PlannerTest {
                         "........."},
                 new String[]{
                         ".........",
-                        "....XX...",
-                        "..X......",
-                        "..XXX....",
-                        "..X......",
+                        ".........",
+                        ".........",
+                        ".....XX..",
+                        ".........",
                         ".........",
                         ".........",
                         "........."},
                 new String[]{
+                        "@........",
                         ".........",
                         ".........",
-                        ".........",
-                        "...X...X.",
-                        "....XX...",
-                        "..XX.....",
-                        ".........",
-                        "........."},
-                new String[]{
+                        "...XX....",
                         ".........",
                         ".........",
-                        ".........",
-                        ".........",
-                        "..XX.....",
-                        ".........",
-                        "..XX.....",
-                        "........."},
-                new String[]{
-                        ".........",
-                        ".........",
-                        ".........",
-                        "....X....",
-                        ".........",
-                        ".X..X....",
                         ".........",
                         "........."}));
     }
@@ -1920,12 +1921,12 @@ public class PlannerTest {
         // its (y+1,y+2) plane open. The flat return would land at the sealed stance; instead the descend-onto return
         // travels the open (y+1,y+2) plane and drops its last block onto the work. Fixed - this is a regression test.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@.......", "........", "........", "........", "........", "........", "....XX..", "....XX..", ".....X..", ".....X..", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "........", "...X..X.", "...X....", "........", "...XX...", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "........", "..XXX...", "..X.....", "...X.X..", ".....X..", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "........", ".....X..", "...X..X.", "........", "...X....", "....X...", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "........", "......X.", "........", "...X....", "........", "........"},
                 new String[]{"........", "........", "........", "........", "........", "........", "........", "........", "........", "........", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "........", "........", "......X.", "........", "...X....", "........", "........"}));
+                new String[]{"........", "........", "........", "........", "........", "........", ".....X..", "...X..X.", "........", "...X....", "....X...", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "..XXX...", "..X.....", "...X.X..", ".....X..", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "...X..X.", "...X....", "........", "...XX...", "........", "........"},
+                new String[]{"@.......", "........", "........", "........", "........", "........", "....XX..", "....XX..", ".....X..", ".....X..", "........", "........"}));
     }
 
     @Test
@@ -1936,11 +1937,11 @@ public class PlannerTest {
         // openness check - and that cell is sealed. There is an open work-stance to enter at instead (a lower work in
         // the same component), so the fix is to retarget the fallback to an in-component work rather than any stance.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@............", ".............", ".............", ".............", "...........X.", "...........X.", "..........XX.", ".........XX..", "............."},
-                new String[]{".............", ".............", ".............", ".............", ".........XXX.", ".............", ".............", "........X....", "............."},
-                new String[]{".............", ".............", ".............", "...........X.", "...........X.", "........XX...", "........XX...", "..........X..", "............."},
+                new String[]{".............", ".............", "...........X.", ".............", ".........X...", "..........X..", "..........X..", ".............", "............."},
                 new String[]{".............", ".............", ".............", ".............", ".............", "........X.X..", ".........X...", "........X....", "............."},
-                new String[]{".............", ".............", "...........X.", ".............", ".........X...", "..........X..", "..........X..", ".............", "............."}));
+                new String[]{".............", ".............", ".............", "...........X.", "...........X.", "........XX...", "........XX...", "..........X..", "............."},
+                new String[]{".............", ".............", ".............", ".............", ".........XXX.", ".............", ".............", "........X....", "............."},
+                new String[]{"@............", ".............", ".............", ".............", "...........X.", "...........X.", "..........XX.", ".........XX..", "............."}));
     }
 
     @Test
@@ -1955,12 +1956,12 @@ public class PlannerTest {
         // enough to descend onto it. (Its cousin danglerStrandedByDescentWithNoGroundConnectorToRecover proves recovery
         // could not have substituted for prevention.)
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@         ", "          ", "          ", "    F     ", "    GDE   ", "    BC    ", "    A     ", "    .     ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "    .     ", "      I   ", "    ..    ", "          ", "    H     ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "    S     ", "          ", "   L.JK   ", "          ", "    .     ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "    M     ", "    .N    ", "     OP   ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "     R    ", "     .X   ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "          ", "    Q.    ", "      .   ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "     R    ", "     .X   ", "          ", "          ", "          ", "          "}));
+                new String[]{"          ", "          ", "          ", "          ", "          ", "          ", "    M     ", "    .N    ", "     OP   ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    S     ", "          ", "   L.JK   ", "          ", "    .     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    .     ", "      I   ", "    ..    ", "          ", "    H     ", "          ", "          ", "          ", "          "},
+                new String[]{"@         ", "          ", "          ", "    F     ", "    GDE   ", "    BC    ", "    A     ", "    .     ", "          ", "          ", "          ", "          "}));
     }
 
     @Test
@@ -1975,13 +1976,13 @@ public class PlannerTest {
         // to 5, and only then returned to X - too low. The guard returns to X at the severance, before the descent.
         // Legend: A..N placed in order, X the dangler, '.' scaffold at the stall instant, ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@           ", "            ", "            ", "            ", "            ", "      B     ", "      A     ", "            ", "            ", "            ", "            "},
-                new String[]{"            ", "            ", "            ", "            ", "      D     ", "      C     ", "      .     ", "            ", "            ", "            ", "            "},
-                new String[]{"            ", "            ", "            ", "            ", "      .     ", "            ", "     E.H    ", "     F      ", "            ", "            ", "            "},
-                new String[]{"            ", "            ", "            ", "      N     ", "      .     ", "            ", "    G. .    ", "     .      ", "            ", "            ", "            "},
-                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "       .J   ", "    I. K    ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        X   ", "       M    ", "            ", "            ", "            "},
                 new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        .   ", "      L.    ", "            ", "            ", "            "},
-                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "        X   ", "       M    ", "            ", "            ", "            "}));
+                new String[]{"            ", "            ", "            ", "            ", "            ", "            ", "       .J   ", "    I. K    ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "      N     ", "      .     ", "            ", "    G. .    ", "     .      ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "      .     ", "            ", "     E.H    ", "     F      ", "            ", "            ", "            "},
+                new String[]{"            ", "            ", "            ", "            ", "      D     ", "      C     ", "      .     ", "            ", "            ", "            ", "            "},
+                new String[]{"@           ", "            ", "            ", "            ", "            ", "      B     ", "      A     ", "            ", "            ", "            ", "            "}));
     }
 
     @Test
@@ -1992,11 +1993,11 @@ public class PlannerTest {
         // the dangler by proximity. This remains the focused regression for a disconnected peel pillar whose base is
         // force-imprinted and reached by the return schedule rather than from the player's current component.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@.......", "........", "........", "........", "........", "........", "........", "...XXX..", "........", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "........", "...X....", "...X....", "........", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "...X....", "........", ".....X..", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "...X....", ".....X..", "........", "..X.XX..", "...X....", "........"},
                 new String[]{"........", "........", "........", "........", "........", "....X...", "..X.....", "..X...X.", "...X....", "........", "........"},
-                new String[]{"........", "........", "........", "........", "........", "...X....", ".....X..", "........", "..X.XX..", "...X....", "........"}));
+                new String[]{"........", "........", "........", "........", "........", "...X....", "........", ".....X..", "........", "........", "........"},
+                new String[]{"........", "........", "........", "........", "........", "........", "...X....", "...X....", "........", "........", "........"},
+                new String[]{"@.......", "........", "........", "........", "........", "........", "........", "...XXX..", "........", "........", "........"}));
     }
 
     @Test
@@ -2011,12 +2012,12 @@ public class PlannerTest {
         // Then the descent proceeds. Legend: letters are distinct schematic blocks, '.' a cell that becomes scaffolding,
         // ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@              ", "               ", "               ", "               ", "        GFED   ", "        H  C   ", "        .  B   ", "          .A   ", "               ", "               ", "               ", "               "},
-                new String[]{"               ", "               ", "               ", "               ", "          I    ", "               ", "        K      ", "          J    ", "               ", "               ", "               ", "               "},
-                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "         O     ", "        PNL    ", "          M    ", "               ", "               ", "               "},
-                new String[]{"               ", "               ", "               ", "               ", "          X    ", "         XX    ", "               ", "        . Q    ", "          .    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "               ", "         X     ", "         .     ", "               ", "               ", "               "},
                 new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "        S      ", "        .      ", "         R.    ", "               ", "               ", "               "},
-                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "               ", "         X     ", "         .     ", "               ", "               ", "               "}));
+                new String[]{"               ", "               ", "               ", "               ", "          X    ", "         XX    ", "               ", "        . Q    ", "          .    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "               ", "               ", "         O     ", "        PNL    ", "          M    ", "               ", "               ", "               "},
+                new String[]{"               ", "               ", "               ", "               ", "          I    ", "               ", "        K      ", "          J    ", "               ", "               ", "               ", "               "},
+                new String[]{"@              ", "               ", "               ", "               ", "        GFED   ", "        H  C   ", "        .  B   ", "          .A   ", "               ", "               ", "               ", "               "}));
     }
 
     @Test
@@ -2030,15 +2031,15 @@ public class PlannerTest {
         // last gate) rather than welded to the foreign spiral. Legend: letters are distinct schematic blocks, '.' a cell
         // that becomes scaffolding, ' ' air.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@         ", "          ", "          ", "          ", "   A      ", "          ", "          ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "   .      ", "          ", "          ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "    C     ", "   .B     ", "    D     ", "    E     ", "  HGF     ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "   N      ", "   .      ", "   J.     ", "   K.     ", "  . I     ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "   .      ", "   M      ", "  X L     ", "    .     ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "   OP     ", "          ", "    .     ", "   T.     ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "    .Q    ", "          ", "    S     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "     X    ", "     X    ", "     X    ", "          ", "          ", "          ", "          "},
                 new String[]{"          ", "          ", "          ", "          ", "     .R   ", "          ", "          ", "          ", "          ", "          ", "          "},
-                new String[]{"          ", "          ", "          ", "          ", "     X    ", "     X    ", "     X    ", "          ", "          ", "          ", "          "}));
+                new String[]{"          ", "          ", "          ", "          ", "    .Q    ", "          ", "    S     ", "          ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   OP     ", "          ", "    .     ", "   T.     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   .      ", "   M      ", "  X L     ", "    .     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "   N      ", "   .      ", "   J.     ", "   K.     ", "  . I     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "    C     ", "   .B     ", "    D     ", "    E     ", "  HGF     ", "          ", "          ", "          "},
+                new String[]{"          ", "          ", "          ", "          ", "   .      ", "          ", "          ", "          ", "          ", "          ", "          "},
+                new String[]{"@         ", "          ", "          ", "          ", "   A      ", "          ", "          ", "          ", "          ", "          ", "          "}));
     }
 
     @Test
@@ -2064,11 +2065,11 @@ public class PlannerTest {
         // loudly). This is the one way the escape level ever moves DOWN between returns, and the descent guard
         // imagines exactly this drop when judging each placement.
         solveAndValidate(AsciiWorld.parseLevels(
-                new String[]{"@....", ".....", ".....", ".....", ".....", "...X.", "...X.", ".....", "....."},
-                new String[]{".....", ".....", ".....", ".....", ".....", "..X..", ".....", ".....", "....."},
-                new String[]{".....", ".....", ".....", ".....", "..X..", ".....", "...X.", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", "...X.", ".....", ".....", "...X.", "....."},
                 new String[]{".....", ".....", ".....", ".....", ".X...", ".X...", ".....", ".....", "....."},
-                new String[]{".....", ".....", ".....", ".....", "...X.", ".....", ".....", "...X.", "....."}));
+                new String[]{".....", ".....", ".....", ".....", "..X..", ".....", "...X.", ".....", "....."},
+                new String[]{".....", ".....", ".....", ".....", ".....", "..X..", ".....", ".....", "....."},
+                new String[]{"@....", ".....", ".....", ".....", ".....", "...X.", "...X.", ".....", "....."}));
     }
 
     @Test
@@ -2128,16 +2129,22 @@ public class PlannerTest {
         // support as the proximity surface, and the slice rides in off it after the drain. Any schematic above level
         // superflat terrain solves and validates; this pins that guarantee for the sandwich.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        ".SSSSSSSSSSS.",
-                        ".SSSSSSSSSSS.",
-                        "@SSSSSSSSSSS.",
-                        ".SSSSSSSSSSS.",
-                        ".SSSSSSSSSSS."},
-                new String[]{ // y=2: wall towers + gap towers + U tower + x5 z1/z3 towers
+                new String[]{ // y=6: the 9-cell top slice + ring + seal cell
+                        ".....S.......",
+                        "...SSSSS..S..",
+                        "....SSS..S.S.",
+                        "..........S..",
+                        ".....S......."},
+                new String[]{ // y=5: U-wall + lateral gates
                         ".............",
                         ".....S.......",
-                        "..S.SSS.S.S..",
+                        "..S.S.S.S....",
+                        "..S..S..S....",
+                        "..SSS.SSS...."},
+                new String[]{ // y=4: tops - with (5,4,2) REMOVED (the sandwich's mid-column cell; present -> solves)
+                        ".............",
+                        ".....S.......",
+                        "..S.S.S.S.S..",
                         "..S..S..S....",
                         "..SSSSSSS...."},
                 new String[]{ // y=3
@@ -2146,24 +2153,18 @@ public class PlannerTest {
                         "..S.SSS.S.S..",
                         "..S..S..S....",
                         "..SSSSSSS...."},
-                new String[]{ // y=4: tops - with (5,4,2) REMOVED (the sandwich's mid-column cell; present -> solves)
+                new String[]{ // y=2: wall towers + gap towers + U tower + x5 z1/z3 towers
                         ".............",
                         ".....S.......",
-                        "..S.S.S.S.S..",
+                        "..S.SSS.S.S..",
                         "..S..S..S....",
                         "..SSSSSSS...."},
-                new String[]{ // y=5: U-wall + lateral gates
-                        ".............",
-                        ".....S.......",
-                        "..S.S.S.S....",
-                        "..S..S..S....",
-                        "..SSS.SSS...."},
-                new String[]{ // y=6: the 9-cell top slice + ring + seal cell
-                        ".....S.......",
-                        "...SSSSS..S..",
-                        "....SSS..S.S.",
-                        "..........S..",
-                        ".....S......."});
+                new String[]{
+                        ".SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS.",
+                        "@SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS.",
+                        ".SSSSSSSSSSS."});
         solveAndValidate(world);
     }
 
@@ -2231,47 +2232,27 @@ public class PlannerTest {
         // plane - its own level - so y <= feet passes), and the ring unlocks by PROXIMITY off the frozen cap the
         // player stands on, served with zero new move shapes: two caps early, the reserve after the drain, ring last.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{ // y1  the FLOOR slab X (one slice, the sole bottom); the player @ steps east onto it
+                new String[]{ // y6  the ring C: 2-thick north/south walls sink the caps one onion-layer below the exposed wall
                         "...............",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        "@XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
+                        "...............",
+                        "...............",
+                        "...............",
+                        ".....CCCCCCCCC.",
+                        ".....CCCCCCCCC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CC.....CC.",
+                        ".....CCCCCCCCC.",
+                        ".....CCCCCCCCC.",
                         "..............."},
-                new String[]{ // y2  the three cap-pillars A, wrapped by the danger girdle G (encloses them -> peel-locked)
-                        "...............",
-                        "...............",
-                        "...............",
-                        "...............",
-                        "...............",
-                        "...............",
-                        "...............",
-                        "....GGGGGGG....",
-                        "....G.....G....",
-                        "....G.A...G....",
-                        "....G.....G....",
-                        "....G.A...G....",
-                        "....G.....G....",
-                        "....G.A...G....",
-                        "....G.....G....",
-                        "....GGGGGGG....",
-                        "...............",
-                        "...............",
-                        "..............."},
-                new String[]{ // y3  the pillars continue; the danger tower B rises from the girdle's east wall
+                new String[]{ // y5  the three caps D on the pillar-tops; the parapet F fills the two wall-adjacent gaps over E
                         "...............",
                         "...............",
                         "...............",
@@ -2281,11 +2262,11 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "...............",
-                        "......A........",
+                        "......DF.......",
                         "...............",
-                        "......A...B....",
+                        "......DF.......",
                         "...............",
-                        "......A........",
+                        "......DF.......",
                         "...............",
                         "...............",
                         "...............",
@@ -2311,7 +2292,7 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "..............."},
-                new String[]{ // y5  the three caps D on the pillar-tops; the parapet F fills the two wall-adjacent gaps over E
+                new String[]{ // y3  the pillars continue; the danger tower B rises from the girdle's east wall
                         "...............",
                         "...............",
                         "...............",
@@ -2321,35 +2302,55 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "...............",
-                        "......DF.......",
+                        "......A........",
                         "...............",
-                        "......DF.......",
+                        "......A...B....",
                         "...............",
-                        "......DF.......",
+                        "......A........",
                         "...............",
                         "...............",
                         "...............",
                         "...............",
                         "..............."},
-                new String[]{ // y6  the ring C: 2-thick north/south walls sink the caps one onion-layer below the exposed wall
+                new String[]{ // y2  the three cap-pillars A, wrapped by the danger girdle G (encloses them -> peel-locked)
                         "...............",
                         "...............",
                         "...............",
                         "...............",
-                        ".....CCCCCCCCC.",
-                        ".....CCCCCCCCC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CC.....CC.",
-                        ".....CCCCCCCCC.",
-                        ".....CCCCCCCCC.",
+                        "...............",
+                        "...............",
+                        "...............",
+                        "....GGGGGGG....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....G.A...G....",
+                        "....G.....G....",
+                        "....GGGGGGG....",
+                        "...............",
+                        "...............",
+                        "..............."},
+                new String[]{ // y1  the FLOOR slab X (one slice, the sole bottom); the player @ steps east onto it
+                        "...............",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        "@XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
                         "..............."});
         List<Planner.PlanStep> plan = solveAndValidate(world);
         // The RESERVE SPLIT, read straight off the order: the comb E unlocks all three caps, two build early at foot
@@ -2372,20 +2373,20 @@ public class PlannerTest {
         // a two-cell column where a persistent pillar would have given a one-cell one. Nowhere else in the suite is the
         // support under a candidate base another live column's cell.
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"@...........", "............", "............", "............", "............",
-                        "......X.....", "......XX.X..", ".......XXX..", "............", "............"},
-                new String[]{"............", "............", "............", "............", "......X.....",
-                        "............", "..........X.", "............", "............", "............"},
-                new String[]{"............", "............", "............", "............", ".......X....",
-                        "............", ".......X....", "............", ".........X..", "............"},
                 new String[]{"............", "............", "............", "............", "............",
-                        "............", "............", ".......X.X..", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............",
-                        "............", ".......X.X..", "........X...", "............", "............"},
+                        "............", "........X...", ".........X..", "............", "............"},
                 new String[]{"............", "............", "............", "............", "............",
                         ".........X..", "..........X.", "......X.....", "............", "............"},
                 new String[]{"............", "............", "............", "............", "............",
-                        "............", "........X...", ".........X..", "............", "............"});
+                        "............", ".......X.X..", "........X...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............",
+                        "............", "............", ".......X.X..", "............", "............"},
+                new String[]{"............", "............", "............", "............", ".......X....",
+                        "............", ".......X....", "............", ".........X..", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....",
+                        "............", "..........X.", "............", "............", "............"},
+                new String[]{"@...........", "............", "............", "............", "............",
+                        "......X.....", "......XX.X..", ".......XXX..", "............", "............"});
         solveAndValidate(world);
         List<Planner.PlanStep> plan = Planner.testOnlyBlackBoxStrategy(
                 world.buildNavmesh(), world.schematic, world.start, 1).solve();
@@ -2427,77 +2428,77 @@ public class PlannerTest {
 
         // blobs-44723
         assertBothArmsComplete(fuzzWorld(
-                new String[]{".........", ".........", "....XXX..", "....XXX..", ".........", "........."},
-                new String[]{".........", ".........", "......X..", "......X..", ".........", "........."},
-                new String[]{".........", ".....X...", "...XXX.X.", "....X....", ".....XX..", "........."},
-                new String[]{".........", ".........", "......X..", ".......X.", ".....X...", "........."},
-                new String[]{".........", "....X..X.", "...XX..X.", "...XXX...", "......XX.", "........."},
+                new String[]{".........", ".........", ".........", "...XX....", ".........", "........."},
                 new String[]{".........", ".........", "....XX...", "...X.....", "......X..", "........."},
-                new String[]{".........", ".........", ".........", "...XX....", ".........", "........."}));
+                new String[]{".........", "....X..X.", "...XX..X.", "...XXX...", "......XX.", "........."},
+                new String[]{".........", ".........", "......X..", ".......X.", ".....X...", "........."},
+                new String[]{".........", ".....X...", "...XXX.X.", "....X....", ".....XX..", "........."},
+                new String[]{".........", ".........", "......X..", "......X..", ".........", "........."},
+                new String[]{".........", ".........", "....XXX..", "....XXX..", ".........", "........."}));
 
         // blobs-107994
         assertBothArmsComplete(fuzzWorld(
-                new String[]{"......", "......", "..XXX.", "..XXX.", "..XXX.", "......", "......"},
-                new String[]{"......", "......", ".XXXX.", "..XXX.", ".XX...", "....X.", "......"},
-                new String[]{"......", ".XX...", "....X.", ".XX...", "..X...", "...X..", "......"},
-                new String[]{"......", "....X.", "...X..", "..X...", "......", "..X...", "......"},
-                new String[]{"......", "......", "......", ".XX...", "...X..", "......", "......"},
+                new String[]{"......", "......", "......", "......", "..XXX.", "......", "......"},
                 new String[]{"......", "......", "......", ".X....", "....X.", "....X.", "......"},
-                new String[]{"......", "......", "......", "......", "..XXX.", "......", "......"}));
+                new String[]{"......", "......", "......", ".XX...", "...X..", "......", "......"},
+                new String[]{"......", "....X.", "...X..", "..X...", "......", "..X...", "......"},
+                new String[]{"......", ".XX...", "....X.", ".XX...", "..X...", "...X..", "......"},
+                new String[]{"......", "......", ".XXXX.", "..XXX.", ".XX...", "....X.", "......"},
+                new String[]{"......", "......", "..XXX.", "..XXX.", "..XXX.", "......", "......"}));
 
         // blobs-241574
         assertBothArmsComplete(fuzzWorld(
-                new String[]{"..........", "..........", "...XXXX...", "...XXXX...", "...XXXX...", "...XXXX...", "..........", "..........", ".........."},
-                new String[]{"..........", ".....X....", ".......X..", "...XX..XX.", "....X.X...", "...XX..X..", "....X.....", "..........", ".........."},
-                new String[]{"..........", "......X...", "..........", "...XXX.X..", "...XX.....", ".......X..", "...X.X....", "...X......", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.....", ".....X..X.", "..........", "..........", "..........", ".........."},
                 new String[]{"..........", "..........", "......X...", "..........", "...XX..X..", ".......X..", "...XX..X..", "..X.......", ".........."},
-                new String[]{"..........", "..........", "..........", "....X.....", ".....X..X.", "..........", "..........", "..........", ".........."}));
+                new String[]{"..........", "......X...", "..........", "...XXX.X..", "...XX.....", ".......X..", "...X.X....", "...X......", ".........."},
+                new String[]{"..........", ".....X....", ".......X..", "...XX..XX.", "....X.X...", "...XX..X..", "....X.....", "..........", ".........."},
+                new String[]{"..........", "..........", "...XXXX...", "...XXXX...", "...XXXX...", "...XXXX...", "..........", "..........", ".........."}));
 
         // broadblobs-65750
         assertBothArmsComplete(fuzzWorld(
-                new String[]{"..........", "..........", "..........", "..........", "....XXXXX.", "....XXX.X.", "....XXXX..", ".....XXXX.", "....XXXXX.", "..........", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "..........", ".......X..", "......X.X.", "...X...X..", "...X.X....", "...XX.....", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "....X.....", ".....XXX..", "....X.X...", "..........", "...XX.....", "......X.X.", "..........", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", ".....X....", "....X.....", "......X...", "..........", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "....X.X...", ".....XX...", "......XX..", ".......X..", "..........", "..........", "..........", "......X...", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "....XX....", ".....XX.X.", "......X...", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "....X.....", "..........", ".....XX...", "..........", "..........", "..........", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "..........", "..........", ".....XXX..", "..........", "..........", "..........", "..........", ".....X....", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".....X.X..", "..........", "..........", "..........", "..........", "......X...", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".......X..", "..........", "..........", "..........", "..........", "..........", ".........."},
                 new String[]{"..........", "..........", "..........", "..........", "..........", "....X.....", ".....XX...", "..........", "..........", "..........", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".......X..", "..........", "..........", "..........", "..........", "..........", ".........."}));
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".....X.X..", "..........", "..........", "..........", "..........", "......X...", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", "..........", ".....XXX..", "..........", "..........", "..........", "..........", ".....X....", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "....X.....", "..........", ".....XX...", "..........", "..........", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "....XX....", ".....XX.X.", "......X...", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.X...", ".....XX...", "......XX..", ".......X..", "..........", "..........", "..........", "......X...", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", ".....X....", "....X.....", "......X...", "..........", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.....", ".....XXX..", "....X.X...", "..........", "...XX.....", "......X.X.", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".......X..", "......X.X.", "...X...X..", "...X.X....", "...XX.....", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "....XXXXX.", "....XXX.X.", "....XXXX..", ".....XXXX.", "....XXXXX.", "..........", "..........", "..........", ".........."}));
 
         // broadblobs-173138
         assertBothArmsComplete(fuzzWorld(
-                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....XXXXX..", ".....XXXXX..", "............", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", "........X...", ".......X.X..", ".....X.XXX..", ".....X.XX...", ".....X......", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", "......X.X...", ".....XXXXXX.", "....XXXXXX..", "....XX......", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", ".......XX...", "......XXX.X.", "....X.XXX...", "...XXXXXX...", ".....X......", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", "............", "........X...", ".....XXX..X.", "....X..X....", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", "............", "......X.XX..", "...X....X...", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....X......", "............", "............", "............", "............"},
                 new String[]{"............", "............", "............", "............", "............", "............", ".....XX.....", ".......XX...", "............", "............", "....X.......", "............"},
-                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....X......", "............", "............", "............", "............"}));
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "......X.XX..", "...X....X...", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "........X...", ".....XXX..X.", "....X..X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", ".......XX...", "......XXX.X.", "....X.XXX...", "...XXXXXX...", ".....X......", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "......X.X...", ".....XXXXXX.", "....XXXXXX..", "....XX......", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "........X...", ".......X.X..", ".....X.XXX..", ".....X.XX...", ".....X......", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....XXXXX..", ".....XXXXX..", "............", "............", "............"}));
 
         // broadblobs-194984
         assertBothArmsComplete(fuzzWorld(
-                new String[]{"............", "............", "............", "............", "............", "............", "............", "....XXXX....", "............", "............", "............"},
-                new String[]{"............", "............", "............", "............", "......X.....", "......XX....", ".......X....", ".....X.X....", ".....X.X....", ".......X....", "............"},
-                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XX.....", "......XXX...", ".....XXXXX..", ".....X..X...", "............"},
-                new String[]{"............", "............", "............", "............", "......X.....", ".......XX...", "......XXX...", ".......XX...", "........X...", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XXXX...", ".......X....", ".......XX...", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", ".....XX.....", "....X...X...", "........X...", ".......X....", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", ".....X......", "....XX..X...", "....X..X....", ".........X..", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", ".......XX...", ".....XX.....", "...XXX.X.X..", "...X....XX..", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "......X.....", ".......X....", "..X....X....", ".......X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", "......X.....", ".......X....", "............", "............", "............"},
                 new String[]{"............", "............", "............", "............", "............", ".......X....", "........X...", ".......XX.X.", ".........X..", "............", "............"},
-                new String[]{"............", "............", "............", "............", "............", "......X.....", "......X.....", ".......X....", "............", "............", "............"}));
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".......X....", "..X....X....", ".......X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".......XX...", ".....XX.....", "...XXX.X.X..", "...X....XX..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".....X......", "....XX..X...", "....X..X....", ".........X..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".....XX.....", "....X...X...", "........X...", ".......X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XXXX...", ".......X....", ".......XX...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....", ".......XX...", "......XXX...", ".......XX...", "........X...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XX.....", "......XXX...", ".....XXXXX..", ".....X..X...", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....", "......XX....", ".......X....", ".....X.X....", ".....X.X....", ".......X....", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "....XXXX....", "............", "............", "............"}));
     }
 
     /**
      * Rebuild a minimized fuzz world exactly as {@link PlannerFuzzTest}'s {@code worldOf} does - full terrain floor,
      * the player at the (0,1,0) margin, the grid padded four past the blocks - so the block set, and with it the
      * hashCode the fuzzer seeds the black-box arm from, reproduces the original run. {@code levels} are the schematic
-     * rows bottom-up from y = 1, 'X' a block, exactly as the fuzzer's failure dump prints them (unpadded).
+     * rows top-down with y = 1 last, 'X' a block, in the same order as the drawn worlds above (unpadded).
      */
     private static AsciiWorld fuzzWorld(String[]... levels) {
         int gw = 6, gd = 6;
@@ -2517,7 +2518,7 @@ public class PlannerTest {
             for (int z = 0; z < gd; z++) {
                 StringBuilder row = new StringBuilder();
                 for (int x = 0; x < gw; x++) {
-                    if (x == 0 && y == 0 && z == 0) {
+                    if (x == 0 && y == levels.length - 1 && z == 0) {
                         row.append('@');
                     } else {
                         String[] level = levels[y];

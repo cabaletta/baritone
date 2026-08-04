@@ -34,6 +34,18 @@ public class AsciiWorldTest {
         assertTrue(world.buildNavmesh().hasBlock(new BetterBlockPos(1, 0, 0)));
     }
 
+    @Test
+    public void threeDimensionalLevelsRunTopToBottom() {
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{"A"},
+                new String[]{"B"},
+                new String[]{"@"});
+
+        assertEquals(new BetterBlockPos(0, 3, 0), world.pos('A'));
+        assertEquals(new BetterBlockPos(0, 2, 0), world.pos('B'));
+        assertEquals(new BetterBlockPos(0, 1, 0), world.start);
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void rejectsExplicitTerrain() {
         AsciiWorld.parse("#");

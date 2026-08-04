@@ -150,14 +150,14 @@ public class EscapeScratchTest {
         String[] withStart = {"@......", ".XXXXX.", ".X...X.", ".X...X.", ".X...X.", ".XXXXX.", "......."};
         String[] withDangler = {".......", ".XXXXX.", ".X...X.", ".XA..X.", ".X...X.", ".XXXXX.", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-withStart, flat, flat, flat, withDangler);
+withDangler, flat, flat, flat, withStart);
         System.err.println("DANGLER-YARD-TOP => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-withStart, flat, withDangler, flat, flat);
+flat, flat, withDangler, flat, withStart);
         System.err.println("DANGLER-YARD-MID => " + orderOf(world));
         // and one where the interior-face block sits at y2, unlocking while the interior is only 1-course walled
         world = AsciiWorld.parseLevels(
-withStart, withDangler, flat, flat, flat);
+flat, flat, flat, withDangler, withStart);
         System.err.println("DANGLER-YARD-LOW => " + orderOf(world));
     }
 
@@ -176,13 +176,13 @@ withStart, withDangler, flat, flat, flat);
         String[] ringPillar = {".......", ".XXXXX.", ".X...X.", ".X.P.X.", ".X...X.", ".XXXXX.", "......."};
         String[] pillarOnly = {".......", ".......", ".......", "...P...", ".......", ".......", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-ringStart, ringPillar, ring, ring);
+ring, ring, ringPillar, ringStart);
         System.err.println("SEAL-RACE-4 => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-ringStart, ringPillar, pillarOnly, ring, ring, ring);
+ring, ring, ring, pillarOnly, ringPillar, ringStart);
         System.err.println("SEAL-RACE-TALLPILLAR => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-ringStart, ringPillar, ring, ring, ring, ring);
+ring, ring, ring, ring, ringPillar, ringStart);
         System.err.println("SEAL-RACE-5 => " + orderOf(world));
     }
 
@@ -196,23 +196,23 @@ ringStart, ringPillar, ring, ring, ring, ring);
     public void p2Reproducers() {
         // freed=(6,7,1) placed=(7,5,5), 37 blocks
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"@..........", "...........", "...........", "...........", "...........", "......X....", "...........", "...........", "..........."},
-                new String[]{"...........", "...........", "...........", "......X....", "......X....", ".....X.X...", "......X....", "...........", "..........."},
-                new String[]{"...........", "...........", ".....XX....", "......X....", ".....XX....", "......X....", "...........", "...........", "..........."},
-                new String[]{"...........", "...........", ".....X.....", "......X....", "......XX...", ".....XX....", "...........", "...........", "..........."},
-                new String[]{"...........", "...........", "......X....", ".......X...", "......X....", ".....X.X...", "...........", "...........", "..........."},
+                new String[]{"...........", "......X....", "...........", "......XX...", "...........", "......XXX..", "......XX...", "...........", "..........."},
                 new String[]{"...........", "...........", "...........", "......X....", "......XX...", ".....XXX...", "...........", "...........", "..........."},
-                new String[]{"...........", "......X....", "...........", "......XX...", "...........", "......XXX..", "......XX...", "...........", "..........."});
+                new String[]{"...........", "...........", "......X....", ".......X...", "......X....", ".....X.X...", "...........", "...........", "..........."},
+                new String[]{"...........", "...........", ".....X.....", "......X....", "......XX...", ".....XX....", "...........", "...........", "..........."},
+                new String[]{"...........", "...........", ".....XX....", "......X....", ".....XX....", "......X....", "...........", "...........", "..........."},
+                new String[]{"...........", "...........", "...........", "......X....", "......X....", ".....X.X...", "......X....", "...........", "..........."},
+                new String[]{"@..........", "...........", "...........", "...........", "...........", "......X....", "...........", "...........", "..........."});
         System.err.println("P2-W2 => " + orderOf(world));
         // freed=(5,5,6) placed=(5,3,3), 33 blocks
         world = AsciiWorld.parseLevels(
-                new String[]{"@.........", "..........", "..........", "..........", "....XXX...", "....XXX...", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "..........", "...XXXXX..", "..........", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", ".....X....", ".....XX...", "..........", "....XX....", "..........", ".........."},
-                new String[]{"..........", "..........", "..........", "....X.X...", "....X.X...", "....X.X...", "..........", "..........", ".........."},
-                new String[]{"..........", "..........", ".....X....", "....XX....", "...X...X..", "..........", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", ".....X....", ".....X....", "..........", "..........", "..........", "..........", ".........."},
                 new String[]{"..........", "..........", "..........", ".....X....", "....X.....", "..........", "....X.....", "..........", ".........."},
-                new String[]{"..........", "..........", ".....X....", ".....X....", "..........", "..........", "..........", "..........", ".........."});
+                new String[]{"..........", "..........", ".....X....", "....XX....", "...X...X..", "..........", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.X...", "....X.X...", "....X.X...", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", ".....X....", ".....XX...", "..........", "....XX....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "...XXXXX..", "..........", "..........", "..........", ".........."},
+                new String[]{"@.........", "..........", "..........", "..........", "....XXX...", "....XXX...", "..........", "..........", ".........."});
         System.err.println("P2-W11 => " + orderOf(world));
     }
 
@@ -231,7 +231,7 @@ ringStart, ringPillar, ring, ring, ring, ring);
         String[] tops = {".........", ".XXXXXXX.", ".X.....X.", ".X.ABA.X.", ".X.....X.", ".XXXXXXX.", "........."};
         String[] centerTop = {".........", ".XXXXXXX.", ".X.....X.", ".X..C..X.", ".X.....X.", ".XXXXXXX.", "........."};
         AsciiWorld world = AsciiWorld.parseLevels(
-                y1, bases, tops, centerTop, ringRow);
+                ringRow, centerTop, tops, bases, y1);
         System.err.println("TRIDENT-YARD => " + orderOf(world));
     }
 
@@ -243,9 +243,9 @@ ringStart, ringPillar, ring, ring, ring, ring);
     @Test
     public void courtyardInteriorRoofSeals() {
         AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{"@......", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", "......."},
+                new String[]{".......", ".BBBBB.", ".B...B.", ".B...B.", ".B...B.", ".BBBBB.", "......."},
                 new String[]{".......", ".BBBBB.", ".B...B.", ".B.A.B.", ".B...B.", ".BBBBB.", "......."},
-                new String[]{".......", ".BBBBB.", ".B...B.", ".B...B.", ".B...B.", ".BBBBB.", "......."});
+                new String[]{"@......", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", ".XXXXX.", "......."});
         List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
         Navmesh replay = world.buildNavmesh();
         baritone.api.utils.BetterBlockPos fountainTop = world.pos('A').up();
