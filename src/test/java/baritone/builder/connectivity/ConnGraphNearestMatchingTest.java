@@ -26,9 +26,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.Predicate;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.*;
 
 /**
  * Contract tests for {@link ConnGraph#nearestMatchingVertex} — the Euler-tour walk that finds, in one tour direction
@@ -42,7 +40,9 @@ import static org.junit.Assert.assertTrue;
  */
 public class ConnGraphNearestMatchingTest {
 
-    /** A minimal augmentation: a single boolean. */
+    /**
+     * A minimal augmentation: a single boolean.
+     */
     static final class Aug {
         final boolean subscribed;
 
@@ -74,7 +74,9 @@ public class ConnGraphNearestMatchingTest {
         return new ConnGraph(new OrAug());
     }
 
-    /** Build the path 0-1-2-...-(n-1); the given vertices are subscribed, the rest are augmented-but-unsubscribed. */
+    /**
+     * Build the path 0-1-2-...-(n-1); the given vertices are subscribed, the rest are augmented-but-unsubscribed.
+     */
     static ConnGraph buildPath(int n, Set<Long> subscribed) {
         ConnGraph g = orGraph();
         for (long i = 0; i < n; i++) {

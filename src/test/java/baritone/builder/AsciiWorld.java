@@ -19,12 +19,7 @@ package baritone.builder;
 
 import baritone.api.utils.BetterBlockPos;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * A test world drawn on an implicit, solid buildplate at y=0. A cross-section's rows run top to bottom from decreasing
@@ -120,7 +115,9 @@ final class AsciiWorld {
         }
     }
 
-    /** A fresh navmesh with only the terrain built - call again for an independent replay copy. */
+    /**
+     * A fresh navmesh with only the terrain built - call again for an independent replay copy.
+     */
     Navmesh buildNavmesh() {
         int maxX = 0, maxY = 0, maxZ = 0;
         for (BetterBlockPos t : terrain) {
@@ -140,7 +137,9 @@ final class AsciiWorld {
         return nav;
     }
 
-    /** The letter drawn at a schematic position. */
+    /**
+     * The letter drawn at a schematic position.
+     */
     char letterAt(BetterBlockPos pos) {
         Character c = letterByPos.get(pos.toLong());
         if (c == null) {
@@ -149,7 +148,9 @@ final class AsciiWorld {
         return c;
     }
 
-    /** The position of a letter that appears exactly once. */
+    /**
+     * The position of a letter that appears exactly once.
+     */
     BetterBlockPos pos(char letter) {
         List<BetterBlockPos> at = letters.get(letter);
         if (at == null || at.size() != 1) {

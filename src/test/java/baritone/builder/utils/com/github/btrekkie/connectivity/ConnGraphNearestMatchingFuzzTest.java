@@ -19,12 +19,7 @@ package baritone.builder.utils.com.github.btrekkie.connectivity;
 
 import org.junit.Test;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.OptionalLong;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Predicate;
 
 import static org.junit.Assert.assertEquals;
@@ -52,7 +47,9 @@ public class ConnGraphNearestMatchingFuzzTest {
 
     static final Predicate<Object> SUBSCRIBED = o -> ((Aug) o).subscribed;
 
-    /** OR-combined subscribe bit, marked at every Euler-tour visit. */
+    /**
+     * OR-combined subscribe bit, marked at every Euler-tour visit.
+     */
     static final class OrAug implements Augmentation {
         @Override
         public Object combine(Object a, Object b) {

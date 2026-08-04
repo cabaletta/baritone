@@ -22,11 +22,11 @@
 
 package baritone.builder.connectivity;
 
+import baritone.builder.utils.com.github.btrekkie.connectivity.Augmentation;
 import baritone.builder.utils.com.github.btrekkie.connectivity.ConnGraph;
 import baritone.builder.utils.com.github.btrekkie.connectivity.ConnVertex;
 import org.junit.Test;
 
-import baritone.builder.utils.com.github.btrekkie.connectivity.Augmentation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;

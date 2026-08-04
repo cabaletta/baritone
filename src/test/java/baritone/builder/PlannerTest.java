@@ -1124,21 +1124,21 @@ public class PlannerTest {
         // now let's connect the three A pillars, right beneath D (D is at y=5, so connect at y=4).
         // rename from A to E to avoid pinning nondetermined behavior
         strWorld[strWorld.length - 4] = new String[]{
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        ".....E.....",
-                        ".....E.....",
-                        ".....E.B...",
-                        ".....E.....",
-                        ".....E.....",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "...........",
-                        "..........."};
+                "...........",
+                "...........",
+                "...........",
+                "...........",
+                "...........",
+                ".....E.....",
+                ".....E.....",
+                ".....E.B...",
+                ".....E.....",
+                ".....E.....",
+                "...........",
+                "...........",
+                "...........",
+                "...........",
+                "..........."};
 
         world = AsciiWorld.parseLevels(strWorld);
         assertPlacementOrder(world, solveAndValidate(world),

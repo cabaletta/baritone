@@ -22,11 +22,7 @@ import org.junit.Test;
 
 import java.io.FileWriter;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Random;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -172,12 +168,16 @@ public class PlannerFuzzTest {
         return s;
     }
 
-    /** True iff this block set violates the property. Empty, a clean solve+replay, or an out-of-scope refusal are not failures. */
+    /**
+     * True iff this block set violates the property. Empty, a clean solve+replay, or an out-of-scope refusal are not failures.
+     */
     private static boolean fails(Set<Long> blocks) {
         return failureText(blocks) != null;
     }
 
-    /** The failure message if {@code blocks} violates the property (solve threw a non-{@link IllegalArgumentException}, or the plan failed to validate), else null. */
+    /**
+     * The failure message if {@code blocks} violates the property (solve threw a non-{@link IllegalArgumentException}, or the plan failed to validate), else null.
+     */
     private static String failureText(Set<Long> blocks) {
         if (blocks.isEmpty()) {
             return null;
@@ -210,7 +210,9 @@ public class PlannerFuzzTest {
         }
     }
 
-    /** Delete the bottommost layer and sink everything one level, so the new bottom rests on the terrain again. */
+    /**
+     * Delete the bottommost layer and sink everything one level, so the new bottom rests on the terrain again.
+     */
     private static Set<Long> raiseFloor(Set<Long> blocks) {
         int minY = Integer.MAX_VALUE;
         for (long k : blocks) {
@@ -240,7 +242,9 @@ public class PlannerFuzzTest {
         return nl < 0 ? msg : msg.substring(0, nl);
     }
 
-    /** Level-by-level top-down dump (y high to low); '@' start, 'X' schematic, '.' air. Reproduces any seed's world. */
+    /**
+     * Level-by-level top-down dump (y high to low); '@' start, 'X' schematic, '.' air. Reproduces any seed's world.
+     */
     private static String dump(AsciiWorld world) {
         int maxY = 1, gw = 0, gd = 0;
         for (BetterBlockPos b : world.schematic) {
@@ -553,7 +557,9 @@ public class PlannerFuzzTest {
         return toWorld(blocks, gw, gd);
     }
 
-    /** Levels 1.. from the schematic set, the player at the (0,1,0) margin; AsciiWorld supplies the level-0 plate. */
+    /**
+     * Levels 1.. from the schematic set, the player at the (0,1,0) margin; AsciiWorld supplies the level-0 plate.
+     */
     private static AsciiWorld toWorld(Set<Long> schematic, int gw, int gd) {
         int maxY = 1;
         for (long k : schematic) {

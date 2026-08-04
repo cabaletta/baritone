@@ -108,6 +108,7 @@ public class Planner {
         // column and un-commits every other column rooted at the same base, and a replay that never hears
         // about that goes on believing the dropped column still locks the slice it was reaching for.
         public final List<PillarChoice> pillarAbandonsAfter = new ArrayList<>();
+
         PlanStep(Type type, BetterBlockPos pos) {
             this(type, pos, false, 0, null, null, 0);
         }
@@ -477,7 +478,9 @@ public class Planner {
         placeWork(work, null);
     }
 
-    /** {@code burstClaim} is non-null for every placement of a pillar burst: the claim taken where the burst was chosen. */
+    /**
+     * {@code burstClaim} is non-null for every placement of a pillar burst: the claim taken where the burst was chosen.
+     */
     private void placeWork(Work work, Claim burstClaim) {
         if (TRACE)
             System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());

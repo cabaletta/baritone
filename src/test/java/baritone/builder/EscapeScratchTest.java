@@ -150,14 +150,14 @@ public class EscapeScratchTest {
         String[] withStart = {"@......", ".XXXXX.", ".X...X.", ".X...X.", ".X...X.", ".XXXXX.", "......."};
         String[] withDangler = {".......", ".XXXXX.", ".X...X.", ".XA..X.", ".X...X.", ".XXXXX.", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-withDangler, flat, flat, flat, withStart);
+                withDangler, flat, flat, flat, withStart);
         System.err.println("DANGLER-YARD-TOP => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-flat, flat, withDangler, flat, withStart);
+                flat, flat, withDangler, flat, withStart);
         System.err.println("DANGLER-YARD-MID => " + orderOf(world));
         // and one where the interior-face block sits at y2, unlocking while the interior is only 1-course walled
         world = AsciiWorld.parseLevels(
-flat, flat, flat, withDangler, withStart);
+                flat, flat, flat, withDangler, withStart);
         System.err.println("DANGLER-YARD-LOW => " + orderOf(world));
     }
 
@@ -176,13 +176,13 @@ flat, flat, flat, withDangler, withStart);
         String[] ringPillar = {".......", ".XXXXX.", ".X...X.", ".X.P.X.", ".X...X.", ".XXXXX.", "......."};
         String[] pillarOnly = {".......", ".......", ".......", "...P...", ".......", ".......", "......."};
         AsciiWorld world = AsciiWorld.parseLevels(
-ring, ring, ringPillar, ringStart);
+                ring, ring, ringPillar, ringStart);
         System.err.println("SEAL-RACE-4 => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-ring, ring, ring, pillarOnly, ringPillar, ringStart);
+                ring, ring, ring, pillarOnly, ringPillar, ringStart);
         System.err.println("SEAL-RACE-TALLPILLAR => " + orderOf(world));
         world = AsciiWorld.parseLevels(
-ring, ring, ring, ring, ringPillar, ringStart);
+                ring, ring, ring, ring, ringPillar, ringStart);
         System.err.println("SEAL-RACE-5 => " + orderOf(world));
     }
 
@@ -266,7 +266,9 @@ ring, ring, ring, ring, ringPillar, ringStart);
         System.err.println("COURTYARD final: fountain-top open=" + wasOpen + " of " + i + " placements");
     }
 
-    /** Same flat two-row flood as PlanValidator.openToTheOutside, without the scaffold set (none in this world). */
+    /**
+     * Same flat two-row flood as PlanValidator.openToTheOutside, without the scaffold set (none in this world).
+     */
     private static boolean flatOpen(Navmesh replay, AsciiWorld world, baritone.api.utils.BetterBlockPos feet) {
         java.util.ArrayDeque<baritone.api.utils.BetterBlockPos> frontier = new java.util.ArrayDeque<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();

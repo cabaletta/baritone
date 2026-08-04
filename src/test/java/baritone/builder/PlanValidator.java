@@ -22,11 +22,7 @@ import baritone.api.utils.BetterBlockPos;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -154,7 +150,9 @@ final class PlanValidator {
         }
     }
 
-    /** The open-sky invariant's base case: the bare terrain stands in no pending schematic block's airspace. */
+    /**
+     * The open-sky invariant's base case: the bare terrain stands in no pending schematic block's airspace.
+     */
     private static void assertOpenSkyOverPendingSchematic(Navmesh replay, AsciiWorld world) {
         for (BetterBlockPos pending : world.schematic) {
             if (replay.hasBlock(pending)) {
@@ -212,7 +210,9 @@ final class PlanValidator {
 
     private static final AtomicInteger TRACE_COUNTER = new AtomicInteger();
 
-    /** Dump a validated plan as a conformance trace, if a dump directory is configured. Never throws. */
+    /**
+     * Dump a validated plan as a conformance trace, if a dump directory is configured. Never throws.
+     */
     private static void dumpTrace(AsciiWorld world, List<Planner.PlanStep> plan) {
         String dir = System.getenv("BUILDER_TRACE_DUMP");
         if (dir == null) {
@@ -285,7 +285,9 @@ final class PlanValidator {
         sb.append('\n');
     }
 
-    /** The outermost test-class frame on the stack, skipping helpers such as solveAndValidate. */
+    /**
+     * The outermost test-class frame on the stack, skipping helpers such as solveAndValidate.
+     */
     private static String testName() {
         String candidate = null;
         for (StackTraceElement e : Thread.currentThread().getStackTrace()) {

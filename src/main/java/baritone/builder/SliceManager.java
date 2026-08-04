@@ -682,7 +682,7 @@ public class SliceManager {
      * released slice this is established synchronously by Planner's unlock handlers;
      * for a begun schematic slice, same-level connectivity must keep advancing an
      * imprinted support frontier. Scaffold slices are one-cell and force-imprint.
-     *
+     * <p>
      * If this holds, menu liveness does not need a second Java-specific blocker forest:
      * the slice ledger supplies an unlocked slice, and this producer invariant supplies
      * the corresponding physical Work.
@@ -1132,7 +1132,9 @@ public class SliceManager {
         return null;
     }
 
-    /** The block of {@code slice} nearest {@code cell}, so a broken-geometry throw can name the relation it found. */
+    /**
+     * The block of {@code slice} nearest {@code cell}, so a broken-geometry throw can name the relation it found.
+     */
     private static BetterBlockPos nearest(Slice slice, BetterBlockPos cell) {
         BetterBlockPos best = null;
         int bestDist = Integer.MAX_VALUE;
@@ -1146,7 +1148,9 @@ public class SliceManager {
         return best;
     }
 
-    /** Where {@code cell} sits relative to {@code block}, in the vocabulary the pillar shapes are described in. */
+    /**
+     * Where {@code cell} sits relative to {@code block}, in the vocabulary the pillar shapes are described in.
+     */
     private static String relationTo(BetterBlockPos cell, BetterBlockPos block) {
         int dy = block.y - cell.y;
         int horizontal = Math.abs(cell.x - block.x) + Math.abs(cell.z - block.z);
@@ -1297,7 +1301,9 @@ public class SliceManager {
         return true;
     }
 
-    /** {@link #chainFrozen}'s question about one named column, for the planner choosing which one to run. */
+    /**
+     * {@link #chainFrozen}'s question about one named column, for the planner choosing which one to run.
+     */
     public boolean pillarColumnRunnable(List<BetterBlockPos> cells) {
         List<Slice> column = new ArrayList<>(cells.size());
         for (BetterBlockPos cell : cells) {
@@ -1360,7 +1366,9 @@ public class SliceManager {
         dropSlice(slice);
     }
 
-    /** Delete a pillar cell's slice and every edge and column that still names it. */
+    /**
+     * Delete a pillar cell's slice and every edge and column that still names it.
+     */
     private void dropSlice(Slice slice) {
         sliceByBlock.remove(slice.blocks.get(0).toLong());
         allSlices.remove(slice);
