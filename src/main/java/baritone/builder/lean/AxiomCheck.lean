@@ -371,6 +371,10 @@ open Proof3Splitters
 #print axioms Builder.colPos_self_of_lev
 #print axioms Builder.SealedOn.mono_insert
 #print axioms Builder.SealedOn.of_filter
+#print axioms Builder.SealedOnCol.toSealedOn
+#print axioms Builder.gate_disjoint_cols
+#print axioms Builder.BraidSched.stackSep
+#print axioms Builder.BraidSched.not_begun_of_sealedOn
 #print axioms Builder.born_pin_delivered
 #print axioms Builder.gap_seed_mint
 #print axioms Builder.gap_seed_endgame_serve
@@ -514,7 +518,10 @@ open Proof3Splitters
 -- block-Y work is covered directly; a global maximum stance-Y work needs only the
 -- exact-level flat-leap tie. The separate snapshot refinement can lift either Java
 -- arithmetic fact to the optional stronger `WorkAccess`/`WorkPost`; the structural
--- completion theorem below does not require that lift.
+-- completion theorem below does not require that lift. The sidecar quantifies over
+-- `Imprintable` blocks (Java's registrable set — the imprintable-domain ruling), its
+-- corridor arm is flat-only, and `FlatLeapAccess` is the leap's maneuver shape;
+-- `firstLanding_access`'s upper boundary collapses to the landing's own jump cell.
 #print axioms Builder.ImprintedWork.approach_eq_stance_or_succ
 #print axioms Builder.ImprintedWork.le_escapeAfter
 #print axioms Builder.ImprintedWork.blockTopmost_placement_covers
@@ -572,6 +579,9 @@ open Proof3Splitters
 #print axioms Builder.ReachableBraidSched.step
 #print axioms Builder.PillarConforming.legacyParked
 #print axioms Builder.BraidSched.stepPillarRetained
+#print axioms Builder.approachY_le_support
+#print axioms Builder.Cont.walkReach
+#print axioms Builder.BraidSched.stepBlockRetained
 #print axioms Builder.BraidSched.executeOperationalWork
 #print axioms Builder.BraidSched.complete_operational_of_registry
 #print axioms Builder.braid_buildable_operational_of_registry
@@ -1197,6 +1207,9 @@ open Proof3Splitters
 #print axioms Reflect.solidLive_sound
 #print axioms Reflect.solidLive_iff_of_nonneg
 #print axioms Reflect.solidLive_air_of_nonneg
+#print axioms Reflect.sealingLive_iff_of_nonneg
+#print axioms Reflect.render_hseal
+#print axioms Reflect.render_hsolid
 #print axioms Reflect.stanceOK_of_canStand
 
 -- Round 17, the fold's loop helper — a NEW-HELPER verdict from the probe. `forIn_id_foldl`
@@ -1669,27 +1682,30 @@ open Proof3Splitters
 #print axioms Reflect.menuSide_of_yield
 #print axioms Reflect.menuAlong_of_pass
 
--- Round 30, row 5: the no-strand guard. `strandReason` is six loops, five of them pure
--- accumulators; the bridge needs `ite_pure_yield` BEFORE `forIn_id_foldl` and
--- `forIn_id_step'` strictly after both, since the unconditional scan lemma will otherwise
--- claim every loop. Nothing is reflected that is not read: the `planes` list never reaches a
--- conclusion, because `srRegions_get` holds whatever keys were inserted. `srTail_sound` is
--- stated at an ABSTRACT exit plane and instantiated twice (the escape guarantee's plane and
--- the scan's maximum), which is what keeps the `ey` arm's own obligation inside `hexit`
--- rather than duplicating the proof.
+-- Round 30, row 5: the no-strand guard, re-landed at the imprintable domain.
+-- `strandReason` is six loops, five of them pure accumulators, behind a pure domain
+-- filter (`Conformance.imprintable`, riding the bridge as a `let`); the bridge needs
+-- `ite_pure_yield` BEFORE `forIn_id_foldl` and `forIn_id_step'` strictly after both,
+-- since the unconditional scan lemma will otherwise claim every loop. Nothing is
+-- reflected that is not read: the `planes` list never reaches a conclusion, because
+-- `srRegions_get` holds whatever keys were inserted. `srTail_sound` is stated at an
+-- ABSTRACT exit plane and instantiated twice (the escape guarantee's plane and the
+-- scan's maximum), consulted only under a fired corridor or leap.
 --
--- FOUR places where the checker is looser than `AccessibleFrom`, all permissive, all found
--- here. Two are closed: the landing column (the checker accepts any of the five stance
--- columns, the model wants the block's own — `escape_at_work` steps there by `Escape.step`
--- and `Inv.openSky`), and the flood plane's nonnegativity. Two are named and are the honest
--- residue: `hexit` (the `exitPlane` scan admits the at-feet jump row `s.y + 1` without the
--- model's three executability conditions on the exit cell; `srExit_climb` supplies
--- everything else, so `hexit` is exactly those three — narrowing the scan to `[s.y]` would
--- discharge it, an EXECUTABLE change and so an adjudication point, not a proof step), and
--- `hstand` (the checker admits an owed block on an open corridor with NO standable stance
--- anywhere on it — the residue of the checker's own recorded decision to drop virtual
--- footing, and unused whenever a stance does exist, since then the block's stances are
--- already reunion landings).
+-- FOUR places where the checker was looser than `AccessibleFrom` were found here, all
+-- permissive. Two closed on the spot: the landing column (the checker accepts any of
+-- the five stance columns, the model wants the block's own — `escape_at_work` steps
+-- there by `Escape.step` and `Inv.openSky`), and the flood plane's nonnegativity. The
+-- other two died with the imprintable-domain ruling: the exit scan is FLAT-ONLY
+-- (`srExit_climb` realizes a scan exit outright), and the corridor acceptance arm is
+-- STANCE-BACKED (the footing is the checker's own conjunct). The flat-leap arm
+-- (`srLeapOk`, `Navmesh.java:914`) concludes `FlatLeapAccess`, the leap's
+-- maneuver-certificate shape; `imprintable_iff` reads the domain filter into the
+-- model's `Imprintable`. The one surviving fact per guard is `hey`: the retained
+-- guarantee's plane is its stance's row, or one above with `AccessibleFrom`'s three
+-- executability conditions — `checkCert`'s at-feet exit, the `ResidentCert` row's
+-- fact to supply.
+#print axioms Reflect.imprintable_iff
 #print axioms Reflect.srRun_eq
 #print axioms Reflect.srTail_eq
 #print axioms Reflect.srScan_res
@@ -1709,20 +1725,88 @@ open Proof3Splitters
 #print axioms Reflect.srExit_climb
 #print axioms Reflect.strandReason_sound
 
--- Round 31: the two adjudication points, investigated. `javaGatesOk` splits cleanly —
--- `sealedOn_of_own_column_gate` shows the own-column half is REDUNDANT (the model's
--- `¬ SealedOn` precondition and the checker's own `!sealed` already exclude those slices),
--- and `plus_side_gate_forces_own` shows the plus-side half can only bite where the block
--- overhangs, since the slicer closes slices under cardinal adjacency. Dropping the conjunct
--- costs 2 traces in 91,004 — not zero, so not waveable; both are a slice one level above the
--- placement in a pillar-heavy world, which is also the profile of `strandReason`'s recorded
--- literal-footing conservatism, so the two readings (Java does not maintain the wider
--- invariant / the checker is conservative) are not yet separated. `oplace_pending` closes
--- `MenuSide`'s pending obligation, but only as a TWO-PASS fact: it needs the movement arm's
--- freshness through `OSync`, so `replay_menu` must be stated through `OFull`.
+-- The `javaGatesOk` adjudication, landed: the model carries Java's slice-granular
+-- unlock (`SealedOn` over the whole gate box), and the checker's pair
+-- `!sealed && javaGatesOk` is the model's `¬ SealedOn` exactly at a `gatesOk`-true
+-- slice (`not_sealedOn_iff_checker`, both polarities — the owed sweep's inclusion
+-- reading and the guard's domain agree). `sealedOn_of_gate_owner` is the wide witness
+-- constructor, `sealedOn_of_own_column_gate` its own-column instance (the checker's
+-- `sealed`), `plus_side_gate_forces_own` the slicer's closure fact locating the
+-- genuinely-plus-side residue at overhangs, and `mkWld_sliceOf_complete` the registry's
+-- completeness (disjoint components make a cell's writer unique). `oplace_pending`
+-- closes `MenuSide`'s pending obligation, but only as a TWO-PASS fact: it needs the
+-- movement arm's freshness through `OSync`, so `replay_menu` must be stated through
+-- `OFull`.
+#print axioms Reflect.sealedOn_of_gate_owner
 #print axioms Reflect.sealedOn_of_own_column_gate
+#print axioms Reflect.not_sealedOn_iff_checker
+#print axioms Reflect.mkWld_sliceOf_complete
 #print axioms Reflect.plus_side_gate_forces_own
 #print axioms Reflect.oplace_pending
+
+-- The owed sweep, both polarities: P2's nested folds read soundly (everything in the
+-- result is an unbuilt cell of an admitted pending slice — `strandReason_sound`'s
+-- `howed`) and INCLUSIVELY (every unbuilt cell of every admitted slice is covered —
+-- the polarity the `AccessAll` threading consumes). `owedReady_complete` assembles the
+-- admission from the model guard's domain facts, and `owedSweep_covers` composes the
+-- two into the quantifier `strandReason_sound`'s conclusion is consumed at.
+#print axioms Reflect.stepRun_owedSweep_mem
+#print axioms Reflect.stepRun_owedSweep_sound
+#print axioms Reflect.owedReady_complete
+#print axioms Reflect.owedSweep_covers
+#print axioms Reflect.owedGuard_accessAll
+
+-- The `ResidentCert` row: `BraidConforming.esc` against what the movement pass verifies.
+-- The exit witness is the perch and nothing else — the `.place` arm's closing ambient
+-- assert is the ONLY post-world corridor any arm checks (`mbody_place_ambient`; the
+-- emitted `es`/`ey` and a `.maneuver` cert's exit are pre-world facts with no climb from
+-- the post-perch), and `sealing`/player travel unchanged through a burst's vanishings,
+-- so the same row is the burst's CLOSING-world certificate. S1 is void at the
+-- scaffold-free discharge state; M1/M2 ride the one mint discharge `hpm`, whose
+-- production is the `DeliveredB` reconciliation.
+#print axioms Reflect.mbody_place_ambient
+#print axioms Reflect.residentCert_of_flatEscapes
+
+-- The `DeliveredB` reconciliation — the braid guard against the checker's planes,
+-- `MenuReunion`'s braid twin. `preemptOk_post` carries the superposition-plane
+-- `WalkReach` across the placement (no shape promotion: the insert is schematic, fit
+-- cells are not); `BraidReunion` names the plane residue and `braidGuard_of_preemptOk`
+-- dispatches it — the reconciled arm is the guard's `WalkReach` arm at the post-plane,
+-- the other arm is the reunion's payload (which, unlike `MenuReunion`'s, has no
+-- P3-shaped discharge: `AccessibleFrom` does not produce a clean anchored fit).
+-- `enterable_delivered` upgrades the entry corridors to the model's `Escape` at
+-- `extOf`, and the two wake landings package as the recorded shape split:
+-- any-neighbour → `MintTouch` (`gap`), support-column → `ContB`'s plane-equality
+-- rider (`diag2`, window-free).
+#print axioms Reflect.preemptOk_post
+#print axioms Reflect.braidGuard_of_preemptOk
+#print axioms Reflect.retainedGuard_of_preemptOk
+#print axioms Reflect.escape_extOf_of_floodReach
+#print axioms Reflect.enterable_delivered
+#print axioms Reflect.mintTouch_of_corridor
+#print axioms Reflect.contB_of_supportCorridor
+
+-- The two-pass threading, landed as the handoff drafted it: `along_of_sync` run the
+-- other way round from `orderAlong_of_pass` — payload side the ORDER loop, acceptance
+-- side the MOVEMENT loop, relation `OFull` with its arguments swapped — so
+-- `oplace_pending`'s two-pass fact rides every step. `menuBurstPendingAlong_of_pass`
+-- is the composite payload, and `place_menu_item` the per-item reading with the served
+-- slice's pendency unconditional.
+#print axioms Reflect.pendingAlong_of_pass
+#print axioms Reflect.menuBurstPendingAlong_of_pass
+#print axioms Reflect.place_menu_item
+
+-- The executable round's three serve-conjunct tests (`Data.braidOk`,
+-- `Data.entrySealOk`, `Data.reserveUntouchedOk` — scaffold-free instants only; a
+-- burst's placement is the pillar item's service), each reflected as its
+-- `BraidConforming` field: `braid`, `entrySeal`'s inner conjunction, and `sep`
+-- (`ReserveUntouched` at the post-placement state). Discovery sweep (provisional):
+-- `entrySealOk`/`reserveUntouchedOk` corpus-free; `braidOk` fails 9,387 interleaved
+-- traces — the recorded wake-below-begun adjudication, not a rendering error.
+#print axioms Reflect.braidOk_sound
+#print axioms Reflect.braidOk_false_heldAbove
+#print axioms Reflect.entrySealOk_sound
+#print axioms Reflect.reserveUntouchedOk_sound
 
 -- Round 32: the owner's ruling on bursts, both halves. The executable half is the order
 -- pass's L1 (`oPlaceBurst`) and U1 (the `.unscaffold` arm at the burst's closing cell): a

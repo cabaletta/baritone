@@ -21,7 +21,9 @@ import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.Assert.*;
@@ -2713,6 +2715,141 @@ public class PlannerTest {
         assertEquals("the same column is pillared twice, once per placement it serves", 2, rebuilds);
     }
 
+    @Test
+    public void aBurstsTransientDisconnectionDoesNotRatchetTheEscapeGuaranteeDown() {
+        // The six black-box descent-invariant fuzz failures, minimized: blobs seeds 44723 / 107994 / 241574 and
+        // broadblobs seeds 65750 / 173138 / 194984. All six share one mechanism: a pillar burst's FIRST scaffold cell
+        // stands the player on a mid-act island transiently disconnected from the escape stance, the severance
+        // re-base fired there and ratcheted escapeY down (e.g. 7 -> 5), the vanishing reconnected the stance but the
+        // ratchet held, and the loop-top descent check then threw for a highest owed work whose landing the
+        // PRE-burst guarantee covered fine. The re-base now defers across the burst to its closing scaffold-free
+        // state (the world the imagined threading judges), where all six worlds are clean. Every fatal choice was ON
+        // the proven menu - the Lean conformance checker accepts the failing prefixes step for step - so these pin
+        // the assert machinery, not the schedule. Each world runs both arms; the black-box seed is the schematic's
+        // own hashCode, exactly PlannerFuzzTest's derivation, so the historical failing choice sequence replays.
 
+        // blobs-44723
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{".........", ".........", "....XXX..", "....XXX..", ".........", "........."},
+                new String[]{".........", ".........", "......X..", "......X..", ".........", "........."},
+                new String[]{".........", ".....X...", "...XXX.X.", "....X....", ".....XX..", "........."},
+                new String[]{".........", ".........", "......X..", ".......X.", ".....X...", "........."},
+                new String[]{".........", "....X..X.", "...XX..X.", "...XXX...", "......XX.", "........."},
+                new String[]{".........", ".........", "....XX...", "...X.....", "......X..", "........."},
+                new String[]{".........", ".........", ".........", "...XX....", ".........", "........."}));
+
+        // blobs-107994
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"......", "......", "..XXX.", "..XXX.", "..XXX.", "......", "......"},
+                new String[]{"......", "......", ".XXXX.", "..XXX.", ".XX...", "....X.", "......"},
+                new String[]{"......", ".XX...", "....X.", ".XX...", "..X...", "...X..", "......"},
+                new String[]{"......", "....X.", "...X..", "..X...", "......", "..X...", "......"},
+                new String[]{"......", "......", "......", ".XX...", "...X..", "......", "......"},
+                new String[]{"......", "......", "......", ".X....", "....X.", "....X.", "......"},
+                new String[]{"......", "......", "......", "......", "..XXX.", "......", "......"}));
+
+        // blobs-241574
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"..........", "..........", "...XXXX...", "...XXXX...", "...XXXX...", "...XXXX...", "..........", "..........", ".........."},
+                new String[]{"..........", ".....X....", ".......X..", "...XX..XX.", "....X.X...", "...XX..X..", "....X.....", "..........", ".........."},
+                new String[]{"..........", "......X...", "..........", "...XXX.X..", "...XX.....", ".......X..", "...X.X....", "...X......", ".........."},
+                new String[]{"..........", "..........", "......X...", "..........", "...XX..X..", ".......X..", "...XX..X..", "..X.......", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.....", ".....X..X.", "..........", "..........", "..........", ".........."}));
+
+        // broadblobs-65750
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"..........", "..........", "..........", "..........", "....XXXXX.", "....XXX.X.", "....XXXX..", ".....XXXX.", "....XXXXX.", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".......X..", "......X.X.", "...X...X..", "...X.X....", "...XX.....", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.....", ".....XXX..", "....X.X...", "..........", "...XX.....", "......X.X.", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", ".....X....", "....X.....", "......X...", "..........", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "....X.X...", ".....XX...", "......XX..", ".......X..", "..........", "..........", "..........", "......X...", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "....XX....", ".....XX.X.", "......X...", "..........", "..........", ".....X....", ".....X....", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "....X.....", "..........", ".....XX...", "..........", "..........", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", "..........", ".....XXX..", "..........", "..........", "..........", "..........", ".....X....", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".....X.X..", "..........", "..........", "..........", "..........", "......X...", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", "....X.....", ".....XX...", "..........", "..........", "..........", "..........", "..........", ".........."},
+                new String[]{"..........", "..........", "..........", "..........", "..........", ".....XX...", ".......X..", "..........", "..........", "..........", "..........", "..........", ".........."}));
+
+        // broadblobs-173138
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....XXXXX..", ".....XXXXX..", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "........X...", ".......X.X..", ".....X.XXX..", ".....X.XX...", ".....X......", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "......X.X...", ".....XXXXXX.", "....XXXXXX..", "....XX......", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", ".......XX...", "......XXX.X.", "....X.XXX...", "...XXXXXX...", ".....X......", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "........X...", ".....XXX..X.", "....X..X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "......X.XX..", "...X....X...", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", ".....XX.....", ".......XX...", "............", "............", "....X.......", "............"},
+                new String[]{"............", "............", "............", "............", "............", "............", "............", ".....X......", "............", "............", "............", "............"}));
+
+        // broadblobs-194984
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"............", "............", "............", "............", "............", "............", "............", "....XXXX....", "............", "............", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....", "......XX....", ".......X....", ".....X.X....", ".....X.X....", ".......X....", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XX.....", "......XXX...", ".....XXXXX..", ".....X..X...", "............"},
+                new String[]{"............", "............", "............", "............", "......X.....", ".......XX...", "......XXX...", ".......XX...", "........X...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".....XXXX...", ".......X....", ".......XX...", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".....XX.....", "....X...X...", "........X...", ".......X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".....X......", "....XX..X...", "....X..X....", ".........X..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".......XX...", ".....XX.....", "...XXX.X.X..", "...X....XX..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", ".......X....", "..X....X....", ".......X....", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", ".......X....", "........X...", ".......XX.X.", ".........X..", "............", "............"},
+                new String[]{"............", "............", "............", "............", "............", "......X.....", "......X.....", ".......X....", "............", "............", "............"}));
+    }
+
+    /**
+     * Rebuild a minimized fuzz world exactly as {@link PlannerFuzzTest}'s {@code worldOf} does - full terrain floor,
+     * the player at the (0,1,0) margin, the grid padded four past the blocks - so the block set, and with it the
+     * hashCode the fuzzer seeds the black-box arm from, reproduces the original run. {@code levels} are the schematic
+     * rows bottom-up from y = 1, 'X' a block, exactly as the fuzzer's failure dump prints them (unpadded).
+     */
+    private static AsciiWorld fuzzWorld(String[]... levels) {
+        int gw = 6, gd = 6;
+        for (String[] level : levels) {
+            for (int z = 0; z < level.length; z++) {
+                for (int x = 0; x < level[z].length(); x++) {
+                    if (level[z].charAt(x) == 'X') {
+                        gw = Math.max(gw, x + 4);
+                        gd = Math.max(gd, z + 4);
+                    }
+                }
+            }
+        }
+        String[][] padded = new String[levels.length + 1][];
+        for (int y = 0; y <= levels.length; y++) {
+            String[] rows = new String[gd];
+            for (int z = 0; z < gd; z++) {
+                StringBuilder row = new StringBuilder();
+                for (int x = 0; x < gw; x++) {
+                    if (y == 0) {
+                        row.append('#');
+                    } else if (x == 0 && y == 1 && z == 0) {
+                        row.append('@');
+                    } else {
+                        String[] level = levels[y - 1];
+                        row.append(z < level.length && x < level[z].length() && level[z].charAt(x) == 'X' ? 'X' : '.');
+                    }
+                }
+                rows[z] = row.toString();
+            }
+            padded[y] = rows;
+        }
+        return AsciiWorld.parseLevels(padded);
+    }
+
+    /**
+     * Production arm (solve + validate), then the black-box arm seeded with the schematic's hashCode - the exact seed
+     * {@link PlannerFuzzTest} derives, so a world that once failed under it replays its historical choice sequence.
+     */
+    private static void assertBothArmsComplete(AsciiWorld world) {
+        List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+        PlanValidator.validate(world, plan);
+        Set<Long> blocks = new HashSet<>();
+        for (BetterBlockPos block : world.schematic) {
+            blocks.add(block.toLong());
+        }
+        List<Planner.PlanStep> arbitrary = Planner.testOnlyBlackBoxStrategy(
+                world.buildNavmesh(), world.schematic, world.start, blocks.hashCode()).solve();
+        PlanValidator.validateWithoutTrace(world, arbitrary);
+    }
 
 }

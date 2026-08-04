@@ -464,11 +464,11 @@ stays locked until every slice owning one of its gate cells has finished — not
 the individual gate cells land. `gatesOk` is the model's per-block reading and stays the
 model's; this is Java's.
 
-PHASE-2 ADJUDICATION POINT, not a settled reading. It survives only as a narrowing of the
-no-strand guard's quantification domain, where the model's own quantifier is `Gates` in
-`PillarOperational.guard` / `BraidConforming` — a per-block reading. If the reflection
-phase finds the model demands the wider domain, dropping this becomes a STRENGTHENING of
-the guard and must be re-run against the corpus, not waved through. -/
+ADJUDICATED, and the ruling is that the pair `!sealed && javaGatesOk` at a `gatesOk`-true
+slice is EXACTLY the model guard's `¬ SealedOn` premise — Java's `gatesRemaining == 0`,
+read off the state (`Reflect.not_sealedOn_iff_checker`, both polarities). The conjunct is
+load-bearing in that equivalence: `sealed` alone is only the own-column arm, and this is
+what carries the plus-side/overhang seal the wide form quantifies over. -/
 def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
   (D.w.slices[i]!).all fun b =>
     b.gateCells.all fun q =>
@@ -477,13 +477,14 @@ def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
         | none => true
         | some g => g == i || !pending.contains g
 
-/-- The no-strand guard's domain: the slices a placement must leave serviceable. Its one
-consumer is `strandReason`'s `owed` list, so this is a quantification domain, not a claim
-about what Java offered — it is reconstructed from the built set and never consulted Java's
-registry even when the trace still carried one. Every unbuilt block of an admitted slice is
-in, whether or not Java has minted work for it, which is what makes the guard stronger than
-Java's own imprinted-work descent check. `javaGatesOk` narrows it, and that narrowing is a
-phase-2 adjudication point — see there. -/
+/-- The no-strand guard's domain, at SLICE granularity: the slices a placement must leave
+serviceable. Its one consumer is `strandReason`'s `owed` list, so this is a quantification
+domain, not a claim about what Java offered — it is reconstructed from the built set and
+never consulted Java's registry even when the trace still carried one. Every unbuilt block
+of an admitted slice is handed over; the BLOCK-granular domain is `strandReason`'s own
+`imprintable` filter (Java's registrable set), so the sweep stays inclusive and the guard
+judges Java's. The gate conjuncts (`gatesOk`, `javaGatesOk`, `!sealed`) are the model
+guard's domain in both polarities — see `javaGatesOk`. -/
 def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     (begun bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
   gatesOk D.w built i &&
@@ -494,6 +495,53 @@ def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     !D.frozen built i pending &&
     !bornAbove.contains i &&
     !pillarLocked i
+
+/-- The braid altitude discipline (`BraidConforming.braid`): every begun pending slice
+other than the served one sits at or below the placement's own plane. This is the
+ROUTER between the two proven block tiers, not a failure condition: a scaffold-free
+placement satisfying it is the ordinary braid item, and one failing it is Java's
+wake-below-begun serve, covered by the retained-altitude block tier (`Braid.lean`'s
+`RetainedBlockConforming`, whose `heldAbove` trigger is exactly this test's negation —
+`braidOk_false_heldAbove` reads it off). The retained tier's remaining obligations are
+the surrounding per-block tests, judged at the retained superposition plane as ever
+(`preemptOk`, the escape certificates), so the order pass carries no separate test for
+it; the routing lives in the loop's own anchor/window slot (`windowAnchor`/
+`windowCells`/`wokenServes`, the `PASS-RETAINED` bucket), and the burst path rides
+`stepPillarRetained` the same way. -/
+def Data.braidOk (D : Data) (begun : Std.HashSet Nat) (i : Nat) (pending : List Nat)
+    (y : Int) : Bool :=
+  pending.all fun j => j == i || !begun.contains j || D.w.lvl[j]! ≤ y
+
+/-- The entry seal (`BraidConforming.entrySeal`, both directions): a slice may not BEGIN
+while a begun pending slice owns a schematic gate cell of it (Java's slice-granular
+unlock at the serve - `blockPlaced` throws on a locked slice), nor begin with a cell
+directly one or two under a begun slice's cell (the own-column mirror protecting the
+begun slice's vertical airspace, `opensTops`). Judged at scaffold-free first serves
+only - a burst's target runs `checkPillarChoice`'s own seal loop instead. -/
+def Data.entrySealOk (D : Data) (begun : Std.HashSet Nat) (i : Nat)
+    (pending : List Nat) : Bool :=
+  pending.all fun j =>
+    j == i || !begun.contains j ||
+    (((D.w.slices[i]!).all fun pb => pb.gateCells.all fun q =>
+        !(D.w.slices[j]!).any (· == q)) &&
+      ((D.w.slices[j]!).all fun q =>
+        !(D.w.slices[i]!).any (· == q.down 1) && !(D.w.slices[i]!).any (· == q.down 2)))
+
+/-- The reservation's UNTOUCHED form (`BraidConforming.sep`, `ReserveUntouched`), judged
+at the post-placement state: every dangered pending ring - some pending slice drains it,
+and it does not carry its own gap-seeded wake - keeps an unbuilt direct support whose
+owning slice is pending and UNBEGUN. The braid strengthening of `reserveOk`: in a
+slice-atomic schedule every pending slice is untouched and the two coincide; in a braid
+this bars exactly the placements that trap a ring's reserve inside part-built work. -/
+def Data.reserveUntouchedOk (D : Data) (built : Std.HashSet C3)
+    (begun : Std.HashSet Nat) (pending : List Nat) : Bool :=
+  pending.all fun iR =>
+    !(pending.any fun iU => D.drains iR iU) ||
+    D.gapSeeded iR ||
+    (D.unbuiltDirectGates built iR).any fun q =>
+      match D.w.sliceOf.get? q with
+      | some e => pending.any (· == e) && !begun.contains e
+      | none => false
 
 /-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended
 pending slice must stay walk-reachable at the superposition plane - the trace's feet
@@ -985,62 +1033,89 @@ def openRegion (sealing : Std.HashSet C3) (minX maxX minZ maxZ p : Int) :
   let st := openSeed lox hix loz hiz
   openScan sealing p lox hix loz hiz (openFuel lox hix loz hiz) st.1 st.2 ∅ 0
 
+/-- Java's imprintable domain: a block with a face-adjacent solid neighbor - all six
+faces, terrain included (`Planner.supportable`). Work is REGISTERED by face contact (the
+initial sweep, the proximity unlock's touch test, the post-placement neighbor sweep, the
+peel unlock's `supportable` filter) and IMPRINTED on a standable stance, and a standable
+stance's floor is itself a face neighbor (the jump stance's is the cell below, a side
+stance's the same-level cardinal), so every work `Navmesh.descentThreat` ranges over is
+imprintable. The over-inclusion - registered-but-parked work, and face-supported blocks
+Java has not yet registered - runs in the strict direction only: the guard judged over
+this set demands more than Java's own audit, never less. -/
+def imprintable (solid : Std.HashSet C3) (w : C3) : Bool :=
+  [MC3 w 1 0 0, MC3 w (-1) 0 0, MC3 w 0 0 1, MC3 w 0 0 (-1),
+   MC3 w 0 1 0, MC3 w 0 (-1) 0].any solid.contains
+
 /-- **The anchored no-strand guard** - the menu's accessibility condition, judged on the
 post-placement world from the perch the placement forces (the player ends atop the fresh
-block). Every owed block must remain reachable by a certificate-shaped chain: a navmesh
-CLIMB from the perch (the 12-move BFS), or the RETURN maneuver - exit at a climb-reachable
-stance whose flat corridor (at its plane, or one above by the at-feet jump) reaches the
-exterior, descend outside, and enter at the target's own approach corridor
-(`approachOf` = the work's plane + 1, its stance repertoire's uniform entry band), at or
-below the exit plane and itself open to the exterior - or land the same way at ANY owed
-work's corridor and climb from that landing to the target by connectivity (the reunion:
-the low door of the target's component). This is `Navmesh.descentThreat` /
-`imagineDescentThreatIfPlacedAt` in per-work form: the Java plans under exactly this
-invariant, so real placements pass; a placement that would strand the player below owed
-work (the low block of a reunion pair, say) is off the menu, the stranded work the
-      reason. Every climb and reunion stance uses the literal post-placement solid set.
-      An earlier version added every owed block and every hypothetical delivery-pillar cell
-      as virtual footing. That made the judgment non-executable without a separate
-      linearization theorem and could hide dependency cycles. Removing it changes none of
-      the 66 accepted traces in the current corpus; the only rejection remains the
-      independent `bridgingSandwich` mismatch. The caller filters out work still re-locked
-      behind a recorded pillar residual or born above the verified feet hint; that work
-      becomes owed when its deliverer lands. -/
+block). The domain is Java's: of the owed cells handed in, only the IMPRINTABLE ones
+(`imprintable` - a face-adjacent solid neighbor) are judged, because those are exactly
+the blocks the imprinted-work registry can hold and therefore the blocks
+`Navmesh.descentThreat`'s maintenance invariant covers; a floating cell of an admitted
+slice becomes a domain block when the placement that supports it lands, stanced by that
+very placement (the neighbor-sweep induction the DEFEF pin exhibits). Each domain block
+must remain reachable by a certificate-shaped chain: a navmesh CLIMB from the perch (the
+12-move BFS); or the RETURN maneuver - exit at a climb-reachable stance whose FLAT
+corridor (its own plane; the maintained escape guarantee's plane is RETAINED while its
+stance stays climb-reachable from this perch,
+`imagineDescentThreatIfPlacedAt`'s escapeAfter) reaches the exterior, descend outside,
+and enter at the target's own approach corridor (`approachOf` = the work's plane + 1,
+its stance repertoire's uniform entry band), at or below the exit plane, open to the
+exterior, and backed by a standable stance; or the FLAT LEAP
+(`Navmesh.descentThreat`'s `stance == blockPos && escapeY == blockPos.y` arm,
+`claimNow`'s certificate shape `c = w, cf = 0`) - land ON the block's own standable
+jump stance through the flat corridor at the block's own plane and column, one below
+the entry band; or land either way at ANY domain block and climb from that landing to
+the target by connectivity (the reunion: the low door of the target's component). This
+is `Navmesh.descentThreat` / `imagineDescentThreatIfPlacedAt` in per-work form over the
+imprintable domain: the Java plans under exactly this invariant, so real placements
+pass; a placement that would strand the player below owed work (the low block of a
+reunion pair, say) is off the menu, the stranded work the reason. Every climb, stance,
+and reunion landing uses the literal post-placement solid set. The caller filters out
+work still re-locked behind a recorded pillar residual or born above the verified feet
+hint; that work becomes owed when its deliverer lands. -/
 def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch : C3) (es : C3) (ey : Int) (owed : List C3) : Option C3 := Id.run do
+    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3) : Option C3 := Id.run do
+  let owed := owedAll.filter (imprintable solid)
   if owed.isEmpty then
     return none
   let R := climbSet solid perch
   -- the open regions at every plane in play, computed once each
   let mut planes : List Int := [ey]
   for s in R.toList do
-    for p in [s.y, s.y + 1] do
+    if !planes.contains s.y then
+      planes := s.y :: planes
+  for w in owed do
+    for p in [w.y, w.y + 1] do
       if !planes.contains p then
         planes := p :: planes
-  for w in owed do
-    if !planes.contains (w.y + 1) then
-      planes := (w.y + 1) :: planes
   let mut regions : Std.HashMap Int (Std.HashSet Col) := ∅
   for p in planes do
     regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
   let openAt (p : Int) (c : Col) : Bool := ((regions.get? p).map (·.contains c)).getD false
-  -- the best exit plane: a climb-reachable stance whose flat corridor (at its own plane,
-  -- or one above by the at-feet jump) reaches the exterior - and the maintained escape
-  -- guarantee, RETAINED only while its stance stays climb-reachable from this perch
-  -- (`imagineDescentThreatIfPlacedAt`'s escapeAfter: severance re-bases to the perch)
+  -- the best exit plane: a climb-reachable stance whose FLAT corridor reaches the
+  -- exterior - and the maintained escape guarantee, RETAINED only while its stance stays
+  -- climb-reachable from this perch (`imagineDescentThreatIfPlacedAt`'s escapeAfter:
+  -- severance re-bases to the perch)
   let mut exitPlane : Int := -1000000
   for s in R.toList do
-    for p in [s.y, s.y + 1] do
-      if exitPlane < p && openAt p (s.x, s.z) then
-        exitPlane := p
+    if exitPlane < s.y && openAt s.y (s.x, s.z) then
+      exitPlane := s.y
   if exitPlane < ey && R.contains es && openAt ey (es.x, es.z) then
     exitPlane := ey
-  -- a work's approach corridor is open: its plane + 1, at its own or a cardinal column
+  -- a work's approach corridor is open AND stance-backed: its plane + 1, at its own or
+  -- a cardinal column, with a standable stance to land for
   let corridorOpen (w : C3) : Bool :=
     w.y + 1 ≤ exitPlane &&
-      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1))
-  -- the reunion landings: owed works with open corridors and standable stances; the climb
-  -- from any of them counts
+      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1)) &&
+      (stancesOf w).any (canStand solid)
+  -- the flat leap (`Navmesh.java:914`): the block's own jump stance is standable and the
+  -- corridor at the STANCE plane, in the block's own column, reaches the exterior at or
+  -- below the exit
+  let leapOk (w : C3) : Bool :=
+    canStand solid w && w.y ≤ exitPlane && openAt w.y (w.x, w.z)
+  -- the reunion landings: a domain block with a stance-backed corridor contributes every
+  -- standable stance; a flat-leap landing contributes its jump stance alone
   let mut L : Std.HashSet C3 := ∅
   for l in owed do
     if corridorOpen l then
@@ -1048,8 +1123,13 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
         if canStand solid sl && !L.contains sl then
           for r in (climbSet solid sl).toList do
             L := L.insert r
+    else if leapOk l then
+      if !L.contains l then
+        for r in (climbSet solid l).toList do
+          L := L.insert r
   for w in owed do
-    if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w then
+    if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
+        && !leapOk w then
       return some w
   return none
 
@@ -1248,7 +1328,7 @@ def movementReplay (t : Trace) : Option String := Id.run do
   return none
 
 inductive Verdict where
-  | pass (interleaved : Bool) (nslices : Nat)
+  | pass (interleaved : Bool) (retained : Nat) (nslices : Nat)
   | skip (reason : String)
   | fail (detail : List String)
 
@@ -1307,6 +1387,25 @@ def replay (t : Trace) : Verdict := Id.run do
   let mut last : Option Nat := none
   let mut switches : Nat := 0
   let mut prevSlice : Option Nat := none
+  -- The tracked anchor/window pair - the trace-side rendering of the model's `(W, atop)`
+  -- (`Braid.lean`'s `BraidSched`), braidOk-keyed: an ordinary serve re-bases the pair to
+  -- its own landing (`BraidSched.step`'s `windowStep`), a retained serve leaves both
+  -- untouched (`stepBlockRetained`), and a burst's served target applies the same rule
+  -- at the burst's closing vanish (`stepPillar` re-bases, `stepPillarRetained` retains).
+  -- Seeded at the walk-in: Java's escape guarantee starts at the player start
+  -- (`Planner.java:233-234`). The anchor-vs-feetHint census (2026-08-03, both corpora)
+  -- measures this serve-derived pair against Java's published plane: exact at 97.1% of
+  -- scaffold-free placements; hint ABOVE at 2.6% (the escape guarantee ratchets where
+  -- an at-or-above serve re-bases down - Java's plane is then strictly higher than the
+  -- tracked one, so tests judged here are judged at or below Java's entitlement); hint
+  -- one BELOW at 0.15% (the pre-placement claim vs post-placement anchor skew at
+  -- level-ups).
+  let mut windowAnchor : Int := t.start.y - shift
+  let mut windowCells : List C3 := []
+  -- retained serves (the PASS-RETAINED bucket): scaffold-free placements below a
+  -- still-begun pending slice, `Data.braidOk`'s negation - `RetainedBlockConforming`'s
+  -- `heldAbove` trigger, counted in the loop's own state
+  let mut wokenServes : Nat := 0
   -- born-above tracking: a slice whose gates complete while its approach (lvl + 1) sits
   -- ABOVE the instant's verified feet plane is the peel-born-above class - the mint
   -- invariant re-locks it behind a scaffold pillar and delivers it by continuation, so
@@ -1417,7 +1516,19 @@ def replay (t : Trace) : Verdict := Id.run do
           return .fail [s!"the burst on the column serving {btarget.str} broke its cells " ++
             "without ever placing that block: a bundle raises a column, serves the ONE block " ++
             "the column was committed for, and only then vanishes"]
-        | _ => burst := none
+        | some (btarget, true) =>
+          -- the burst's served target applies the braidOk-keyed anchor rule at the
+          -- act's closing state: an at-or-above target re-bases (`stepPillar`), a
+          -- below-begun one retains (`stepPillarRetained`); the PASS-RETAINED bucket
+          -- counts only scaffold-free serves, so no `wokenServes` here
+          match w.sliceOf.get? btarget with
+          | some ib =>
+            if D.braidOk begun ib pending btarget.y then
+              windowCells := btarget :: windowCells.filter (fun q => q.y == btarget.y)
+              windowAnchor := btarget.y + 1
+          | none => pure ()
+          burst := none
+        | none => burst := none
     | .pillarAbandon target cells =>
       match findPillar pillarChoices (sh target) (cells.map sh) with
       | some cp => abandonedLocks := cp :: abandonedLocks
@@ -1483,10 +1594,11 @@ def replay (t : Trace) : Verdict := Id.run do
           if w.lvl[j]! + 1 > f - shift then
             bornAbove := bornAbove.insert j
       -- The staged operational guard/residency check: after the literal scaffold
-      -- placement, every future block of every unlocked, unsuspended,
-      -- non-pillar-locked target must retain direct/reunion access or its approach
-      -- corridor. This is stronger than Java's imprinted-work descent guard. Held,
-      -- and discharged where `heldGuard` says.
+      -- placement, every IMPRINTABLE future block of every unlocked, unsuspended,
+      -- non-pillar-locked target must retain direct/reunion access, its stance-backed
+      -- approach corridor, or the flat leap (`strandReason`'s domain and arms - Java's
+      -- imprinted-work descent guard in per-work form). Held, and discharged where
+      -- `heldGuard` says.
       heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, none, b.str)
     | .place p f pes pey _ =>
       let c := sh p
@@ -1530,6 +1642,15 @@ def replay (t : Trace) : Verdict := Id.run do
               lines := lines ++ [D.statusLine built pending j]
             return .fail lines
           | none => pure ()
+          -- the entry seal, at scaffold-free first serves only (a burst's target runs
+          -- checkPillarChoice's own seal loop instead)
+          if scafLive.isEmpty && !D.entrySealOk begun i pending then
+            let mut lines := [s!"serve {i} (lvl {w.lvl[i]!}) at {p.str} ENTRY-SEALED: a begun " ++
+              "pending slice owns a schematic gate cell of it, or it begins directly under " ++
+              "a begun slice's cells (own-column mirror)"]
+            for j in pending do
+              lines := lines ++ [D.statusLine built pending j]
+            return .fail lines
           begun := begun.insert i
         -- the ledger menu, rechecked against the built world at EVERY block
         if !gatesOk D.w built i then
@@ -1543,6 +1664,17 @@ def replay (t : Trace) : Verdict := Id.run do
           for j in pending do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
+        -- the braidOk-keyed routing slot: an ordinary serve re-bases the tracked
+        -- anchor/window to its own landing (`windowStep`), a retained serve - below a
+        -- begun pending slice, the retained-altitude block tier - leaves both untouched
+        -- and counts for the PASS-RETAINED bucket, its obligations being the
+        -- surrounding per-block checks at the retained superposition plane
+        if scafLive.isEmpty then
+          if D.braidOk begun i pending c.y then
+            windowCells := c :: windowCells.filter (fun q => q.y == c.y)
+            windowAnchor := c.y + 1
+          else
+            wokenServes := wokenServes + 1
         -- place the block; a slice finishes when its last cell lands
         built := built.insert c
         solidLive := solidLive.insert c
@@ -1551,6 +1683,18 @@ def replay (t : Trace) : Verdict := Id.run do
         if remCount[i]! == 0 then
           pending := pending.filter (· != i)
           last := some i
+        -- the reservation's UNTOUCHED form, judged at the post-placement state
+        -- (scaffold-free instants only): every dangered pending ring keeps an unbuilt
+        -- direct support whose owning slice is pending and UNBEGUN, or carries its own
+        -- wake - the braid's strengthening of reserveOk, barring the placements that
+        -- trap a ring's reserve inside part-built work
+        if scafLive.isEmpty && !D.reserveUntouchedOk built begun pending then
+          let mut lines := [s!"block {p.str} of slice {i} (lvl {w.lvl[i]!}) traps a " ++
+            "dangered ring: no unbuilt direct support left in an untouched pending " ++
+            "slice (reserve must survive in unbegun work)"]
+          for j in pending do
+            lines := lines ++ [D.statusLine built pending j]
+          return .fail lines
         -- record fresh unlocks at this instant's verified plane
         for j in pending do
           if !unlockSeen.contains j && gatesOk D.w built j then
@@ -1558,10 +1702,11 @@ def replay (t : Trace) : Verdict := Id.run do
             if w.lvl[j]! + 1 > feetY then
               bornAbove := bornAbove.insert j
         -- the anchored no-strand guard: the placement leaves the player atop the fresh
-        -- block, and every future block of a ready slice must retain direct/reunion
-        -- access or its approach corridor. Parked blocks are included, so this remains
-        -- a stronger diagnostic rather than an exact Java-menu replay. Held, and
-        -- discharged where `heldGuard` says.
+        -- block, and every IMPRINTABLE future block of a ready slice must retain
+        -- direct/reunion access, its stance-backed approach corridor, or the flat leap
+        -- (`strandReason`'s domain and arms - Java's imprinted-work descent guard in
+        -- per-work form; floating cells enter the domain when their support lands).
+        -- Held, and discharged where `heldGuard` says.
         heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, some i, p.str)
   -- A guard is discharged at the closing scaffold-free state, so one still outstanding here means
   -- the trace never produced that state: a burst whose vanishings are missing or truncated away.
@@ -1580,7 +1725,7 @@ def replay (t : Trace) : Verdict := Id.run do
     return .fail [s!"{pending.length} slices left unplaced"]
   if begun.size != w.slices.size then
     return .fail [s!"placed {begun.size} slices but schematic has {w.slices.size}"]
-  return .pass (switches > w.slices.size) w.slices.size
+  return .pass (switches > w.slices.size) wokenServes w.slices.size
 
 /-- The menu, evaluated at an instant: replay the first `k` schematic placements (with
 every intervening scaffold), then judge EVERY pending slice - the ledger and positional
@@ -1706,6 +1851,7 @@ partial def main (args : List String) : IO UInt32 := do
       files := files.push p
   let mut nPass := 0
   let mut nInter := 0
+  let mut nRetained := 0
   let mut nSkip := 0
   let mut nFail := 0
   for f in files do
@@ -1716,8 +1862,11 @@ partial def main (args : List String) : IO UInt32 := do
       IO.println s!"FAIL {f} parse: {e}"
     | .ok t =>
       match replay t with
-      | .pass interleaved n =>
-        if interleaved then
+      | .pass interleaved retained n =>
+        if retained > 0 then
+          nRetained := nRetained + 1
+          IO.println s!"PASS-RETAINED {t.name} [{f}] ({n} slices, {retained} below-begun serves)"
+        else if interleaved then
           nInter := nInter + 1
           IO.println s!"PASS-INTERLEAVED {t.name} ({n} slices)"
         else
@@ -1731,5 +1880,5 @@ partial def main (args : List String) : IO UInt32 := do
         for l in lines do
           IO.println s!"  {l}"
   IO.println (s!"== conformance: {nPass} pass, {nInter} pass-interleaved, " ++
-    s!"{nSkip} skip, {nFail} fail ({files.size} traces)")
+    s!"{nRetained} pass-retained, {nSkip} skip, {nFail} fail ({files.size} traces)")
   return if nFail == 0 then 0 else 1

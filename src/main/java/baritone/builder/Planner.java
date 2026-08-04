@@ -495,12 +495,20 @@ public class Planner {
             // later placement that could seal it must land in the plane's two rows, refreshing higher still
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
-        } else if (!navmesh.connected(escapeStance, playerSuperposition)) {
+        } else if (burstClaim == null && !navmesh.connected(escapeStance, playerSuperposition)) {
             if (tripwire("rebase")) {
                 throw new IllegalStateException("TRIPWIRE rebase: placing " + work.blockPos + " severed the escape"
                         + " guarantee " + escapeStance + " (level " + escapeY + "), re-basing to " + playerSuperposition);
             }
-            // this placement severed us from the guarantee stance: re-base to the perch we actually stand on
+            // this placement severed us from the guarantee stance: re-base to the perch we actually stand on.
+            // Judged at scheduler states only (burstClaim == null). A burst's interior placements perch on transient
+            // cells, so the guarantee stance can read disconnected for exactly as long as the column stands - and a
+            // re-base is a ratchet: taken mid-act, it outlives the vanishing that reconnects the stance, and the
+            // loop-top descent check then judges the highest owed work against a floor nobody ever chose to descend
+            // to. The burst therefore asks the question ONCE, at its closing scaffold-free state
+            // ({@link #placePillarBundle}'s vanish aftermath asks it verbatim) - the same world the imagined
+            // threading judges ({@link Navmesh#imagineDescentThreatIfPlacedAt} keeps the consumed cells air). A
+            // genuine severance still re-bases there, one act later, at a state something actually chooses at.
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
         }
@@ -704,6 +712,10 @@ public class Planner {
             // every cell of the pillar raised the guarantee as it was climbed, so the stance it names can be a perch
             // the vanishing just took away. Re-base it to the block the player actually stands on - the served
             // placement verified that perch's plane ambiently, exactly as the severance re-base in placeWork relies on.
+            // This is also the burst's ONE severance judgment: placeWork defers it across the interior (a mid-act
+            // world can disconnect the stance for exactly as long as the column stands), so a stance out of reach
+            // HERE, at the closing world, is a genuine severance and re-bases exactly as a scheduler-state placement
+            // would.
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
         }
