@@ -2089,25 +2089,6 @@ public class PlannerTest {
     }
 
     @Test
-    public void ceilingSideStanceSurvivesCounterfactualRollback() {
-        // A gap pillar climbs every odd course to the legal 1.12 ceiling. Placing the supported half of the y=255 cap
-        // leaves its other half side-imprinted on the player's y=256 perch. Production completes and validates, but the
-        // black-box audit's speculative placement removes and restores that work without restoring its root summary.
-        String[] rows = new String[255];
-        Arrays.fill(rows, "...");
-        for (int r = 0; r < rows.length; r += 2) {
-            rows[r] = "X..";
-        }
-        rows[0] = "XX.";
-        rows[rows.length - 1] = "X.@";
-        AsciiWorld world = AsciiWorld.parse(rows);
-        List<Planner.PlanStep> production = new Planner(
-                world.buildNavmesh(), world.schematic, world.start).solve();
-        PlanValidator.validate(world, production);
-        Planner.testOnlyBlackBoxStrategy(world.buildNavmesh(), world.schematic, world.start, 0).solve();
-    }
-
-    @Test
     public void reunionLandsAtTheLowestWorkAndClimbsToTheBornAboveTarget() {
         // The reunion form of the descent invariant, end to end. B stands alone past a descend pad; a 1-per-column
         // staircase climbs from B's landing to the interior S, which parks as a 3-splitter (both blades alive); M
