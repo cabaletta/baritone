@@ -1931,11 +1931,6 @@ public class PlannerTest {
 
     @Test
     public void returnToAWorkAboveTheRoofDoesNotLandOnASealedTransitCell() {
-        // PlannerFuzzTest2 broad blob seed 94569, minimized to 25 blocks. STILL FAILING (TDD): the highest owed work
-        // (10,5,5) sits above the launch roof, its own stance open. The return can't descend to it, so it falls back
-        // to the nearest lower stance in the component - an arbitrary WORKLESS transit cell (9,4,5) chosen with no
-        // openness check - and that cell is sealed. There is an open work-stance to enter at instead (a lower work in
-        // the same component), so the fix is to retarget the fallback to an in-component work rather than any stance.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{".............", ".............", "...........X.", ".............", ".........X...", "..........X..", "..........X..", ".............", "............."},
                 new String[]{".............", ".............", ".............", ".............", ".............", "........X.X..", ".........X...", "........X....", "............."},
