@@ -1846,3 +1846,48 @@ open Proof3Splitters
 #print axioms Reflect.menuOrBurstAlong_of_pass
 #print axioms Reflect.place_burst_item
 #print axioms Reflect.scaffold_opens_burst_item
+
+-- The G/W/U delivery tests (the guard family's last unchecked vocabulary):
+-- `Data.sealedWide` is `SealedOn` exactly (both polarities), `Data.delivered` is
+-- `DeliveredB`'s three arms at the tracked `(anchor, W)` — `delivered_sound` concludes
+-- the model's delivery there, and the domain lemmas send each field's hypotheses into
+-- the checker's filters (`guard`/`wake` share the pre-triple and the eligible/frozen
+-- pair; `unseals` triggers on `sealedWide` and post-filters on gates/waiting/seal).
+-- The call sites live in the order loop's delivery discharge (`obodyDeliv`, fed by
+-- `oPlaceCommit`'s pre-placement domain lists, held across bursts as `heldGuard` is).
+#print axioms Reflect.sealedWide_iff
+#print axioms Reflect.delivered_sound
+#print axioms Reflect.gwFilter_of_hyps
+#print axioms Reflect.eligPair_of_hyps
+#print axioms Reflect.uPost_of_hyps
+#print axioms Reflect.obodyDeliv_slot
+#print axioms Reflect.obody_slot
+
+-- The certified plane (stage A of the delivery-plane round): `certY` rides the braid
+-- class as data with `atop ≤ certY` (`certLe`) and the cert's exit covering it at the
+-- jump seam (`certY ≤ e.y + 1`); `DeliveredB.raise` is the one absorption lemma the
+-- step theorems cite — every window-bearing delivery at `h₀` collapses to `WalkReach`
+-- strictly above it, so obligations at the raised plane are corridor-free.
+#print axioms Builder.windowStep_lev
+#print axioms Builder.approachY_eq_support_of_cells_nil
+#print axioms Builder.DeliveredB.raise
+#print axioms Builder.DeliveredB.raise_le
+
+-- The certified plane, discharged (stage B): the checker's discharge plane is
+-- `Conformance.deliveryPlane` — the tracked anchor raised to the held placement's
+-- movement-verified feet hint — and `serviceable_of_domain` is the death certificate
+-- for the parked-fresh class: a slice the delivery domains admit always has a clean
+-- fitting shape (gates⇒fit over the shape menu — boundary `lateral` for begun slices,
+-- `shape_exists` plus the domain's own `!waiting` for fresh ones), so the domains
+-- carry no serviceability filter by theorem.
+#print axioms Reflect.serviceable_of_domain
+
+-- The `find?`-acceptance reading of `obodyDeliv` — blocker (ii)'s last lemma: an
+-- accepted step with a held window means `deliveryViolation = none` at the tracked
+-- window and the resolved plane (`obodyDeliv_accept`), and the two `find?`-none
+-- readings turn that into per-member executable delivery — G members outright, W
+-- members under the released eligible/frozen pair, U members under the unsealed
+-- post-filter — each landing on `delivered_sound` and the domain lemmas above.
+#print axioms Reflect.obodyDeliv_accept
+#print axioms Reflect.deliveryViolation_none_guard
+#print axioms Reflect.deliveryViolation_none_unseal

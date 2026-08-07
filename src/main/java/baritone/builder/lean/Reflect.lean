@@ -8672,7 +8672,8 @@ abbrev OSt := MProd (Option Conformance.Verdict)
   (MProd (Std.HashSet Nat)
   (MProd Int
   (MProd (List C3)
-         Nat))))))))))))))))))
+  (MProd (Option ((List (Nat × Bool) × List Nat) × Int × String))
+         Nat)))))))))))))))))))
 
 def oAband (r : OSt) : List (Conformance.RecordedPillarChoice × Nat) := r.snd.fst
 def oBegun (r : OSt) : Std.HashSet Nat := r.snd.snd.fst
@@ -8704,9 +8705,17 @@ def oAnchor (r : OSt) : Int :=
 /-- The tracked window — the model's `W`, the rider prefix at the anchor's level. -/
 def oWindow (r : OSt) : List C3 :=
   r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
+/-- The held delivery-window obligations — the G/W (pre-domain, G-marked) and U
+(pre-sealed) lists of the last placement (`Data.deliveryDomains`) together with that
+placement's own movement-verified feet hint, discharged with the no-strand guard at
+the next scaffold-free instant, at THAT state's tracked window and the resolved plane
+(`Conformance.deliveryPlane` — the tracked anchor raised to the held hint,
+`Data.deliveryViolation`). -/
+def oDeliv (r : OSt) : Option ((List (Nat × Bool) × List Nat) × Int × String) :=
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.fst
 /-- The retained-serve count — the `PASS-RETAINED` bucket's payload. -/
 def oWoken (r : OSt) : Nat :=
-  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
+  r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
 
 def oTop (t : Conformance.Trace) : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
 def oBot (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
@@ -8718,12 +8727,12 @@ def oD (t : Conformance.Trace) : Data := Conformance.mkData (oW t)
 def oGo (r : OSt) : ForInStep OSt :=
   .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r, oPending r,
     oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r,
-    oAnchor r, oWindow r, oWoken r⟩
+    oAnchor r, oWindow r, oDeliv r, oWoken r⟩
 
 def oFail (r : OSt) (v : Conformance.Verdict) : ForInStep OSt :=
   .done ⟨some v, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r, oPending r,
     oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r,
-    oAnchor r, oWindow r, oWoken r⟩
+    oAnchor r, oWindow r, oDeliv r, oWoken r⟩
 
 def oStatusLines (t : Conformance.Trace) (built : Std.HashSet C3) (pending : List Nat)
     (head : List String) : List String :=
@@ -8768,10 +8777,14 @@ the whole rest of the arm, and naming the duplicate is what keeps a `split` trac
 /-- `.place`, layer 6 — **the writes.** The block lands, the slice's remaining count drops,
 a slice that just finished leaves `pending` and becomes `last`, the untouched reserve is
 judged at the post state (scaffold-free instants only), the unlock sweep runs at this
-placement's verified plane, and the no-strand guard is HELD. -/
+placement's verified plane, and the no-strand guard is HELD — together with the G/W/U
+delivery-window domains, keyed at the PRE-placement state (`begunPre` recovers the
+pre-serve begun set; the fail path keeps the incoming slot, exactly as the source
+returns before the assignment). -/
 def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
     (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
   let c := oSh t p
+  let dd := (oD t).deliveryDomains (oBuilt r) begun (oPending r) i (oChoices r ++ oAband r)
   -- the braidOk-keyed routing slot: an ordinary serve re-bases the tracked pair to its
   -- own landing, a retained serve keeps it and counts (the PASS-RETAINED payload)
   let k0 : Int → List C3 → Nat → ForInStep OSt := fun anchor window woken =>
@@ -8781,7 +8794,7 @@ def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
       if (oScaf r).isEmpty && !(oD t).reserveUntouchedOk built begun pending then
         oFail ⟨r.fst, oAband r, begun, oBorn r, built, oBurst r, oHeld r, last, pending,
             oChoices r, some i, rem, oScaf r, (oSealing r).insert c, (oSolid r).insert c,
-            switches, oUnlock r, anchor, window, woken⟩
+            switches, oUnlock r, anchor, window, oDeliv r, woken⟩
           (.fail (oStatusLines t built pending
             [s!"block {p.str} of slice {i} (lvl {(oW t).lvl[i]!}) traps a " ++
               "dangered ring: no unbuilt direct support left in an untouched pending " ++
@@ -8791,7 +8804,8 @@ def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
         .yield ⟨none, oAband r, begun, u.fst, built, oBurst r,
           some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, some i, p.str),
           last, pending, oChoices r, some i, rem, oScaf r, (oSealing r).insert c,
-          (oSolid r).insert c, switches, u.snd, anchor, window, woken⟩
+          (oSolid r).insert c, switches, u.snd, anchor, window,
+          some (dd, f - oShift t, p.str), woken⟩
     if rem[i]! == 0 then k3 ((oPending r).filter (· != i)) (some i)
     else k3 (oPending r) (oLast r)
   if (oScaf r).isEmpty then
@@ -8807,7 +8821,7 @@ def oPlaceLedger (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
     (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
   let b1 : OSt := ⟨r.fst, oAband r, begun, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r,
-    oAnchor r, oWindow r, oWoken r⟩
+    oAnchor r, oWindow r, oDeliv r, oWoken r⟩
   if !Conformance.gatesOk (oD t).w (oBuilt r) i then
     oFail b1 (.fail [s!"block {p.str} of slice {i}: gates incomplete at the built world"])
   else if !(oD t).eligible i (oPending r) then
@@ -8827,7 +8841,7 @@ def oPlaceServe (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches :
     (r : OSt) : ForInStep OSt :=
   let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r,
-    oAnchor r, oWindow r, oWoken r⟩
+    oAnchor r, oWindow r, oDeliv r, oWoken r⟩
   if !(oBegun r).contains i then
     match (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i with
     | some reason =>
@@ -8850,7 +8864,7 @@ def oPlaceLock (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : 
     (r : OSt) : ForInStep OSt :=
   let b0 : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
     oPending r, oChoices r, some i, oRem r, oScaf r, oSealing r, oSolid r, switches, oUnlock r,
-    oAnchor r, oWindow r, oWoken r⟩
+    oAnchor r, oWindow r, oDeliv r, oWoken r⟩
   let pillarLocked := (oChoices r).any fun active =>
     match (oW t).sliceOf.get? active.1.target with
     | none => false
@@ -8888,7 +8902,7 @@ def oPlaceBurst (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) : F
       oPlaceRest t p pes f pey ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r,
         some (btarget, true), oHeld r, oLast r, oPending r, oChoices r, oPrev r, oRem r,
         oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r, oAnchor r, oWindow r,
-        oWoken r⟩
+        oDeliv r, oWoken r⟩
   | none => oPlaceRest t p pes f pey r
 
 def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
@@ -8899,7 +8913,8 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
     let k : Option (C3 × Bool) → Int → List C3 → OSt := fun burst anchor window =>
       ⟨none, [], oBegun r, oBorn r, oBuilt r, burst, oHeld r, oLast r, oPending r,
         oChoices r, oPrev r, oRem r, (oScaf r).erase (oSh t c), oSealing r,
-        (oSolid r).erase (oSh t c), oSwitches r, oUnlock r, anchor, window, oWoken r⟩
+        (oSolid r).erase (oSh t c), oSwitches r, oUnlock r, anchor, window, oDeliv r,
+        oWoken r⟩
     if ((oScaf r).erase (oSh t c)).isEmpty then
       match oBurst r with
       | some (btarget, false) =>
@@ -8925,12 +8940,12 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
       .yield ⟨none, cp :: oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
         oPending r, Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r,
-        oAnchor r, oWindow r, oWoken r⟩
+        oAnchor r, oWindow r, oDeliv r, oWoken r⟩
     | none =>
       .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
         oPending r, Conformance.dropPillar (oChoices r) (oSh t target) (cells.map (oSh t)),
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r,
-        oAnchor r, oWindow r, oWoken r⟩
+        oAnchor r, oWindow r, oDeliv r, oWoken r⟩
   | .pillarChoice target name forced cells =>
     let target' := oSh t target
     let cells' := cells.map (oSh t)
@@ -8943,7 +8958,7 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
       .yield ⟨none, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r, oLast r,
         oPending r, (⟨target', name, forced, cells'⟩, 0) :: oChoices r,
         oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r, oUnlock r,
-        oAnchor r, oWindow r, oWoken r⟩
+        oAnchor r, oWindow r, oDeliv r, oWoken r⟩
   | .scaffold b f pes pey _ =>
     let c := oSh t b
     if (oW t).schem.contains c then
@@ -8984,7 +8999,7 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
               burst, some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
               oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
               oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
-              oSwitches r, u.snd, oAnchor r, oWindow r, oWoken r⟩
+              oSwitches r, u.snd, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
           if (oScaf r).isEmpty then k (some (choice.target, false)) else k (oBurst r)
       | _ =>
         oFail r (.fail [
@@ -9131,6 +9146,31 @@ theorem stepRun_owedSweep_sound (ready : Nat → Bool) (cellsOf : Nat → List C
       · exact Or.inl h
       · exact Or.inr ⟨j, List.mem_cons_of_mem _ hj, h1, h2, h3⟩
 
+/-- The prologue's second discharge — the delivery-window tests. G members are tested
+outright; a W member only if its eligible/frozen pair is released at THIS state; a U
+member only if it is genuinely unsealed, gated and unwaiting here. The test window is
+the tracked one of the discharge state — post-placement for a scaffold-free serve, the
+closing state's for a burst — and the test plane is the RESOLVED
+`Conformance.deliveryPlane`: the tracked anchor raised to the held placement's own
+movement-verified feet hint. -/
+def obodyDeliv (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
+    ForInStep OSt :=
+  match oDeliv r with
+  | some (dd, dfeet, dname) =>
+    let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, oHeld r,
+      oLast r, oPending r, oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r,
+      oSwitches r, oUnlock r, oAnchor r, oWindow r, none, oWoken r⟩
+    match (oD t).deliveryViolation (oBuilt r) (oBegun r) (oPending r) (oWindow r)
+        (Conformance.deliveryPlane (oAnchor r) dfeet) dd with
+    | some (jv, fam) =>
+      oFail r' (.fail (oStatusLines t (oBuilt r) (oPending r)
+        [s!"block {dname} DELIVERY-{fam}: pending slice {jv} " ++
+          s!"(lvl {(oW t).lvl[jv]!}) has no delivery arm at the discharge plane " ++
+          s!"{Conformance.deliveryPlane (oAnchor r) dfeet} (tracked anchor {oAnchor r}, " ++
+          s!"held feet {dfeet})"]))
+    | none => oarms t step r'
+  | _ => oarms t step r
+
 def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
   if !oRecordsPillar step && (oScaf r).isEmpty then
     match oHeld r with
@@ -9149,7 +9189,7 @@ def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
           else .yield owed) (oPending r) []
       let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, none, oLast r,
         oPending r, oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r,
-        oUnlock r, oAnchor r, oWindow r, oWoken r⟩
+        oUnlock r, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
       match Conformance.strandReason (oSolid r) (oSealing r) (oW t).schem
           (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed with
       | some ws =>
@@ -9162,8 +9202,8 @@ def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
         | none =>
           oFail r' (.fail [s!"scaffold {gname} STRANDS the player: owed block {ws.str} " ++
             "is unreachable from the forced perch and verified descending reunion"])
-      | none => oarms t step r'
-    | _ => oarms t step r
+      | none => obodyDeliv t step r'
+    | _ => obodyDeliv t step r
   else oarms t step r
 
 def otail (t : Conformance.Trace) (r : OSt) : Conformance.Verdict :=
@@ -9200,7 +9240,7 @@ def oterr (t : Conformance.Trace) : MProd (Std.HashSet C3) (Std.HashSet C3) :=
 def oinit (t : Conformance.Trace) : OSt :=
   ⟨none, [], ∅, ∅, ∅, none, none, none, List.range (oW t).slices.size, [], none,
     (Array.range (oW t).slices.size).map (fun i => ((oW t).slices[i]!).size), ∅,
-    (oterr t).fst, (oterr t).snd, 0, ∅, t.start.y - oShift t, [], 0⟩
+    (oterr t).fst, (oterr t).snd, 0, ∅, t.start.y - oShift t, [], none, 0⟩
 
 def oprologue (t : Conformance.Trace) (v : Conformance.Verdict) : Conformance.Verdict :=
   if t.blocks.isEmpty then
@@ -9217,6 +9257,9 @@ def oprologue (t : Conformance.Trace) (v : Conformance.Verdict) : Conformance.Ve
         .fail ["INPUT: the schematic-gateless slice is not on the modeled floor"]
       else v
 
+set_option maxHeartbeats 1000000 in
+-- The delivery domains' lets ride the `.place` arm's term, so the initial simp's defeq
+-- work grew past the default budget with the rest of the bridge unchanged.
 theorem orderReplay_eq (t : Conformance.Trace) (hterr : t.terrain.isEmpty = false) :
     Conformance.replay t =
       oprologue t (otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList
@@ -9408,11 +9451,17 @@ theorem oarms_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) 
       | apply oPlaceBurst_slot
       | rfl
 
+theorem obodyDeliv_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
+    OSlotOk (obodyDeliv t step r) := by
+  simp only [obodyDeliv]
+  repeat' split
+  all_goals first | exact oFail_slot _ _ | apply oarms_slot
+
 theorem obody_slot (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
     OSlotOk (obody t step r) := by
   simp only [obody]
   repeat' split
-  all_goals first | exact oFail_slot _ _ | apply oarms_slot
+  all_goals first | exact oFail_slot _ _ | apply oarms_slot | apply obodyDeliv_slot
 
 theorem obody_done_fail {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
     (h : obody t step r = .done r') : ∃ d, r'.fst = some (.fail d) := by
@@ -9672,7 +9721,7 @@ theorem obody_place_tests {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     (h : obody t (.place p f pes pey cert) r = .yield r') :
     ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
       Conformance.gatesOk (oW t) (oBuilt r) i = true := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_place_tests h; exact hh)
 
@@ -9682,7 +9731,7 @@ theorem obody_scaffold_tests {t : Conformance.Trace} {b pes : C3} {f pey : Int}
     (oW t).schem.contains (oSh t b) = false ∧
       ((oSh t b).gateCells.all fun q =>
         !(oW t).schem.contains q || (oBuilt r).contains q) = true := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_scaffold_tests h; exact hh)
 
@@ -9921,14 +9970,14 @@ theorem obody_built_place {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
     (h : obody t (.place p f pes pey cert) r = .yield r') :
     oBuilt r' = (oBuilt r).insert (oSh t p) := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_built_place h; exact hh)
 
 theorem obody_built_other {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
     (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
     (h : obody t step r = .yield r') : oBuilt r' = oBuilt r := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_built_other hne h; exact hh)
 
@@ -10278,7 +10327,9 @@ theorem oPlaceCommit_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') : OStep t p i r r' := by
   simp only [oPlaceCommit, oFail] at h
   -- the braid routing wraps the write tail in three (scaf-empty × braidOk) copies; the
-  -- write facts are identical in each, so the leaves discriminate by `rfl` alone
+  -- write facts are identical in each, so the leaves discriminate by `rfl` alone (the
+  -- delivery domains' `begunPre` ite adds a fourth split axis, position-shifting the
+  -- completion hypothesis — recovered by `simp_all` instead of a positional rename)
   repeat' split at h
   all_goals first
     | (injection h; done)
@@ -10286,10 +10337,9 @@ theorem oPlaceCommit_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
        subst h
        first
         | exact ⟨rfl, rfl, Or.inr rfl⟩
-        | (rename_i hz _
-           exact ⟨rfl, rfl, Or.inl
-             ⟨show ((oRem r).set! i ((oRem r)[i]! - 1))[i]! = 0 from by simpa using hz,
-              rfl⟩⟩))
+        | (refine ⟨rfl, rfl, Or.inl
+             ⟨show ((oRem r).set! i ((oRem r)[i]! - 1))[i]! = 0 from ?_, rfl⟩⟩
+           simp_all only [beq_iff_eq, Array.set!]))
 
 theorem oPlaceLedger_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
@@ -10335,7 +10385,7 @@ theorem obody_place_step {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
     (h : obody t (.place p f pes pey cert) r = .yield r') :
     ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧ OStep t p i r r' := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_place_step h; exact hh)
 
@@ -10354,7 +10404,7 @@ theorem obody_fields_other {t : Conformance.Trace} {step : Conformance.TStep} {r
     (hne : ∀ p f pes pey cert, step ≠ .place p f pes pey cert)
     (h : obody t step r = .yield r') :
     oBuilt r' = oBuilt r ∧ oRem r' = oRem r ∧ oPending r' = oPending r := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_fields_other hne h; exact hh)
 
@@ -11755,7 +11805,7 @@ theorem obody_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
       (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
       ((oBegun r).contains i = false →
         (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_place_menu h; exact hh)
 
@@ -11775,7 +11825,7 @@ theorem obody_pillarChoice_menu {t : Conformance.Trace} {target : C3} {name : St
     (h : obody t (.pillarChoice target name forced pcells) r = .yield r') :
     (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
       (oSh t target) name (pcells.map (oSh t)) false = none := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_pillarChoice_menu h; exact hh)
 
@@ -11800,11 +11850,12 @@ theorem PillarChoiceSide.toOperational {Ext : ℤ × ℤ → Prop} {schematic : 
       DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
         (W.filter (fun q => q.y = b.y)) (T' \ σ.built))
     (hesc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
-      (b.y + 1) ⟨σ.built, insert c σ.scaf, c.up⟩) :
-    PillarOperational Ext schematic slices remaining owed W σ T b c S :=
+      (b.y + 1) (b.y + 1) ⟨σ.built, insert c σ.scaf, c.up⟩) :
+    PillarOperational Ext schematic slices remaining owed W (b.y + 1) σ T b c S :=
   { mem := hs.mem, block := hs.block, unbuilt := hs.unbuilt, unbeg := hs.unbeg,
     gates := hs.gates, elig := hs.elig, nf := hnf, noseal := hs.noseal,
     fit := hs.fit, clean := hclean, cellMem := hs.cellMem, cellLow := hs.cellLow,
+    certLe := le_refl _,
     braid := hbraid, route := hroute, guard := hguard, esc := hesc }
 
 /-! ## `MenuSide`: the menu theorem's per-step payload
@@ -12089,7 +12140,7 @@ theorem obody_place_burst {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
     (h : obody t (.place p f pes pey cert) r = .yield r') :
     ∀ bt bs, oBurst r = some (bt, bs) → bs = false ∧ oSh t p = bt := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_place_burst h; exact hh)
 
@@ -12112,7 +12163,7 @@ theorem obody_unscaffold_burst {t : Conformance.Trace} {c : C3} {r r' : OSt}
     (h : obody t (.unscaffold c) r = .yield r') :
     ((oScaf r).erase (oSh t c)).isEmpty = true →
       ∀ bt bs, oBurst r = some (bt, bs) → bs = true := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_unscaffold_burst h; exact hh)
 
@@ -12160,7 +12211,7 @@ theorem obody_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
         (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
             pair.1.target sname scells sclean = none ∧
         ((oScaf r).isEmpty = true → oBurst r' = some (pair.1.target, false)) := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_scaffold_choice h; exact hh)
 
@@ -12233,7 +12284,7 @@ theorem oarms_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' 
 
 theorem obody_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
     (hinv : OBurstInv r) (h : obody t step r = .yield r') : OBurstInv r' := by
-  simp only [obody, oFail] at h
+  simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (refine oarms_burstInv ?_ h; exact hinv)
 
@@ -13456,6 +13507,7 @@ theorem residentCert_of_flatEscapes {Ext : ℤ × ℤ → Prop} {sealing : Std.H
     {σ : State} {minX maxX minZ maxZ : ℤ} {player : C3} {atop : ℤ}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)} {W : Finset Pos}
     (hscaf : σ.scaf = ∅) (hfeet : σ.feet = toPos player) (hy : 0 ≤ player.y)
+    (hay : atop ≤ (toPos player).y)
     (hseal : ∀ (c : Col) (yy : ℤ), (yy = player.y ∨ yy = player.y + 1) →
       (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
     (hext : ∀ c : Col, OutOfBounds minX maxX minZ maxZ c → Ext c)
@@ -13466,8 +13518,9 @@ theorem residentCert_of_flatEscapes {Ext : ℤ × ℤ → Prop} {sealing : Std.H
       ¬ Frozen Ext schematic slices remaining σ.built T →
       PillaredMint schematic σ (T \ σ.built) →
       DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
-    ResidentCert Ext schematic slices remaining W atop σ := by
-  refine EscapeCert.resident_of_noscaf hscaf hpm (escapeCert_of_feetEscape ?_)
+    ResidentCert Ext schematic slices remaining W atop atop σ := by
+  refine EscapeCert.resident_of_noscaf hscaf (by rw [hfeet]; exact hay) hpm
+    (escapeCert_of_feetEscape ?_)
   have hesc := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
     player hy hseal (fun _ => Iff.rfl)).mp hflat
   rw [hfeet]
@@ -13483,11 +13536,15 @@ and states, and each lands on a specific arm.
 * `preemptOk` judges `walkReach` at the SUPERPOSITION plane (`feetY + 1`) at the
   pre-placement world. `preemptOk_post` transports its `WalkReach` across the placement
   verbatim: the inserted cell is schematic and a fit's cells are not, so
-  `WalkReach.mono`'s shape promotions never fire and the plane carries unchanged. When
-  the hint reconciles (`feetY ≤ b.y`) that IS the guard's `WalkReach` arm
-  (`braidGuard_of_preemptOk`); when the hint sits higher, the guard is carried by the
-  reunion's second disjunct — `BraidReunion` names it, exactly as `MenuReunion` names
-  the span form's. UNLIKE `MenuReunion`'s, this residue has no P3-shaped discharge:
+  `WalkReach.mono`'s shape promotions never fire and the plane carries unchanged. The
+  guard is read at the CERTIFIED plane `certY` — the checker's discharge plane is
+  `Conformance.deliveryPlane`, the tracked anchor raised to the held hint — and when
+  that plane clears the superposition (`feetY + 1 ≤ certY`) the transported fact IS
+  the guard's `WalkReach` arm, `WalkReach.le` direct (`braidGuard_of_preemptOk`; at an
+  ordinary serve's `certY = max (b.y + 1) feetY` this is exactly the reconciled
+  `feetY ≤ b.y` case); otherwise the guard is carried by the reunion's second
+  disjunct — `BraidReunion` names it, exactly as `MenuReunion` names the span form's.
+  UNLIKE `MenuReunion`'s, this residue has no P3-shaped discharge:
   `owedGuard_accessAll` concludes `AccessibleFrom`, and `DeliveredB` — a clean fitting
   shape with an anchored corridor — is not derivable from reachability alone. What
   discharges it on the model side is the class invariant (`BraidSched.deliv`
@@ -13537,12 +13594,12 @@ theorem preemptOk_post (cells : Array C3) {built : Std.HashSet C3} {σ : State}
     (preemptOk_sound cells hbuilt hscaf hpr h hj hji hg hw hel hfz)
 
 /-- The reconciliation the braid guard owes the checker's superposition plane, named
-once — `MenuReunion`'s braid twin. Either the hint reconciles with the placement's own
-plane, or every other unlocked, unsuspended pending slice is delivered at the
-post-plane by some other fact. -/
+once — `MenuReunion`'s braid twin, read at the certified plane. Either the certified
+plane clears the superposition, or every other unlocked, unsuspended pending slice is
+delivered at that plane by some other fact. -/
 def BraidReunion (cells : Array C3) (σ : State) (remaining : List (Finset Pos))
-    (T : Finset Pos) (b : Pos) (W : Finset Pos) (feetY : ℤ) : Prop :=
-  feetY ≤ b.y ∨ ∀ T' ∈ remaining, T' ≠ T →
+    (T : Finset Pos) (b : Pos) (W : Finset Pos) (feetY certY : ℤ) : Prop :=
+  feetY + 1 ≤ certY ∨ ∀ T' ∈ remaining, T' ≠ T →
     Gates (SchemOf cells) σ.built T' →
     ¬ Waiting (SchemOf cells) σ (T' \ σ.built) →
     ¬ SealedOn σ remaining T' →
@@ -13551,20 +13608,21 @@ def BraidReunion (cells : Array C3) (σ : State) (remaining : List (Finset Pos))
     ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
       remaining σ.built T' →
     DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      (b.y + 1) (windowStep W b) (T' \ σ.built)
+      certY (windowStep W b) (T' \ σ.built)
 
 /-- **The braid guard's field, from `preemptOk` under the reunion.** The reconciled arm
-is `preemptOk_post` weakened along the plane; the other arm is the reunion's own
-payload. The `¬ Held`/`PeelEligibleB` polarity swap is `not_held_iff_elig`. -/
+is `preemptOk_post` weakened along the plane — `WalkReach.le` direct, the disjunct
+carrying exactly the bound the certified plane owes; the other arm is the reunion's
+own payload. The `¬ Held`/`PeelEligibleB` polarity swap is `not_held_iff_elig`. -/
 theorem braidGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {σ : State}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
     (hscaf : σ.scaf = ∅) (hbsub : σ.built ⊆ SchemOf cells)
-    {i : ℕ} {pending : List ℕ} {feetY : ℤ}
+    {i : ℕ} {pending : List ℕ} {feetY certY : ℤ}
     (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
     (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY = true)
     {b : Pos} (hbs : b ∈ SchemOf cells) {W : Finset Pos}
     (hre : BraidReunion cells σ (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i) b W feetY)
+      (TofOf (Conformance.mkWld cells) i) b W feetY certY)
     {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
     (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
     (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
@@ -13576,34 +13634,37 @@ theorem braidGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {σ 
       (pending.map (TofOf (Conformance.mkWld cells))) σ.built
       (TofOf (Conformance.mkWld cells) j)) :
     DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      (b.y + 1) (windowStep W b) (TofOf (Conformance.mkWld cells) j \ σ.built) := by
+      certY (windowStep W b) (TofOf (Conformance.mkWld cells) j \ σ.built) := by
   rcases hre with hfy | hguard
-  · exact Or.inl (WalkReach.le (by omega)
+  · exact Or.inl (WalkReach.le hfy
       (preemptOk_post cells hbuilt hscaf hbsub hpr h hbs hj hji hg hw
         (not_held_iff_elig.mp hnh) hfz))
   · exact hguard _ (List.mem_map.mpr ⟨j, hj, rfl⟩)
       (TofOf_ne cells hji (hpr j hj)) hg hw hnsl hnh hfz
 
 /-- **The retained guard's reconciled arm** — the retained twin of
-`braidGuard_of_preemptOk`'s first case, against the tracked anchor: when the checker's
-superposition hint sits strictly under the anchor's plane (`feetY + 1 ≤ atop`),
+`braidGuard_of_preemptOk`'s first case, read at the certified plane: when the
+certified plane clears the checker's superposition hint (`feetY + 1 ≤ certY`),
 `preemptOk`'s `WalkReach` carries across the placement (`preemptOk_post`) and weakens
-into the retained plane, for any window. The anchor-vs-feetHint census (2026-08-03,
-both corpora) measures this arm's reach honestly: the retained hint sits AT the anchor
-at ~97% of retained instants — where `feetY + 1 = atop + 1` and this arm cannot fire —
-and strictly under it at 8 instants corpus-wide. The arm is sound and nearly always
-silent; the retained row's guard obligations are therefore the run-level delivery
-vocabulary's business (the G/W/U tests at the tracked `(anchor, W)`), not `preemptOk`
+into it — `WalkReach.le` direct — for any window. At the checker's discharge plane
+(`Conformance.deliveryPlane`, `max atop feetY` with the retained anchor) the bound
+holds exactly when the anchor already cleared the hint, so the anchor-vs-feetHint
+census (2026-08-03, both corpora) still measures this arm's reach honestly: the
+retained hint sits AT the anchor at ~97% of retained instants — where the max is the
+hint itself and this arm cannot fire — and strictly under it at 8 instants
+corpus-wide. The arm is sound and nearly always silent; the retained row's guard
+obligations are therefore the run-level delivery vocabulary's business (the G/W/U
+tests at the tracked window and the resolved plane), not `preemptOk`
 reconciliation. -/
 theorem retainedGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {σ : State}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
     (hscaf : σ.scaf = ∅) (hbsub : σ.built ⊆ SchemOf cells)
-    {i : ℕ} {pending : List ℕ} {feetY atop : ℤ}
+    {i : ℕ} {pending : List ℕ} {feetY certY : ℤ}
     (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
     (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY
       = true)
     {b : Pos} (hbs : b ∈ SchemOf cells) {W : Finset Pos}
-    (hfy : feetY + 1 ≤ atop)
+    (hfy : feetY + 1 ≤ certY)
     {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
     (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
     (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
@@ -13613,8 +13674,8 @@ theorem retainedGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {
       (pending.map (TofOf (Conformance.mkWld cells))) σ.built
       (TofOf (Conformance.mkWld cells) j)) :
     DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      atop W (TofOf (Conformance.mkWld cells) j \ σ.built) :=
-  Or.inl (WalkReach.le (by omega)
+      certY W (TofOf (Conformance.mkWld cells) j \ σ.built) :=
+  Or.inl (WalkReach.le hfy
     (preemptOk_post cells hbuilt hscaf hbsub hpr h hbs hj hji hg hw
       (not_held_iff_elig.mp hnh) hfz))
 
@@ -13868,6 +13929,399 @@ theorem reserveUntouchedOk_sound (cells : Array C3) {σ : State}
       have hcon := (hbegun e).mpr hbeg
       rw [hcon] at hnb
       exact absurd hnb (by decide)
+
+/-! ## The G/W/U delivery tests, reflected
+
+`delivered` is the guard family's conclusion vocabulary — `DeliveredB`'s three arms at
+the tracked `(anchor, W)` — and `sealedWide` is the unseal family's exact trigger
+(`SealedOn`, both polarities). The three call sites live in the order loop's delivery
+discharge (`obodyDeliv`, fed by `oPlaceCommit`'s pre-placement domain lists); the
+lemmas here are the Data-level readings the assembly consumes: `delivered_sound`
+concludes `DeliveredB` from an accepted test at the tracked pair, and the domain
+lemmas send the model's per-field hypotheses into the checker's filters, so the
+assembly knows the loop tested every slice the fields obligate — `gwFilter_of_hyps`
+for `guard`/`wake`'s shared pre-triple, `eligPair_of_hyps` for the G mark (pre) and
+the wake's release (post), `sealedWide_iff` for the unseal trigger (pre) and
+`uPost_of_hyps` for its post-filter. The recorded domain caveat: slices still owed
+cells by a live pillar commitment are excluded from all three families (the checker's
+`pillarHeldPre`), exactly as `owedReady` records — the guard field's own
+`Gates … (owed T') σ.scaf` hypothesis excludes them on the model side, and the
+wake/unseal exclusion is the same recorded reading (their delivery is their column's
+continuation, re-judged when the deliverer lands). -/
+
+/-- `sealedWide` against `SealedOn` — the wide gate-box form, both polarities: some
+schematic gate cell of the slice is owned by a different pending slice that has
+already begun (the cell itself need not be built). -/
+theorem sealedWide_iff (cells : Array C3) {σ : State} {begun : Std.HashSet Nat}
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔
+      Begun σ (TofOf (Conformance.mkWld cells) j))
+    {i : ℕ} {pending : List ℕ}
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size) :
+    (Conformance.mkData (Conformance.mkWld cells)).sealedWide begun i pending = true ↔
+      SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) i) := by
+  simp only [Conformance.Data.sealedWide, mkData_w, Array.any_eq_true', List.any_eq_true]
+  constructor
+  · rintro ⟨p, hp, q, hq, htest⟩
+    split at htest
+    · rename_i g hlook
+      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at htest
+      obtain ⟨⟨hgi, hgp⟩, hgb⟩ := htest
+      have hgp' : g ∈ pending := by simpa using hgp
+      refine ⟨TofOf (Conformance.mkWld cells) g, List.mem_map.mpr ⟨g, hgp', rfl⟩,
+        TofOf_ne cells hgi (hpr g hgp'), (hbegun g).mp hgb,
+        toPos p, mem_TofOf.mpr hp, toPos q,
+        mem_TofOf.mpr (mkWld_sliceOf_mem cells hlook), ?_⟩
+      exact (mem_gateCells_iff p q).mp hq
+    · exact absurd htest (by decide)
+  · rintro ⟨C, hC, hne, hbeg, p, hp, q, hq, hgb⟩
+    obtain ⟨g, hgp, rfl⟩ := List.mem_map.mp hC
+    have hgi : g ≠ i := fun he => hne (by rw [he])
+    have hqg : ofPos q ∈ (Conformance.mkWld cells).slices[g]! :=
+      mem_TofOf.mp (by simpa using hq)
+    refine ⟨ofPos p, mem_TofOf.mp (by simpa using hp), ofPos q,
+      (mem_gateCells_iff (ofPos p) (ofPos q)).mpr (by simpa using hgb), ?_⟩
+    rw [mkWld_sliceOf_complete cells (hpr g hgp) hqg]
+    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
+    exact ⟨⟨hgi, by simpa using hgp⟩, (hbegun g).mpr hbeg⟩
+
+/-- **The delivery test, sound** — an accepted `delivered` at the tracked `(anchor, W)`
+is the model's `DeliveredB` there, at any state the checker's built set renders and any
+window the checker's cell list is a sublist of. Arm by arm: `walkReach` is `WalkReach`
+(`walkReach_iff`); the window arm builds `ContB` — the fit via `shapes_sound` and
+`fits_iff`/`cleanSh_iff`, the anchor from window membership, side-adjacency, or the
+plane equality, the corridor via `liveReach_iff_escape_end` at the support's own
+column (`shape_supp_inBox` pays the box condition); the wake arm is
+`mintTouch_of_corridor` at the explicit `gap` record — first pillar cell in the
+block's own column at the anchor plane, corridor cardinally beside it (`inBox_nbr`).
+The `ScafPin` anchor is unreachable from the checker, which only strengthens the
+test. -/
+theorem delivered_sound (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅) (hbsub : ∀ p ∈ σ.built, p ∈ SchemOf cells)
+    {window : List C3} {P : Finset Pos} (hP : ∀ x ∈ window, toPos x ∈ P)
+    {anchor : ℤ} {j : ℕ}
+    (h : (Conformance.mkData (Conformance.mkWld cells)).delivered built window anchor j
+      = true) :
+    DeliveredB (extOf (SchemOf cells)) (SchemOf cells) σ anchor P
+      (TofOf (Conformance.mkWld cells) j \ σ.built) := by
+  have hschemD : ∀ c : C3,
+      (Conformance.mkData (Conformance.mkWld cells)).w.schem.contains c = true ↔
+        toPos c ∈ SchemOf cells := fun c => mkWld_schem cells c
+  simp only [Conformance.Data.delivered, mkData_w, Bool.or_eq_true, Bool.and_eq_true,
+    Array.any_eq_true', List.any_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+  rcases h with (hwr | ⟨hy0, b, hb, hnb, s, hs, ⟨⟨⟨hfit, hcl⟩, hanch⟩, hcorr⟩⟩) |
+    ⟨⟨hlvl, hy0⟩, b, hb, ⟨⟨hnb, hfit⟩, hcl⟩, d, hd, hnbr⟩
+  · exact Or.inl ((walkReach_iff (D := Conformance.mkData (Conformance.mkWld cells))
+      (i := j) (T := TofOf (Conformance.mkWld cells) j) (h := anchor)
+      hschemD hbuilt (fun c => mem_TofOf.symm) hscaf).mp hwr)
+  · -- the window arm: `ContB` at the tracked pair
+    obtain ⟨S, hcorrS⟩ := shapes_sound b hs
+    have hbnb : toPos b ∉ σ.built := fun hin => by
+      rw [(hbuilt b).mpr hin] at hnb
+      exact absurd hnb (by decide)
+    have hesc : Escape (extOf (SchemOf cells)) σ anchor (S.support (toPos b)).col := by
+      have he := (liveReach_iff_escape_end cells (s.supp.x, s.supp.z) hbuilt
+        (shape_supp_inBox cells hs
+          ((mkWld_schem cells b).mp (mkWld_slices_sub cells j b hb)))
+        hy0 hbsub).mp hcorr
+      rw [show (S.support (toPos b)).col = (s.supp.x, s.supp.z) from by
+        rw [← hcorrS.2.1]; rfl]
+      exact he
+    refine Or.inr (Or.inl ⟨toPos b, Finset.mem_sdiff.mpr ⟨mem_TofOf.mpr hb, hbnb⟩, S,
+      (fits_iff hcorrS hschemD hbuilt hscaf).mp hfit,
+      (cleanSh_iff hcorrS hschemD hbuilt).mp hcl, ?_, hesc⟩)
+    rcases hanch with (⟨x, hx, hxe⟩ | ⟨x, hx, d, hd, hxe⟩) | hpl
+    · exact Or.inl (by rw [← hcorrS.2.1, ← hxe]; exact hP x hx)
+    · refine Or.inr (Or.inl ⟨toPos x, hP x hx, d, by rwa [dirs_eq] at hd, ?_⟩)
+      rw [← hcorrS.2.1, ← hxe]
+      apply Pos.ext <;> simp [toPos, Conformance.C3.side, Pos.side]
+    · refine Or.inr (Or.inr (Or.inl ?_))
+      rw [← hcorrS.2.1]
+      simpa using hpl
+  · -- the wake arm: `MintTouch` through the explicit `gap` record
+    have hcorrS : ShpOf b ⟨"gap", b.down 2, [b.down 1], b.y⟩ Shape.gap :=
+      ⟨trivial, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+    have hbs : toPos b ∈ SchemOf cells :=
+      (mkWld_schem cells b).mp (mkWld_slices_sub cells j b hb)
+    have hbnb : toPos b ∉ σ.built := fun hin => by
+      rw [(hbuilt b).mpr hin] at hnb
+      exact absurd hnb (by decide)
+    have hlev : ∀ q ∈ TofOf (Conformance.mkWld cells) j, q.y = anchor + 1 := by
+      intro q hq
+      rw [mkWld_lvl_of cells j q hq, hlvl]
+    have hby : (toPos b).y = anchor + 1 := hlev (toPos b) (mem_TofOf.mpr hb)
+    have hesc := (liveReach_iff_escape_end cells (b.x + d.1, b.z + d.2) hbuilt
+      (inBox_nbr (bandCorr_mkWld cells).pad hbs (by rwa [dirs_eq] at hd))
+      hy0 hbsub).mp hnbr
+    refine Or.inr (Or.inr (mintTouch_of_corridor (c₀ := (toPos b).down) (rest := [])
+      hlev (mem_TofOf.mpr hb) hbnb
+      ((fits_iff hcorrS hschemD hbuilt hscaf).mp hfit)
+      ((cleanSh_iff hcorrS hschemD hbuilt).mp hcl)
+      rfl (by simp only [Pos.down_y]; omega) rfl hesc
+      ⟨d, by rwa [dirs_eq] at hd, rfl⟩))
+
+/-- **The G/W pre-domain filter, from the model's shared hypotheses** — the checker's
+four-conjunct pre-triple that admits a slice to the guard/wake families: `Gates`'s
+schematic conjunct drives `gatesOk`, `¬ Waiting` drives `!waiting`, and `¬ SealedOn`
+drives both seal conjuncts through the adjudicated pair (`not_sealedOn_iff_checker`).
+The checker's remaining conjunct (`!pillarHeldPre`) is the recorded pillar-commitment
+caveat, supplied where consumed. -/
+theorem gwFilter_of_hyps (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    {begun : Std.HashSet Nat}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔
+      Begun σ (TofOf (Conformance.mkWld cells) j))
+    {i j : ℕ} {pending : List ℕ}
+    (hpr : ∀ j' ∈ pending, j' < (Conformance.mkWld cells).slices.size)
+    (hji : j ≠ i)
+    (hg : ∀ b ∈ TofOf (Conformance.mkWld cells) j, ∀ q ∈ SchemOf cells,
+      gateBox b q → q ∈ σ.built)
+    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
+    (hns : ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
+      (TofOf (Conformance.mkWld cells) j)) :
+    (j != i && Conformance.gatesOk (Conformance.mkWld cells) built j &&
+      (Conformance.mkData (Conformance.mkWld cells)).javaGatesOk pending j &&
+      !(Conformance.mkData (Conformance.mkWld cells)).sealed begun j pending &&
+      !(Conformance.mkData (Conformance.mkWld cells)).waiting built j) = true := by
+  have hDw := mkData_w (Conformance.mkWld cells)
+  have hschemD : ∀ c : C3,
+      (Conformance.mkData (Conformance.mkWld cells)).w.schem.contains c = true ↔
+        toPos c ∈ SchemOf cells := by
+    rw [hDw]
+    exact fun c => mkWld_schem cells c
+  have hsliceD : ∀ j' : Nat, ∀ c : C3,
+      c ∈ (Conformance.mkData (Conformance.mkWld cells)).w.slices[j']! ↔
+        toPos c ∈ TofOf (Conformance.mkWld cells) j' := by
+    rw [hDw]
+    exact fun j' c => mem_TofOf.symm
+  have hpendD : ∀ j' ∈ pending,
+      j' < (Conformance.mkData (Conformance.mkWld cells)).w.slices.size := by
+    rw [hDw]
+    exact hpr
+  have hgok : Conformance.gatesOk (Conformance.mkWld cells) built j = true :=
+    (gatesOk_iff (fun c => mkWld_schem cells c) hbuilt (fun c => mem_TofOf.symm)).mpr hg
+  have hgokD : Conformance.gatesOk (Conformance.mkData (Conformance.mkWld cells)).w
+      built j = true := by
+    rw [hDw]
+    exact hgok
+  have hpair := (not_sealedOn_iff_checker (cells := cells)
+    (D := Conformance.mkData (Conformance.mkWld cells)) hDw hschemD hbuilt hsliceD
+    (fun g hgp hne => TofOf_ne cells hne (hpr g hgp)) hbegun hpendD hgokD).mpr hns
+  rw [Bool.and_eq_true] at hpair
+  have hwn : (Conformance.mkData (Conformance.mkWld cells)).waiting built j = false :=
+    Bool.eq_false_iff.mpr (fun hw' => hw ((waiting_iff hschemD hbuilt (hsliceD j)
+      hscaf).mp hw'))
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true']
+  exact ⟨⟨⟨⟨hji, hgok⟩, hpair.2⟩, by simpa using hpair.1⟩, hwn⟩
+
+/-- **The eligible/frozen pair, from the model's `¬ Held`/`¬ Frozen`** — the G mark at
+the pre state and the wake's release test at the post state are one reading: `¬ Held`
+is peel-eligibility in both polarities (`not_held_iff_elig`, `eligible_iff_end`), and
+`¬ Frozen` refutes the checker's `frozen` through `frozen_sound`. -/
+theorem eligPair_of_hyps (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
+    {j : ℕ} {pending : List ℕ}
+    (hpr : ∀ j' ∈ pending, j' < (Conformance.mkWld cells).slices.size)
+    (hj : j < (Conformance.mkWld cells).slices.size)
+    (hnh : ¬ Held (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells)))
+      (TofOf (Conformance.mkWld cells) j))
+    (hfz : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
+      (pending.map (TofOf (Conformance.mkWld cells))) B
+      (TofOf (Conformance.mkWld cells) j)) :
+    ((Conformance.mkData (Conformance.mkWld cells)).eligible j pending &&
+      !(Conformance.mkData (Conformance.mkWld cells)).frozen built j pending) = true := by
+  rw [Bool.and_eq_true, Bool.not_eq_true']
+  refine ⟨(eligible_iff_end cells j pending hj).mpr (not_held_iff_elig.mp hnh), ?_⟩
+  cases hfc : (Conformance.mkData (Conformance.mkWld cells)).frozen built j pending
+  · rfl
+  · exact absurd (frozen_sound cells hbuilt hpr hfc) hfz
+
+/-- **The unseal family's post-filter, from the model's post-state hypotheses** —
+`Gates`'s schematic conjunct, `¬ Waiting`, and the exact `¬ SealedOn`
+(`sealedWide_iff`'s refutation side). The trigger side is `sealedWide_iff.mpr` itself
+at the pre state. -/
+theorem uPost_of_hyps (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    {begun : Std.HashSet Nat}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔
+      Begun σ (TofOf (Conformance.mkWld cells) j))
+    {j : ℕ} {pending : List ℕ}
+    (hpr : ∀ j' ∈ pending, j' < (Conformance.mkWld cells).slices.size)
+    (hg : ∀ b ∈ TofOf (Conformance.mkWld cells) j, ∀ q ∈ SchemOf cells,
+      gateBox b q → q ∈ σ.built)
+    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
+    (hns : ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
+      (TofOf (Conformance.mkWld cells) j)) :
+    (Conformance.gatesOk (Conformance.mkWld cells) built j &&
+      !(Conformance.mkData (Conformance.mkWld cells)).waiting built j &&
+      !(Conformance.mkData (Conformance.mkWld cells)).sealedWide begun j pending)
+      = true := by
+  have hschemD : ∀ c : C3,
+      (Conformance.mkData (Conformance.mkWld cells)).w.schem.contains c = true ↔
+        toPos c ∈ SchemOf cells := fun c => mkWld_schem cells c
+  simp only [Bool.and_eq_true, Bool.not_eq_true']
+  refine ⟨⟨(gatesOk_iff (fun c => mkWld_schem cells c) hbuilt
+    (fun c => mem_TofOf.symm)).mpr hg, ?_⟩, ?_⟩
+  · exact Bool.eq_false_iff.mpr (fun hw' => hw ((waiting_iff hschemD hbuilt
+      (fun c => mem_TofOf.symm) hscaf).mp hw'))
+  · exact Bool.eq_false_iff.mpr (fun hs' => hns ((sealedWide_iff cells hbegun hpr).mp hs'))
+
+/-- **The death certificate for the parked-fresh class** — a slice the delivery
+domains admit is `Serviceable` at the discharge state, and at every later state the
+same facts re-admit it (gates are monotone under placements, and the domain's own
+tests are re-judged per discharge), so the class of in-domain slices with no fit at
+any plane is EMPTY by theorem. Gates⇒fit, by case analysis over the shape menu: a
+BEGUN slice is 4-connected, so a built cell reaches the unbuilt remainder and the
+built/unbuilt boundary serves a `lateral` fit — no pillar cells, clean for free, no
+`waiting` fact consumed at all; a FRESH slice runs `shape_exists` off its good-slice
+seed (a schematic gate is built by `gatesOk`, hence solid; the gateless floor slice is
+seeded by the ground), and the domain's own `!waiting` upgrades the fit to clean
+(`Waiting` is exactly "some fit is dirty"). This is why `Data.deliveryDomains`
+carries no serviceability filter — the 2026-08-06 re-census's B/A "no fit" modes were
+a classifier artifact, and the residue was pure plane. -/
+theorem serviceable_of_domain (cells : Array C3) {built : Std.HashSet C3} {σ : State}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    {j : ℕ} (hj : j < (Conformance.mkWld cells).slices.size)
+    (hgood : GoodSlice (SchemOf cells) (TofOf (Conformance.mkWld cells) j))
+    (hg : Conformance.gatesOk (Conformance.mkWld cells) built j = true)
+    (hw : (Conformance.mkData (Conformance.mkWld cells)).waiting built j = false)
+    {b₀ : Pos} (hb₀ : b₀ ∈ TofOf (Conformance.mkWld cells) j) (hb₀n : b₀ ∉ σ.built) :
+    Serviceable (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built) := by
+  have hgate : ∀ b ∈ TofOf (Conformance.mkWld cells) j, ∀ q ∈ SchemOf cells,
+      gateBox b q → q ∈ σ.built :=
+    (gatesOk_iff (fun c => mkWld_schem cells c) hbuilt (fun c => mem_TofOf.symm)).mp hg
+  by_cases hbeg : ∃ p ∈ TofOf (Conformance.mkWld cells) j, p ∈ σ.built
+  · -- begun: the built/unbuilt boundary serves a `lateral` — clean for free
+    obtain ⟨p, hpT, hpB⟩ := hbeg
+    have key : ∀ c : Pos, Relation.ReflTransGen
+        (sliceAdj (TofOf (Conformance.mkWld cells) j)) p c → c ∉ σ.built →
+        ∃ x ∈ TofOf (Conformance.mkWld cells) j, x ∉ σ.built ∧
+          ∃ s ∈ σ.built, ∃ d ∈ dirs, x = s.side d := by
+      intro c hchain
+      induction hchain with
+      | refl => exact fun hc => absurd hpB hc
+      | tail _hab hstep ih =>
+        rename_i b' c'
+        intro hc
+        obtain ⟨hcT, d, hd, hEq⟩ := hstep
+        subst hEq
+        by_cases hb : b' ∈ σ.built
+        · exact ⟨b'.side d, hcT, hc, b', hb, d, hd, rfl⟩
+        · exact ih hb
+    obtain ⟨x, hxT, hxn, s, hsB, d, hd, hxs⟩ :=
+      key b₀ (mkWld_sliceConn cells hj p hpT b₀ hb₀) hb₀n
+    subst hxs
+    obtain ⟨d', hd', hrev⟩ := dirs_neg hd
+    refine ⟨s.side d, Finset.mem_sdiff.mpr ⟨hxT, hxn⟩, .lateral d', ⟨hd', ?_, ?_⟩, ?_⟩
+    · show σ.solid ((s.side d).side d')
+      rw [hrev s]
+      exact Or.inr (Or.inl hsB)
+    · intro c hc
+      simp [Shape.cells] at hc
+    · intro c hc
+      simp [Shape.cells] at hc
+  · -- fresh: `shape_exists` off the good-slice seed; `!waiting` upgrades to clean
+    push_neg at hbeg
+    have hseed : ∃ b ∈ TofOf (Conformance.mkWld cells) j, ∃ q, gateBox b q ∧ σ.solid q := by
+      obtain ⟨b, hb, q, hgq, hor⟩ := hgood.seeded
+      exact ⟨b, hb, q, hgq,
+        hor.elim (fun h => Or.inl h) (fun h => Or.inr (Or.inl (hgate b hb q h hgq)))⟩
+    obtain ⟨b, hbT, sh, hfit⟩ :=
+      shape_exists (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j)
+        hgate hgood.closed hseed
+    have hclean : ∀ c ∈ sh.cells b, ∀ q ∈ SchemOf cells, gateBox c q → q ∈ σ.built := by
+      by_contra hnc
+      push_neg at hnc
+      obtain ⟨c, hc, q, hq, hgb, hnq⟩ := hnc
+      have hwait : Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built) :=
+        ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbeg b hbT⟩, sh, hfit, c, hc, q, hq, hgb, hnq⟩
+      have hw' := (waiting_iff (D := Conformance.mkData (Conformance.mkWld cells))
+        (i := j) (T := TofOf (Conformance.mkWld cells) j)
+        (fun c => mkWld_schem cells c) hbuilt (fun c => mem_TofOf.symm) hscaf).mpr hwait
+      rw [hw] at hw'
+      exact absurd hw' (by decide)
+    exact ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbeg b hbT⟩, sh, hfit, hclean⟩
+
+/-! ### The discharge, read off an accepted step
+
+The loop-level threading that hands the tests above to the `replay_menu` assembly: a
+`.yield` out of `obodyDeliv` with a held window is the sweep's acceptance
+(`obodyDeliv_accept`), and the two `find?`-none readings turn `deliveryViolation = none`
+into per-member executable delivery at the tracked window and the resolved plane — G
+members outright, W members under the released eligible/frozen pair, U members under the
+unsealed post-filter — where each member lands on `delivered_sound`, with the family
+filters supplied by `gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps`. -/
+
+/-- **The delivery discharge, accepted** — a `.yield` out of `obodyDeliv` with a held
+window means `deliveryViolation` answered `none` at the tracked window and the RESOLVED
+plane (`Conformance.deliveryPlane`, the tracked anchor raised to the held feet hint): the
+violation arm is `oFail`, a `.done`. This is the per-step acceptance the assembly reads
+member by member through the two `find?`-none lemmas below. -/
+theorem obodyDeliv_accept {t : Conformance.Trace} {step : Conformance.TStep} {r r'' : OSt}
+    {dd : List (Nat × Bool) × List Nat} {dfeet : Int} {dname : String}
+    (hd : oDeliv r = some (dd, dfeet, dname))
+    (h : obodyDeliv t step r = .yield r'') :
+    (oD t).deliveryViolation (oBuilt r) (oBegun r) (oPending r) (oWindow r)
+      (Conformance.deliveryPlane (oAnchor r) dfeet) dd = none := by
+  simp only [obodyDeliv, hd, oFail] at h
+  split at h
+  · injection h
+  · assumption
+
+/-- **The `find?`-none reading, guard/wake side** — an accepted sweep delivered every
+G-marked member outright and every W member whose eligible/frozen pair is released at
+the tested state: the sweep's first `find?` found nobody, so a member released either
+way fails the violation test only by being delivered. -/
+theorem deliveryViolation_none_guard {D : Data} {built : Std.HashSet C3}
+    {begun : Std.HashSet Nat} {pending : List Nat} {window : List C3} {plane : Int}
+    {dd : List (Nat × Bool) × List Nat} {j : Nat} {g : Bool}
+    (h : D.deliveryViolation built begun pending window plane dd = none)
+    (hmem : (j, g) ∈ dd.1)
+    (hrel : g = true ∨ (D.eligible j pending && !D.frozen built j pending) = true) :
+    D.delivered built window plane j = true := by
+  simp only [Conformance.Data.deliveryViolation] at h
+  split at h
+  · exact absurd h (by simp)
+  · rename_i hf
+    have hx := List.find?_eq_none.mp hf (j, g) hmem
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', not_and] at hx
+    have hor : g = true ∨
+        (D.eligible j pending = true ∧ D.frozen built j pending = false) := by
+      rcases hrel with hg | hw
+      · exact Or.inl hg
+      · rw [Bool.and_eq_true, Bool.not_eq_true'] at hw
+        exact Or.inr hw
+    cases hdd : D.delivered built window plane j
+    · exact absurd hdd (hx hor)
+    · rfl
+
+/-- **The `find?`-none reading, unseal side** — an accepted sweep delivered every U
+member that is gated, unwaiting and genuinely unsealed at the tested state: the sweep's
+first `find?` found nobody, so the second family ran, and its `.map` answers `none` only
+when that `find?` found nobody either. -/
+theorem deliveryViolation_none_unseal {D : Data} {built : Std.HashSet C3}
+    {begun : Std.HashSet Nat} {pending : List Nat} {window : List C3} {plane : Int}
+    {dd : List (Nat × Bool) × List Nat} {j : Nat}
+    (h : D.deliveryViolation built begun pending window plane dd = none)
+    (hmem : j ∈ dd.2)
+    (hpost : (Conformance.gatesOk D.w built j && !D.waiting built j &&
+      !D.sealedWide begun j pending) = true) :
+    D.delivered built window plane j = true := by
+  simp only [Conformance.Data.deliveryViolation] at h
+  split at h
+  · exact absurd h (by simp)
+  · rw [Option.map_eq_none_iff] at h
+    have hx := List.find?_eq_none.mp h j hmem
+    simp only [Bool.and_eq_true, Bool.not_eq_true', not_and] at hx
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true', Bool.not_eq_true'] at hpost
+    cases hdd : D.delivered built window plane j
+    · exact absurd hdd (hx hpost)
+    · rfl
 
 /-! ### The served slice is still pending
 
@@ -14611,6 +15065,292 @@ re-dump is STAGED AND VALIDATED (the regen sweep above is clean; the re-dump rou
 reduces to re-pinning the bars once G/W/U lands); (iv) the assembly as already ruled —
 serve arm the braidOk-keyed disjunction, now with the checker's own tracked
 `(anchor, W)` to state the retained row against, and `hey` the guard row's only
-threading fact. -/
+threading fact.
+
+### The G/W/U delivery tests, landed (2026-08-06) — and the tracked-anchor FINDING
+
+Stage 4, part 2 — the last unchecked menu vocabulary — plus its discovery sweep, which
+CONFIRMED THE REGISTERED PREDICTION. The sweeps are NOT clean; per the prediction's own
+protocol this round characterizes, stops at the green boundary, and mints NO pin — the
+verdict collapse (the staged stage C) stays blocked on the owner's adjudication below.
+
+**THE VOCABULARY.** `Data.sealedWide` is the wide `SealedOn`, exact in both polarities
+(`sealedWide_iff`) — the unseal family's trigger. `Data.delivered` is `DeliveredB`'s
+three arms at the tracked `(anchor, W)`: `walkReach` at the anchor; the `ContB` arm — a
+clean fit whose support is a window cell, cardinally beside one, or at the
+plane-equality anchor `support.y + 1 = anchor`, with the `liveReach` corridor at the
+anchor plane at the support's own column (`ScafPin` dead at the scaffold-free judging
+instants); and the `lvl = anchor + 1` `MintTouch` wake — the explicit `gap` record with
+the any-neighbour corridor (a `diag2` wake lands on the plane-equality arm, exactly as
+in `enterable`). The corridor arms carry `0 ≤ anchor` (`openCol`'s ground clause).
+
+**THE CALL SITES.** `Data.deliveryDomains`, computed at the PRE-placement state inside
+the `.place` arm's writes (`oPlaceCommit`): `begunPre := begun.erase i` at a first serve
+(no cell of the served slice is built yet, so the stamp — and only the stamp — is
+erased; the recovery is exact) and `begun` otherwise; G = gated (schematic AND Java
+slice-granular), unwaiting, unsealed, eligible, unfrozen — marked true; W = the same
+gates/waiting/seal pre-facts marked false (the wake fires only if the eligible/frozen
+pair is released at the discharge state); U = the `sealedWide` slices. Live pillar
+commitments' targets are excluded from all three (the `owedReady` caveat: `Gates`'s
+owed conjunct on the model side; their delivery is their column's continuation).
+`Data.deliveryViolation` is the discharge: G outright, W on post-release, U post-
+filtered on `gatesOk && !waiting && !sealedWide` — first violation wins, tagged
+GUARD/WAKE/UNSEAL. The obligations ride a new `windowDeliv` loop slot (mirror `oDeliv`,
+OSt slot 20, between the window and the retained count), written by `.place` alongside
+`heldGuard` and discharged in the prologue right after the strand guard (`obodyDeliv`)
+— held across bursts exactly as `heldGuard` is, so a burst's obligations conclude at
+its closing scaffold-free state AFTER the closing vanish's anchor rule. A held slot is
+never silently dropped: only `.place` writes it, always writing `heldGuard` in the same
+breath, so the tail's undischarged-guard check covers both.
+
+**THE MIRROR LESSON, on record.** The first rendering inlined the domain filters and
+the discharge's `find?` lambdas into the loop term. That broke `orderReplay_eq` — first
+as a heartbeat-fragile `simp` (the initial defeq work grew past the default budget,
+nondeterministically across builds: shared whnf caches make the budget's reach depend
+on elaboration order), then, at a 1M budget, as genuine `rfl` failures on exactly the
+five prologue-live arms. Factoring the two computations into named `Data` functions
+(`deliveryDomains`/`deliveryViolation`) shrank the defeq surface back to plumbing and
+the bridge closed unchanged. The executable is BEHAVIOR-IDENTICAL across the factoring:
+shard b1 byte-compared, then both corpora re-swept byte-identically. "Factor first,
+split second" applies to the SOURCE side too, not only to proofs.
+
+**REFLECT.** `sealedWide_iff` (both polarities), `delivered_sound` (an accepted test is
+`DeliveredB` at the tracked pair, any state the built set renders, any window the cell
+list maps into — the three arms land on `walkReach_iff`, a hand-built `ContB` through
+`liveReach_iff_escape_end`/`shape_supp_inBox`, and `mintTouch_of_corridor` at the
+explicit gap record), and the domain lemmas the assembly consumes: `gwFilter_of_hyps`
+(the shared G/W pre-triple from `Gates`'s schematic conjunct, `¬ Waiting`, and
+`¬ SealedOn` through `not_sealedOn_iff_checker`), `eligPair_of_hyps` (the G mark at pre
+and the wake release at post are one reading: `not_held_iff_elig`/`eligible_iff_end`
+and `frozen_sound`'s refutation), `uPost_of_hyps`. The mirror re-spell: `oDeliv`, the
+literal sites, `obodyDeliv` + `obody` rewiring (readers took `obodyDeliv` into their
+`simp only` sets — count-insensitive as always), `oPlaceCommit`'s one new `let`,
+`oPlaceCommit_step`'s positional `rename_i` replaced by a `simp_all` recovery (the
+`begunPre` ite adds a split axis), `orderReplay_eq` under `maxHeartbeats 1000000`.
+Full build green, 0 sorries; `AxiomCheck` clean over 980 declarations (the six new
+entries on the standard three axioms; `obodyDeliv_slot` on propext + Quot.sound).
+
+**TAMPER.** Old suite: baseline passes, all seven mutations fail with their original
+messages. NEW causation controls (hand-built worlds, one per directory under
+`/var/tmp/baritone-traces/tamper/`): `entryseal` (a slice served while its gate-owning
+slice is begun-pending — caught by exactly ENTRY-SEALED; its U-family instants fire and
+pass en route), `braidok` + `braidokbase` (the router's control is the BUCKET FLIP: the
+same world passes plain in the natural order and PASS-RETAINED with 2 below-begun
+serves when a lvl-2 begin precedes the lvl-1 tail — the router is a dispatcher, not a
+failure condition, so the flip IS its causation signal), `deliveryguard` (a stepped
+tower with a stair, A3 deferred past a far low slice served at the ratcheted hint 4:
+the anchor re-bases to 2 and unlocked A3 at lvl 3 loses every arm — caught by exactly
+DELIVERY-GUARD; this is the residue geometry below, minimally reproduced, and doubles
+as the finding's repro). RECORDED AS GENUINELY TOO EXPENSIVE: failing-instant controls
+for DELIVERY-WAKE, DELIVERY-UNSEAL, and `reserveUntouchedOk`. The wake and reserve
+controls need a genuine `Held`-release/dangered-ring — the band/charge machinery's
+tower geometry with a full valid movement script; the unseal control is blocked by
+the model's own theorems: an unseal's last owner completes at `lvl T' - 1` or
+`lvl T' - 2`, so `braidLe` pins the unseal anchor at `lvl T'` or `lvl T' - 1`, where
+`walkReach`/`MintTouch`/the plane arm deliver every gate-legal geometry we could
+construct (each attempt was delivered by exactly the arm the model's wake theorems
+predict); a failing unseal needs the retained low-anchor path composed with corridor
+blockade — the same residue territory as the finding, i.e. adjudication-gated. The
+mitigation on record: both tests demonstrably FIRE and pass on the corpora and on the
+hand-built worlds (the `deliveryguard` world's A2/F unseals, `entryseal`'s U instants),
+and the sweep proves them failure-free corpus-wide.
+
+**STAGE B — THE FINDING (the registered prediction, confirmed).** Sweeps with the full
+checker (movement + order + G/W/U), outputs `/var/tmp/sweep-gwu-2026-08-04/` and the
+byte-identical confirmation `/var/tmp/sweep-gwu-final/`:
+
+* OLD corpus (91,004): **64,975 pass / 16,204 pass-interleaved / 9,345 pass-retained /
+  0 skip / 480 FAIL** (diagnostic verdict bar `12154eb018676cf005b439557b73241a` — a
+  bar, not a pin).
+* REGEN corpus (91,010): **64,978 / 16,205 / 9,347 / 0 / 480 FAIL** (bar
+  `d7750ae76b8f8979a40fcf92fd0771cc`).
+* Every one of the 960 failures is **DELIVERY-GUARD**. DELIVERY-WAKE and
+  DELIVERY-UNSEAL are failure-free on both corpora. The bucket deltas are IDENTICAL
+  across corpora (pass −184, interleaved −254, retained −42), as are the geometry
+  histograms — the residue is a deterministic rate of the planner, not seed noise.
+  The corpora share no filenames (different seeds), so the match is distributional.
+
+**THE CHARACTERIZATION** (scripts: `conjunct*.py`, `probe.py`, the batch drivers —
+persisted beside the sweeps):
+
+1. **Where.** At ALL 480 old-corpus failing instants the published, movement-VERIFIED
+   `feetHint` sits strictly above the tracked anchor: hint − anchor ∈ {+2: 208,
+   +3: 231, +4: 38, +5: 3}, none at or below. The failures live exclusively in the
+   census's hint-above band — Java's escape-guarantee ratchet, made concrete. The
+   failing slice sits lvl − anchor ∈ {+1: 221, +2: 224, +3: 32, +4: 3}; all 480 are
+   FRESH (unbegun) slices; 42 failures come from previously PASS-RETAINED traces,
+   254 from PASS-INTERLEAVED, 184 from plain passes.
+2. **Which conjunct.** Corridors are essentially NEVER the failing conjunct (exactly 1
+   instant had a ContB anchor-form fit whose corridor failed). The modes: **D (171)**
+   clean fits exist but every approach is 1–4 above the anchor and no ContB/MintTouch
+   form applies — a pure PLANE failure; **C (147)** same, at `lvl = anchor + 1`, where
+   `MintTouch` dies for want of a `gap` fit (own-column support absent or the gap cell
+   built); **B (136)** NO fitting shape at all at the discharge state (side-gated
+   overhangs whose approaches run through their own slice's unbuilt cells or
+   not-yet-built neighbor towers); **A (26)** fits exist but none clean — the
+   discharging placement itself birthed a dirty fit (waiting-at-post, unwaiting at the
+   pre-keyed domain).
+3. **The counterfactual.** Re-judging `delivered` at Java's certified plane instead of
+   the tracked anchor: **318/480 pass outright** (`walkReach` alone — same fit, same
+   cleanliness, only the plane differs); the remaining 162 (B + A) are not
+   `Serviceable` at ANY plane at that instant, so no plane choice fixes them — they are
+   a VOCABULARY gap, not a plane gap.
+4. **The cantilever (what Java actually does).** The failing slices are all served
+   later in their traces — 443 by PLAIN serves once neighbor growth opens an approach
+   (at the ratcheted plane, `enterable`'s ordinary arms), 37 by pillar BURSTS (the
+   mint machinery, `scaffoldOnto`). Java's maintained invariant is visibly "every
+   unlocked slice is serviceable at the RATCHETED guarantee plane, or becomes
+   serviceable by neighbor growth/mint by the time its serve arrives" — never "every
+   unlocked slice is `DeliveredB` at the serve-derived tracked anchor at every
+   placement". Worked examples (old corpus): `b1/trace-8100830853762549-13144`
+   (block (5,4,4): braidOk re-base 6→4 while the hint stays 7; slice 12 at lvl 6,
+   mode D), `b6/trace-8100806849252426-269` (block (6,4,5), previously PASS-RETAINED:
+   anchor 4, hint 6, five pending slices above the anchor, mode C),
+   `b1/trace-8100845824120888-27256` (block (6,4,4): a BURST-served target whose
+   closing vanish re-based the anchor to 4 while the burst's published hint was 7 —
+   the burst variant).
+5. **The read, for the adjudication.** Two distinguishable residues, NOT one: (i) the
+   318 are finding (3)'s recorded residue exactly — the model's `deliv`/guard-family
+   obligation is stated at the tracked `atop` while Java's entitlement is the
+   ratcheted guarantee; the fits are right, the plane is not. (ii) the 162 are a
+   missing-arm observation ON TOP of the plane: fresh, unlocked, unsuspended slices
+   that are momentarily UNSERVICEABLE (no fit at any plane) — Java parks them
+   implicitly (they are neither `Waiting` nor `SealedOn` nor `Held`/`Frozen`) and
+   delivers them later by growth or mint; the model's parking vocabulary (born-above
+   `SealedOn` suspension, `Waiting`, the pillar locks) does not cover the side-gated
+   overhang shape at scaffold-free instants. The checker rendering was audited against
+   both readings (conjunct autopsy above, `delivered_sound`'s exactness, the
+   byte-identical refactor) — this is not a rendering bug. The tests are NOT weakened;
+   the adjudication is the owner's: widen the tracked pair toward the ratcheted
+   guarantee (e.g. carry Java's `escapeY` ratchet as the test plane — the census
+   machinery already computes it), add the missing parked-fresh arm (the B/A modes'
+   twin of the retained block tier), or keep the strict vocabulary and record the 480
+   as the measured residue. Stage C (the verdict collapse and the FINAL pin) stays
+   blocked until then.
+
+**PROVISIONAL PIN (continuity only — the d2f34fd9… pin is dead with this round; the
+FINAL pin remains unminted per the finding protocol):** `Conformance.lean` md5
+`8d318d9296036bd1d4aabbeb2b3c3c2b`.
+
+**The `replay_menu` blocker list, updated:** (i) DONE; (ii) DONE — the routing slot
+AND the G/W/U tests are landed and reflected; what remains of (ii) is consuming them:
+the loop-level threading that hands `deliveryViolation = none` per accepted step to
+the assembly (the `find?`-acceptance reading of `obodyDeliv`, the analogue of
+`obody_place_menu`), unwritten; (iii) the corpus re-dump stays staged (re-pinning
+blocked on the adjudication); (iv) the assembly as ruled — serve arm the braidOk-keyed
+disjunction, retained row against the checker's tracked `(anchor, W)`, burst arm at
+the pillar item, `hey` the guard row's only threading fact — with the guard-family
+fields now supplied by `delivered_sound` + the domain lemmas at the instants the
+adjudication legitimizes.
+
+### The certified-plane round CLOSED — sweeps, tamper, VERDICT COLLAPSE, FINAL PIN (2026-08-07)
+
+The remainder of the delivery-plane round, executed stage-by-stage with a green
+boundary after each. Stages A (Braid's `certY` tracked plane) and B (the checker's
+`deliveryPlane` discharge + `serviceable_of_domain`) were inherited in-tree from the
+interrupted predecessors and are VERIFIED here, not re-derived.
+
+**STAGE 1 — VERIFICATION (green).** Fresh full Docker build from the tree with
+`Reflect.olean`/`.trace` deleted first (the olean trap), `lake build conformance` and
+`lake build` as SEPARATE invocations, then `AxiomCheck`: all exit 0, 0 sorries, clean
+over 985 axiom-dependent declarations (+23 axiom-free) on exactly
+{propext, Classical.choice, Quot.sound} — `serviceable_of_domain` the one new entry,
+Stage B's death certificate for the parked-fresh class, landed and audited. Evidence:
+`/var/tmp/final-pin-2026-08-07/` (build logs, axiom outputs, sweeps, audits).
+
+**STAGE 2 — SWEEPS (clean; the finding's 960 failures die at the resolved plane).**
+Both corpora with the verified binary: OLD (91,004): 65,159 pass / 16,458
+pass-interleaved / 9,387 pass-retained / 0 skip / **0 fail** — verdict-lines md5
+`ddf17373c5dd1868751027f692ffd319`, byte-stable for the fourth consecutive round
+(line-SET equality against the 2026-08-03 outputs checked directly, not only the
+hash). REGEN (91,010): 65,162 / 16,459 / 9,389 / 0 / **0 fail** —
+`6d2894f69324179ff8b4a894a6a06edf`, byte-stable. DELIVERY-GUARD/WAKE/UNSEAL all
+failure-free at `deliveryPlane = max(anchor, heldFeetY)`. RECIPE TRAP, recorded: the
+bar recipe's `sort` is the DEFAULT-locale sort (en_US.UTF-8); `LC_ALL=C sort` yields
+a different md5 over the same byte-identical line set.
+
+**STAGE 3 — TAMPER (clean, one expectation-note).** Old suite: baseline passes, all
+seven mutations fail with their original messages, byte-identical before and after
+the collapse. Controls re-verified: `entryseal` (ENTRY-SEALED), `braidok`/
+`braidokbase` (the bucket flip; post-collapse the signal reads from the summary
+counts, 1 retained vs 0). EXPECTATION-NOTE: the old `deliveryguard` world does NOT
+pass under the new plane (the prior round predicted it would) — it still fails with
+exactly DELIVERY-GUARD, because its tail serve `(9,2,2)` publishes a NON-ratcheted
+hint equal to the re-based anchor (internal 2), so the max is trivial at that
+instant; the world is a ratchet-tamper and stays a live control. The REBUILT control
+per the recorded recipe is `tamper/deliveryguardraised`: violator slice `{(2,6,2)}`
+(internal lvl 5) atop a two-cell tower, far low serve published at the JUMP-form
+ratcheted hint (`f = w.y + 1`, held feet 4) — preempt clears at `feetY + 1`
+(approach 5 ≤ 5; note `preemptOk` has NO bornAbove exemption, so the published hint
+must cover the violator), the discharge plane is GENUINELY RAISED (anchor 2 < held
+feet 4 < lvl 5), `walkReach` dies above the plane, `MintTouch` fires
+(`lvl = plane + 1`) but its `gap` fit dies on the BUILT pillar cell, and no
+window/plane-equality `ContB` form exists — caught by exactly DELIVERY-GUARD at the
+raised plane. Causation pair: the identical world minus the one violator cell passes
+plain (`/var/tmp/final-pin-2026-08-07/dgr-control/`). Design lesson for successors:
+a violator beside the stair gets DELIVERED by the `diag2` plane-equality `ContB` arm
+(support = the stair step, corridor open at the plane) — the violator column must be
+clear of ALL side/diag supports at its plane, or the corridor genuinely shafted; and
+the player leaves a tower top only by `R` (one terminal drop), never by walking.
+The predecessor's staged `tamper-staging/deliveryguard2` is superseded
+(input-invalid: two gateless slices).
+
+**STAGE 4 — THE VERDICT COLLAPSE (owner-ruled) AND THE FINAL PIN.** `main`'s three
+pass buckets collapse to ONE: every passing trace prints `PASS {name} [{file}]
+({n} slices)`; interleaved/retained are dispatch bookkeeping of proven tiers, not
+verdict grades, and live on the summary line only (`== conformance: N pass
+(I interleaved, R retained), S skip, F fail (T traces)`). `replay` and the whole
+proof surface are untouched — the collapse is `main`-only, and `orderReplay_eq`
+survives byte-identical. Green boundary re-run in full (olean deletion, two build
+invocations, AxiomCheck: same 985 + 23 on the standard three). FINAL sweeps: OLD
+**91,004 pass (16,458 interleaved, 9,387 retained), 0 skip, 0 fail**; REGEN
+**91,010 pass (16,459 interleaved, 9,389 retained), 0 skip, 0 fail**.
+
+**THE SET-EQUALITY AUDIT (verified, exit 0).** The new pass-line set, normalized by
+stripping the bucket label and payload down to the file key: exactly equal to the
+union of the clean sweep's three buckets — which in a clean sweep is the full corpus
+listing (91,004 / 91,010 files, since skip = fail = 0) — with zero duplicates; and
+per-shard the demoted (interleaved, retained) counts equal the stage-2 bucket counts
+exactly while the new pass count equals their three-bucket sum. Script + outputs:
+`/var/tmp/final-pin-2026-08-07/audit-collapse.sh`, `audit-*.txt`.
+
+**FINAL PIN (the provisional-pin era ENDS here):** `Conformance.lean` md5
+`d49cf3b6239cd46636d17fd5c14ad85b` (the 8d318d92… provisional pin is dead with this
+round, as is the 1c9fd086… Stage-B intermediate). FINAL verdict bars (same recipe:
+cat the eight shard outputs, drop the `==` summary lines, default-locale sort,
+md5sum — PASS lines now included):
+
+* OLD corpus (91,004): **`722eea3320d7f158fcc6af5d569ab362`**
+* REGEN corpus (91,010): **`3c192ea1c72bc071b149cb75b09d4491`**
+
+**The `replay_menu` blocker list, updated:** (i) DONE; (ii) landed and reflected —
+what remains is ONE lemma: the `find?`-acceptance reading of `obodyDeliv` (the
+analogue of `obody_place_menu`): from an accepted step with
+`oDeliv r = some (dd, dfeet, _)`, conclude `deliveryViolation … = none` and hence,
+via the `find?`-none reading, per-member executable delivery at
+`deliveryPlane (oAnchor r) dfeet` with the tracked `oWindow r` — G members outright,
+W members under the released eligible/frozen pair, U members under the unsealed
+post-filter — each then lands on `delivered_sound` + `gwFilter_of_hyps` /
+`eligPair_of_hyps` / `uPost_of_hyps`; (iii) the corpus re-dump reduces to re-pinning
+against THIS final pin; (iv) the assembly as ruled. Field-by-field supplier map for
+the serve arm's `BraidConforming`, so the assembly is threading rather than
+discovery: `mem`/`block`/`unbuilt`/`gates`/`elig` and the routed `post` from
+`obody_place_menu`/`place_menu_item`; `sep` = `reserveUntouchedOk_sound`; `braid` =
+`braidOk_sound` (TRUE side of the router); `entrySeal` = `entrySealOk_sound`; `nf` =
+`frozen_sound`'s refutation; `route` = the movement pass's access facts; `certLe` =
+definitional on `deliveryPlane` at the re-based landing (`b.y + 1 ≤ certY` is
+`le_max_left`-shaped there); `guard`/`wake`/`unseals` = the (ii) lemma above at the
+discharge instant; `cont` = `frontier_reach` + `WalkReach.le` (recorded, do not
+re-derive); `esc` = `residentCert_of_flatEscapes` with `hey` — and the recorded
+observation stands: `hey` and the `certY ≤ e.y + 1` conjunct are essentially the
+same fact, so the exit threading should be stated once, not twice. The retained row
+(`RetainedBlockConforming`, the router's FALSE side) reuses the same suppliers with
+`braidOk_false_heldAbove` for the trigger at the RETAINED `(atop, W)`; the burst arm
+is `place_burst_item`/`scaffold_opens_burst_item` at the pillar item.
+
+ADDENDUM (same round): blocker (ii) is CLOSED — `obodyDeliv_accept` +
+`deliveryViolation_none_guard`/`deliveryViolation_none_unseal` hand
+`deliveryViolation = none` per accepted step to the assembly; axiom-checked on the
+standard three. -/
 
 end Reflect

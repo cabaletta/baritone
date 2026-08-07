@@ -459,6 +459,21 @@ def Data.sealed (D : Data) (begun : Std.HashSet Nat) (i : Nat)
       (D.w.slices[i]!).any fun p =>
         (D.w.slices[j]!).any fun q => q == p.down 1 || q == p.down 2
 
+/-- The wide `SealedOn`, executable — the braid's sealed suspension in the gate-box form
+(`Braid.SealedOn`): some schematic gate cell of slice `i` is owned by a DIFFERENT pending
+slice that has already begun. The cell itself need not be built (`Begun` is the owner's
+state, not the cell's). `sealed` is its own-column arm and `javaGatesOk` its pending-owner
+reading; this is the exact form, both polarities (`Reflect.sealedWide_iff`), and it keys
+the delivery tests' unseal family: a slice sealed at the pre-placement state and unsealed
+at the post-placement state owes a delivery arm (`BraidConforming.unseals`). -/
+def Data.sealedWide (D : Data) (begun : Std.HashSet Nat) (i : Nat)
+    (pending : List Nat) : Bool :=
+  (D.w.slices[i]!).any fun p =>
+    p.gateCells.any fun q =>
+      match D.w.sliceOf.get? q with
+      | some g => g != i && pending.contains g && begun.contains g
+      | none => false
+
 /-- Java's gate map is SLICE-granular: a gate cell binds its whole owning slice, so a slice
 stays locked until every slice owning one of its gate cells has finished — not merely until
 the individual gate cells land. `gatesOk` is the model's per-block reading and stays the
@@ -542,6 +557,39 @@ def Data.reserveUntouchedOk (D : Data) (built : Std.HashSet C3)
       match D.w.sliceOf.get? q with
       | some e => pending.any (· == e) && !begun.contains e
       | none => false
+
+/-- Braid delivery of pending slice `i`'s remainder at the tracked anchor plane with the
+tracked window — `Braid.DeliveredB`'s three arms, executable, judged at scaffold-free
+instants (where `ContB`'s `ScafPin` anchor is dead). `WalkReach`: a clean fitting shape
+whose approach band is at or below the anchor (`walkReach`). `ContB`: a clean fitting
+shape whose support rides the window — a window cell, cardinally beside one, or the
+plane-equality anchor `support.y + 1 = anchor` — with the live corridor at the anchor
+plane reaching the support's own column. `MintTouch`: the slice one above the anchor
+with a clean `gap` fit — first pillar cell in the block's own column at the anchor
+plane — and the live corridor cardinally beside the block's column (a `diag2` wake
+lands on the `ContB` plane-equality arm instead, exactly as in `enterable`). The two
+corridor arms carry `0 ≤ anchor` because the model's `Escape` stands the player above
+ground (`openCol`), exactly as `enterable`'s wake arm does. -/
+def Data.delivered (D : Data) (built : Std.HashSet C3) (window : List C3)
+    (anchor : Int) (i : Nat) : Bool :=
+  D.walkReach built i anchor ||
+  (0 ≤ anchor &&
+    (let reach := liveReach D.w built anchor
+     (D.w.slices[i]!).any fun b =>
+       !built.contains b &&
+       (shapes b).any fun sh =>
+         fits D.w built sh && cleanSh D.w built sh &&
+         (window.any (· == sh.supp) ||
+          window.any (fun x => dirs.any fun d => x.side d == sh.supp) ||
+          sh.supp.y + 1 == anchor) &&
+         reach.contains (sh.supp.x, sh.supp.z))) ||
+  (D.w.lvl[i]! == anchor + 1 && 0 ≤ anchor &&
+    (let reach := liveReach D.w built anchor
+     (D.w.slices[i]!).any fun b =>
+       !built.contains b &&
+       fits D.w built ⟨"gap", b.down 2, [b.down 1], b.y⟩ &&
+       cleanSh D.w built ⟨"gap", b.down 2, [b.down 1], b.y⟩ &&
+       dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
 
 /-- The preemption guard (`Conforming`'s guard): every other unlocked, unsuspended
 pending slice must stay walk-reachable at the superposition plane - the trace's feet
@@ -1171,6 +1219,79 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
 /-- The next cell a recorded pillar column still owes, or `none` when the column is fully placed. -/
 def pillarNext (cp : RecordedPillarChoice × Nat) : Option C3 := (cp.1.cells.drop cp.2).head?
 
+/-- The delivery discharge plane: the tracked anchor raised to the discharging
+placement's own movement-verified feet hint — `max(anchor, heldFeetY)`. The anchor is
+the serve-derived plane the model's rows conclude at; the hint is Java's maintained
+escape guarantee, verified link-by-link by the movement pass at this very placement,
+and Java's delivery entitlement is the RATCHETED guarantee, not the serve landing (the
+2026-08-06 finding: all 960 corpus failures at the bare anchor were pure plane residue,
+delivered by `walkReach` at the hint). The model's `BraidSched` judges `DeliveredB` at
+the certified plane `certY` with `atop ≤ certY` (`certLe`) and `certY ≤ e.y + 1`; the
+max form renders both bounds — `anchor ≤ plane` by `le_max_left`, and the hint side is
+the movement pass's own `ey = es.y ∨ es.y + 1` arithmetic. A NAMED function rather
+than an inlined `max`, per the recorded mirror lesson (`orderReplay_eq`'s rfl bridge
+tolerates named plumbing, not inlined computation). -/
+def deliveryPlane (anchor feetY : Int) : Int := max anchor feetY
+
+/-- The G/W/U delivery-window domains, keyed at the PRE-placement state of a serve of
+slice `i`. `begunPre` recovers the pre-serve begun set (the serve stamp is the
+placement's own; at a first serve no cell of the slice is built yet, so the stamp —
+and only the stamp — is erased). G: the guard's domain — gates complete (schematic
+and Java slice-granular), not waiting, not sealed, eligible, not frozen — marked
+true (`BraidConforming.guard`). W: the same gates/waiting/seal facts with the
+eligible/frozen pair left to the discharge instant, marked false — the wake fires
+only if the pair is released there (`BraidConforming.wake`). U (the second list):
+the wide-sealed slices, the unseal family's trigger (`BraidConforming.unseals`).
+Slices still owed cells by a live pillar commitment (`locks`) are excluded — their
+gates carry the owed population (`Gates`'s pillar conjunct) and their delivery is
+their column's continuation, re-judged when the deliverer lands — exactly as
+`owedReady` records for the strand guard's domain.
+
+There is deliberately NO serviceability filter here: a slice admitted by these gates
+always has a clean fitting shape at the discharge state, and at every later state the
+same facts re-admit it — dead code by theorem (`Reflect.serviceable_of_domain`:
+gates⇒fit over the shape menu — a begun slice serves a boundary `lateral`, clean for
+free; a fresh one runs `shape_exists` off its good-slice seed, and the domain's own
+`!waiting` upgrades the fit to clean — with `Gates` monotone under placements). The
+old census's "no fit at any plane" B/A modes were a classifier artifact; the corrected
+re-census (2026-08-06) found the residue pure plane. -/
+def Data.deliveryDomains (D : Data) (built : Std.HashSet C3) (begun : Std.HashSet Nat)
+    (pending : List Nat) (i : Nat) (locks : List (RecordedPillarChoice × Nat)) :
+    List (Nat × Bool) × List Nat :=
+  let begunPre := if (D.w.slices[i]!).all (fun q => !built.contains q) then
+    begun.erase i else begun
+  let pillarHeldPre := fun (j : Nat) =>
+    locks.any fun active =>
+      match D.w.sliceOf.get? active.1.target with
+      | none => false
+      | some k => k == j && (pillarNext active).isSome
+  (pending.filterMap fun j =>
+    if j != i && gatesOk D.w built j && D.javaGatesOk pending j &&
+        !D.sealed begunPre j pending && !D.waiting built j && !pillarHeldPre j then
+      some (j, D.eligible j pending && !D.frozen built j pending)
+    else none,
+   pending.filter fun j =>
+     j != i && D.sealedWide begunPre j pending && !pillarHeldPre j)
+
+/-- The delivery-window discharge: the first family member with no executable delivery
+arm at the tracked window and the RESOLVED plane (`deliveryPlane` — the tracked anchor
+raised to the held placement's verified feet hint), with its family tag. G members
+(marked true) are tested outright; a W member only if its eligible/frozen pair is
+released at THIS state (the wake's post-facts); a U member only if it is genuinely
+unsealed, gated and unwaiting here (the unseal's post-facts). `none` = every
+obligation delivered. -/
+def Data.deliveryViolation (D : Data) (built : Std.HashSet C3) (begun : Std.HashSet Nat)
+    (pending : List Nat) (window : List C3) (plane : Int)
+    (dd : List (Nat × Bool) × List Nat) : Option (Nat × String) :=
+  match dd.1.find? (fun jg =>
+      (jg.2 || (D.eligible jg.1 pending && !D.frozen built jg.1 pending)) &&
+      !D.delivered built window plane jg.1) with
+  | some jg => some (jg.1, if jg.2 then "GUARD" else "WAKE")
+  | none =>
+    (dd.2.find? (fun j =>
+      gatesOk D.w built j && !D.waiting built j && !D.sealedWide begun j pending &&
+      !D.delivered built window plane j)).map (fun j => (j, "UNSEAL"))
+
 /-- Advance the first column whose next owed cell is `c`. Progress is counted PER CHOICE rather than
 as one global set of ever-placed cells, because a transient column is broken as soon as the block it
 serves is in and the very same cells are pillared again for the next block - a global set would read
@@ -1466,6 +1587,24 @@ def replay (t : Trace) : Verdict := Id.run do
   -- The fields are the perch, the escape stance and plane, the slice for a schematic block
   -- (`none` for a scaffold cell), and the cell as the trace spells it.
   let mut heldGuard : Option (C3 × C3 × Int × Option Nat × String) := none
+  -- The held delivery-window obligations: at every schematic placement the PRE-placement
+  -- domains of the three delivery families are recorded — G (the guard: gated, unwaiting,
+  -- unsealed, eligible, unfrozen slices, `BraidConforming.guard`), W (the wake: the same
+  -- gates/waiting/seal facts, the eligible/frozen pair released only at the post state,
+  -- `BraidConforming.wake`), U (the unseal: the wide-sealed slices, `BraidConforming.
+  -- unseals`) — together with the placement's own movement-verified feet hint, and each
+  -- family member is tested for an executable delivery arm (`delivered`) at the tracked
+  -- window and the RESOLVED discharge plane (`deliveryPlane` — the tracked anchor raised
+  -- to the held hint, the checker's rendering of the model's certified plane `certY`;
+  -- the anchor is `windowStep W b`'s for the ordinary row, the retained `atop` for the
+  -- retained one — the loop's braidOk-keyed pair is exactly that dispatch). Held across
+  -- bursts exactly as `heldGuard` is: a burst's obligations conclude at its closing
+  -- scaffold-free state (`stepPillar`'s post-state), after the closing vanish has
+  -- applied the anchor rule, at the burst claim's own feet (the burst's `.place` line
+  -- carries them, exactly as `heldGuard` carries its plane). A held obligation is never
+  -- silently dropped: only `.place` writes this slot, and it always writes `heldGuard`
+  -- in the same breath, so the tail's undischarged-guard check covers both.
+  let mut windowDeliv : Option ((List (Nat × Bool) × List Nat) × Int × String) := none
   -- the trailing walk is a sentinel: the order pass ignores walks, so it does nothing except
   -- resolve a guard held by a trace's final placement
   for step in t.steps.push (.walk t.start) do
@@ -1501,6 +1640,23 @@ def replay (t : Trace) : Verdict := Id.run do
           | none =>
             return .fail [s!"scaffold {gname} STRANDS the player: owed block {ws.str} " ++
               "is unreachable from the forced perch and verified descending reunion"]
+        | none => pure ()
+      -- the delivery-window discharge: the test window is the tracked one of the
+      -- discharge state — post-placement for a scaffold-free serve, the closing
+      -- state's for a burst — and the test plane is `deliveryPlane`, the tracked
+      -- anchor raised to the held placement's verified feet hint
+      if let some (dd, dfeet, dname) := windowDeliv then
+        windowDeliv := none
+        match D.deliveryViolation built begun pending windowCells
+            (deliveryPlane windowAnchor dfeet) dd with
+        | some (jv, fam) =>
+          let mut lines := [s!"block {dname} DELIVERY-{fam}: pending slice {jv} " ++
+            s!"(lvl {w.lvl[jv]!}) has no delivery arm at the discharge plane " ++
+            s!"{deliveryPlane windowAnchor dfeet} (tracked anchor {windowAnchor}, " ++
+            s!"held feet {dfeet})"]
+          for j in pending do
+            lines := lines ++ [D.statusLine built pending j]
+          return .fail lines
         | none => pure ()
     match step with
     | .walk _ => pure ()
@@ -1664,6 +1820,9 @@ def replay (t : Trace) : Verdict := Id.run do
           for j in pending do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
+        -- the G/W/U delivery-window domains, keyed at the PRE-placement state (built is
+        -- still pre-write here; `deliveryDomains` recovers the pre-serve begun set)
+        let dd := D.deliveryDomains built begun pending i (pillarChoices ++ abandonedLocks)
         -- the braidOk-keyed routing slot: an ordinary serve re-bases the tracked
         -- anchor/window to its own landing (`windowStep`), a retained serve - below a
         -- begun pending slice, the retained-altitude block tier - leaves both untouched
@@ -1708,6 +1867,7 @@ def replay (t : Trace) : Verdict := Id.run do
         -- per-work form; floating cells enter the domain when their support lands).
         -- Held, and discharged where `heldGuard` says.
         heldGuard := some (MC3 c 0 1 0, sh pes, pey - shift, some i, p.str)
+        windowDeliv := some (dd, feetY, p.str)
   -- A guard is discharged at the closing scaffold-free state, so one still outstanding here means
   -- the trace never produced that state: a burst whose vanishings are missing or truncated away.
   -- The deferral must not turn a torn trace into a silent pass.
@@ -1862,15 +2022,18 @@ partial def main (args : List String) : IO UInt32 := do
       IO.println s!"FAIL {f} parse: {e}"
     | .ok t =>
       match replay t with
+      -- The verdict collapse (owner-ruled, 2026-08-07): one pass category. The
+      -- interleaved/retained distinctions are dispatch bookkeeping of PROVEN tiers,
+      -- not verdict grades, so they live on the summary line only; every passing
+      -- trace prints one file-keyed PASS line, which is what makes the collapse
+      -- auditable (the pass-line set must be the union of the old three buckets).
       | .pass interleaved retained n =>
+        nPass := nPass + 1
         if retained > 0 then
           nRetained := nRetained + 1
-          IO.println s!"PASS-RETAINED {t.name} [{f}] ({n} slices, {retained} below-begun serves)"
         else if interleaved then
           nInter := nInter + 1
-          IO.println s!"PASS-INTERLEAVED {t.name} ({n} slices)"
-        else
-          nPass := nPass + 1
+        IO.println s!"PASS {t.name} [{f}] ({n} slices)"
       | .skip r =>
         nSkip := nSkip + 1
         IO.println s!"SKIP {t.name}: {r}"
@@ -1879,6 +2042,6 @@ partial def main (args : List String) : IO UInt32 := do
         IO.println s!"FAIL {t.name} [{f}]"
         for l in lines do
           IO.println s!"  {l}"
-  IO.println (s!"== conformance: {nPass} pass, {nInter} pass-interleaved, " ++
-    s!"{nRetained} pass-retained, {nSkip} skip, {nFail} fail ({files.size} traces)")
+  IO.println (s!"== conformance: {nPass} pass ({nInter} interleaved, {nRetained} retained), " ++
+    s!"{nSkip} skip, {nFail} fail ({files.size} traces)")
   return if nFail == 0 then 0 else 1
