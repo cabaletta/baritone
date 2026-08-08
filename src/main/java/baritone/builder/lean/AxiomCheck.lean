@@ -1948,6 +1948,43 @@ open Proof3Splitters
 #print axioms Reflect.oplace_count_arms
 #print axioms Reflect.countAlong_of_pass
 
+-- OQ1's Finset bridge (2026-08-07): the count arms in the block tiers' own vocabulary.
+-- Two membership sends carry the slice remainder, and the pending list's send carries
+-- the menu's remainder — filtering INDICES by `≠ i` is filtering SLICES by `≠ TofOf i`.
+-- `oplace_post_arms` is the `post` field verbatim at one accepted `.place`; `OStep`'s
+-- pending reader is sharp on both sides, so the two arms line up with the count's.
+#print axioms Reflect.sdiff_eq_empty_of_all_built
+#print axioms Reflect.sdiff_nonempty_of_unbuilt
+#print axioms Reflect.pendingMap_filter
+#print axioms Reflect.oplace_post_arms
+
+-- The `route` field's supplier (2026-08-08): the movement pass's own per-step run IS
+-- `PlacedRun` at the `.place` arm (`mstep` lands on its successor shape), widened from
+-- the checker's `OutOfBounds` exterior to the model's through the ingestion bounds —
+-- `Ext` enters `WalkRun` only through a teleport's `Maneuver`, hence only through
+-- `Walk.free`'s two exterior columns.
+#print axioms Reflect.walk_extMono
+#print axioms Reflect.maneuver_extMono
+#print axioms Reflect.justified_extMono
+#print axioms Reflect.walkRun_extMono
+#print axioms Reflect.placedRun_of_mbody
+
+-- The PLANE SPLIT (owner ruled (e1), 2026-08-08): `ResidentCert`'s exit-cover plane and
+-- its population plane are now separate parameters, the population plane a trailing
+-- optional defaulting to the anchor (so the flat driver, where `certY = atop`, reads
+-- exactly as before) and the `esc`/`escape`/`residency`/`post` fields passing their own
+-- `certY`. Judging the populations at the anchor is refuted at accepted instants (213 of
+-- 480 measured instants per corpus, dissolved at the resolved plane); judging the exit at
+-- the ratcheted plane is refuted by the 2026-08-07 seam census. The two frozen headline
+-- statements are byte-identical across the change, and no proof body moved.
+#print axioms Builder.BraidSched.step
+#print axioms Builder.BraidSched.stepBlockRetained
+#print axioms Builder.BraidSched.stepPillar
+#print axioms Builder.BraidSched.stepPillarRetained
+#print axioms Builder.BraidConforming.residencyPost
+#print axioms Builder.ReachableBraidSched.workPost
+#print axioms Builder.ReachableBraidConforming.workPost
+
 -- The esc row's covered fragment (OQ3, 2026-08-07): the scaffold-free residency
 -- dispatch at a caller-supplied exit, and the perch witness carrying every certified
 -- plane up to one above the feet — band A of the seam census. The raised bands are the

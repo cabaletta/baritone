@@ -3173,6 +3173,9 @@ theorem mint_touch_of_held_deep {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     ⟨b, (Finset.mem_sdiff.mp hb).1, sh, hfit.hdir, rest, hcells, hcellsFree, hsupport⟩ hA
 
 variable {certY : ℤ}
+-- the PLANE SPLIT's second plane (owner ruled (e1), 2026-08-07): the plane at which
+-- `ResidentCert`'s population arms owe delivery, distinct from the exit-cover plane
+variable {delY : ℤ}
 
 /-- **The residency certificate** — Java's maintained `escY` rendered as the cert
 obligation (the §15 narrowing "Residency in the cert obligation": the imprint gate,
@@ -3202,25 +3205,41 @@ arms are exempt by the left disjuncts. This is the trace certs'
 `feetHint = max(escY, highest owed approach)` — the model demands at most Java's
 emitted planes, so replay validates a fortiori.
 
-OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): the population arms conclude at the
-ANCHOR `atop` — the plane the serve machinery walks at, which every construction
-natively delivers at — while `certY` keys ONLY the exit-cover conjunct
-(`certY ≤ e.y + 1` — the trace guarantee's `ey = es.y ∨ ey = es.y + 1` seam,
-`checkCert`'s `bj`). The suppliers instantiate `certY` at a COVERED plane (the
-perch-covered `b.y + 2` at an item's landing, `σ.feet.y + 1` in the scheduler), never
-at the ratcheted `deliveryPlane`: the 2026-08-07 seam census measured the exit's
-coverage of the ratcheted hint FALSE at real accepted instants, while the `.place`
-arm's closing ambient assert covers one plane above the perch unconditionally. -/
+OQ3 DECOUPLING (owner ruled (c3), 2026-08-07), COMPLETED as the PLANE SPLIT (owner
+ruled (e1), 2026-08-07 — the standing principle "the plane you certify FROM is not the
+plane you're building AT", applied to this definition's own parameters). The single
+plane was doing two jobs and the two jobs pull opposite ways:
+
+* the EXIT conjunct needs a plane the perch can COVER (low): the certified plane must be
+  attainable through this very certificate, at the exit's row or the jump row above it
+  (`certY ≤ e.y + 1` — the trace guarantee's `ey = es.y ∨ ey = es.y + 1` seam,
+  `checkCert`'s `bj`). Suppliers instantiate `certY` at a COVERED plane (the
+  perch-covered `b.y + 2` at an item's landing, `σ.feet.y + 1` in the scheduler), never
+  at the ratcheted `deliveryPlane`: the 2026-08-07 seam census measured the exit's
+  coverage of the ratcheted hint FALSE at real accepted instants.
+* the POPULATION arms need the plane at which delivery is OWED (high): `delY`, the
+  escape-guarantee ratchet, `atop ≤ delY` (`BraidSched.certLe`). Judging them at the
+  ANCHOR instead — (c3)'s first spelling — is refuted on both corpora: 213 of the 480
+  measured instants carry a post-state pending slice at `lvl ≥ atop + 2` that is gated,
+  unsealed, unwaiting, unfreezable and pillared-mint, for which every delivery arm at
+  the anchor is structurally dead (`WalkReach`'s approach is `≥ atop + 2`, `ContB`'s
+  anchor forms all pin `support.y = atop - 1`, `MintTouch` wants `lvl = atop + 1`).
+  Evidence and probe: `/var/tmp/esc-pop-2026-08-07/`.
+
+`delY` is a TRAILING OPTIONAL parameter defaulting to `atop` (the `Gates` pattern), so
+every site that genuinely delivers at its own anchor — the flat driver throughout, where
+`certY = atop` — reads exactly as before; the `esc`/`escape` fields that face the
+ratchet pass their own certified plane explicitly. -/
 def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop certY : ℤ)
-    (σ : State) : Prop :=
+    (σ : State) (delY : ℤ := atop) : Prop :=
   ∃ e, Climb σ σ.feet e ∧ σ.feet.y ≤ e.y ∧ certY ≤ e.y + 1 ∧
     (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
       ¬ Waiting schematic σ (T \ σ.built) →
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       (∃ h, StandingDep schematic σ (T \ σ.built) h) →
-      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
+      DeliveredB Ext schematic σ delY W (T \ σ.built) ∨
       (∃ h, StandingDep schematic σ (T \ σ.built) h ∧ h ≤ e.y) ∨
       (lvl T ≤ atop + 1 ∧ PillaredMint schematic σ (T \ σ.built))) ∧
     (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
@@ -3229,7 +3248,7 @@ def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ¬ Frozen Ext schematic slices remaining σ.built T →
       ¬ GapSeeded Ext schematic slices T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ e.y ∨
+      DeliveredB Ext schematic σ delY W (T \ σ.built) ∨ lvl T ≤ e.y ∨
       lvl T ≤ atop + 1) ∧
     (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
       ¬ Waiting schematic σ (T \ σ.built) →
@@ -3237,13 +3256,13 @@ def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ¬ Frozen Ext schematic slices remaining σ.built T →
       GapSeeded Ext schematic slices T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) ∧
+      DeliveredB Ext schematic σ delY W (T \ σ.built) ∨ lvl T ≤ atop + 1) ∧
     Escape Ext σ e.y e.col
 
 /-- The residency certificate is an escape certificate — the exit runs out as ever. -/
 theorem ResidentCert.toEscapeCert {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
-    (h : ResidentCert Ext schematic slices remaining W atop certY σ) : EscapeCert Ext σ :=
+    (h : ResidentCert Ext schematic slices remaining W atop certY σ delY) : EscapeCert Ext σ :=
   let ⟨e, hc, hf, _, _, _, _, he⟩ := h
   ⟨e, hc, hf, he⟩
 
@@ -3252,9 +3271,9 @@ supply sites use to hand an item's literal-plane certificate (`b.y + 2`) to the
 scheduler's feet-anchored spelling (`σ.feet.y + 1`). -/
 theorem ResidentCert.plane_congr {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY' : ℤ} {σ : State}
-    (h : ResidentCert Ext schematic slices remaining W atop certY σ)
+    (h : ResidentCert Ext schematic slices remaining W atop certY σ delY)
     (hpl : certY = certY') :
-    ResidentCert Ext schematic slices remaining W atop certY' σ := hpl ▸ h
+    ResidentCert Ext schematic slices remaining W atop certY' σ delY := hpl ▸ h
 
 /-- **A gates-complete dangered ring carries its own wake.** The reservation's
 direct-support arm is impossible once the ring's gates are built — the reserve cell
@@ -3828,9 +3847,9 @@ theorem EscapeCert.resident_of_noscaf {Ext : ℤ × ℤ → Prop} {schematic : F
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1)
+      DeliveredB Ext schematic σ delY W (T \ σ.built) ∨ lvl T ≤ atop + 1)
     (h : EscapeCert Ext σ) :
-    ResidentCert Ext schematic slices remaining W atop certY σ := by
+    ResidentCert Ext schematic slices remaining W atop certY σ delY := by
   obtain ⟨e, hc, hf, he⟩ := h
   exact ⟨e, hc, hf, by omega,
     fun T _ _ _ _ _ _ ⟨_, _, _, _, _, _, hsup, _⟩ =>
@@ -4394,13 +4413,16 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- delivery vocabulary concludes at it — Java's escape-guarantee ratchet as data
   certLe : atop ≤ certY
   feetOK : σ.solid σ.feet.down ∧ ¬ σ.solid σ.feet ∧ ¬ σ.solid σ.feet.up
-  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): the residency certificate is judged
-  -- at the PERCH-COVERED plane `σ.feet.y + 1`, never at the ratcheted `certY` — the
-  -- exit's coverage of the delivery plane is FALSE at real accepted instants (the
-  -- 2026-08-07 seam census), while the `.place` arm's closing ambient assert covers
-  -- every plane up to one above the feet unconditionally. The delivery families
-  -- (`deliv`, and the items' `guard`/`wake`/`unseals`/`cont`) STAY at `certY`.
-  escape : ResidentCert Ext schematic slices remaining W atop (σ.feet.y + 1) σ
+  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07), COMPLETED by the PLANE SPLIT (e1):
+  -- the certificate's EXIT is judged at the PERCH-COVERED plane `σ.feet.y + 1`, never
+  -- at the ratcheted `certY` — the exit's coverage of the delivery plane is FALSE at
+  -- real accepted instants (the 2026-08-07 seam census) — while its POPULATION arms
+  -- are judged at `certY`, with the delivery families (`deliv`, and the items'
+  -- `guard`/`wake`/`unseals`/`cont`) alongside them. Judging the populations at the
+  -- anchor instead is refuted on both corpora (213 of 480 measured instants; see
+  -- `ResidentCert`'s own docstring). In the flat driver `certY = atop`, so this field
+  -- reads there exactly as the single-plane spelling did.
+  escape : ResidentCert Ext schematic slices remaining W atop (σ.feet.y + 1) σ certY
   deliv : ∀ T ∈ remaining, Gates schematic σ.built T →
     DeliveredB Ext schematic σ certY W (T \ σ.built) ∨
     Waiting schematic σ (T \ σ.built) ∨
@@ -4567,8 +4589,8 @@ altitude accounting at the literal forced perch. It is deliberately named separa
 itself does not assert the per-work `AccessibleFrom` judgment computed by `strandReason`. -/
 def ResidencyPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop certY : ℤ)
-    (forced : State) : Prop :=
-  ResidentCert Ext schematic slices remaining W atop certY forced
+    (forced : State) (delY : ℤ := atop) : Prop :=
+  ResidentCert Ext schematic slices remaining W atop certY forced delY
 
 /-- **Java's imprintable domain** - a block with a face-adjacent solid neighbor, all six
 faces (`Planner.supportable`; terrain counts through `solid`'s ground row). Work is
@@ -4746,8 +4768,8 @@ work; it does not demand a physical stance whose `y` equals the numeric superpos
 hint. -/
 structure WorkPost (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop certY : ℤ)
-    (forced : State) : Prop where
-  residency : ResidencyPost Ext schematic slices remaining W atop certY forced
+    (forced : State) (delY : ℤ := atop) : Prop where
+  residency : ResidencyPost Ext schematic slices remaining W atop certY forced delY
   access : WorkAccess Ext schematic slices remaining forced
 
 /-- The uniform highest-work constructor for the common postcondition. All physical
@@ -4757,12 +4779,12 @@ theorem WorkPost.of_topmost_imprint {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
     {W : Finset Pos} {atop : ℤ} {forced : State}
     {imprinted : Finset ImprintedWork} {escapeY : ℤ} {top : ImprintedWork}
-    (hres : ResidencyPost Ext schematic slices remaining W atop certY forced)
+    (hres : ResidencyPost Ext schematic slices remaining W atop certY forced delY)
     (href : ImprintAccessRefinement Ext schematic slices remaining forced
       imprinted escapeY)
     (htvalid : top.Valid) (htop : top.Topmost imprinted)
     (hperch : top.block.y + 1 ≤ escapeY) :
-    WorkPost Ext schematic slices remaining W atop certY forced :=
+    WorkPost Ext schematic slices remaining W atop certY forced delY :=
   ⟨hres, WorkAccess.of_topmost_imprint href htvalid htop hperch⟩
 
 /-- The generalized scheduler state used by the retained-work proof. Its structural
@@ -4780,7 +4802,7 @@ theorem ReachableBraidSched.workPost {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
     {W : Finset Pos} {atop : ℤ} {σ : State} {owed : Finset Pos → Finset Pos}
     (hW : ReachableBraidSched Ext schematic slices remaining W atop certY σ owed) :
-    WorkPost Ext schematic slices remaining W atop (σ.feet.y + 1) σ :=
+    WorkPost Ext schematic slices remaining W atop (σ.feet.y + 1) σ certY :=
   ⟨hW.toBraidSched.escape, hW.access⟩
 
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
@@ -4899,11 +4921,14 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built)) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY
       (windowStep W b) (T' \ σ.built)
-  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): judged at the perch-covered plane
-  -- `b.y + 2` — the landing feet are `b.up`, and the ambient assert covers one plane
-  -- above them — while every delivery field above stays at `certY`.
+  -- OQ3 DECOUPLING (c3) COMPLETED by the PLANE SPLIT (e1), both owner-ruled 2026-08-07:
+  -- the EXIT is judged at the perch-covered plane `b.y + 2` — the landing feet are
+  -- `b.up`, and the ambient assert covers one plane above them — while the certificate's
+  -- POPULATION arms are judged at `certY`, alongside every delivery field above. The
+  -- anchor spelling of the populations is refuted at accepted instants (see
+  -- `ResidentCert`'s docstring); `certY` is the plane at which delivery is OWED.
   esc : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
-    ⟨insert b σ.built, σ.scaf, b.up⟩
+    ⟨insert b σ.built, σ.scaf, b.up⟩ certY
 
 /-- A normal schematic placement carries the residency half of the shared post-work
 contract at its literal landing plane. The exact no-strand half is intentionally separate:
@@ -4914,7 +4939,7 @@ theorem BraidConforming.residencyPost {Ext : ℤ × ℤ → Prop} {schematic : F
     {T : Finset Pos} {b : Pos}
     (hc : BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b) :
     ResidencyPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
-      ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+      ⟨insert b σ.built, σ.scaf, b.up⟩ certY := by
   exact hc.esc
 
 /-- The checker-refined schematic menu. Only unbegun slices strictly above the placement
@@ -5717,7 +5742,7 @@ theorem ReachableBraidConforming.workPost {Ext : ℤ × ℤ → Prop}
     (hc : ReachableBraidConforming
       Ext schematic slices remaining remaining' owed W certY σ T b) :
     WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
-      ⟨insert b σ.built, σ.scaf, b.up⟩ :=
+      ⟨insert b σ.built, σ.scaf, b.up⟩ certY :=
   ⟨hc.toBraidConforming.residencyPost,
     hc.postAccess habove hext hgood hconnS hdisj hrkL hW⟩
 
@@ -6188,9 +6213,10 @@ structure PillarOperational (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ∃ h, StandingDep schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (T' \ σ.built) h) →
     DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ certY
       (W.filter (fun q => q.y = b.y)) (T' \ σ.built)
-  -- OQ3 DECOUPLING: the perch-covered plane at the literal landing feet `c.up`.
+  -- PLANE SPLIT: the EXIT at the perch-covered plane of the literal landing feet
+  -- `c.up`, the POPULATION arms at `certY` alongside `deliv` above.
   esc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
-    (c.y + 2) ⟨σ.built, insert c σ.scaf, c.up⟩
+    (c.y + 2) ⟨σ.built, insert c σ.scaf, c.up⟩ certY
 
 /-- The old two-plane compatibility item. `escUp` and `escBlk` are consumed only by
 `PillarConforming.legacyParked`; the operational menu and structural transition use
@@ -6342,10 +6368,11 @@ structure StagedDiag2Operational (Ext : ℤ × ℤ → Prop) (schematic : Finset
     DeliveredB Ext schematic
       ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ certY
         (W.filter (fun x => x.y + 1 = b.y)) (T' \ σ.built)
-  -- OQ3 DECOUPLING: the perch-covered plane at the retained lower feet `(b.side d).down.up`.
+  -- PLANE SPLIT: the EXIT at the perch-covered plane of the retained lower feet
+  -- `(b.side d).down.up`, the POPULATION arms at `certY`.
   esc : ResidentCert Ext schematic slices remaining
     (W.filter (fun x => x.y + 1 = b.y)) b.y (b.y + 1)
-      ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩
+      ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ certY
 
 /-- **The dirty-diagonal pillar item.** This is the branch Java actually takes when a
 selected `diag2` has a ready lower cell but a gated upper cell. It places only the lower
@@ -6390,9 +6417,10 @@ structure RetainedPillarOperational (Ext : ℤ × ℤ → Prop)
   cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
   below : c.y < atop
   route : PlacedPillarRun Ext schematic σ c
-  -- OQ3 DECOUPLING: the perch-covered plane at the literal forced feet `c.up`.
+  -- PLANE SPLIT: the EXIT at the perch-covered plane of the literal forced feet
+  -- `c.up`, the POPULATION arms at `certY`.
   residency : ResidencyPost Ext schematic slices remaining W atop (c.y + 2)
-    ⟨σ.built, insert c σ.scaf, c.up⟩
+    ⟨σ.built, insert c σ.scaf, c.up⟩ certY
 
 /-- A pillar placement judged by the same retained post-work guarantee as a schematic
 placement. Unlike `PillarConforming`, this item does not re-base the abstract altitude
@@ -6422,9 +6450,10 @@ structure RetainedPillarConforming (Ext : ℤ × ℤ → Prop)
   cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
   below : c.y < atop
   route : PlacedPillarRun Ext schematic σ c
-  -- OQ3 DECOUPLING: the residency half is judged at the perch-covered plane `c.y + 2`.
+  -- PLANE SPLIT: the residency half's EXIT is judged at the perch-covered plane
+  -- `c.y + 2`, its POPULATION arms at `certY`.
   post : WorkPost Ext schematic slices remaining W atop (c.y + 2)
-    ⟨σ.built, insert c σ.scaf, c.up⟩
+    ⟨σ.built, insert c σ.scaf, c.up⟩ certY
 
 /-- Apply the common post-placement accessibility filter to an operational scaffold
 candidate. No scaffold-specific reachability rule is introduced. -/
@@ -6568,11 +6597,12 @@ structure RetainedBlockConforming (Ext : ℤ × ℤ → Prop) (schematic : Finse
     ¬ ((⟨insert b σ.built, σ.scaf, b.up⟩ : State).scaf.Nonempty ∧
       Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built)) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY W (T' \ σ.built)
-  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): judged at the perch-covered plane
-  -- `b.y + 2` — `atop` rides free, the retained anchor kept — while `guard`/`wake`/
-  -- `unseals` above stay at `certY`.
+  -- OQ3 DECOUPLING (c3) COMPLETED by the PLANE SPLIT (e1), both owner-ruled 2026-08-07:
+  -- the EXIT is judged at the perch-covered plane `b.y + 2` — `atop` rides free, the
+  -- retained anchor kept — while the POPULATION arms join `guard`/`wake`/`unseals` at
+  -- `certY`, the plane at which delivery is owed.
   esc : ResidentCert Ext schematic slices remaining' W atop (b.y + 2)
-    ⟨insert b σ.built, σ.scaf, b.up⟩
+    ⟨insert b σ.built, σ.scaf, b.up⟩ certY
 
 /-- The stance-free operational work menu. Its scaffold arms cover all scheduler
 transitions Java uses: an ordinary whole-shape-clean cell that rebases upward, a dirty
@@ -7291,7 +7321,7 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
-      ResidencyPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
+      ResidencyPost Ext schematic slices remaining W atop (c.y + 2) σ' certY ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   classical
   obtain ⟨es, forced, hrun, hbuilt, hscaf, hfeet, hbl⟩ := hp.route
@@ -8450,14 +8480,14 @@ theorem BraidSched.stepPillarRetained_history {Ext : ℤ × ℤ → Prop}
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
       history.Valid schematic σ' ∧
-      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
+      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' certY ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   obtain ⟨es, σ', owed', hrun, hbl, hstate, -, hW'⟩ :=
     BraidSched.stepPillarRetained habove hgood hW hp.toOperational
   have hhistory' : history.Valid schematic σ' := by
     rw [hstate]
     exact hhistory.insert_scaf c c.up
-  have hpost : WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' := by
+  have hpost : WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' certY := by
     rw [hstate]
     exact hp.post
   exact ⟨es, σ', owed', hrun, hbl, hstate, hhistory', hpost, hW'⟩
@@ -8593,7 +8623,7 @@ theorem BraidSched.executeRetainedHistoricalPillar {Ext : ℤ × ℤ → Prop}
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧ history.Valid schematic σ' ∧
-      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
+      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' certY ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   rcases hmenu with ⟨T, b, sh, choice, hp, -, -, -⟩
   exact BraidSched.stepPillarRetained_history habove hgood hW hp hhistory
