@@ -3200,12 +3200,17 @@ states, and the first mint anywhere must not globally arm them) are anchor-pinne
 their births (drain-completion wakes) parked-grade by the band arithmetic. Delivered
 arms are exempt by the left disjuncts. This is the trace certs'
 `feetHint = max(escY, highest owed approach)` — the model demands at most Java's
-emitted planes, so replay validates a fortiori. `certY` is the certified plane the
-delivery vocabulary concludes at — the escape guarantee's ratchet, carried as data with
-`atop ≤ certY` (`BraidSched.certLe`) — and the exit covers it (`certY ≤ e.y`): the
-plane the state certifies FROM is attainable through this very certificate, at the
-exit's own row or the jump row above it (`certY ≤ e.y + 1` — the trace guarantee's
-`ey = es.y ∨ ey = es.y + 1` seam, `checkCert`'s `bj`). -/
+emitted planes, so replay validates a fortiori.
+
+OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): the population arms conclude at the
+ANCHOR `atop` — the plane the serve machinery walks at, which every construction
+natively delivers at — while `certY` keys ONLY the exit-cover conjunct
+(`certY ≤ e.y + 1` — the trace guarantee's `ey = es.y ∨ ey = es.y + 1` seam,
+`checkCert`'s `bj`). The suppliers instantiate `certY` at a COVERED plane (the
+perch-covered `b.y + 2` at an item's landing, `σ.feet.y + 1` in the scheduler), never
+at the ratcheted `deliveryPlane`: the 2026-08-07 seam census measured the exit's
+coverage of the ratcheted hint FALSE at real accepted instants, while the `.place`
+arm's closing ambient assert covers one plane above the perch unconditionally. -/
 def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop certY : ℤ)
     (σ : State) : Prop :=
@@ -3215,7 +3220,7 @@ def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       (∃ h, StandingDep schematic σ (T \ σ.built) h) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
       (∃ h, StandingDep schematic σ (T \ σ.built) h ∧ h ≤ e.y) ∨
       (lvl T ≤ atop + 1 ∧ PillaredMint schematic σ (T \ σ.built))) ∧
     (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
@@ -3224,7 +3229,7 @@ def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ¬ Frozen Ext schematic slices remaining σ.built T →
       ¬ GapSeeded Ext schematic slices T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ e.y ∨
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ e.y ∨
       lvl T ≤ atop + 1) ∧
     (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
       ¬ Waiting schematic σ (T \ σ.built) →
@@ -3232,7 +3237,7 @@ def ResidentCert (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ¬ Frozen Ext schematic slices remaining σ.built T →
       GapSeeded Ext schematic slices T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ atop + 1) ∧
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) ∧
     Escape Ext σ e.y e.col
 
 /-- The residency certificate is an escape certificate — the exit runs out as ever. -/
@@ -3241,6 +3246,15 @@ theorem ResidentCert.toEscapeCert {Ext : ℤ × ℤ → Prop} {schematic : Finse
     (h : ResidentCert Ext schematic slices remaining W atop certY σ) : EscapeCert Ext σ :=
   let ⟨e, hc, hf, _, _, _, _, he⟩ := h
   ⟨e, hc, hf, he⟩
+
+/-- The certificate transports along an equality of certified planes — the coercion the
+supply sites use to hand an item's literal-plane certificate (`b.y + 2`) to the
+scheduler's feet-anchored spelling (`σ.feet.y + 1`). -/
+theorem ResidentCert.plane_congr {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY' : ℤ} {σ : State}
+    (h : ResidentCert Ext schematic slices remaining W atop certY σ)
+    (hpl : certY = certY') :
+    ResidentCert Ext schematic slices remaining W atop certY' σ := hpl ▸ h
 
 /-- **A gates-complete dangered ring carries its own wake.** The reservation's
 direct-support arm is impossible once the ring's gates are built — the reserve cell
@@ -3597,7 +3611,7 @@ theorem ResidentCert.filter_completion {Ext : ℤ × ℤ → Prop} {schematic : 
       (SealedOn σ remaining T'' ∨ Held Ext schematic slices remaining T'' ∨
         Frozen Ext schematic slices remaining σ.built T'') →
       ∀ h, StandingDep schematic σ (T'' \ σ.built) h → σ.feet.y < h →
-      DeliveredB Ext schematic σ certY W (T'' \ σ.built) ∨
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built) ∨
       PillaredMint schematic σ (T'' \ σ.built))
     (h : ResidentCert Ext schematic slices remaining W atop certY σ) :
     ResidentCert Ext schematic slices (remaining.filter (· ≠ T)) W atop certY σ := by
@@ -3699,7 +3713,7 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
       ¬ Held Ext schematic slices remaining T'' →
       ¬ Frozen Ext schematic slices remaining σ.built T'' →
       ∀ h, StandingDep schematic σ (T'' \ σ.built) h →
-      DeliveredB Ext schematic σ certY W (T'' \ σ.built) ∨ h ≤ m.y ∨
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built) ∨ h ≤ m.y ∨
       (lvl T'' ≤ atop + 1 ∧ PillaredMint schematic σ (T'' \ σ.built)))
     (hmint : ∀ T'' ∈ remaining, Gates schematic σ.built T'' →
       ¬ SealedOn σ remaining T'' →
@@ -3708,7 +3722,7 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
       ¬ Frozen Ext schematic slices remaining σ.built T'' →
       ¬ GapSeeded Ext schematic slices T'' →
       PillaredMint schematic σ (T'' \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T'' \ σ.built) ∨ lvl T'' ≤ σ.feet.y)
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built) ∨ lvl T'' ≤ σ.feet.y)
     (hgsm : ∀ T'' ∈ remaining, Gates schematic σ.built T'' →
       ¬ SealedOn σ remaining T'' →
       ¬ Waiting schematic σ (T'' \ σ.built) →
@@ -3716,7 +3730,7 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
       ¬ Frozen Ext schematic slices remaining σ.built T'' →
       GapSeeded Ext schematic slices T'' →
       PillaredMint schematic σ (T'' \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T'' \ σ.built) ∨ lvl T'' ≤ atop + 1)
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built) ∨ lvl T'' ≤ atop + 1)
     -- the migrants above the fresh feet: delivered or re-mintable (see
     -- `filter_completion`)
     (h_remint : ∀ T'' ∈ remaining, T'' ≠ T → Gates schematic σ.built T'' →
@@ -3727,7 +3741,7 @@ theorem ResidentCert.filter_completion_raised {Ext : ℤ × ℤ → Prop}
       (SealedOn σ remaining T'' ∨ Held Ext schematic slices remaining T'' ∨
         Frozen Ext schematic slices remaining σ.built T'') →
       ∀ h, StandingDep schematic σ (T'' \ σ.built) h → σ.feet.y < h →
-      DeliveredB Ext schematic σ certY W (T'' \ σ.built) ∨
+      DeliveredB Ext schematic σ atop W (T'' \ σ.built) ∨
       PillaredMint schematic σ (T'' \ σ.built)) :
     ResidentCert Ext schematic slices (remaining.filter (· ≠ T)) W atop certY σ := by
   have hdepth : ∀ T'' ∈ remaining, SealedOn σ remaining T'' →
@@ -3808,17 +3822,17 @@ where a ground-supported pillar fit is an owed mint like any other. Both are the
 one discharge (`hpm`), the anchor arm serving each. -/
 theorem EscapeCert.resident_of_noscaf {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
-    (hs : σ.scaf = ∅) (hay : certY ≤ σ.feet.y)
+    (hs : σ.scaf = ∅) (hay : certY ≤ σ.feet.y + 1)
     (hpm : ∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
       ¬ Waiting schematic σ (T \ σ.built) →
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ atop + 1)
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1)
     (h : EscapeCert Ext σ) :
     ResidentCert Ext schematic slices remaining W atop certY σ := by
   obtain ⟨e, hc, hf, he⟩ := h
-  exact ⟨e, hc, hf, by have := le_trans hay hf; omega,
+  exact ⟨e, hc, hf, by omega,
     fun T _ _ _ _ _ _ ⟨_, _, _, _, _, _, hsup, _⟩ =>
       absurd (hs ▸ hsup) (Finset.notMem_empty _),
     fun T hT hg hnsl hnw hnh hnf _ hpil =>
@@ -3841,7 +3855,7 @@ theorem ResidentCert.exit_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
         ¬ Held Ext schematic slices remaining T →
         ¬ Frozen Ext schematic slices remaining σ.built T →
         (∃ h, StandingDep schematic σ (T \ σ.built) h) →
-        DeliveredB Ext schematic σ certY W (T \ σ.built) ∨
+        DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
         (∃ h, StandingDep schematic σ (T \ σ.built) h ∧ h ≤ ex.y) ∨
         (lvl T ≤ atop + 1 ∧ PillaredMint schematic σ (T \ σ.built))) ∧
       (∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
@@ -3850,7 +3864,7 @@ theorem ResidentCert.exit_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
         ¬ Frozen Ext schematic slices remaining σ.built T →
         ¬ GapSeeded Ext schematic slices T →
         PillaredMint schematic σ (T \ σ.built) →
-        DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ ex.y ∨
+        DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ ex.y ∨
         lvl T ≤ atop + 1) ∧
       Escape Ext σ ex.y ex.col := by
   obtain ⟨e, hclimb, hfe, -, hs1, hm1, hm2, hesc⟩ := hcert
@@ -4236,7 +4250,7 @@ def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∀ C ∈ remaining, C ≠ T' → Begun σ C → ∀ p ∈ T', ∀ q ∈ C, ¬ gateBox p q) ∧
     (∀ C ∈ remaining, C ≠ T' → Begun σ C → lvl C < lvl T') ∧
     σ.solid b'.down ∧ (∀ q ∈ schematic, gateBox b' q → q ∈ σ.built) ∧
-    ResidentCert Ext schematic slices remaining (windowStep W b') (b'.y + 1) (b'.y + 1)
+    ResidentCert Ext schematic slices remaining (windowStep W b') (b'.y + 1) (b'.y + 2)
       ⟨insert b' σ.built, σ.scaf, b'.up⟩) ∨
   (∃ T' ∈ remaining, ∃ b' ∈ T', b' ∉ σ.built ∧ b'.y + 1 = atop ∧ ¬ Begun σ T' ∧
     Gates schematic σ.built T' ∧ PeelEligibleB Ext schematic slices remaining T' ∧
@@ -4248,7 +4262,7 @@ def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       (∀ q ∈ schematic, gateBox (b'.side d) q → q ∈ σ.built) ∧
       ¬ σ.solid (b'.side d).up ∧ ¬ σ.solid (b'.side d).up.up ∧
       ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b'.y)) (b'.y + 1)
-        (b'.y + 1) ⟨σ.built, insert (b'.side d) σ.scaf, (b'.side d).up⟩)
+        (b'.y + 2) ⟨σ.built, insert (b'.side d) σ.scaf, (b'.side d).up⟩)
 
 /-- The old two-plane driver state. This is deliberately not a field of `BraidSched`:
 all structural scheduler invariants survive a general retained scaffold placement, while
@@ -4380,7 +4394,13 @@ structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- delivery vocabulary concludes at it — Java's escape-guarantee ratchet as data
   certLe : atop ≤ certY
   feetOK : σ.solid σ.feet.down ∧ ¬ σ.solid σ.feet ∧ ¬ σ.solid σ.feet.up
-  escape : ResidentCert Ext schematic slices remaining W atop certY σ
+  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): the residency certificate is judged
+  -- at the PERCH-COVERED plane `σ.feet.y + 1`, never at the ratcheted `certY` — the
+  -- exit's coverage of the delivery plane is FALSE at real accepted instants (the
+  -- 2026-08-07 seam census), while the `.place` arm's closing ambient assert covers
+  -- every plane up to one above the feet unconditionally. The delivery families
+  -- (`deliv`, and the items' `guard`/`wake`/`unseals`/`cont`) STAY at `certY`.
+  escape : ResidentCert Ext schematic slices remaining W atop (σ.feet.y + 1) σ
   deliv : ∀ T ∈ remaining, Gates schematic σ.built T →
     DeliveredB Ext schematic σ certY W (T \ σ.built) ∨
     Waiting schematic σ (T \ σ.built) ∨
@@ -4760,7 +4780,7 @@ theorem ReachableBraidSched.workPost {Ext : ℤ × ℤ → Prop}
     {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
     {W : Finset Pos} {atop : ℤ} {σ : State} {owed : Finset Pos → Finset Pos}
     (hW : ReachableBraidSched Ext schematic slices remaining W atop certY σ owed) :
-    WorkPost Ext schematic slices remaining W atop certY σ :=
+    WorkPost Ext schematic slices remaining W atop (σ.feet.y + 1) σ :=
   ⟨hW.toBraidSched.escape, hW.access⟩
 
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
@@ -4784,7 +4804,11 @@ only when the served slice is born above that plane.
 `gates` reads BOTH gate populations (`Gates schematic σ.built T (owed T) σ.scaf`), so a slice
 `dependSliceOnScaffold` has locked on an unplaced pillar cell is not on this menu at all — Java
 serves the scaffold, never a block of the locked slice. That is the third recorded narrowing,
-and `progress_topped`'s pillar-tier dispatch is what pays for it. -/
+and `progress_topped`'s pillar-tier dispatch is what pays for it. The fourth (owner ruled,
+2026-08-07) narrows `wake` and `unseals` to the same owed-form `Gates` that `guard` already
+carries: a live-locked slice owes no wake/unseal delivery — its delivery is its column's
+continuation, dispatched through `owedLive`/`committed` to the deliv disjunction's pillar
+arm — with the recorded reason quoted at the two fields. -/
 structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining remaining' : List (Finset Pos))
     (owed : Finset Pos → Finset Pos) (W : Finset Pos) (certY : ℤ) (σ : State)
@@ -4824,7 +4848,23 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   cont : ∀ w ∈ T, w ∉ σ.built → w ≠ b →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY
       (windowStep W b) (T \ insert b σ.built)
-  wake : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
+  -- OWED-FORM NARROWING (owner ruled, 2026-08-07): like `guard`, the wake reads the
+  -- owed-form `Gates`, so a slice a live pillar commitment still owes cells to owes NO
+  -- wake delivery — its delivery is its column's continuation, dispatched to the pillar
+  -- arm. Java-faithful: `settle` structurally cannot wake a live-locked slice
+  -- (`SliceManager.java:861-863`), and the release assert is unreachable because
+  -- burst-run selection is freeze-aware; a committed column is runnable only while every
+  -- owner re-locked behind its top cell is not `reserveFrozen`, consulted by both the
+  -- menu condition (`chainFrozen`) and the serving choice (`pillarColumnRunnable`) so
+  -- they cannot disagree; the freeze cannot change between selection and landing because
+  -- a burst's interior places only scaffold cells, which never move the ring conditions
+  -- (`unstartedDirectGates` moves only at schematic first blocks, `pendingLeavesByLevel`
+  -- only at leave completions); freeze onset against a live base withdraws it, and the
+  -- thaw at the drain's completion re-emits it — no deadlock since a reserve is never a
+  -- drain (`bottom_thaw`). The checker mirrors the exclusion: `deliveryDomains`'s
+  -- `pillarHeldPre` filter keeps a live lock's target out of the W family, and every
+  -- path that hands a target back to generic machinery operates on a dead lock.
+  wake : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' (owed T') σ.scaf →
     ¬ Waiting schematic σ (T' \ σ.built) →
     ¬ SealedOn σ remaining T' →
     (Held Ext schematic slices remaining T' ∨
@@ -4843,15 +4883,26 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- `WalkReach` at the anchor. The flat driver never reaches the arm (`σ.scaf = ∅`
   -- throughout `complete_flat`), and the pillar tier's marked-temporaries revisit owns
   -- its delivery.
+  --
+  -- OWED-FORM NARROWING (owner ruled, 2026-08-07): the unseal too reads the owed-form
+  -- `Gates` (at the post built set, the state it is judged at), for the same recorded
+  -- reason as `wake` — a live-locked slice owes no unseal delivery; the release IS the
+  -- throw-enforced column continuation (`Planner.java:652-658, 1080-1130`), and the
+  -- checker's U family excludes `pillarHeldPre` targets exactly as the W family does.
+  -- A locked slice CAN be wide-sealed (the commitment's seal loop is own-column only),
+  -- which is why the exclusion must be recorded here rather than derived.
   unseals : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →
     ¬ SealedOn ⟨insert b σ.built, σ.scaf, b.up⟩ remaining' T' →
-    Gates schematic (insert b σ.built) T' →
+    Gates schematic (insert b σ.built) T' (owed T') σ.scaf →
     ¬ Waiting schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built) →
     ¬ ((⟨insert b σ.built, σ.scaf, b.up⟩ : State).scaf.Nonempty ∧
       Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built)) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY
       (windowStep W b) (T' \ σ.built)
-  esc : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1) certY
+  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): judged at the perch-covered plane
+  -- `b.y + 2` — the landing feet are `b.up`, and the ambient assert covers one plane
+  -- above them — while every delivery field above stays at `certY`.
+  esc : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
     ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- A normal schematic placement carries the residency half of the shared post-work
@@ -4862,7 +4913,7 @@ theorem BraidConforming.residencyPost {Ext : ℤ × ℤ → Prop} {schematic : F
     {owed : Finset Pos → Finset Pos} {W : Finset Pos} {σ : State}
     {T : Finset Pos} {b : Pos}
     (hc : BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b) :
-    ResidencyPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) certY
+    ResidencyPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, σ.scaf, b.up⟩ := by
   exact hc.esc
 
@@ -5063,7 +5114,9 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   refine ⟨hrun.last_inv, hbSub',
     hW.grounded.mono (Finset.subset_insert _ _) rfl, ?_, ?_,
     fun U hU => hW.rsub U (hsub' U hU), ?_, ?_, ?_, ?_, hc.sep, ?_, ?_, ?_, ?_, ?_,
-    hc.certLe, ?_, hc.esc, ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
+    hc.certLe, ?_,
+    hc.esc.plane_congr (by change b.y + 2 = b.up.y + 1; simp only [Pos.up_y]; omega),
+    ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
   · -- cover
     intro q hq hqb
     have hq1 : q ∉ σ.built := fun h => hqb (Finset.mem_insert_of_mem h)
@@ -5287,7 +5340,25 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                         (fun p hp => (hgood T'' (hW.rsub T'' hT''mem)).lvl_lev p hp)
                         (by have := hc.certLe; omega) hpm)
                   · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hP'.1, Or.inl hsd⟩)))
-                have hD := hc.unseals T'' hT''mem hTT hSeal hSeal' hg'' hWt' hP'
+                -- the owed form is forced here: a live name would be a `Pillared`
+                -- witness at the landing, which `hP'` has already excluded
+                have hgOwed'' : Gates schematic (insert b σ.built) T'' (owed T'')
+                    σ.scaf := by
+                  by_contra hgOwed''
+                  have hne'' : (owed T'').Nonempty := by
+                    by_contra hcon
+                    rw [Finset.not_nonempty_iff_eq_empty] at hcon
+                    exact hgOwed'' ⟨hg''.1, fun _ _ c₁ hc₁ _ => by
+                      rw [hcon] at hc₁; exact absurd hc₁ (Finset.notMem_empty c₁)⟩
+                  obtain ⟨hscafNE, -, hm⟩ := hW.owedLive T'' hne''
+                  have hm : PillaredMint schematic σ (T'' \ σ.built) := hm
+                  have hm' : PillaredMint schematic
+                      (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+                      (T'' \ insert b σ.built) := by
+                    rw [hR'']
+                    exact hm.mono_insert hbs
+                  exact hP' ⟨hscafNE, hm'.toPillared⟩
+                have hD := hc.unseals T'' hT''mem hTT hSeal hSeal' hgOwed'' hWt' hP'
                 by_cases hHF' : Held Ext schematic slices remaining' T'' ∨
                     Frozen Ext schematic slices remaining'
                       (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built T''
@@ -5344,12 +5415,39 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                       = T'' \ σ.built := hR''
                   rw [hset]
                   exact ⟨hP0.1, exempt_mono_insert hbs hP0.2⟩
-                · left
-                  have := hc.wake T'' hT''mem hTT hgOld hWt hSeal hHF hHF'.1 hHF'.2 hP0
-                  have hset : T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built
-                      = T'' \ σ.built := hR''
-                  rw [hset]
-                  simpa using this
+                · by_cases hgOwed : Gates schematic σ.built T'' (owed T'') σ.scaf
+                  · left
+                    have := hc.wake T'' hT''mem hTT hgOwed hWt hSeal hHF hHF'.1 hHF'.2 hP0
+                    have hset : T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built
+                        = T'' \ σ.built := hR''
+                    rw [hset]
+                    simpa using this
+                  · -- PILLAR-LOCKED: a live-locked slice owes no wake; its release is the
+                    -- column's own continuation — at or under the landing the live name's
+                    -- fit is a `WalkReach` witness, and a born-above name is exactly the
+                    -- mint exemption `hP0` has already excluded
+                    have hne'' : (owed T'').Nonempty := by
+                      by_contra hcon
+                      rw [Finset.not_nonempty_iff_eq_empty] at hcon
+                      exact hgOwed ⟨hgOld.1, fun _ _ c₁ hc₁ _ => by
+                        rw [hcon] at hc₁; exact absurd hc₁ (Finset.notMem_empty c₁)⟩
+                    obtain ⟨hscafNE, -, hm⟩ := hW.owedLive T'' hne''
+                    have hm : PillaredMint schematic σ (T'' \ σ.built) := hm
+                    have hlevT'' : ∀ p ∈ T'', p.y = lvl T'' :=
+                      (hgood T'' (hW.rsub T'' hT''mem)).lvl_lev
+                    by_cases hcmp : lvl T'' ≤ b.y + 1
+                    · left
+                      have hm' : PillaredMint schematic
+                          (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+                          (T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built) := by
+                        rw [hR'']
+                        exact hm.mono_insert hbs
+                      have hdel := relocked_low_delivered (Ext := Ext)
+                        (σ := ⟨insert b σ.built, σ.scaf, b.up⟩) (atop := certY)
+                        (P := windowStep W b) hlevT''
+                        (by have := hc.certLe; omega) hm'
+                      exact hdel
+                    · exact absurd ⟨hscafNE, Or.inr ⟨by omega, hm⟩⟩ hP0
             · -- unlocked and unsuspended before the placement: the guard carries it if the
               -- slice's own commitment stands, and its own live commitment does otherwise
               push Not at hHF
@@ -5618,7 +5716,7 @@ theorem ReachableBraidConforming.workPost {Ext : ℤ × ℤ → Prop}
     (hW : BraidSched Ext schematic slices remaining W atop certY₀ σ owed)
     (hc : ReachableBraidConforming
       Ext schematic slices remaining remaining' owed W certY σ T b) :
-    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) certY
+    WorkPost Ext schematic slices remaining' (windowStep W b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, σ.scaf, b.up⟩ :=
   ⟨hc.toBraidConforming.residencyPost,
     hc.postAccess habove hext hgood hconnS hdisj hrkL hW⟩
@@ -6090,8 +6188,9 @@ structure PillarOperational (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       ∃ h, StandingDep schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (T' \ σ.built) h) →
     DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ certY
       (W.filter (fun q => q.y = b.y)) (T' \ σ.built)
+  -- OQ3 DECOUPLING: the perch-covered plane at the literal landing feet `c.up`.
   esc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
-    certY ⟨σ.built, insert c σ.scaf, c.up⟩
+    (c.y + 2) ⟨σ.built, insert c σ.scaf, c.up⟩
 
 /-- The old two-plane compatibility item. `escUp` and `escBlk` are consumed only by
 `PillarConforming.legacyParked`; the operational menu and structural transition use
@@ -6110,10 +6209,10 @@ structure PillarConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   nosealJ : ∀ C ∈ remaining, C ≠ T → Begun σ C → ∀ p ∈ T, ∀ q ∈ C, ¬ gateBox p q
   escUp : ∀ c' ∈ sh.cells b, c' ≠ c →
     ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y)) (b.y + 1)
-      certY ⟨σ.built, insert c' (insert c σ.scaf), c'.up⟩
+      (c'.y + 2) ⟨σ.built, insert c' (insert c σ.scaf), c'.up⟩
   escBlk : c.y + 1 = b.y → sh.cells b = [c] →
     ResidentCert Ext schematic slices remaining (windowStep (W.filter (fun q => q.y = b.y)) b)
-      (b.y + 1) certY ⟨insert b σ.built, insert c σ.scaf, b.up⟩
+      (b.y + 1) (b.y + 2) ⟨insert b σ.built, insert c σ.scaf, b.up⟩
 
 /-- The ordinary pillar item still supplies the old two-plane follow-up when a caller
 chooses to use the legacy progress driver. This fact belongs to the item, not to every
@@ -6243,8 +6342,9 @@ structure StagedDiag2Operational (Ext : ℤ × ℤ → Prop) (schematic : Finset
     DeliveredB Ext schematic
       ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩ certY
         (W.filter (fun x => x.y + 1 = b.y)) (T' \ σ.built)
+  -- OQ3 DECOUPLING: the perch-covered plane at the retained lower feet `(b.side d).down.up`.
   esc : ResidentCert Ext schematic slices remaining
-    (W.filter (fun x => x.y + 1 = b.y)) b.y certY
+    (W.filter (fun x => x.y + 1 = b.y)) b.y (b.y + 1)
       ⟨σ.built, insert ((b.side d).down) σ.scaf, (b.side d).down.up⟩
 
 /-- **The dirty-diagonal pillar item.** This is the branch Java actually takes when a
@@ -6290,7 +6390,8 @@ structure RetainedPillarOperational (Ext : ℤ × ℤ → Prop)
   cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
   below : c.y < atop
   route : PlacedPillarRun Ext schematic σ c
-  residency : ResidencyPost Ext schematic slices remaining W atop certY
+  -- OQ3 DECOUPLING: the perch-covered plane at the literal forced feet `c.up`.
+  residency : ResidencyPost Ext schematic slices remaining W atop (c.y + 2)
     ⟨σ.built, insert c σ.scaf, c.up⟩
 
 /-- A pillar placement judged by the same retained post-work guarantee as a schematic
@@ -6321,7 +6422,8 @@ structure RetainedPillarConforming (Ext : ℤ × ℤ → Prop)
   cellClean : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
   below : c.y < atop
   route : PlacedPillarRun Ext schematic σ c
-  post : WorkPost Ext schematic slices remaining W atop certY
+  -- OQ3 DECOUPLING: the residency half is judged at the perch-covered plane `c.y + 2`.
+  post : WorkPost Ext schematic slices remaining W atop (c.y + 2)
     ⟨σ.built, insert c σ.scaf, c.up⟩
 
 /-- Apply the common post-placement accessibility filter to an operational scaffold
@@ -6443,7 +6545,11 @@ structure RetainedBlockConforming (Ext : ℤ × ℤ → Prop) (schematic : Finse
     ¬ Frozen Ext schematic slices remaining σ.built T' →
     ¬ (σ.scaf.Nonempty ∧ ∃ h, StandingDep schematic σ (T' \ σ.built) h) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY W (T' \ σ.built)
-  wake : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
+  -- OWED-FORM NARROWING (owner ruled, 2026-08-07): `BraidConforming.wake`'s narrowing,
+  -- verbatim at the retained pair — the owed-form `Gates` premise excuses live-locked
+  -- slices, whose delivery is their column's continuation (see the ordinary item's
+  -- field for the recorded reason).
+  wake : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' (owed T') σ.scaf →
     ¬ Waiting schematic σ (T' \ σ.built) →
     ¬ SealedOn σ remaining T' →
     (Held Ext schematic slices remaining T' ∨
@@ -6453,14 +6559,19 @@ structure RetainedBlockConforming (Ext : ℤ × ℤ → Prop) (schematic : Finse
     ¬ (σ.scaf.Nonempty ∧ ((∃ h, StandingDep schematic σ (T' \ σ.built) h) ∨
       (atop < lvl T' ∧ PillaredMint schematic σ (T' \ σ.built)))) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY W (T' \ σ.built)
+  -- OWED-FORM NARROWING (owner ruled, 2026-08-07): `BraidConforming.unseals`'s
+  -- narrowing, verbatim at the retained pair.
   unseals : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →
     ¬ SealedOn ⟨insert b σ.built, σ.scaf, b.up⟩ remaining' T' →
-    Gates schematic (insert b σ.built) T' →
+    Gates schematic (insert b σ.built) T' (owed T') σ.scaf →
     ¬ Waiting schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built) →
     ¬ ((⟨insert b σ.built, σ.scaf, b.up⟩ : State).scaf.Nonempty ∧
       Pillared schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (T' \ insert b σ.built)) →
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY W (T' \ σ.built)
-  esc : ResidentCert Ext schematic slices remaining' W atop certY
+  -- OQ3 DECOUPLING (owner ruled (c3), 2026-08-07): judged at the perch-covered plane
+  -- `b.y + 2` — `atop` rides free, the retained anchor kept — while `guard`/`wake`/
+  -- `unseals` above stay at `certY`.
+  esc : ResidentCert Ext schematic slices remaining' W atop (b.y + 2)
     ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- The stance-free operational work menu. Its scaffold arms cover all scheduler
@@ -6762,7 +6873,9 @@ theorem BraidSched.stepPillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
   refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
     hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.javaGatesInv,
     fun q hq => hW.Wsub (Finset.mem_filter.mp hq).1,
-    ?_, ?_, hp.certLe, ?_, hp.esc, ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
+    ?_, ?_, hp.certLe, ?_,
+    hp.esc.plane_congr (by change c.y + 2 = c.up.y + 1; simp only [Pos.up_y]; omega),
+    ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
   · -- grounded
     intro cc hcc
     rcases Finset.mem_insert.mp hcc with rfl | hcc
@@ -7001,7 +7114,12 @@ theorem BraidSched.stepPillarStaged {Ext : ℤ × ℤ → Prop}
   refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
     hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.javaGatesInv,
     fun x hx => hW.Wsub (Finset.mem_filter.mp hx).1,
-    ?_, ?_, hp.certLe, ?_, hp.esc, ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
+    ?_, ?_, hp.certLe, ?_,
+    hp.esc.plane_congr (by
+      change b.y + 1 = (b.side d).down.up.y + 1
+      simp only [Pos.up_y, Pos.down_y, Pos.side_y]
+      omega),
+    ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
   · intro cc hcc
     rcases Finset.mem_insert.mp hcc with rfl | hcc
     · exact hlift _ hcsolid
@@ -7173,7 +7291,7 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
-      ResidencyPost Ext schematic slices remaining W atop certY σ' ∧
+      ResidencyPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   classical
   obtain ⟨es, forced, hrun, hbuilt, hscaf, hfeet, hbl⟩ := hp.route
@@ -7213,7 +7331,9 @@ theorem BraidSched.stepPillarRetained {Ext : ℤ × ℤ → Prop}
   refine ⟨es, _, owed', hrun, hbl, rfl, hp.residency, ?_⟩
   refine ⟨hrun.last_inv, hW.builtSub, ?_, hW.cover, hW.pend, hW.rsub, hW.rdisj,
     hW.full, hW.psound, hW.begunGates, ?_, hW.opensTops, hW.javaGatesInv,
-    hW.Wsub, hW.Wlev, hW.braidLe, hW.certLe, hfeetLow, hp.residency, ?_,
+    hW.Wsub, hW.Wlev, hW.braidLe, hW.certLe, hfeetLow,
+    ResidentCert.plane_congr hp.residency
+      (by change c.y + 2 = c.up.y + 1; simp only [Pos.up_y]; omega), ?_,
     fun hsc U _ => hcomO hsc U, hliveO⟩
   · intro cc hcc
     rcases Finset.mem_insert.mp hcc with rfl | hcc
@@ -7425,7 +7545,8 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
     hW.grounded.mono (Finset.subset_insert _ _) rfl, ?_, ?_,
     fun U hU => hW.rsub U (hsub' U hU), ?_, ?_, ?_, ?_, hc.sep, ?_, ?_,
     hW.Wsub.trans (Finset.subset_insert _ _), hW.Wlev, ?_, hc.certLe, ?_,
-    hc.esc, ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
+    hc.esc.plane_congr (by change b.y + 2 = b.up.y + 1; simp only [Pos.up_y]; omega),
+    ?_, fun hsc U _ => hcomO hsc U, hliveO⟩
   · -- cover
     intro q hq hqb
     have hq1 : q ∉ σ.built := fun h => hqb (Finset.mem_insert_of_mem h)
@@ -7621,7 +7742,25 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
                     · exact Or.inl (relocked_low_delivered hlevT''
                         (by have := hc.certLe; omega) hpm)
                   · exact Or.inr (Or.inr (Or.inr (Or.inr ⟨hP'.1, Or.inl hsd⟩)))
-                · have hD := hc.unseals T'' hT''mem hTT hSeal hSeal' hg'' hWt' hP'
+                · -- the owed form is forced here: a live name would be a `Pillared`
+                  -- witness at the landing, which `hP'` has already excluded
+                  have hgOwed'' : Gates schematic (insert b σ.built) T'' (owed T'')
+                      σ.scaf := by
+                    by_contra hgOwed''
+                    have hne'' : (owed T'').Nonempty := by
+                      by_contra hcon
+                      rw [Finset.not_nonempty_iff_eq_empty] at hcon
+                      exact hgOwed'' ⟨hg''.1, fun _ _ c₁ hc₁ _ => by
+                        rw [hcon] at hc₁; exact absurd hc₁ (Finset.notMem_empty c₁)⟩
+                    obtain ⟨hscafNE, -, hm⟩ := hW.owedLive T'' hne''
+                    have hm : PillaredMint schematic σ (T'' \ σ.built) := hm
+                    have hm' : PillaredMint schematic
+                        (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+                        (T'' \ insert b σ.built) := by
+                      rw [hR'']
+                      exact hm.mono_insert hbs
+                    exact hP' ⟨hscafNE, hm'.toPillared⟩
+                  have hD := hc.unseals T'' hT''mem hTT hSeal hSeal' hgOwed'' hWt' hP'
                   by_cases hHF' : Held Ext schematic slices remaining' T'' ∨
                       Frozen Ext schematic slices remaining'
                         (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built T''
@@ -7663,12 +7802,24 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
                       = T'' \ σ.built := hR''
                   rw [hset]
                   exact ⟨hP0.1, exempt_mono_insert hbs hP0.2⟩
-                · left
-                  have := hc.wake T'' hT''mem hTT hgOld hWt hSeal hHF hHF'.1 hHF'.2 hP0
-                  have hset : T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built
-                      = T'' \ σ.built := hR''
-                  rw [hset]
-                  simpa using this
+                · by_cases hgOwed : Gates schematic σ.built T'' (owed T'') σ.scaf
+                  · left
+                    have := hc.wake T'' hT''mem hTT hgOwed hWt hSeal hHF hHF'.1 hHF'.2 hP0
+                    have hset : T'' \ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built
+                        = T'' \ σ.built := hR''
+                    rw [hset]
+                    simpa using this
+                  · -- PILLAR-LOCKED: a live name puts the slice strictly above the
+                    -- retained anchor, which is exactly the mint exemption `hP0` has
+                    -- already excluded — no wake is owed
+                    have hne'' : (owed T'').Nonempty := by
+                      by_contra hcon
+                      rw [Finset.not_nonempty_iff_eq_empty] at hcon
+                      exact hgOwed ⟨hgOld.1, fun _ _ c₁ hc₁ _ => by
+                        rw [hcon] at hc₁; exact absurd hc₁ (Finset.notMem_empty c₁)⟩
+                    obtain ⟨hscafNE, hlt'', hm⟩ := hW.owedLive T'' hne''
+                    have hm : PillaredMint schematic σ (T'' \ σ.built) := hm
+                    exact absurd ⟨hscafNE, Or.inr ⟨hlt'', hm⟩⟩ hP0
             · -- unlocked and unsuspended before the placement: the guard carries it if
               -- the slice's own commitment stands; a live name decides the rest by its
               -- own above-anchor component
@@ -8299,14 +8450,14 @@ theorem BraidSched.stepPillarRetained_history {Ext : ℤ × ℤ → Prop}
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧
       history.Valid schematic σ' ∧
-      WorkPost Ext schematic slices remaining W atop certY σ' ∧
+      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   obtain ⟨es, σ', owed', hrun, hbl, hstate, -, hW'⟩ :=
     BraidSched.stepPillarRetained habove hgood hW hp.toOperational
   have hhistory' : history.Valid schematic σ' := by
     rw [hstate]
     exact hhistory.insert_scaf c c.up
-  have hpost : WorkPost Ext schematic slices remaining W atop certY σ' := by
+  have hpost : WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' := by
     rw [hstate]
     exact hp.post
   exact ⟨es, σ', owed', hrun, hbl, hstate, hhistory', hpost, hW'⟩
@@ -8442,7 +8593,7 @@ theorem BraidSched.executeRetainedHistoricalPillar {Ext : ℤ × ℤ → Prop}
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ' = ⟨σ.built, insert c σ.scaf, c.up⟩ ∧ history.Valid schematic σ' ∧
-      WorkPost Ext schematic slices remaining W atop certY σ' ∧
+      WorkPost Ext schematic slices remaining W atop (c.y + 2) σ' ∧
       BraidSched Ext schematic slices remaining W atop certY σ' owed' := by
   rcases hmenu with ⟨T, b, sh, choice, hp, -, -, -⟩
   exact BraidSched.stepPillarRetained_history habove hgood hW hp hhistory
@@ -9883,7 +10034,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · exact Or.inr (by have hfq := hft; omega)
       · exact Or.inr (by have := hmaxU T' hT'r hTT hg hnw hnsl hnh hnf; omega)
   have hesc' : ResidentCert Ext schematic slices remaining (windowStep W w) (w.y + 1)
-      (w.y + 1) σ' := by
+      (w.y + 2) σ' := by
     have hE : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dX, p ∉ σ'.built := by
       intro p hp hpb
       rcases Finset.mem_insert.mp hpb with rfl | hpb
@@ -10227,7 +10378,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     -- the filtered certificate: the exit is the fresh perch, or the mount the caller
     -- raises over what this completion unseals
     have hescF : ResidentCert Ext schematic slices (remaining.filter (· ≠ T))
-        (windowStep W w) (w.y + 1) (w.y + 1) σ' := by
+        (windowStep W w) (w.y + 1) (w.y + 2) σ' := by
       have hEm₀ : Escape Ext σ' (w.up : Pos).y (w.up : Pos).col := by
         rw [Pos.up_col, show (w.up : Pos).y = lvl T + 1 by simp only [Pos.up_y]; omega]
         exact hescwp
@@ -10274,7 +10425,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     -- standing scaffold cell
     have hunseal : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →
         ¬ SealedOn σ' (remaining.filter (· ≠ T)) T' →
-        Gates schematic (insert w σ.built) T' →
+        Gates schematic (insert w σ.built) T' (owed T') σ.scaf →
         ¬ Waiting schematic σ' (T' \ insert w σ.built) →
         ¬ ((σ' : State).scaf.Nonempty ∧
           Pillared schematic σ' (T' \ insert w σ.built)) →
@@ -10558,7 +10709,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact hT'un p hp h
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
-      rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
+      rcases hW.deliv T' hT' (Gates.toPlain hg') with hD | hWt' | hS | hH | hP
       · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
@@ -10649,7 +10800,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           right; left
           exact gap_seed_endgame_serve habove hW.builtSub
             (habove w (hsubT w hwX)) (hsubT w hwX) hgoodT' hxT' hplusc hcdn hcddn
-            (by omega) hg' hnw' hnp' hT'un
+            (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show w.y + 1 = lvl U + 1 by omega]; exact hescw)
     · -- thawed: the completing slice was the ring's last foreign drain
       obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
@@ -11376,7 +11527,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       (by rw [show b.y + 1 = lvl T + 1 by rw [hTlev b hbT]]; exact hescw)
       hgsCov
   have hesc' : ResidentCert Ext schematic slices remaining (windowStep W b) (b.y + 1)
-      (b.y + 1) ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+      (b.y + 2) ⟨insert b σ.built, σ.scaf, b.up⟩ := by
     have hEwup : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
         b.up.y b.up.col := by
       rw [Pos.up_col, show b.up.y = lvl T + 1 by simp only [Pos.up_y]; omega]
@@ -11628,7 +11779,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hunseal : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →
         ¬ SealedOn (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
           (remaining.filter (· ≠ T)) T' →
-        Gates schematic (insert b σ.built) T' →
+        Gates schematic (insert b σ.built) T' (owed T') σ.scaf →
         ¬ Waiting schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
           (T' \ insert b σ.built) →
         ¬ ((⟨insert b σ.built, σ.scaf, b.up⟩ : State).scaf.Nonempty ∧
@@ -11655,7 +11806,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       Gates.of_box fun b' hb' q hq hgq => Finset.mem_insert_of_mem (hgT.1 b' hb' q hq hgq)
     -- the filtered certificate: the fresh perch, or the mount raised over the unseal
     have hescF : ResidentCert Ext schematic slices (remaining.filter (· ≠ T))
-        (windowStep W b) (b.y + 1) (b.y + 1) ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+        (windowStep W b) (b.y + 1) (b.y + 2) ⟨insert b σ.built, σ.scaf, b.up⟩ := by
       have hEm₀ : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
           (b.up : Pos).y (b.up : Pos).col := by
         rw [Pos.up_col, show (b.up : Pos).y = lvl T + 1 by simp only [Pos.up_y]; omega]
@@ -11717,7 +11868,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact hT'un p hp h
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
-      rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
+      rcases hW.deliv T' hT' (Gates.toPlain hg') with hD | hWt' | hS | hH | hP
       · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
@@ -11824,7 +11975,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           right; left
           exact gap_seed_endgame_serve habove hW.builtSub
             (habove b (hTsub b hbT)) (hTsub b hbT) hgoodT' hxT' hplusc hcdn hcddn
-            (by omega) hg' hnw' hnp' hT'un
+            (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show b.y + 1 = lvl U + 1 by omega]; exact hescw)
     · -- thawed: the entered singleton was the ring's last foreign drain
       obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
@@ -11873,7 +12024,7 @@ theorem braid_followup_pillar {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     (hgatec : ∀ q ∈ schematic, gateBox (b.side d) q → q ∈ σ.built)
     (hup1 : ¬ σ.solid (b.side d).up) (hup2 : ¬ σ.solid (b.side d).up.up)
     (hcert : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
-      (b.y + 1) (b.y + 1) ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) :
+      (b.y + 1) (b.y + 2) ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩) :
     PillarConforming Ext schematic slices remaining owed W (b.y + 1) σ T b (b.side d)
       (.diag1 d) := by
   classical
@@ -12008,7 +12159,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       ∀ p ∈ T, ∀ q ∈ C, ¬ gateBox p q)
     (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
     (hcert : ResidentCert Ext schematic slices remaining (windowStep W b) (b.y + 1)
-      (b.y + 1) ⟨insert b σ.built, σ.scaf, b.up⟩)
+      (b.y + 2) ⟨insert b σ.built, σ.scaf, b.up⟩)
     (hsepT : ∀ R ∈ remaining, DangerHold Ext schematic slices remaining R →
       (∃ bR ∈ R, ∃ cP, inPlus bR cP ∧ cP.down ∈ schematic ∧ cP.down ∉ σ.built ∧
         ∃ E ∈ remaining, cP.down ∈ E ∧ ¬ Begun σ E ∧ E ≠ T) ∨
@@ -12232,7 +12383,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
   · have hunseal : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →
         ¬ SealedOn (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
           (remaining.filter (· ≠ T)) T' →
-        Gates schematic (insert b σ.built) T' →
+        Gates schematic (insert b σ.built) T' (owed T') σ.scaf →
         ¬ Waiting schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
           (T' \ insert b σ.built) →
         ¬ ((⟨insert b σ.built, σ.scaf, b.up⟩ : State).scaf.Nonempty ∧
@@ -12275,7 +12426,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       · exact hT'un p hp h
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) := by
-      rcases hW.deliv T' hT' hg' with hD | hWt' | hS | hH | hP
+      rcases hW.deliv T' hT' (Gates.toPlain hg') with hD | hWt' | hS | hH | hP
       · rcases hD with hR | hC | hM
         · obtain ⟨b', hb', sh', hfit', hclean', -⟩ := hR
           exact ⟨b', hb', sh', hfit', hclean'⟩
@@ -12379,7 +12530,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           right; left
           exact gap_seed_endgame_serve habove hW.builtSub
             (habove b (hTsub b hbT)) (hTsub b hbT) hgoodT' hxT' hplusc hcdn hcddn
-            (by omega) hg' hnw' hnp' hT'un
+            (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show b.y + 1 = lvl U + 1 by omega]; exact hescw)
     · obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
       have hU₀X : U₀ = T := by
@@ -12879,7 +13030,7 @@ theorem ResidentCert.filter_completion_blk {Ext : ℤ × ℤ → Prop} {schemati
       Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T)
     (hescbcol : Escape Ext σ (b.y + 1) b.col) :
     ResidentCert Ext schematic slices remaining
-      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 1)
+      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ := by
   classical
   have hTs : T ∈ slices := hW.rsub T hT
@@ -13281,7 +13432,7 @@ theorem braid_mint_item {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       GapSeeded Ext schematic slices T' →
       Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T)
     (hblk : sh = .gap → ResidentCert Ext schematic slices remaining
-      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 1)
+      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩)
     (hroute : ∀ c₀ ∈ sh.cells b, (∀ c' ∈ sh.cells b, c₀.y ≤ c'.y) →
       PlacedPillarRun Ext schematic σ c₀) :
@@ -14015,7 +14166,7 @@ theorem braid_mint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       GapSeeded Ext schematic slices T' →
       Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T)
     (hblk : sh = .gap → ResidentCert Ext schematic slices remaining
-      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 1)
+      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩) :
     DeliveredB Ext schematic σ atop W (T \ σ.built) ∨
     (∃ c, PillarConforming Ext schematic slices remaining owed W (b.y + 1) σ T b c sh) ∨
@@ -14127,7 +14278,7 @@ theorem braid_mint_based {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       GapSeeded Ext schematic slices T' →
       Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T)
     (hblk : sh = .gap → ResidentCert Ext schematic slices remaining
-      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 1)
+      (windowStep (W.filter (fun q => q.y = b.y)) b) (b.y + 1) (b.y + 2)
       ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩)
     (hbase : ∀ c ∈ sh.cells b, (∀ c' ∈ sh.cells b, c.y ≤ c'.y) → BaseRoute Ext σ c) :
     ∃ c, PillarConforming Ext schematic slices remaining owed W (b.y + 1) σ T b c sh := by
@@ -14766,7 +14917,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
               Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl E :=
             fun T' hT' hg hnsl hnw hnh hnf _ _ => hmaxE T' hT' hg hnw hnsl hnh hnf
           have hblkE : sh = Shape.gap → ResidentCert Ext schematic slices remaining
-              (windowStep (W.filter (fun q => q.y = bb.y)) bb) (bb.y + 1) (bb.y + 1)
+              (windowStep (W.filter (fun q => q.y = bb.y)) bb) (bb.y + 1) (bb.y + 2)
               ⟨insert bb σ.built, insert bb.down σ.scaf, bb.up⟩ := by
             intro hgap
             refine ResidentCert.filter_completion_blk habove hgood hW hE hbT hbnb
@@ -14990,7 +15141,7 @@ theorem BraidSched.progress_topped {Ext : ℤ × ℤ → Prop} {schematic : Fins
             Pillared schematic σ (T' \ σ.built) → lvl T' ≤ lvl T :=
           fun T' hT' hg hnsl hnw hnh hnf _ _ => hmaxT T' hT' hg hnw hnsl hnh hnf
         have hblkT : sh = Shape.gap → ResidentCert Ext schematic slices remaining
-            (windowStep (W.filter (fun q => q.y = bb.y)) bb) (bb.y + 1) (bb.y + 1)
+            (windowStep (W.filter (fun q => q.y = bb.y)) bb) (bb.y + 1) (bb.y + 2)
             ⟨insert bb σ.built, insert bb.down σ.scaf, bb.up⟩ := by
           intro hgap
           refine ResidentCert.filter_completion_blk habove hgood hW hTr hbT hbnb

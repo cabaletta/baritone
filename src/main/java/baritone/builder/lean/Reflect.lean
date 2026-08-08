@@ -12071,7 +12071,7 @@ theorem PillarChoiceSide.toOperational {Ext : ℤ × ℤ → Prop} {schematic : 
       DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
         (W.filter (fun q => q.y = b.y)) (T' \ σ.built))
     (hesc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
-      (b.y + 1) (b.y + 1) ⟨σ.built, insert c σ.scaf, c.up⟩) :
+      (b.y + 1) (c.y + 2) ⟨σ.built, insert c σ.scaf, c.up⟩) :
     PillarOperational Ext schematic slices remaining owed W (b.y + 1) σ T b c S :=
   { mem := hs.mem, block := hs.block, unbuilt := hs.unbuilt, unbeg := hs.unbeg,
     gates := hs.gates, elig := hs.elig, nf := hnf, noseal := hs.noseal,
@@ -12618,6 +12618,396 @@ theorem scaffold_opens_burst_item {t : Conformance.Trace} {b pes : C3} {f pey : 
   obtain ⟨i, s, S, first, hsl, -, -, -, -, hside, -⟩ :=
     checkPillarChoice_side (t.blocks.map (oSh t)) hbuilt hsolid hbegun hcp
   exact ⟨pair.1.target, i, toPos first, S, hsl, hburst, hside⟩
+
+/-! ## The lock-discharge invariant: every live lock's target stays eligible
+
+The OQ2 narrowing (owner ruled (c), 2026-08-07) reads `BraidConforming.wake`/`unseals`
+at the owed-form `Gates`, as `guard` always has, so the model excuses exactly the
+live-locked slices — the ones `deliveryDomains`'s `pillarHeldPre` filter (over
+`oChoices r ++ oAband r`) keeps out of the checker's W/U families. What the serve-item
+assembly must therefore supply, per live lock, is (i) the model-side refutation of the
+owed-form `Gates` at the discharge state — the geometry bridge
+`lock_refutes_owed_gates` — and (ii) the death of the `Held` disjunct at the lock's
+target, which is not geometric: it is `checkPillarChoice`'s `eligible` test at
+commitment (`Conformance.lean:713`), preserved along the run because `pending` only
+shrinks and `eligible` is a `pending.all` over static charge data
+(`Conformance.lean:391-395`). `OLockInv` is that preservation, `OBurstInv`-patterned:
+the def, its `init`, per-arm `yield` preservation, and an `Along` reading off an
+accepted replay; `olockInv_not_held` is the payload — `eligible_iff_end` +
+`not_held_iff_elig` + `Held.mono` read the carried Boolean as the model's `¬ Held` at
+every sub-menu of the pending list. -/
+
+/-- `eligible` is antitone in `pending`: it is a `pending.all` over static charge data
+(`hasPeel`/`chargeBlocks` read no run state), so any sub-list keeps it. This is the
+whole preservation argument — `pending` only ever shrinks, and nothing else in the row
+varies. -/
+theorem eligible_sub {D : Data} {i : ℕ} {pending pending' : List ℕ}
+    (hsub : ∀ j ∈ pending', j ∈ pending) (h : D.eligible i pending = true) :
+    D.eligible i pending' = true := by
+  unfold Conformance.Data.eligible at h ⊢
+  simp only [List.all_eq_true] at h ⊢
+  intro y hy
+  have hh := h y hy
+  cases hp : D.hasPeel y i with
+  | none => rfl
+  | some r =>
+    rw [hp] at hh
+    simp only [List.all_eq_true] at hh ⊢
+    exact fun j hj => hh j (hsub j hj)
+
+/-- `findPillar`'s hit is a member — the pair `pillarAbandon` moves to the abandoned
+list was on the live one. -/
+theorem findPillar_mem :
+    ∀ {l : List (Conformance.RecordedPillarChoice × Nat)} {target : C3} {cells : List C3}
+      {cp : Conformance.RecordedPillarChoice × Nat},
+      Conformance.findPillar l target cells = some cp → cp ∈ l := by
+  intro l
+  induction l with
+  | nil => intro target cells cp h; simp [Conformance.findPillar] at h
+  | cons a tl ih =>
+    intro target cells cp h
+    rw [Conformance.findPillar] at h
+    split at h
+    · injection h with h
+      subst h
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih h)
+
+/-- `dropPillar` only ever removes: every kept pair was on the list. -/
+theorem dropPillar_sub :
+    ∀ {l : List (Conformance.RecordedPillarChoice × Nat)} {target : C3} {cells : List C3}
+      {cp : Conformance.RecordedPillarChoice × Nat},
+      cp ∈ Conformance.dropPillar l target cells → cp ∈ l := by
+  intro l
+  induction l with
+  | nil => intro target cells cp h; simp [Conformance.dropPillar] at h
+  | cons a tl ih =>
+    intro target cells cp h
+    rw [Conformance.dropPillar] at h
+    split at h
+    · exact List.mem_cons_of_mem _ h
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (ih h)
+
+/-- `advancePillar` moves a count, never a record: every output pair carries an input
+pair's commitment, and liveness pulls back — the advanced pair's guard was
+`pillarNext = some c`, itself live. -/
+theorem advancePillar_mem :
+    ∀ {l : List (Conformance.RecordedPillarChoice × Nat)} {c : C3}
+      {cp' : Conformance.RecordedPillarChoice × Nat},
+      cp' ∈ Conformance.advancePillar l c →
+      ∃ cp ∈ l, cp'.1 = cp.1 ∧
+        ((Conformance.pillarNext cp').isSome = true →
+          (Conformance.pillarNext cp).isSome = true) := by
+  intro l
+  induction l with
+  | nil => intro c cp' h; simp [Conformance.advancePillar] at h
+  | cons a tl ih =>
+    intro c cp' h
+    rw [Conformance.advancePillar] at h
+    split at h
+    · rename_i hguard
+      rcases List.mem_cons.mp h with rfl | h
+      · refine ⟨a, List.mem_cons_self, rfl, fun _ => ?_⟩
+        have hpn : Conformance.pillarNext a = some c := by simpa using hguard
+        rw [hpn]
+        rfl
+      · exact ⟨cp', List.mem_cons_of_mem _ h, rfl, fun hx => hx⟩
+    · rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨cp', List.mem_cons_self, rfl, fun hx => hx⟩
+      · obtain ⟨cp, hcp, h1, h2⟩ := ih h
+        exact ⟨cp, List.mem_cons_of_mem _ hcp, h1, h2⟩
+
+/-- `advanceAllPillars`, same reading: a map that touches only counts. -/
+theorem advanceAllPillars_mem {l : List (Conformance.RecordedPillarChoice × Nat)}
+    {c : C3} {cp' : Conformance.RecordedPillarChoice × Nat}
+    (h : cp' ∈ Conformance.advanceAllPillars l c) :
+    ∃ cp ∈ l, cp'.1 = cp.1 ∧
+      ((Conformance.pillarNext cp').isSome = true →
+        (Conformance.pillarNext cp).isSome = true) := by
+  simp only [Conformance.advanceAllPillars] at h
+  obtain ⟨cp, hcp, heq⟩ := List.mem_map.mp h
+  by_cases hguard : (Conformance.pillarNext cp == some c) = true
+  · rw [if_pos hguard] at heq
+    subst heq
+    refine ⟨cp, hcp, rfl, fun _ => ?_⟩
+    have hpn : Conformance.pillarNext cp = some c := by simpa using hguard
+    rw [hpn]
+    rfl
+  · rw [if_neg hguard] at heq
+    subst heq
+    exact ⟨cp, hcp, rfl, fun hx => hx⟩
+
+/-! ### The lock lists through the `.place` layers: no layer writes them -/
+
+theorem oPlaceCommit_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceCommit, oFail] at h
+  repeat' split at h
+  all_goals first | (injection h with h; subst h; exact ⟨rfl, rfl⟩) | injection h
+
+theorem oPlaceLedger_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceCommit_locks h
+
+theorem oPlaceServe_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_locks h
+
+theorem oPlaceLock_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_locks h
+
+theorem oPlaceRest_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceRest, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLock_locks h
+
+theorem oPlaceBurst_locks {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceBurst t p pes f pey r = .yield r') :
+    oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+  simp only [oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first
+    | injection h
+    | (obtain ⟨h1, h2⟩ := oPlaceRest_locks h; exact ⟨h1, h2⟩)
+
+/-! ### The invariant, its init, and its preservation -/
+
+/-- **The lock-discharge invariant.** Every live lock — a pair of the live or abandoned
+commitment lists that still owes a cell — carries what its own `checkPillarChoice`
+tested at commitment: the recorded triple names one of the five shapes at its target,
+the target is schematic, and the target slice is `eligible` at the CURRENT pending
+menu. Eligibility survives every step because `pending` only shrinks
+(`eligible_sub`); the record survives because no arm ever edits a commitment's
+`RecordedPillarChoice` — `advancePillar`/`advanceAllPillars` move counts,
+`dropPillar`/`findPillar` move whole pairs, `.unscaffold` only clears. -/
+def OLockInv (t : Conformance.Trace) (r : OSt) : Prop :=
+  ∀ cp ∈ oChoices r ++ oAband r, (Conformance.pillarNext cp).isSome = true →
+    (∃ sh, Conformance.traceShape cp.1.target cp.1.shape cp.1.cells = some sh) ∧
+    ∃ i, (oW t).sliceOf.get? cp.1.target = some i ∧
+      (oD t).eligible i (oPending r) = true
+
+theorem olockInv_init (t : Conformance.Trace) : OLockInv t (oinit t) := by
+  intro cp hcp
+  simp [oinit, oChoices, oAband] at hcp
+
+/-- Preservation off any state whose lock lists shrank (as sets) and whose pending
+sub-listed — every arm but `.scaffold` and `.pillarChoice` is an instance. -/
+theorem olockInv_sub {t : Conformance.Trace} {r r' : OSt} (hinv : OLockInv t r)
+    (hl : ∀ cp ∈ oChoices r' ++ oAband r', cp ∈ oChoices r ++ oAband r)
+    (hp : ∀ j ∈ oPending r', j ∈ oPending r) : OLockInv t r' := by
+  intro cp hcp hlive
+  obtain ⟨hsh, i, hi, helig⟩ := hinv cp (hl cp hcp) hlive
+  exact ⟨hsh, i, hi, eligible_sub hp helig⟩
+
+theorem oarms_lockInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OLockInv t r) (h : oarms t step r = .yield r') : OLockInv t r' := by
+  cases step
+  case walk c =>
+    simp only [oarms, oGo] at h
+    injection h with h
+    subst h
+    exact hinv
+  case ret c d =>
+    simp only [oarms, oGo] at h
+    injection h with h
+    subst h
+    exact hinv
+  case unscaffold c =>
+    simp only [oarms, oFail] at h
+    repeat' split at h
+    all_goals first
+      | (injection h; done)
+      | (injection h with h
+         subst h
+         refine olockInv_sub hinv (fun cp hcp => ?_) (fun j hj => hj)
+         rw [List.mem_append] at hcp ⊢
+         rcases hcp with hcp | hcp
+         · exact Or.inl hcp
+         · exact absurd hcp List.not_mem_nil)
+  case pillarAbandon target cells =>
+    simp only [oarms] at h
+    split at h
+    · rename_i cp₀ hfind
+      injection h with h
+      subst h
+      refine olockInv_sub hinv (fun cp hcp => ?_) (fun j hj => hj)
+      rw [List.mem_append] at hcp ⊢
+      rcases hcp with hcp | hcp
+      · exact Or.inl (dropPillar_sub hcp)
+      · rcases List.mem_cons.mp hcp with rfl | hcp
+        · exact Or.inl (findPillar_mem hfind)
+        · exact Or.inr hcp
+    · injection h with h
+      subst h
+      refine olockInv_sub hinv (fun cp hcp => ?_) (fun j hj => hj)
+      rw [List.mem_append] at hcp ⊢
+      rcases hcp with hcp | hcp
+      · exact Or.inl (dropPillar_sub hcp)
+      · exact Or.inr hcp
+  case pillarChoice target name forced pcells =>
+    simp only [oarms, oFail] at h
+    split at h
+    · injection h
+    · rename_i hcp0
+      injection h with h
+      subst h
+      intro cp hcp hlive
+      rw [List.mem_append] at hcp
+      rcases hcp with hcp | hcp
+      · rcases List.mem_cons.mp hcp with rfl | hcp
+        · -- the fresh commitment: everything from its own `checkPillarChoice`
+          obtain ⟨i, sh, -, hsl, hts, -, -, -, -, -, helig, -⟩ :=
+            checkPillarChoice_none hcp0
+          exact ⟨⟨sh, hts⟩, i, hsl, helig⟩
+        · exact hinv cp (List.mem_append.mpr (Or.inl hcp)) hlive
+      · exact hinv cp (List.mem_append.mpr (Or.inr hcp)) hlive
+  case scaffold bb ff pp pyy cc =>
+    simp only [oarms, oFail] at h
+    repeat' split at h
+    all_goals first
+      | (injection h; done)
+      | (injection h with h
+         subst h
+         intro cp hcp hlive
+         rw [List.mem_append] at hcp
+         rcases hcp with hcp | hcp
+         · obtain ⟨cp₀, hcp₀, heq1, hlift⟩ := advancePillar_mem hcp
+           obtain ⟨hsh, i, hi, helig⟩ :=
+             hinv cp₀ (List.mem_append.mpr (Or.inl hcp₀)) (hlift hlive)
+           exact ⟨by rw [heq1]; exact hsh, i, by rw [heq1]; exact hi, helig⟩
+         · obtain ⟨cp₀, hcp₀, heq1, hlift⟩ := advanceAllPillars_mem hcp
+           obtain ⟨hsh, i, hi, helig⟩ :=
+             hinv cp₀ (List.mem_append.mpr (Or.inr hcp₀)) (hlift hlive)
+           exact ⟨by rw [heq1]; exact hsh, i, by rw [heq1]; exact hi, helig⟩)
+  case place p f pes pey cert =>
+    obtain ⟨i, -, -, -, hpend⟩ := oarms_place_step h
+    have hlocks : oChoices r' = oChoices r ∧ oAband r' = oAband r := by
+      simp only [oarms] at h
+      exact oPlaceBurst_locks h
+    refine olockInv_sub hinv (fun cp hcp => ?_) (fun j hj => ?_)
+    · rw [hlocks.1, hlocks.2] at hcp
+      exact hcp
+    · rcases hpend with ⟨-, hfil⟩ | heq
+      · rw [hfil] at hj
+        exact (List.mem_filter.mp hj).1
+      · rw [heq] at hj
+        exact hj
+
+theorem obody_lockInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OLockInv t r) (h : obody t step r = .yield r') : OLockInv t r' := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (refine oarms_lockInv ?_ h; exact hinv)
+
+/-- **The invariant, along an accepted replay** — the `Along` reading every discharge
+instant consumes: at each step's pre-state, every live lock's target is eligible. -/
+theorem lockInvAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : ℕ}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x k n) :
+    Along (fun _ r => OLockInv t r) (obody t) t.steps.toList (oinit t) := by
+  obtain ⟨-, htail⟩ := orderReplay_pass hterr h
+  refine along_of_sync (f := obody t) (g := obody t)
+    (R := fun (b c : OSt) => b = c ∧ OLockInv t c)
+    (P := fun _ r => OLockInv t r)
+    (Q := fun cc => ∃ y k m, otail t cc = .pass y k m)
+    (sfx := [Conformance.TStep.walk t.start])
+    (fun a cc cc' hd => ?_) (fun a b c c' hR hy => ?_) (fun a b b' c c' hR hf hg => ?_)
+    t.steps.toList (oinit t) (oinit t) ⟨rfl, olockInv_init t⟩ ?_
+  · obtain ⟨d, hd'⟩ := obody_done_fail hd
+    rintro ⟨y, k, m, hx⟩
+    rw [otail_of_fail hd'] at hx
+    exact absurd hx (by simp)
+  · obtain ⟨rfl, hinv⟩ := hR
+    exact hinv
+  · obtain ⟨rfl, hinv⟩ := hR
+    rw [hf] at hg
+    have heq : b' = c' :=
+      congrArg (fun z : ForInStep OSt => match z with | .yield y => y | .done y => y) hg
+    exact ⟨heq, heq ▸ obody_lockInv hinv hf⟩
+  · rw [← Array.toList_push]; exact ⟨x, k, n, htail⟩
+
+/-! ### The payload and the geometry bridge -/
+
+/-- **The payload: a live lock's target is never `Held`.** Eligibility was tested at
+commitment (`checkPillarChoice`, Conformance.lean:713), rides the run because `pending`
+only shrinks, and `eligible_iff_end` + `not_held_iff_elig` read the carried Boolean as
+the model's `¬ Held` — at the current pending menu and, through `Held.mono`, at every
+sub-menu the assembly serves. This is the wake trigger's Held disjunct dying by pure
+proof for a `pillarHeldPre`-excluded slice. -/
+theorem olockInv_not_held {t : Conformance.Trace} {r : OSt}
+    {cp : Conformance.RecordedPillarChoice × Nat}
+    (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
+    (hlive : (Conformance.pillarNext cp).isSome = true)
+    {i : ℕ} (hi : (oW t).sliceOf.get? cp.1.target = some i)
+    {sub : List ℕ} (hsub : ∀ j ∈ sub, j ∈ oPending r) :
+    ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
+      (theSlices (SchemOf (t.blocks.map (oSh t)))) (sub.map (TofOf (oW t)))
+      (TofOf (oW t) i) := by
+  obtain ⟨-, i', hi', helig⟩ := hinv cp hcp hlive
+  have hii : i' = i := by
+    rw [hi] at hi'
+    exact (Option.some.inj hi').symm
+  subst hii
+  have hilt : i' < (oW t).slices.size := mkWld_sliceOf_lt _ hi
+  have hnh : ¬ Held (extOf (SchemOf (t.blocks.map (oSh t))))
+      (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+      ((oPending r).map (TofOf (oW t))) (TofOf (oW t) i') := by
+    rw [not_held_iff_elig]
+    exact (eligible_iff_end (t.blocks.map (oSh t)) i' (oPending r) hilt).mp helig
+  intro hheld
+  refine hnh (hheld.mono fun U hU => ?_)
+  rw [List.mem_map] at hU ⊢
+  obtain ⟨j, hj, rfl⟩ := hU
+  exact ⟨j, hsub j hj, rfl⟩
+
+/-- **The geometry bridge** — a live lock's rendered next cell refutes the owed-form
+`Gates` of its target slice: the recorded commitment names one of the five shapes at
+the target (validated at commitment, carried by `OLockInv`), every shape cell lies in
+the target's own pillar box (`cells_mem_pillarBox`), and the target is a block of the
+slice. So any `owed` instantiation containing the cell fails the pillar conjunct
+wherever the cell is not standing — at `σ.scaf = ∅` in particular, which is every
+state the block tier judges. This is what the serve-item assembly hands the narrowed
+`wake`/`unseals` fields for a `pillarHeldPre`-excluded slice: the fields' owed-form
+premise is FALSE there, so the obligation is vacuous, exactly as the checker's W/U
+domains never contained the slice. -/
+theorem lock_refutes_owed_gates {t : Conformance.Trace} {r : OSt}
+    {cp : Conformance.RecordedPillarChoice × Nat}
+    (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
+    {c : C3} (hnext : Conformance.pillarNext cp = some c)
+    {i : ℕ} (hi : (oW t).sliceOf.get? cp.1.target = some i)
+    {owedT : Finset Pos} (howed : toPos c ∈ owedT)
+    {built scaf : Finset Pos} (hns : toPos c ∉ scaf) :
+    ¬ Gates (SchemOf (t.blocks.map (oSh t))) built (TofOf (oW t) i) owedT scaf := by
+  obtain ⟨⟨s, hts⟩, -⟩ := hinv cp hcp (by rw [hnext]; rfl)
+  obtain ⟨hsm, hcells⟩ := traceShape_sound hts
+  obtain ⟨S, hdir, -, hSc, -⟩ := shapes_sound cp.1.target hsm
+  have hcmem : c ∈ cp.1.cells :=
+    List.drop_subset _ _
+      (List.mem_of_mem_head? (show (cp.1.cells.drop cp.2).head? = some c from hnext))
+  have hcS : toPos c ∈ S.cells (toPos cp.1.target) := by
+    rw [← hSc, hcells]
+    exact List.mem_map.mpr ⟨c, hcmem, rfl⟩
+  have hbT : toPos cp.1.target ∈ TofOf (oW t) i :=
+    mem_TofOf.mpr (mkWld_sliceOf_mem _ hi)
+  exact Gates.not_of_owed hbT howed (cells_mem_pillarBox hdir hcS) hns
 
 /-! ## The no-strand guard: `strandReason` against `AccessibleFrom`
 
@@ -13740,7 +14130,7 @@ theorem residentCert_of_flatEscapes {Ext : ℤ × ℤ → Prop} {sealing : Std.H
       PillaredMint schematic σ (T \ σ.built) →
       DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
     ResidentCert Ext schematic slices remaining W atop atop σ := by
-  refine EscapeCert.resident_of_noscaf hscaf (by rw [hfeet]; exact hay) hpm
+  refine EscapeCert.resident_of_noscaf hscaf (by rw [hfeet]; omega) hpm
     (escapeCert_of_feetEscape ?_)
   have hesc := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
     player hy hseal (fun _ => Iff.rfl)).mp hflat
@@ -13764,7 +14154,7 @@ theorem resident_of_exit {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
     ResidentCert Ext schematic slices remaining W atop certY σ :=
   ⟨e, hclm, hfe, hce,
     fun T _ _ _ _ _ _ ⟨_, _, _, _, _, _, hsup, _⟩ =>
@@ -13796,7 +14186,7 @@ theorem residentCert_of_flatEscapes_covered {Ext : ℤ × ℤ → Prop}
       ¬ Held Ext schematic slices remaining T →
       ¬ Frozen Ext schematic slices remaining σ.built T →
       PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ certY W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
+      DeliveredB Ext schematic σ atop W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
     ResidentCert Ext schematic slices remaining W atop certY σ := by
   refine resident_of_exit hscaf (e := σ.feet) .refl (le_refl _)
     (by rw [hfeet]; exact hcy) ?_ hpm

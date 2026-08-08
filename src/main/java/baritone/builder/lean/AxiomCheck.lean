@@ -1954,3 +1954,26 @@ open Proof3Splitters
 -- recorded esc-plane adjudication, not proof work.
 #print axioms Reflect.resident_of_exit
 #print axioms Reflect.residentCert_of_flatEscapes_covered
+
+-- The lock-discharge invariant (OQ2 ruled (c), 2026-08-07): `wake`/`unseals` narrowed
+-- to the owed-form `Gates` that `guard` already carries, so the model excuses exactly
+-- the live-locked slices the checker's `pillarHeldPre` filter excludes. What the
+-- serve-item assembly owes per live lock is carried here: every live lock's target
+-- stays `eligible` (tested at commitment by `checkPillarChoice`, preserved because
+-- `pending` only shrinks), read as the model's `¬ Held` at every sub-menu
+-- (`olockInv_not_held`), and the geometry bridge refutes the owed-form `Gates`
+-- wherever the lock's rendered next cell is not standing (`lock_refutes_owed_gates`).
+#print axioms Reflect.eligible_sub
+#print axioms Reflect.olockInv_init
+#print axioms Reflect.oarms_lockInv
+#print axioms Reflect.obody_lockInv
+#print axioms Reflect.lockInvAlong_of_pass
+#print axioms Reflect.olockInv_not_held
+#print axioms Reflect.lock_refutes_owed_gates
+
+-- The esc-plane decoupling (OQ3 ruled (c3), 2026-08-07): `ResidentCert`'s population
+-- arms conclude at the anchor `atop` and `certY` keys only the exit-cover conjunct;
+-- the item `esc` fields and `BraidSched.escape` instantiate `certY` at the
+-- perch-covered plane (`b.y + 2` at a landing, `σ.feet.y + 1` in the scheduler).
+-- `plane_congr` is the supply-site coercion between the two spellings of that plane.
+#print axioms Builder.ResidentCert.plane_congr
