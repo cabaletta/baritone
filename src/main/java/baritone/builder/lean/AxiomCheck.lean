@@ -1891,3 +1891,66 @@ open Proof3Splitters
 #print axioms Reflect.obodyDeliv_accept
 #print axioms Reflect.deliveryViolation_none_guard
 #print axioms Reflect.deliveryViolation_none_unseal
+
+-- The `replay_menu` round (2026-08-07): the discharge threading and the domain rows.
+-- `deliv_discharged` walks a held delivery window along an accepted run to its
+-- scaffold-free discharge instant (the pillar bookkeeping arms are the only steps in
+-- between, and they preserve every field the discharge reads); the commit readers
+-- expose the `.place` writes — the window itself, the braidOk routing, the post-state
+-- untouched reserve, the first-serve entry seal — threaded to the obody level as one
+-- dossier; the membership rows send per-slice facts into the held G/W/U lists with the
+-- `begunPre` recovery exact in both serve cases; and `reserveOk_not_frozen` is the
+-- item's `nf` field read off the ledger's L5 row through `frozen_complete`. The
+-- assembly itself is boundary-stopped on the recorded open questions (the lock
+-- exclusion of the wake/unseal families, the ratcheted exit plane, the `post` count
+-- sync) — the closing Reflect.lean handoff carries the exact walls.
+#print axioms Reflect.along_decompose
+#print axioms Reflect.accepted_at
+#print axioms Reflect.oPlaceCommit_deliv
+#print axioms Reflect.oPlaceCommit_braid
+#print axioms Reflect.oPlaceCommit_reserve
+#print axioms Reflect.oPlaceServe_entrySeal
+#print axioms Reflect.obody_pillar_fields
+#print axioms Reflect.obody_deliv_accept
+#print axioms Reflect.deliv_discharged
+#print axioms Reflect.mem_filterMap_of_ite
+#print axioms Reflect.deliveryDomains_mem_gw
+#print axioms Reflect.deliveryDomains_mem_u
+#print axioms Reflect.begunPre_first
+#print axioms Reflect.begunPre_begun
+#print axioms Reflect.reserveOk_not_frozen
+#print axioms Reflect.oPlaceCommit_dossier
+#print axioms Reflect.oPlaceLedger_dossier
+#print axioms Reflect.oPlaceServe_dossier
+#print axioms Reflect.oPlaceLock_dossier
+#print axioms Reflect.oPlaceRest_dossier
+#print axioms Reflect.oarms_place_dossier
+#print axioms Reflect.obody_place_dossier
+#print axioms Reflect.oarms_place_scaf
+#print axioms Reflect.obody_place_scaf
+
+-- Count exactness (OQ1, 2026-08-07): the slicer never pushes a cell twice — the scan's
+-- `seen` guard IS the dedup — so the order pass's `remCount` equals the unbuilt count
+-- exactly. `OCnt`'s inequality is sharpened to `OCntE`, threaded alongside `OFull`, and
+-- read at a `.place` as the `post` field's two arms: a zeroed `rem[i]!` builds the whole
+-- slice, a nonzero one names a still-unbuilt cell of it.
+#print axioms Reflect.compIns_nodup
+#print axioms Reflect.foldl_compIns_nodup
+#print axioms Reflect.compAbsorb_nodup
+#print axioms Reflect.compScan_nodup
+#print axioms Reflect.compStep_nodup
+#print axioms Reflect.foldl_compStep_nodup
+#print axioms Reflect.components_nodup
+#print axioms Reflect.mkWld_slices_nodup
+#print axioms Reflect.countP_pred_of_nodup
+#print axioms Reflect.ocntE_init
+#print axioms Reflect.ocntE_yield
+#print axioms Reflect.oplace_count_arms
+#print axioms Reflect.countAlong_of_pass
+
+-- The esc row's covered fragment (OQ3, 2026-08-07): the scaffold-free residency
+-- dispatch at a caller-supplied exit, and the perch witness carrying every certified
+-- plane up to one above the feet — band A of the seam census. The raised bands are the
+-- recorded esc-plane adjudication, not proof work.
+#print axioms Reflect.resident_of_exit
+#print axioms Reflect.residentCert_of_flatEscapes_covered
