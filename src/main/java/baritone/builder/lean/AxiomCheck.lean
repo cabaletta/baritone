@@ -670,7 +670,9 @@ open Proof3Splitters
 #print axioms Reflect.bool_of_not
 #print axioms Reflect.c3_beq_iff
 #print axioms Reflect.solid_iff
-#print axioms Reflect.canStand_iff
+#print axioms Reflect.canStand_sound
+#print axioms Reflect.canStand_complete
+#print axioms Reflect.canStand_complete_refuted
 #print axioms Reflect.shapes_sound
 #print axioms Reflect.shapes_complete
 #print axioms Reflect.fits_iff
@@ -1003,7 +1005,7 @@ open Proof3Splitters
 #print axioms Reflect.toPos_MC3_upup
 #print axioms Reflect.mem_walkMoves
 #print axioms Reflect.climb_of_step
-#print axioms Reflect.moveOK_iff
+#print axioms Reflect.moveOK_sound
 
 -- Round 13, the absorb step: the guard chain as a fold over the twelve moves, with the
 -- `hit` lemma saying a legal move's destination is in `seen` afterwards either way.
@@ -1032,8 +1034,7 @@ open Proof3Splitters
 -- Round 13, the fourth BFS-computes-an-inductive-closure row: the navmesh BFS computes
 -- exactly the model's climb component of its seed.
 #print axioms Reflect.climbScan_spec
-#print axioms Reflect.climb_closed
-#print axioms Reflect.climbSet_iff
+#print axioms Reflect.climbSet_sound
 #print axioms Reflect.climbSet_empty
 
 -- Round 14, `walkConnected` against `Climb`: the same graph as `climbSet`, hunted instead
@@ -1049,9 +1050,8 @@ open Proof3Splitters
 #print axioms Reflect.foldl_walkIns_cases
 #print axioms Reflect.walkAbsorb_some
 #print axioms Reflect.walkAbsorb_none
-#print axioms Reflect.walkScan_leaf
 #print axioms Reflect.walkScan_spec
-#print axioms Reflect.walkConnected_iff
+#print axioms Reflect.walkConnected_sound
 #print axioms Reflect.walkConnected_of_notStand
 
 -- Round 14, the corridor: `flatEscapes` against `Escape`. The fifth flood and the first
@@ -1114,7 +1114,7 @@ open Proof3Splitters
 #print axioms Reflect.canStand_erase
 #print axioms Reflect.canStand_insert
 #print axioms Reflect.canStand_insert_head
-#print axioms Reflect.nonneg_of_air
+#print axioms Reflect.footing_nonneg
 
 -- Round 15, the three world-editing handlers against `Step` (`Rules.lean:66-103`). Each is
 -- "the arm's own tests + the standing fact ⟹ the constructor's premises, minus the order
@@ -1127,10 +1127,10 @@ open Proof3Splitters
 #print axioms Reflect.place_step
 #print axioms Reflect.scaffold_step
 #print axioms Reflect.unscaffold_step
-#print axioms Reflect.hsolid_place
+#print axioms Reflect.solidCorr_place
 #print axioms Reflect.hseal_place
-#print axioms Reflect.hsolid_scaffold
-#print axioms Reflect.hsolid_unscaffold
+#print axioms Reflect.solidCorr_scaffold
+#print axioms Reflect.solidCorr_unscaffold
 #print axioms Reflect.hscaf_unscaffold
 
 -- Round 15, the escape certificate. Round 14 suspected the replay never establishes
@@ -1705,7 +1705,8 @@ open Proof3Splitters
 -- guarantee's plane is its stance's row, or one above with `AccessibleFrom`'s three
 -- executability conditions — `checkCert`'s at-feet exit, the `ResidentCert` row's
 -- fact to supply.
-#print axioms Reflect.imprintable_iff
+#print axioms Reflect.imprintable_sound
+#print axioms Reflect.imprintable_complete
 #print axioms Reflect.srRun_eq
 #print axioms Reflect.srTail_eq
 #print axioms Reflect.srScan_res
@@ -1992,6 +1993,14 @@ open Proof3Splitters
 #print axioms Reflect.resident_of_exit
 #print axioms Reflect.residentCert_of_flatEscapes_covered
 
+-- The altitude reading of the population arms (2026-08-08): a pillared mint carries its
+-- own `WalkReach` witness, so `esc`'s whole delivery obligation on both block tiers is
+-- one inequality per owed mint slice — no delivery vocabulary and no pre/post premise
+-- transport. What remains of the `esc` residue is exactly `lvl T ≤ certY`.
+#print axioms Reflect.deliveredB_of_pillaredMint
+#print axioms Reflect.resident_of_altitude
+#print axioms Reflect.residentCert_of_flatEscapes_altitude
+
 -- The lock-discharge invariant (OQ2 ruled (c), 2026-08-07): `wake`/`unseals` narrowed
 -- to the owed-form `Gates` that `guard` already carries, so the model excuses exactly
 -- the live-locked slices the checker's `pillarHeldPre` filter excludes. What the
@@ -2014,3 +2023,120 @@ open Proof3Splitters
 -- perch-covered plane (`b.y + 2` at a landing, `σ.feet.y + 1` in the scheduler).
 -- `plane_congr` is the supply-site coercion between the two spellings of that plane.
 #print axioms Builder.ResidentCert.plane_congr
+
+-- The residency pass (f5, 2026-08-08): the checker judges `ResidentCert`'s population
+-- arms at the DISCHARGE state, the very state `esc` reads them at, so the PRE-keyed
+-- delivery domains no longer have to be transported across the placement. The rendering
+-- row is `pillaredMint_iff` (the fit premise, both polarities), the pre-filter producer
+-- is `escFilter_of_hyps` (every conjunct read at ONE state), the sweep reader is
+-- `escViolation_none_delivered`, and the discharge threading is the delivery pass's
+-- twin: `obodyDeliv_esc_accept` / `obody_esc_accept` / `esc_discharged`.
+#print axioms Reflect.pillaredMint_iff
+#print axioms Reflect.escFilter_of_hyps
+#print axioms Reflect.escViolation_none_delivered
+#print axioms Reflect.obodyDeliv_esc_accept
+#print axioms Reflect.obody_esc_accept
+#print axioms Reflect.esc_discharged
+
+-- The ingestion correspondence, REPAIRED (2026-08-08). `no_total_solid` is why: the old
+-- `ReplayInv.hsolid` / `ORender` third conjunct asked a finite `Std.HashSet C3` to answer
+-- the model's `State.solid`, which is TRUE on the whole half-space `y < 0`, so every
+-- theorem carrying `MReplay` or `ORender` was vacuous. `SolidCorr` is the satisfiable
+-- replacement (sound everywhere, complete above the ground plane, floored);
+-- `solidCorr_ground` exhibits a model, `solidCorr_of_solidLiveOf` shows it is what the
+-- loop already maintains, `canStand_nonneg` is the linchpin that buys back the direction
+-- the total form was invented for, and `canStand_complete_refuted` shows the direction
+-- that is NOT bought back is FALSE rather than merely unproved. `GroundUnder` is the one
+-- further ingestion premise the repair needs (the completeness half of the domain filter,
+-- at a schematic cell resting on the ground plane) and `solidCorr_groundUnder_model`
+-- exhibits a joint model of the two.
+#print axioms Reflect.no_total_solid
+#print axioms Reflect.solidCorr_ground
+#print axioms Reflect.solidCorr_of_solidLiveOf
+#print axioms Reflect.solidCorr_iff
+#print axioms Reflect.solidCorr_air
+#print axioms Reflect.solidCorr_feet
+#print axioms Reflect.canStand_nonneg
+#print axioms Reflect.shapes_cell_above_supp
+#print axioms Reflect.schemOf_nonneg
+#print axioms Reflect.solidCorr_groundUnder_model
+#print axioms Reflect.render_hsolid
+#print axioms Reflect.replayInv_model
+#print axioms Reflect.mreplay_model
+
+-- The frame split, resolved by the repair rather than by a hypothesis (2026-08-08). A
+-- shift is not a symmetry of the model — `State.solid`'s `p.y < 0` moves with the
+-- coordinates — so no transport between the order pass's SHIFTED frame and the movement
+-- pass's RAW one can exist. `SolidCorr.floor` bounds the ingested terrain below and
+-- `SolidCorr.sound` against an empty start bounds it above; they meet at `y = -1`, which
+-- forces `oShift t = 0`. The two frames are the same frame at exactly the traces
+-- `replay_physics_exact` already quantifies over.
+#print axioms Reflect.terrain_ground_row
+#print axioms Reflect.oShift_eq_zero
+#print axioms Reflect.oSh_id
+#print axioms Reflect.oSchem_eq
+
+-- The post-state render and the render construction (2026-08-08). `oSolid`/`oSealing` had
+-- no write lemma at all; with them the `.place` arm's render transports to the state the
+-- item's post-placement fields are judged at (`oplace_render`), and the other six arms
+-- follow their own frame (`obody_render`). `orender_init` derives the seed render from the
+-- physics end theorem's own ingestion hypotheses — no new premise — and `replay_render`
+-- threads the pair to every prefix of an accepted run, so every `∀ σ, ORender t r σ → …`
+-- payload in the file speaks about a state that exists.
+#print axioms Reflect.obody_place_seal
+#print axioms Reflect.oplace_render
+#print axioms Reflect.obody_render
+#print axioms Reflect.orender_keep
+#print axioms Reflect.orender_erase
+#print axioms Reflect.orender_insert
+#print axioms Reflect.obody_place_begunw
+#print axioms Reflect.mbody_place_floor
+#print axioms Reflect.mbody_scaffold_floor
+#print axioms Reflect.mbody_unscaffold_unbuilt
+#print axioms Reflect.jren_step
+#print axioms Reflect.jren_prefix
+#print axioms Reflect.oterr_eq_mterr
+#print axioms Reflect.orender_init
+#print axioms Reflect.replay_render
+#print axioms Reflect.mtail_suffix
+#print axioms Reflect.serve_site
+
+-- The final assembly (2026-08-08). `OBSub`/`obody_bsub` is the one genuinely new run
+-- fact the serve item needed — the built set stays inside the schematic at EVERY prefix,
+-- an order-side induction off the `.place` arm's own slice-registry test, where the tree
+-- previously had it only at the end of a run (`walkRun_built_sub`). `oOwed` is the
+-- rendered live-lock population that instantiates `BraidConforming`'s `owed`: empty at
+-- the served slice (so `gates` is unweakened) and holding a pillar-box cell at every
+-- slice the checker's U family excluded (so `unseals` is voided by
+-- `lock_refutes_owed_gates`, the owner's owed-form narrowing discharged rather than
+-- assumed). `WinOf`/`windowStep_of_oWindow` is the window correspondence off
+-- `oPlaceCommit_braid`'s true arm. `outOfBounds_extOf` retires the `route` field's
+-- ingestion bounds outright — the extents are folds over the block array itself.
+#print axioms Reflect.obsub_init
+#print axioms Reflect.sliceOf_schem
+#print axioms Reflect.obody_bsub
+#print axioms Reflect.bsub_of_render
+#print axioms Reflect.oOwed_mem
+#print axioms Reflect.oOwed_elim
+#print axioms Reflect.oOwed_served
+#print axioms Reflect.oOwed_locked
+#print axioms Reflect.mem_WinOf
+#print axioms Reflect.windowStep_of_oWindow
+#print axioms Reflect.along_decompose'
+#print axioms Reflect.obody_done_not_pass
+#print axioms Reflect.foldl_minProj_le_of_mem
+#print axioms Reflect.le_foldl_maxProj_of_mem
+#print axioms Reflect.schemOf_extents
+#print axioms Reflect.outOfBounds_extOf
+#print axioms Reflect.sealed_congr
+#print axioms Reflect.sealedWide_congr
+
+-- The serve-item master lemma and the menu end theorem. `serve_item` adjudicates one
+-- accepted scaffold-free `.place` as a block-tier menu item at the state the run visits;
+-- `replay_menu` is the run-level reading, with the burst arms (`place_burst_item`,
+-- `scaffold_opens_burst_item`) covering the acts a block item deliberately does not.
+#print axioms Reflect.serve_item
+#print axioms Reflect.replay_menu
+#print axioms Reflect.mreplay_scaf_empty
+#print axioms Reflect.inv_of_empty_start
+#print axioms Reflect.menu_ingestion_model

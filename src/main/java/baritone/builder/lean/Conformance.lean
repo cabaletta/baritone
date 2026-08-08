@@ -1242,10 +1242,22 @@ true (`BraidConforming.guard`). W: the same gates/waiting/seal facts with the
 eligible/frozen pair left to the discharge instant, marked false — the wake fires
 only if the pair is released there (`BraidConforming.wake`). U (the second list):
 the wide-sealed slices, the unseal family's trigger (`BraidConforming.unseals`).
-Slices still owed cells by a live pillar commitment (`locks`) are excluded — their
-gates carry the owed population (`Gates`'s pillar conjunct) and their delivery is
-their column's continuation, re-judged when the deliverer lands — exactly as
-`owedReady` records for the strand guard's domain.
+
+The G/W filter judges a slice still owed cells by a live pillar commitment (`locks`)
+exactly like any other: Java maintains its delivery too, and the model needs it judged.
+`ResidentCert`'s population arms — `BraidConforming.esc` and its retained twin — read
+the PLAIN `Gates`, so a live-locked slice satisfies them and owes a `DeliveredB` at the
+certified plane, while `guard`/`wake`/`unseals` read the OWED form and excuse it
+(`Reflect.lock_refutes_owed_gates`). Judging the locked population here is what supplies
+that obligation, and it costs nothing on either corpus: over every scaffold-free serve,
+484,700 OLD / 484,856 REGEN locked slices pass this filter and every one of them is
+`delivered` at `deliveryPlane` (481,483 / 481,699 by `walkReach`, the rest by `ContB`) —
+the escape-guarantee ratchet is `max(escY, highest owed approach)`, and a live lock's
+target IS an owed approach, so the certified plane covers it by construction.
+
+The U family still excludes them: a wide-sealed locked slice's unseal delivery is its
+column's continuation, `unseals` excuses it model-side by the same owed-form gate, and
+the locked population under the wide-seal trigger carries no measurement.
 
 There is deliberately NO serviceability filter here: a slice admitted by these gates
 always has a clean fitting shape at the discharge state, and at every later state the
@@ -1267,7 +1279,7 @@ def Data.deliveryDomains (D : Data) (built : Std.HashSet C3) (begun : Std.HashSe
       | some k => k == j && (pillarNext active).isSome
   (pending.filterMap fun j =>
     if j != i && gatesOk D.w built j && D.javaGatesOk pending j &&
-        !D.sealed begunPre j pending && !D.waiting built j && !pillarHeldPre j then
+        !D.sealed begunPre j pending && !D.waiting built j then
       some (j, D.eligible j pending && !D.frozen built j pending)
     else none,
    pending.filter fun j =>
@@ -1291,6 +1303,53 @@ def Data.deliveryViolation (D : Data) (built : Std.HashSet C3) (begun : Std.Hash
     (dd.2.find? (fun j =>
       gatesOk D.w built j && !D.waiting built j && !D.sealedWide begun j pending &&
       !D.delivered built window plane j)).map (fun j => (j, "UNSEAL"))
+
+/-- A slice carrying a PILLARED mint: some unbuilt block of it has a clean fitting shape
+whose pillar-cell list is NON-empty. That rules out exactly `direct` and `lateral`
+(`Shape.cells`), the only two shapes whose approach can sit above the block's own row, so
+a pillared mint is a `WalkReach` witness at every plane its remainder sits at or below
+(`Reflect.deliveredB_of_pillaredMint`). It is the fit premise `ResidentCert`'s population
+arms carry, rendered. -/
+def Data.pillaredMint (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
+  (D.w.slices[i]!).any fun b =>
+    !built.contains b &&
+    (shapes b).any fun sh => fits D.w built sh && cleanSh D.w built sh && !sh.cells.isEmpty
+
+/-- **The residency populations, judged at the DISCHARGE state.** `deliveryDomains` keys
+the G/W/U families at the PRE-placement state, which is where `BraidConforming`'s `guard`
+and `wake` read their premises; `ResidentCert`'s three population arms — the `esc` field of
+both block tiers and of every pillar tier — read theirs at the placement's POST state
+instead, and the two states are not interchangeable (a placement both cleans pillar gates
+and creates fits, so `Waiting` transports in neither direction, and at a re-based pair the
+placed block can be a slice's sole dirty gate at exactly `lvl T = b.y + 3`). So the
+residency obligation gets its own pass, at the state the model reads it: every pending
+slice whose level the `lvl T ≤ atop + 1` disjunct cannot excuse, gated (schematic and Java
+slice-granular), unsealed, unwaiting, peel-eligible, unfrozen, and carrying a pillared
+mint, must have a delivery arm at the tracked window and the resolved discharge plane —
+the same `delivered` test the family pass runs, at the same arguments.
+
+The premise list is `ResidentCert`'s verbatim (`Braid.lean`'s `resident_of_exit`: `Gates`,
+`¬ SealedOn`, `¬ Waiting`, `¬ Held`, `¬ Frozen`, `PillaredMint`), so the checker demands
+exactly what a conforming item guarantees and nothing more. The served slice is NOT
+excluded: if it is still pending its remainder is `cont`'s obligation at the very same
+window and plane, so the model covers it too.
+
+Measured before it shipped (probe and per-shard outputs at
+`/var/tmp/owed-lock-2026-08-08/`): over every discharge instant of both corpora — 91,004
+OLD and 91,010 REGEN traces — the pass imposes 6,485 obligations per corpus (5,810 of them
+on pillar-locked slices, all 6,485 pillared mints), ZERO undelivered, and ZERO of them
+outside the PRE-keyed G family. The last number is the point: the transport this pass
+replaces is empirically the identity, and a fact that is true pointwise but uncertified is
+exactly what a checker test is for. -/
+def Data.escViolation (D : Data) (built : Std.HashSet C3) (begun : Std.HashSet Nat)
+    (pending : List Nat) (window : List C3) (atop plane : Int) : Option Nat :=
+  pending.find? fun j =>
+    atop + 2 ≤ D.w.lvl[j]! &&
+    gatesOk D.w built j && D.javaGatesOk pending j &&
+    !D.sealed begun j pending && !D.waiting built j &&
+    D.eligible j pending && !D.frozen built j pending &&
+    D.pillaredMint built j &&
+    !D.delivered built window plane j
 
 /-- Advance the first column whose next owed cell is `c`. Progress is counted PER CHOICE rather than
 as one global set of ever-placed cells, because a transient column is broken as soon as the block it
@@ -1654,6 +1713,20 @@ def replay (t : Trace) : Verdict := Id.run do
             s!"(lvl {w.lvl[jv]!}) has no delivery arm at the discharge plane " ++
             s!"{deliveryPlane windowAnchor dfeet} (tracked anchor {windowAnchor}, " ++
             s!"held feet {dfeet})"]
+          for j in pending do
+            lines := lines ++ [D.statusLine built pending j]
+          return .fail lines
+        | none => pure ()
+        -- the residency discharge: the same window and plane, but the population read at
+        -- THIS state - `ResidentCert`'s arms are keyed at the placement's post-state, and
+        -- the family domains above are keyed at its pre-state
+        match D.escViolation built begun pending windowCells windowAnchor
+            (deliveryPlane windowAnchor dfeet) with
+        | some jv =>
+          let mut lines := [s!"block {dname} RESIDENCY: pending slice {jv} " ++
+            s!"(lvl {w.lvl[jv]!}) carries a pillared mint above the tracked anchor " ++
+            s!"{windowAnchor} with no delivery arm at the discharge plane " ++
+            s!"{deliveryPlane windowAnchor dfeet} (held feet {dfeet})"]
           for j in pending do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
