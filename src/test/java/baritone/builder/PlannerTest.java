@@ -2489,6 +2489,155 @@ public class PlannerTest {
                 new String[]{"............", "............", "............", "............", "............", "............", "............", "....XXXX....", "............", "............", "............"}));
     }
 
+    @Test
+    public void aPillarTargetsReserveFreezeMigratesMidDetourAndStagesTheBurst() {
+        // The direct-support reservation binds by STATE, and unbuiltDirectGates is run-varying: a slice can be
+        // pillared (dependSliceOnScaffold) while its ring still has two unstarted direct supports, and a mid-detour
+        // placement of the OTHER support then drops the count to 1 with the danger still pending - the freeze
+        // migrates onto the pillar-locked, wholly-unstarted target, and blockPlaced's re-lock scan skips it (it is
+        // not unlocked). Nothing between commitment and landing re-checked the freeze, so the burst could land with
+        // the target unreleasable and trip placePillarBundle's release assert. The burst-run selection is now
+        // freeze-aware (SliceManager.columnRunnable checks the owners re-locked behind the column's top), so such a
+        // base is STAGED off the menu - chainFrozen, the same state-bound staging a schematic-gated column uses -
+        // and returns at the drain's completion. These three worlds are the discovery witnesses; each once threw
+        // "the scaffold re-lock did not release it onto the pillar we just built" and must now complete both arms.
+        //
+        // Production-deterministic witness. West: drain D=(3,3,3) floats over plate holes, so its own burst
+        // 2-splits and DEFERS - deferral protects the drain (it cannot be serviced in the penalty-0 phase), keeping
+        // the ring dangerous. East: ring R (y=5, boundary x11..16 z2..4) over direct supports T=(12,4,3) (the
+        // pillar target, gated only on the y=2 slice whose (13,2,3) block doubles as the staircase cell) and the
+        // G-slice {(14,4,3),(15,4,3)} (two columns, so its first block never 2-splits). The forced phase places
+        // G first (highest block Y), migrating the freeze onto pillared T; the return then picks T's base (y=3,
+        // above the drain's y=2 base) and the burst used to land exactly onto the frozen target.
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{
+                        "..................",
+                        "..................",
+                        "...X.......XXXXXX.",
+                        "..XXX......X....X.",
+                        "...X.......XXXXXX.",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "............X.XX..",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "...X..........XX..",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        ".............XXX..",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        ".XXXXXXXXXXXXXXXX.",
+                        ".XX.XXXXXXXXXXXXX.",
+                        "@XX..XXXXXXXXXXXX.",
+                        ".XX.XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXXXXX.",
+                        ".................."}));
+
+        // The minimized production witness (39 blocks, minimizer pinned to the exact release-assert message).
+        solveAndValidate(AsciiWorld.parseLevels(
+                new String[]{
+                        "..................",
+                        "..................",
+                        "...X........XXXX..",
+                        "..X.X......X....X.",
+                        "...X.......XXXXXX.",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "............X..X..",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "...X..............",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        ".............X.X..",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "@.X...............",
+                        "..X..........X.X..",
+                        "..XXXXXXXXXXXXXX..",
+                        ".................."}));
+
+        // The checked-menu witness: production dodges this one (the drain D=(3,2,3) is live penalty-0 work and the
+        // deferral order services it before any deferred burst), but the conforming menu admits schedules that land
+        // the burst frozen - historically 22 of 300 black-box seeds threw, the first at seed 27. Sweep 0..59.
+        AsciiWorld menuWitness = AsciiWorld.parseLevels(
+                new String[]{
+                        "..................",
+                        "..................",
+                        "...X.......XXXXX..",
+                        "..XXX......X...X..",
+                        "...X.......XXXXX..",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "............X.X...",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        "..................",
+                        "..................",
+                        "...X..........X...",
+                        "..................",
+                        "..................",
+                        ".................."},
+                new String[]{
+                        "..................",
+                        ".XXXXXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXX.XXXX.",
+                        "@XXXXXXXXXX..XXXX.",
+                        ".XXXXXXXXXXX.XXXX.",
+                        ".XXXXXXXXXXXXXXXX.",
+                        ".................."});
+        solveAndValidate(menuWitness);
+        for (long seed = 3; seed < 60; seed++) {
+            List<Planner.PlanStep> arbitrary = Planner.testOnlyBlackBoxStrategy(
+                    menuWitness.buildNavmesh(), menuWitness.schematic, menuWitness.start, seed).solve();
+            PlanValidator.validateWithoutTrace(menuWitness, arbitrary);
+        }
+    }
+
     /**
      * Rebuild a minimized fuzz world exactly as {@link PlannerFuzzTest}'s {@code worldOf} does - full terrain floor,
      * the player at the (0,1,0) margin, the grid padded four past the blocks - so the block set, and with it the

@@ -526,9 +526,14 @@ public class Planner {
         SliceManager.Placement placement = sliceManager.blockPlaced(work.blockPos);
         for (BetterBlockPos block : placement.retracted) {
             // the state-bound direct-support freeze re-locked a reserve gate that had already unlocked and
-            // minted its work: withdraw that imprint now (the planner is synchronous - safe at this placement
-            // boundary) so it is not selected or returned to, and so the thaw mints a fresh work at the drain.
+            // minted its work, or staged a pillar base whose committed column stopped being deliverable when the
+            // freeze bound onto its pillar-locked target (SliceManager.columnRunnable): withdraw that imprint now
+            // (the planner is synchronous - safe at this placement boundary) so it is not selected or returned to,
+            // and so the thaw mints a fresh work at the drain.
             Work stale = registered.remove(block);
+            if (stale == null) {
+                stale = scaffoldWorks.remove(block);
+            }
             if (stale != null) {
                 navmesh.retractWork(stale);
             }
@@ -649,6 +654,12 @@ public class Planner {
             }
             placeWork(cellWork, burstClaim);
         }
+        // The release is guaranteed by the burst-run selection gate, not by luck of the schedule: a column is
+        // runnable only while every owner re-locked behind its top is releasable ({@link SliceManager#columnRunnable}'s
+        // reserveFrozen check - a base whose target carries a migrated direct-support reservation is STAGED off the
+        // menu until the drain completes), and the burst's interior places only scaffold cells, which can neither
+        // start a schematic slice nor complete a leave - so the freeze state at the landing is the freeze state at
+        // selection. This assert is the gate's receipt.
         Work served = registered.get(serving.target);
         if (served == null || served.playerStance == null) {
             throw new IllegalStateException("the column " + serving.cells + " landed but the block it serves, "

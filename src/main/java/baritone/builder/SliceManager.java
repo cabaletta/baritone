@@ -203,9 +203,11 @@ public class SliceManager {
     }
 
     /**
-     * The consequences of one placement ({@link #blockPlaced}): the newly unlocked slices, plus the blocks of any
-     * reserve gate the state-bound direct-support freeze re-locked in the same stroke ({@link #reserveFrozen}), whose
-     * already-minted works the planner must un-imprint - they re-emit their {@link Unlock} at the drain's thaw.
+     * The consequences of one placement ({@link #blockPlaced}): the newly unlocked slices, plus the blocks whose
+     * already-minted works the planner must un-imprint - any reserve gate the state-bound direct-support freeze
+     * re-locked in the same stroke ({@link #reserveFrozen}), and any pillar base whose committed column stopped being
+     * deliverable when that freeze bound onto its pillar-locked target ({@link #columnRunnable}'s owner check). Both
+     * re-emit their {@link Unlock} at the drain's thaw.
      */
     public static final class Placement {
         public final List<Unlock> unlocks;
@@ -765,11 +767,13 @@ public class SliceManager {
             // sheds what it inherited (a slice frozen at unlock never inherits), claiming no altitude down the column
             // beneath it, and re-emits its Unlock at the drain's thaw, when reserveFrozen stops holding.
             Map<Integer, Integer> floorsBefore = null;
+            boolean reserveBound = false;
             for (Slice dependent : slice.dependents) {
                 if (dependent.level != slice.level + 1 || --dependent.unstartedDirectGates != 1
                         || dependent.complete || dependent.scaffold || dependent.seeded || !dangerousBeyond(dependent)) {
                     continue;
                 }
+                reserveBound = true;
                 for (Slice gate : dependent.gates) {
                     // gate != slice: the slice being placed is the one starting NOW, so it is not the reserve - and it
                     // still reads wholly-unstarted here (its blocksRemaining is decremented below), so it must be
@@ -782,6 +786,19 @@ public class SliceManager {
                         gate.unlocked = false;
                         shedInherited(gate);
                         retracted.addAll(gate.blocks);
+                    }
+                }
+            }
+            if (reserveBound) {
+                // A reservation just bound. When it bound onto a PILLAR-LOCKED target (skipped above: not unlocked),
+                // the committed column serving that target is no longer deliverable ({@link #columnRunnable}'s owner
+                // check), so a base already live on the menu must be withdrawn here, at the one event that can turn
+                // the freeze on - exactly as extending a column un-elects a base ({@link #addPillar}). The base
+                // re-emits at the drain's completion, whose settle re-asks {@link #chainFrozen}.
+                for (Slice base : allSlices) {
+                    if (base.scaffold && base.unlocked && !base.complete && chainFrozen(base)) {
+                        base.unlocked = false;
+                        retracted.addAll(base.blocks);
                     }
                 }
             }
@@ -1263,11 +1280,14 @@ public class SliceManager {
     }
 
     /**
-     * A pillar base stays locked while NO column rooted on it could be run start to finish. The planner places and breaks
-     * a column inside the single block placement it serves, and that run places nothing schematic before its one served
-     * block - so nothing inside the run can satisfy a gate, and every cell's open-sky gate has to be satisfied already.
-     * A base whose only column still waits on schematic work is therefore not eligible at all: placing it would leave a
-     * pillar standing across a scheduler state, which is the one thing this discipline exists to prevent.
+     * A pillar base stays locked while NO column rooted on it could be run start to finish AND DELIVER. The planner
+     * places and breaks a column inside the single block placement it serves, and that run places nothing schematic
+     * before its one served block - so nothing inside the run can satisfy a gate, and every cell's open-sky gate has
+     * to be satisfied already; and the landing must be able to release the owner re-locked behind the top, so a
+     * column whose target is currently reserve-frozen stages the base the same way ({@link #columnRunnable}'s owner
+     * check). A base whose only column still waits on schematic work is therefore not eligible at all: placing it
+     * would leave a pillar standing across a scheduler state, which is the one thing this discipline exists to
+     * prevent.
      * <p>
      * Per column, not over their union, and that is what keeps it from deadlocking. Several columns share a base when
      * several slices pillar off the same cell, and a taller one routinely waits on a slice a shorter one reaches: as long
@@ -1296,6 +1316,22 @@ public class SliceManager {
                 if (!gate.complete && !gate.scaffold) {
                     return false; // the stacking edges are the column's own doing; a schematic gate is not
                 }
+            }
+        }
+        // The landing must be able to RELEASE what the column was built for. The burst ends by completing the top
+        // cell, and the settle that runs there refuses a re-locked owner exactly when {@link #reserveFrozen} holds -
+        // the direct-support reservation migrates mid-detour ({@code unstartedDirectGates} is run-varying, and a later
+        // placement can push a ring's reservation onto the pillar-locked, wholly-unstarted target, past the re-lock
+        // scan in {@link #blockPlaced}, which only catches UNLOCKED gates). A burst's interior places only scaffold
+        // cells, which never start a schematic slice and never complete a leave, so the freeze cannot change between
+        // the state that selects the burst and the state that lands it: frozen here means frozen at the landing.
+        // Deferring is a staging, not a refusal - the reservation ends at its drain's completion (a reserve is never
+        // a drain, so this cannot cycle - lean/Progress.lean {@code bottom_thaw}), whose settle re-asks
+        // {@link #chainFrozen} and re-emits the base.
+        Slice top = column.get(column.size() - 1);
+        for (Slice owner : top.dependents) {
+            if (!owner.scaffold && !owner.complete && reserveFrozen(owner)) {
+                return false;
             }
         }
         return true;
