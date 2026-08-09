@@ -7656,18 +7656,12 @@ def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : For
       .done ⟨some (some e),
         burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
     | _ =>
-      if !Conformance.canStand vSolid es then
-        .done ⟨some (some s!"escape stance {es.str} not standable"),
-          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-      else if ey != es.y && ey != es.y + 1 then
-        .done ⟨some (some
-            s!"escape plane {ey} is not the stance's level or one above at {es.str}"),
-          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-      else if !Conformance.flatEscapes vSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
-        .done ⟨some (some
-            s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"),
-          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-      else if solid.contains b then
+    match Conformance.checkEscape vSolid vSealing minX maxX minZ maxZ vPlayer f es ey with
+    | some e =>
+      .done ⟨some (some e),
+        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+    | _ =>
+      if solid.contains b then
         .done ⟨some (some s!"placing into solid {b.str}"),
           burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
       else
@@ -7704,18 +7698,13 @@ def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : For
         .done ⟨some (some e),
           burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
       | _ =>
-        if !Conformance.canStand burstSolid es then
-          .done ⟨some (some s!"escape stance {es.str} not standable"),
-            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-        else if ey != es.y && ey != es.y + 1 then
-          .done ⟨some (some
-              s!"escape plane {ey} is not the stance's level or one above at {es.str}"),
-            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-        else if !Conformance.flatEscapes burstSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
-          .done ⟨some (some
-              s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"),
-            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-        else if solid.contains b then
+      match Conformance.checkEscape burstSolid burstSealing minX maxX minZ maxZ burstPlayer f es ey
+        with
+      | some e =>
+        .done ⟨some (some e),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+      | _ =>
+        if solid.contains b then
           .done ⟨some (some s!"scaffold into solid {b.str}"),
             burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
         else if player != b then

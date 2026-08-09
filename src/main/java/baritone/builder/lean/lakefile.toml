@@ -2,7 +2,7 @@ name = "builder_lean"
 version = "0.1.0"
 keywords = ["math"]
 defaultTargets = ["Proof3Splitters", "Definitions", "Rules", "Strategy", "Progress", "Interleave",
-  "Braid", "DeepPavedCounterexample", "Reflect"]
+  "Braid", "TwoPlane", "DeepPavedCounterexample", "Reflect", "Thread"]
 
 [leanOptions]
 pp.unicode.fun = true
@@ -40,10 +40,16 @@ name = "Interleave"
 name = "Braid"
 
 [[lean_lib]]
+name = "TwoPlane"
+
+[[lean_lib]]
 name = "DeepPavedCounterexample"
 
 [[lean_lib]]
 name = "Reflect"
+
+[[lean_lib]]
+name = "Thread"
 
 [[lean_exe]]
 name = "conformance"

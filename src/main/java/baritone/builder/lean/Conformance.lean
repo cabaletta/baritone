@@ -1233,7 +1233,11 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
 reachability by the exact move rules, corridor openness by the exterior flood, the descent by level
 arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a pending
-schematic cell. -/
+schematic cell. The DELIVERY plane carries its own corridor: the claimed stance's column, flooded
+at the feet the certificate delivers rather than at the stance's own level, is open to the exterior
+(Java maintains it at `Planner.java:496-517` and repairs it at `:724-735`). The flood is taken at
+the delivery plane ALONE - the stance's own level is a strictly different fact, and a mid-burst
+walled room is a witness that it can be false while this one holds. -/
 def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     (player : C3) (feet : Int) : Cert → Option String
   | .direct w j => Id.run do
@@ -1243,6 +1247,8 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: claimed stance {w.str} not reachable from {player.str}"
     if feet != w.y + (if j then 1 else 0) then
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
+    if !flatEscapes sealing minX maxX minZ maxZ ⟨w.x, feet, w.z⟩ then
+      return some s!"cert: delivery plane {feet} over {w.str} not flat-open to the exterior"
     return none
   | .maneuver b bj c cf w j => Id.run do
     if !canStand solid b then
@@ -1264,6 +1270,31 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     if feet != w.y + (if j then 1 else 0) then
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
     return none
+
+/-- **The emitted escape guarantee, as five checkable facts about the world that chose the
+placement.** The stance is standable and the player of that instant can actually climb to it;
+the plane is the stance's own level or one above it, and never above the feet the placement
+claims; and the corridor at that plane, over the stance's column, reaches the exterior. The
+whole guarantee is Java's (`Planner.PlanStep`, maintained at `Planner.java:496-517` and
+repaired at `:724-735`) and nothing of it is taken on Java's word here.
+
+A NAMED checker rather than five inline tests in each arm, for the same reason `checkCert`
+is one: both placement arms run exactly this, so writing it once is what makes "the two arms
+check the same guarantee" a fact about the code instead of a claim about two transcriptions —
+and the reflection mirror (`Reflect.mbody`) then transcribes one opaque call per arm. -/
+def checkEscape (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (player : C3) (feet : Int) (es : C3) (ey : Int) : Option String := Id.run do
+  if !canStand solid es then
+    return some s!"escape stance {es.str} not standable"
+  if !walkConnected solid player es then
+    return some s!"escape stance {es.str} not reachable from {player.str}"
+  if ey != es.y && ey != es.y + 1 then
+    return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
+  if ey > feet then
+    return some s!"escape plane {ey} is above the feet hint {feet} at {es.str}"
+  if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
+    return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
+  return none
 
 /-- The next cell a recorded pillar column still owes, or `none` when the column is fully placed. -/
 def pillarNext (cp : RecordedPillarChoice × Nat) : Option C3 := (cp.1.cells.drop cp.2).head?
@@ -1489,14 +1520,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
       let vPlayer := if scafStanding.isEmpty then player else burstPlayer
       if let some e := checkCert vSolid vSealing minX maxX minZ maxZ vPlayer f cert then
         return some e
-      -- the emitted escape guarantee is a verified fact: standable stance, plane at the
-      -- stance or one above, flat corridor open to the exterior
-      if !canStand vSolid es then
-        return some s!"escape stance {es.str} not standable"
-      if ey != es.y && ey != es.y + 1 then
-        return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
-      if !flatEscapes vSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
-        return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
+      if let some e := checkEscape vSolid vSealing minX maxX minZ maxZ vPlayer f es ey then
+        return some e
       if solid.contains b then
         return some s!"placing into solid {b.str}"
       let sideStance := player.y == b.y + 1 &&
@@ -1521,12 +1546,9 @@ def movementReplay (t : Trace) : Option String := Id.run do
         burstPlayer := player
       if let some e := checkCert burstSolid burstSealing minX maxX minZ maxZ burstPlayer f cert then
         return some e
-      if !canStand burstSolid es then
-        return some s!"escape stance {es.str} not standable"
-      if ey != es.y && ey != es.y + 1 then
-        return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
-      if !flatEscapes burstSealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then
-        return some s!"escape corridor at plane {ey} over {es.str} does not reach the exterior"
+      if let some e := checkEscape burstSolid burstSealing minX maxX minZ maxZ
+          burstPlayer f es ey then
+        return some e
       if solid.contains b then
         return some s!"scaffold into solid {b.str}"
       if player != b then
