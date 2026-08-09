@@ -2310,3 +2310,32 @@ open Proof3Splitters
 #print axioms Reflect.obody_place_entrySeal
 #print axioms Reflect.replay_burst_sep_entry
 #print axioms Reflect.replay_burst_sep_entry_of_pass
+
+-- (q1) THE FOLD. `replay_menu`'s first leg used to split at a scaffold-free instant and hand
+-- a mid-burst placement to a separate arm — "it is the block the burst's own pillar column
+-- was committed for", a fact about the checker's bookkeeping rather than an adjudication.
+-- `replay_menu_folded` removes the split: EVERY schematic placement of an accepted trace is
+-- one ACT (`mid₀ ++ .place … :: mid₁`, empty on both sides at a scaffold-free serve, the
+-- burst's own span mid-burst) carrying exactly that placement, running from a scaffold-free
+-- state to a scaffold-free state, and IS a `BlockItem` at the state it starts from — at the
+-- same pending menu, live-lock population and tracked window on both sides of the old split.
+-- `burst_serve_item` is the mid-burst half: `serve_item`'s field-by-field template rerun at
+-- the burst's OPENING state, with `route` from `replay_burst_atom`'s `PlacedRun`, `sep` and
+-- `entrySeal` from the two tests (p1) ungated, and `braid`/`certLe`/`guard`/`cont`/`wake`/
+-- `unseals`/`esc` from the closing state's anchor rule and discharges. `burst_window_of_span`
+-- is `replay_burst_window` with the span handed IN rather than derived — the same statement
+-- is now its corollary at `oburst_span`'s own least span — which is what lets the atom's span
+-- and the window's be the same one. `place_decomp_unique` identifies them (the atom proves
+-- the span carries exactly ONE placement), `obody_scaf_grow` is the mirror of
+-- `obody_scaf_shrink` (only a `.scaffold` takes the set from empty to non-empty), and
+-- `last_flat_scaffold` walks a mid-burst placement BACK to the scaffold that opened its
+-- burst — the greatest prefix at which the set is still empty, whose last conjunct is what
+-- makes the recovered instant the right burst rather than a later one.
+#print axioms Reflect.burst_window_of_span
+#print axioms Reflect.place_decomp_unique
+#print axioms Reflect.burst_serve_item
+#print axioms Reflect.burst_serve_item_of_pass
+#print axioms Reflect.obody_scaf_grow
+#print axioms Reflect.last_flat_scaffold
+#print axioms Reflect.replay_menu_folded
+#print axioms Reflect.replay_menu_folded_of_pass
