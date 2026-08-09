@@ -531,8 +531,13 @@ def Data.braidOk (D : Data) (begun : Std.HashSet Nat) (i : Nat) (pending : List 
 while a begun pending slice owns a schematic gate cell of it (Java's slice-granular
 unlock at the serve - `blockPlaced` throws on a locked slice), nor begin with a cell
 directly one or two under a begun slice's cell (the own-column mirror protecting the
-begun slice's vertical airspace, `opensTops`). Judged at scaffold-free first serves
-only - a burst's target runs `checkPillarChoice`'s own seal loop instead. -/
+begun slice's vertical airspace, `opensTops`). Judged at EVERY first serve, a burst's
+target included: a burst is one act judged at its opening state, and this test's whole
+input - `begun`, `pending`, the served index - is fixed from the scaffold that opens the
+act to the block it serves, so asking it at the mid-burst placement asks it at the
+opening. `checkPillarChoice`'s own seal loop stands alongside rather than in place of
+it: that loop tests the MIRROR relation (no begun slice's cell one or two BELOW a cell
+of the target) and carries no gate-box clause, so neither test implies the other. -/
 def Data.entrySealOk (D : Data) (begun : Std.HashSet Nat) (i : Nat)
     (pending : List Nat) : Bool :=
   pending.all fun j =>
@@ -547,7 +552,11 @@ at the post-placement state: every dangered pending ring - some pending slice dr
 and it does not carry its own gap-seeded wake - keeps an unbuilt direct support whose
 owning slice is pending and UNBEGUN. The braid strengthening of `reserveOk`: in a
 slice-atomic schedule every pending slice is untouched and the two coincide; in a braid
-this bars exactly the placements that trap a ring's reserve inside part-built work. -/
+this bars exactly the placements that trap a ring's reserve inside part-built work.
+Judged at EVERY placement, a burst's served block included: `built`, `begun` and
+`pending` are fixed across a burst's interior, so the post-state this reads at a
+mid-burst serve is the burst's opening state plus the one block the act serves - which
+is exactly the state `BraidConforming.sep` names. -/
 def Data.reserveUntouchedOk (D : Data) (built : Std.HashSet C3)
     (begun : Std.HashSet Nat) (pending : List Nat) : Bool :=
   pending.all fun iR =>
@@ -807,6 +816,40 @@ def parseCells : List Int → Option (List C3)
   | x :: y :: z :: rest => (parseCells rest).map (⟨x, y, z⟩ :: ·)
   | _ => none
 
+/-- Translate a cell vertically. -/
+def shiftC3 (d : Int) (c : C3) : C3 := ⟨c.x, c.y + d, c.z⟩
+
+/-- Translate a certificate. Every coordinate moves; the two `Bool`s are level BONUSES
+(0 or 1 above their stance), not levels, so they are frame-independent. -/
+def shiftCert (d : Int) : Cert → Cert
+  | .direct w j => .direct (shiftC3 d w) j
+  | .maneuver b bj c cf w j => .maneuver (shiftC3 d b) bj (shiftC3 d c) cf (shiftC3 d w) j
+
+/-- Translate a plan step: every cell and every absolute level (the feet hint and the
+escape plane) moves; shapes, names and flags do not. -/
+def shiftStep (d : Int) : TStep → TStep
+  | .walk c => .walk (shiftC3 d c)
+  | .place c feet es ey cert =>
+    .place (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
+  | .scaffold c feet es ey cert =>
+    .scaffold (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
+  | .unscaffold c => .unscaffold (shiftC3 d c)
+  | .pillarChoice target shape forced cells =>
+    .pillarChoice (shiftC3 d target) shape forced (cells.map (shiftC3 d))
+  | .pillarAbandon target cells => .pillarAbandon (shiftC3 d target) (cells.map (shiftC3 d))
+  | .ret c descend => .ret (shiftC3 d c) descend
+
+/-- **Ingestion normalizes the vertical frame.** The model's ground is the infinite plane
+below `y = 0`, so the terrain plate belongs at `y = -1` and the schematic at `y ≥ 0`; the
+Java dumper writes whatever absolute altitudes its test world used. Ingestion translates
+the whole trace - world, plan, hints, certificates - so that the terrain top lands on the
+ground row, which is the frame the end theorems quantify over. A uniform vertical
+translation is a symmetry of the movement pass (raw coordinates, every test relative) and
+commutes with the order pass's own shift, so the verdict is untouched; what it fixes is
+which `Trace` value a given file denotes.
+
+A trace with no terrain has no plate to place, and carries its own floor convention - it
+is left exactly as written. -/
 def parseTrace (text : String) : Except String Trace := Id.run do
   let mut name := "unnamed"
   let mut start : Option C3 := none
@@ -859,7 +902,13 @@ def parseTrace (text : String) : Except String Trace := Id.run do
           | _, _ => return .error s!"bad line: {line}"
   match start with
   | none => return .error "no START"
-  | some s => return .ok ⟨name, s, terrain, blocks, steps⟩
+  | some s =>
+    if terrain.isEmpty then
+      return .ok ⟨name, s, terrain, blocks, steps⟩
+    let top : Int := terrain.foldl (fun a c => max a c.y) (-1000000)
+    let d : Int := -(1 + top)
+    return .ok ⟨name, shiftC3 d s, terrain.map (shiftC3 d), blocks.map (shiftC3 d),
+      steps.map (shiftStep d)⟩
 
 -- ---- the movement pass: PlanValidator's replay, re-derived ----
 -- Validates the plan's movement script block-by-block against the exact built set (partial slices
@@ -1387,6 +1436,24 @@ def findPillar : List (RecordedPillarChoice × Nat) → C3 → List C3 →
     if cp.1.target == target && cp.1.cells == cells then some cp
     else findPillar rest target cells
 
+/-- ONE COLUMN PER BURST, as an option: the burst's own target when the record a scaffold cell
+selected belongs to some OTHER column, and `none` when the cell is on the burst's own column or
+when no burst is running. The record is selected by the CELL alone (`pillarNext choice == some
+c`), which is the whole gap this closes: without the test a burst could raise a cell of an
+unrelated committed column in the middle of the act and still be read, item by item, as one
+scheduler step, while its interior was no single column's run. -/
+def burstOffColumn (burst : Option (C3 × Bool)) (target : C3) : Option C3 :=
+  match burst with
+  | some (bt, _) => if target == bt then none else some bt
+  | none => none
+
+/-- The burst's target once it has been SERVED - the window in which the act has nothing left to
+do but break its own column. `none` outside a burst and before its placement. -/
+def burstServed (burst : Option (C3 × Bool)) : Option C3 :=
+  match burst with
+  | some (bt, true) => some bt
+  | _ => none
+
 /-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
 def movementReplay (t : Trace) : Option String := Id.run do
   let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
@@ -1512,10 +1579,11 @@ inductive Verdict where
   | skip (reason : String)
   | fail (detail : List String)
 
-/-- Replay a trace: the movement pass first (block-granular, raw coordinates, nothing positional
-trusted), then the order pass against the menu (slice spans, the feet hint as the superposition
-plane). -/
-def replay (t : Trace) : Verdict := Id.run do
+/-- The replay proper, at a trace whose vertical frame the ingestion contract has already
+fixed: the movement pass first (block-granular, raw coordinates, nothing positional
+trusted), then the order pass against the menu (slice spans, the feet hint as the
+superposition plane). -/
+def replayInFrame (t : Trace) : Verdict := Id.run do
   if t.blocks.isEmpty then
     return .skip "empty schematic"
   if let some reason := movementReplay t then
@@ -1732,8 +1800,28 @@ def replay (t : Trace) : Verdict := Id.run do
           return .fail lines
         | none => pure ()
     match step with
-    | .walk _ => pure ()
-    | .ret _ _ => pure ()
+    -- NO MOVEMENT AFTER THE SERVE. Between the block a burst serves and the vanishing that closes
+    -- the act there is nothing left for the act to do but break its own column, and Java does it
+    -- from where the placement left the player: `placePillarBundle` places, then unwinds top-down
+    -- from the perch atop the block it just served. A step that walked away in there would move
+    -- the act's CLOSING state - the one state the whole burst is judged at, where the held guard,
+    -- the delivery window and the anchor rule are all discharged - to somewhere the act never
+    -- chose. The model says the same thing from its side: a block-tier step ends with the player
+    -- atop the block it placed (`placeEntryBlock`'s `feet = b.up`), so a burst that moved after
+    -- its serve would not be one of those steps at all.
+    | .walk _ =>
+      match burstServed burst with
+      | some btarget =>
+        return .fail [s!"the burst on the column serving {btarget.str} WALKS after serving that " ++
+          "block: a bundle vanishes its column from the perch the placement left the player on"]
+      | none => pure ()
+    | .ret _ _ =>
+      match burstServed burst with
+      | some btarget =>
+        return .fail [s!"the burst on the column serving {btarget.str} launches a MANEUVER " ++
+          "after serving that block: a bundle vanishes its column from the perch the placement " ++
+          "left the player on"]
+      | none => pure ()
     | .unscaffold c =>
       solidLive := solidLive.erase (sh c)
       scafLive := scafLive.erase (sh c)
@@ -1785,6 +1873,17 @@ def replay (t : Trace) : Verdict := Id.run do
         | return .fail [
             s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"]
       let choice := pair.1
+      -- ONE COLUMN PER BURST. `placePillarBundle` raises the cells of ONE committed column, and a
+      -- burst that interleaved a second column's residuals would decompose into no single
+      -- `placeEntryBlock` run - there would be no state in the model to judge the foreign cell
+      -- against, exactly as there is none for a second placement. Like the `.place` arm's own
+      -- shape test this is a question about the FORM of the act, prior to every menu question
+      -- below, so it is asked first.
+      match burstOffColumn burst choice.target with
+      | some btarget =>
+        return .fail [s!"scaffold {b.str} advances the column serving {choice.target.str} " ++
+          s!"inside the burst on the column serving {btarget.str}: a bundle raises ONE column"]
+      | none => pure ()
       let (shapeNow, cellsNow) :=
         if pair.2 > 0 then ("diag1", [c]) else (choice.shape, choice.cells)
       let stagedDirty :=
@@ -1871,9 +1970,12 @@ def replay (t : Trace) : Verdict := Id.run do
               lines := lines ++ [D.statusLine built pending j]
             return .fail lines
           | none => pure ()
-          -- the entry seal, at scaffold-free first serves only (a burst's target runs
-          -- checkPillarChoice's own seal loop instead)
-          if scafLive.isEmpty && !D.entrySealOk begun i pending then
+          -- the entry seal, at EVERY first serve. A burst is ONE act judged at its opening
+          -- state, so the questions a scaffold-free serve answers its served block must
+          -- answer too; and this test reads only `begun`, `pending` and the served index,
+          -- none of which move between the scaffold that opens a burst and the block it
+          -- serves, so asking it here asks it at the opening state.
+          if !D.entrySealOk begun i pending then
             let mut lines := [s!"serve {i} (lvl {w.lvl[i]!}) at {p.str} ENTRY-SEALED: a begun " ++
               "pending slice owns a schematic gate cell of it, or it begins directly under " ++
               "a begun slice's cells (own-column mirror)"]
@@ -1915,12 +2017,14 @@ def replay (t : Trace) : Verdict := Id.run do
         if remCount[i]! == 0 then
           pending := pending.filter (· != i)
           last := some i
-        -- the reservation's UNTOUCHED form, judged at the post-placement state
-        -- (scaffold-free instants only): every dangered pending ring keeps an unbuilt
-        -- direct support whose owning slice is pending and UNBEGUN, or carries its own
-        -- wake - the braid's strengthening of reserveOk, barring the placements that
-        -- trap a ring's reserve inside part-built work
-        if scafLive.isEmpty && !D.reserveUntouchedOk built begun pending then
+        -- the reservation's UNTOUCHED form, judged at the post-placement state and at
+        -- EVERY placement: every dangered pending ring keeps an unbuilt direct support
+        -- whose owning slice is pending and UNBEGUN, or carries its own wake - the
+        -- braid's strengthening of reserveOk, barring the placements that trap a ring's
+        -- reserve inside part-built work. A burst's served block answers it too: its
+        -- inputs are frozen across the act's interior, so this post-state is the burst's
+        -- opening world plus the one block the act serves
+        if !D.reserveUntouchedOk built begun pending then
           let mut lines := [s!"block {p.str} of slice {i} (lvl {w.lvl[i]!}) traps a " ++
             "dangered ring: no unbuilt direct support left in an untouched pending " ++
             "slice (reserve must survive in unbegun work)"]
@@ -1959,6 +2063,28 @@ def replay (t : Trace) : Verdict := Id.run do
   if begun.size != w.slices.size then
     return .fail [s!"placed {begun.size} slices but schematic has {w.slices.size}"]
   return .pass (switches > w.slices.size) wokenServes w.slices.size
+
+/-- **The ingestion contract, as a test the verdict runs.** The model's ground is the whole
+half-space below `y = 0`, so the correspondence every reflected row is read through admits
+exactly one terrain shape: ONE plate, every cell of it on the ground row `y = -1`, with the
+player standing on it. `parseTrace` normalizes the plate's TOP row to `y = -1`; this asks for
+the rest of the shape, and asking it here is what turns those facts from an argument about
+the corpus into a consequence of the verdict. The stance test is `canStand` at the
+terrain-only world written out: on a single ground row the two clearance conjuncts are free
+(`y = 0` and `y = 1` are not `y = -1`), so standing is exactly "feet on the ground plane over
+an occupied column". Everything else about the frame the replay then derives - with the plate
+at `y = -1` the terrain-below-schematic filter puts every schematic cell at `y ≥ 0`, and the
+order pass's own shift computes to `0`. -/
+def ingestOk (t : Trace) : Bool :=
+  !t.terrain.isEmpty && t.terrain.all (fun c => c.y == -1) && t.start.y == 0 &&
+    t.terrain.contains ⟨t.start.x, -1, t.start.z⟩
+
+/-- Replay a trace: the ingestion contract first, then the replay proper. A trace whose
+world is not in the model's frame is an input-contract violation, not a plan defect, so it
+is skipped rather than failed - the same treatment the terrain-below-schematic filter gets. -/
+def replay (t : Trace) : Verdict :=
+  if ingestOk t then replayInFrame t
+  else .skip "ingestion: terrain is not one ground-row plate with the start standing on it"
 
 /-- The menu, evaluated at an instant: replay the first `k` schematic placements (with
 every intervening scaffold), then judge EVERY pending slice - the ledger and positional

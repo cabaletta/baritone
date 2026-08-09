@@ -2140,3 +2140,173 @@ open Proof3Splitters
 #print axioms Reflect.mreplay_scaf_empty
 #print axioms Reflect.inv_of_empty_start
 #print axioms Reflect.menu_ingestion_model
+
+-- The ingestion contract, and the end theorems on acceptance alone (2026-08-08).
+-- `Conformance.ingestOk` is a test the verdict runs, so the shape the correspondence needs
+-- - one terrain plate, every cell on the ground row, the player standing on it - is forced
+-- by acceptance instead of argued about the corpus. `ingest_parts` unpacks it,
+-- `mreplay_of_ingest` generalizes `replayInv_model` from one ground cell to the whole row
+-- and hands back `MReplay`/`MStand` at `⟨∅, ∅, toPos t.start⟩`, and `hpos_of_pass` reads the
+-- terrain-below-schematic filter through it. `replay_physics_exact_of_pass` and
+-- `replay_menu_of_pass` are then the end theorems with `Conformance.replay t = .pass x k n`
+-- as their ONLY hypothesis. `ingest_model` is the contract's own model, at a trace whose
+-- block array is not empty.
+#print axioms Reflect.ingestOk_of_pass
+#print axioms Reflect.replayInFrame_of_pass
+#print axioms Reflect.oprologue_skipTest
+#print axioms Reflect.mterrFold_contains
+#print axioms Reflect.mterrFold_contains_fst
+#print axioms Reflect.minit_solid_iff
+#print axioms Reflect.minit_sealing_iff
+#print axioms Reflect.ingest_parts
+#print axioms Reflect.mreplay_of_ingest
+#print axioms Reflect.hpos_of_pass
+#print axioms Reflect.ingest_model
+#print axioms Reflect.replay_physics_exact_of_pass
+#print axioms Reflect.replay_menu_of_pass
+
+-- The scaffold-free tier and the burst atom (2026-08-08). `replay_flat` answers, as a
+-- theorem, which of the model's two schedule tiers a real trace lives in: the model state
+-- an accepted run visits has `scaf = ∅` at every instant the checker's scaffold set is
+-- empty, and the run's first and last instants are two of those. `otail_pass_scaf` and
+-- `oscaf_final` are the tail's second test read off a `.pass` -- the twin of
+-- `opending_final`. `replay_burst_atom` is the owner's burst ruling as a forward statement:
+-- an opening scaffold determines a SPAN (`oburst_span`, a least index off `oscaf_final`,
+-- so no `BurstSpan` premise), the span closes scaffold-free and stands scaffolded
+-- throughout, it contains EXACTLY ONE schematic placement, that placement is the target the
+-- burst's own pillar column was committed for, and across the span the model's built set
+-- grows by exactly that one cell while its scaffold set returns to where it started. The
+-- one genuinely new induction is the burst record's stability (`obody_burst_step`,
+-- `oburst_span_carry`): while the scaffolding stands the target never moves and the served
+-- flag only goes up, and only a `.place` moves it at all -- whence
+-- `oburst_span_at_most_one`, since the flag IS the test L1 runs. "At least one" is the
+-- closing vanishing's own test, routed through `obody_scaf_shrink` (only a vanishing can
+-- empty the set). The `_of_pass` forms take acceptance as their only hypothesis.
+#print axioms Reflect.otail_pass_scaf
+#print axioms Reflect.oscaf_final
+#print axioms Reflect.replay_flat
+#print axioms Reflect.obody_of_scaf_ne
+#print axioms Reflect.oarms_walk_burst
+#print axioms Reflect.oarms_ret_burst
+#print axioms Reflect.oarms_pillarChoice_burst
+#print axioms Reflect.oarms_pillarAbandon_burst
+#print axioms Reflect.oarms_unscaffold_burst_keep
+#print axioms Reflect.oarms_scaffold_burst
+#print axioms Reflect.oPlaceBurst_burst
+#print axioms Reflect.obody_burst_step
+#print axioms Reflect.oburst_span_carry
+#print axioms Reflect.stepRun_append_of_accept'
+#print axioms Reflect.stepRun_split_of_accept
+#print axioms Reflect.stepRun_split_of_accept'
+#print axioms Reflect.obody_scaf_shrink
+#print axioms Reflect.mrun_append
+#print axioms Reflect.mrun_built_of_noPlace
+#print axioms Reflect.oburstInv_prefix
+#print axioms Reflect.oburst_span_at_most_one
+#print axioms Reflect.list_first_of_exists
+#print axioms Reflect.list_ne_nil_concat
+#print axioms Reflect.oburst_span
+#print axioms Reflect.replay_burst_atom
+#print axioms Reflect.replay_flat_of_pass
+#print axioms Reflect.replay_burst_atom_of_pass
+
+-- The burst contract, and the atom as a `PlacedRun` (2026-08-08). The checker gained two
+-- tests, both measured free on 182,014 traces: a `.scaffold` taken inside a burst must
+-- advance the BURST'S OWN column (`Conformance.burstOffColumn`; the record `find?` selects
+-- is chosen by the CELL alone, so without it a burst could interleave two committed
+-- columns and its interior would be no single column's run -- a gap the round exhibited by
+-- construction, `tamper/twocolumn`), and no `.walk`/`.ret` may run between the served block
+-- and the closing vanishings (`Conformance.burstServed`). `oarms_walk_notServed`,
+-- `oarms_ret_notServed` and `oarms_scaffold_column` read the two tests back off an accepted
+-- arm. `oburst_span_after_serve` is what they buy: after the serve NOTHING moves the
+-- player, because the two movement arms are refused outright, a second placement is refused
+-- by L1, and a `.scaffold` is refused by the two NEW tests TOGETHER -- the one-column test
+-- forces the cell onto the burst's own column and that column's target is now built, which
+-- `checkPillarChoice` rejects. `jren_run`/`replay_span_run` are the span-generic physics
+-- run: `jren_prefix`'s induction with the events kept instead of discarded, so any two
+-- decomposition points of an accepted trace are joined by a blocky `WalkRun`. Together they
+-- upgrade `replay_burst_atom` from its state content to `PlacedRun` at the burst's opening
+-- state -- literally `ShapeFits.placeEntryBlock`'s conclusion and literally
+-- `BraidConforming.route`'s second disjunct.
+#print axioms Conformance.burstOffColumn
+#print axioms Conformance.burstServed
+#print axioms Reflect.burstServed_true
+#print axioms Reflect.burstOffColumn_eq
+#print axioms Reflect.oarms_walk_notServed
+#print axioms Reflect.oarms_ret_notServed
+#print axioms Reflect.oarms_scaffold_column
+#print axioms Reflect.obody_scaffold_column
+#print axioms Reflect.mrun_feet_of_frozen
+#print axioms Reflect.obuilt_run_mono
+#print axioms Reflect.oburst_span_after_serve
+#print axioms Reflect.jren_run
+#print axioms Reflect.replay_span_run
+
+-- The burst's window, and where its obligations discharge (2026-08-08). The third of the
+-- three `scafLive.isEmpty`-gated `BraidConforming` obligations, settled positively.
+-- `OMenuFields` names the fields a serve's ledger tests and its delivery discharge read;
+-- `oburst_frozen` carries them across a placement-free stretch of a live burst, which is
+-- the formal content of "the middle of a burst is not a state anything decides at" -- with
+-- scaffolding standing the prologue is not entered at all, and every remaining arm writes
+-- only the live sets, the pillar lists or the held guard. `OPlaceBurstDossier` is
+-- `OPlaceDossier`'s mid-burst twin: the two clauses the checker gates away
+-- (`reserveUntouchedOk`, the `braidOk` routing) are replaced by the FRAME, the tracked pair
+-- riding through untouched. `oarms_unscaffold_window` is the anchor rule at the act's
+-- closing state -- `windowStep` at the served block, keyed on the same router that splits
+-- `BlockItem`'s two rows -- and `braidOk_pending_self` transports that router's verdict
+-- back to the burst's OPENING pending list, which is the list `braidOk_sound` consumes.
+-- `replay_burst_window` assembles them with `deliv_discharged`/`esc_discharged` unchanged:
+-- premises are `hterr` and acceptance, and no model state appears.
+#print axioms Reflect.OMenuFields
+#print axioms Reflect.OMenuFields.rfl'
+#print axioms Reflect.OMenuFields.trans
+#print axioms Reflect.oarms_walk_frozen
+#print axioms Reflect.oarms_ret_frozen
+#print axioms Reflect.oarms_pillarChoice_frozen
+#print axioms Reflect.oarms_pillarAbandon_frozen
+#print axioms Reflect.oarms_scaffold_frozen
+#print axioms Reflect.oarms_unscaffold_frozen
+#print axioms Reflect.oarms_unscaffold_slots
+#print axioms Reflect.oarms_unscaffold_window
+#print axioms Reflect.obody_menu_of_scaf_ne
+#print axioms Reflect.oburst_frozen
+#print axioms Reflect.oarms_scaffold_track
+#print axioms Reflect.obody_scaffold_track
+#print axioms Reflect.OPlaceBurstDossier
+#print axioms Reflect.oPlaceCommit_braid_ne
+#print axioms Reflect.oPlaceCommit_dossier_ne
+#print axioms Reflect.oPlaceLedger_dossier_ne
+#print axioms Reflect.oPlaceServe_dossier_ne
+#print axioms Reflect.oPlaceLock_dossier_ne
+#print axioms Reflect.oPlaceRest_dossier_ne
+#print axioms Reflect.oarms_place_dossier_ne
+#print axioms Reflect.obody_place_dossier_ne
+#print axioms Reflect.braidOk_pending_self
+#print axioms Reflect.replay_burst_window
+#print axioms Reflect.replay_burst_window_of_pass
+
+-- (p1) The two menu tests a burst's served block now answers, and the two model-side
+-- fields they buy. `entrySealOk` and `reserveUntouchedOk` each used to sit behind a
+-- `scafLive.isEmpty &&` guard on their single call site, so for a burst target the checker
+-- asked neither at any state; the guards are gone (a burst is ONE act judged at its opening
+-- state, and both tests read `built`/`begun`/`pending` and nothing else, which
+-- `oburst_frozen` freezes across the act's interior). `obody_place_untouched` and
+-- `obody_place_entrySeal` are the two verdicts read off ANY accepted `.place`, chained up
+-- the arm's six layers with NO scaffold hypothesis at all. `replay_burst_sep_entry` turns
+-- them into `BraidConforming`'s `sep` and `entrySeal` at the burst's OPENING state, via
+-- `replay_burst_window`'s interior freeze and three `replay_render` renders; the opening
+-- model built set is read back through two of those renders rather than by an induction.
+-- `checkPillarChoice`'s own seal loop is untouched and stays alongside: it tests the MIRROR
+-- relation and carries no gate-box clause, so neither test implies the other.
+#print axioms Reflect.oPlaceLedger_untouched
+#print axioms Reflect.oPlaceServe_untouched
+#print axioms Reflect.oPlaceLock_untouched
+#print axioms Reflect.oPlaceRest_untouched
+#print axioms Reflect.oarms_place_untouched
+#print axioms Reflect.obody_place_untouched
+#print axioms Reflect.oPlaceLock_entrySeal
+#print axioms Reflect.oPlaceRest_entrySeal
+#print axioms Reflect.oarms_place_entrySeal
+#print axioms Reflect.obody_place_entrySeal
+#print axioms Reflect.replay_burst_sep_entry
+#print axioms Reflect.replay_burst_sep_entry_of_pass

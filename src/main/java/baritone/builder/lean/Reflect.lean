@@ -9245,7 +9245,8 @@ the whole rest of the arm, and naming the duplicate is what keeps a `split` trac
 
 /-- `.place`, layer 6 — **the writes.** The block lands, the slice's remaining count drops,
 a slice that just finished leaves `pending` and becomes `last`, the untouched reserve is
-judged at the post state (scaffold-free instants only), the unlock sweep runs at this
+judged at the post state (at EVERY placement, a burst's served block included), the
+unlock sweep runs at this
 placement's verified plane, and the no-strand guard is HELD — together with the G/W/U
 delivery-window domains, keyed at the PRE-placement state (`begunPre` recovers the
 pre-serve begun set; the fail path keeps the incoming slot, exactly as the source
@@ -9260,7 +9261,7 @@ def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
     let built := (oBuilt r).insert c
     let rem := (oRem r).set! i ((oRem r)[i]! - 1)
     let k3 : List Nat → Option Nat → ForInStep OSt := fun pending last =>
-      if (oScaf r).isEmpty && !(oD t).reserveUntouchedOk built begun pending then
+      if !(oD t).reserveUntouchedOk built begun pending then
         oFail ⟨r.fst, oAband r, begun, oBorn r, built, oBurst r, oHeld r, last, pending,
             oChoices r, some i, rem, oScaf r, (oSealing r).insert c, (oSolid r).insert c,
             switches, oUnlock r, anchor, window, oDeliv r, woken⟩
@@ -9319,7 +9320,7 @@ def oPlaceServe (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches :
       oFail b0 (.fail (oStatusLines t (oBuilt r) (oPending r)
         [s!"{head} OFF-MENU at first block: {reason}"]))
     | none =>
-      if (oScaf r).isEmpty && !(oD t).entrySealOk (oBegun r) i (oPending r) then
+      if !(oD t).entrySealOk (oBegun r) i (oPending r) then
         oFail b0 (.fail (oStatusLines t (oBuilt r) (oPending r)
           [s!"serve {i} (lvl {(oW t).lvl[i]!}) at {p.str} ENTRY-SEALED: a begun " ++
             "pending slice owns a schematic gate cell of it, or it begins directly under " ++
@@ -9376,8 +9377,21 @@ def oPlaceBurst (t : Conformance.Trace) (p pes : C3) (f pey : Int) (r : OSt) : F
 
 def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
   match step with
-  | .walk _ => oGo r
-  | .ret _ _ => oGo r
+  | .walk _ =>
+    match Conformance.burstServed (oBurst r) with
+    | some btarget =>
+      oFail r (.fail
+        [s!"the burst on the column serving {btarget.str} WALKS after serving that " ++
+          "block: a bundle vanishes its column from the perch the placement left the player on"])
+    | none => oGo r
+  | .ret _ _ =>
+    match Conformance.burstServed (oBurst r) with
+    | some btarget =>
+      oFail r (.fail
+        [s!"the burst on the column serving {btarget.str} launches a MANEUVER " ++
+          "after serving that block: a bundle vanishes its column from the perch the placement " ++
+          "left the player on"])
+    | none => oGo r
   | .unscaffold c =>
     let k : Option (C3 × Bool) → Int → List C3 → OSt := fun burst anchor window =>
       ⟨none, [], oBegun r, oBorn r, oBuilt r, burst, oHeld r, oLast r, oPending r,
@@ -9439,37 +9453,43 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
       match (oChoices r).find? fun choice => Conformance.pillarNext choice == some c with
       | some pair =>
         let choice := pair.1
-        let sc := if pair.2 > 0 then ("diag1", [c]) else (choice.shape, choice.cells)
-        let stagedDirty :=
-          choice.shape == "diag2" && pair.2 == 0 &&
-            match choice.cells with
-            | lower :: upper :: [] =>
-              lower == c &&
-                upper.gateCells.any fun q => (oW t).schem.contains q && !(oBuilt r).contains q
-            | _ => false
-        match (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
-            choice.target sc.1 sc.2 (!stagedDirty) with
-        | some reason =>
-          oFail r (.fail [
-            s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
-              s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"])
+        match Conformance.burstOffColumn (oBurst r) choice.target with
+        | some btarget =>
+          oFail r (.fail
+            [s!"scaffold {b.str} advances the column serving {choice.target.str} " ++
+              s!"inside the burst on the column serving {btarget.str}: a bundle raises ONE column"])
         | none =>
-          let held : Nat → Bool := fun j =>
-            (Conformance.advancePillar (oChoices r) c ++
-                Conformance.advanceAllPillars (oAband r) c).any fun active =>
-              match (oW t).sliceOf.get? active.1.target with
-              | none => false
-              | some i => i == j && (Conformance.pillarNext active).isSome
-          let u := oSweepScaf t (oBuilt r) held (f - oShift t) (oPending r) ⟨oBorn r, oUnlock r⟩
-          -- the burst-open `if` comes BEFORE every write below it in the source, so it holds two
-          -- copies of them; `ite c (k a) (k b)` is not the same term as `k (ite c a b)`
-          let k : Option (C3 × Bool) → ForInStep OSt := fun burst =>
-            .yield ⟨none, Conformance.advanceAllPillars (oAband r) c, oBegun r, u.fst, oBuilt r,
-              burst, some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
-              oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
-              oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
-              oSwitches r, u.snd, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
-          if (oScaf r).isEmpty then k (some (choice.target, false)) else k (oBurst r)
+          let sc := if pair.2 > 0 then ("diag1", [c]) else (choice.shape, choice.cells)
+          let stagedDirty :=
+            choice.shape == "diag2" && pair.2 == 0 &&
+              match choice.cells with
+              | lower :: upper :: [] =>
+                lower == c &&
+                  upper.gateCells.any fun q => (oW t).schem.contains q && !(oBuilt r).contains q
+              | _ => false
+          match (oD t).checkPillarChoice (oBuilt r) (oSolid r) (oPending r) (oBegun r)
+              choice.target sc.1 sc.2 (!stagedDirty) with
+          | some reason =>
+            oFail r (.fail [
+              s!"SCAFFOLD {b.str} PASSES THE STAGED JAVA CHOICE PROTOCOL BUT IS OFF THE " ++
+                s!"PROVED HISTORICAL PILLAR MENU for {choice.shape}@{choice.target.str}: {reason}"])
+          | none =>
+            let held : Nat → Bool := fun j =>
+              (Conformance.advancePillar (oChoices r) c ++
+                  Conformance.advanceAllPillars (oAband r) c).any fun active =>
+                match (oW t).sliceOf.get? active.1.target with
+                | none => false
+                | some i => i == j && (Conformance.pillarNext active).isSome
+            let u := oSweepScaf t (oBuilt r) held (f - oShift t) (oPending r) ⟨oBorn r, oUnlock r⟩
+            -- the burst-open `if` comes BEFORE every write below it in the source, so it holds two
+            -- copies of them; `ite c (k a) (k b)` is not the same term as `k (ite c a b)`
+            let k : Option (C3 × Bool) → ForInStep OSt := fun burst =>
+              .yield ⟨none, Conformance.advanceAllPillars (oAband r) c, oBegun r, u.fst, oBuilt r,
+                burst, some (Conformance.MC3 c 0 1 0, oSh t pes, pey - oShift t, none, b.str),
+                oLast r, oPending r, Conformance.advancePillar (oChoices r) c,
+                oPrev r, oRem r, (oScaf r).insert c, oSealing r, (oSolid r).insert c,
+                oSwitches r, u.snd, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
+            if (oScaf r).isEmpty then k (some (choice.target, false)) else k (oBurst r)
       | _ =>
         oFail r (.fail [
           s!"scaffold {b.str} is not the next residual cell of any recorded pillar choice"])
@@ -9739,10 +9759,10 @@ set_option maxHeartbeats 1000000 in
 -- The delivery domains' lets ride the `.place` arm's term, so the initial simp's defeq
 -- work grew past the default budget with the rest of the bridge unchanged.
 theorem orderReplay_eq (t : Conformance.Trace) (hterr : t.terrain.isEmpty = false) :
-    Conformance.replay t =
+    Conformance.replayInFrame t =
       oprologue t (otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList
         (oinit t))) := by
-  unfold Conformance.replay
+  unfold Conformance.replayInFrame
   simp only [hterr, Bool.false_eq_true, if_false, Bool.not_false, Bool.true_and,
     Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_step', id_pure_eq]
   refine congrArg (oprologue t) (congrArg (otail t) (stepRun_congr ?_ _ _))
@@ -9764,6 +9784,27 @@ theorem option_eq_none_of_forall {α : Type} {o : Option α} (h : ∀ a, o = som
   | none => rfl
   | some a => exact absurd rfl (h a)
 
+/-- **The wrapper's split.** `Conformance.replay` is the ingestion contract standing in front
+of `replayInFrame`, so one `.pass` verdict carries two facts at once: the contract held, and
+the replay proper accepted. Everything downstream consumes the second; the ingestion section
+at the end of this file consumes the first, and turns it into the ingestion premises the end
+theorems ask for. -/
+theorem ingestOk_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
+    (h : Conformance.replay t = .pass b k n) : Conformance.ingestOk t = true := by
+  unfold Conformance.replay at h
+  split at h
+  · assumption
+  · injection h
+
+/-- The other half of the wrapper's split. -/
+theorem replayInFrame_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
+    (h : Conformance.replay t = .pass b k n) :
+    Conformance.replayInFrame t = .pass b k n := by
+  unfold Conformance.replay at h
+  split at h
+  · exact h
+  · injection h
+
 /-- **The entry point a consumer wants.** `oprologue` is a small explicit chain, so a
 `.pass` verdict forces every one of its branches: the schematic is non-empty, the movement
 pass accepted, the SKIP filter did not fire, the two ingestion checks passed, and the loop
@@ -9774,10 +9815,20 @@ theorem orderReplay_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
     Conformance.movementReplay t = none ∧
       otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList (oinit t))
         = .pass b k n := by
+  have h := replayInFrame_of_pass h
   rw [orderReplay_eq t hterr] at h
   simp only [oprologue] at h
   repeat' split at h
   all_goals first | injection h | exact ⟨option_eq_none_of_forall (by assumption), h⟩
+
+/-- The SKIP filter, read off a `.pass`: the terrain top is strictly below the schematic
+bottom. Stated on `oprologue` because that is where the test lives; the ingestion section
+composes it with the plate's row to put every schematic cell at `y ≥ 0`. -/
+theorem oprologue_skipTest {t : Conformance.Trace} {v : Conformance.Verdict} {b : Bool}
+    {k n : ℕ} (h : oprologue t v = .pass b k n) : decide (oTop t ≥ oBot t) ≠ true := by
+  unfold oprologue at h
+  repeat' split at h
+  all_goals first | injection h | assumption
 
 /-! ## The order loop's arm inventory
 
@@ -10949,6 +11000,20 @@ theorem otail_pass_pending {t : Conformance.Trace} {r : OSt} {y : Bool} {mk m : 
     · intro aa s _
       split <;> (intro yy kk mm; simp)
     · intro yy kk mm; simp
+
+/-- **A finished plan leaves no scaffolding.** The tail's second test, read off a `.pass`:
+the scaffold set is empty at the state the loop hands the tail. Shorter than
+`otail_pass_pending` because the test is an `if` rather than a loop — everything past it,
+the pillar-residual sweep included, already sits in the branch where it answered `true`. -/
+theorem otail_pass_scaf {t : Conformance.Trace} {r : OSt} {y : Bool} {mk m : ℕ}
+    (hr : r.fst = none) (h : otail t r = .pass y mk m) : (oScaf r).isEmpty = true := by
+  by_contra hne
+  have hb : (oScaf r).isEmpty = false := by simpa using hne
+  simp only [otail, hr] at h
+  split at h
+  · injection h
+  · rw [if_pos (show (!(oScaf r).isEmpty) = true by simp [hb])] at h
+    injection h
 
 /-! ### The joint invariant
 
@@ -12780,15 +12845,18 @@ theorem oarms_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
     · injection h
     · split at h
       · rename_i pair hfind
+        -- the one-column test sits between `find?` and the staged menu call
         split at h
         · injection h
-        · rename_i hcp
-          refine ⟨pair, _, _, _, hfind, hcp, ?_⟩
-          intro hemp
-          rw [if_pos hemp] at h
-          injection h with h
-          subst h
-          rfl
+        · split at h
+          · injection h
+          · rename_i hcp
+            refine ⟨pair, _, _, _, hfind, hcp, ?_⟩
+            intro hemp
+            rw [if_pos hemp] at h
+            injection h with h
+            subst h
+            rfl
       · injection h
 
 theorem obody_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
@@ -12810,8 +12878,16 @@ theorem obody_scaffold_choice {t : Conformance.Trace} {b pes : C3} {f pey : Int}
 theorem oarms_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
     (hinv : OBurstInv r) (h : oarms t step r = .yield r') : OBurstInv r' := by
   cases step
-  case walk c => simp only [oarms, oGo] at h; injection h with h; subst h; exact hinv
-  case ret c d => simp only [oarms, oGo] at h; injection h with h; subst h; exact hinv
+  case walk c =>
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
+  case ret c d =>
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
   case unscaffold c =>
     simp only [oarms, oFail] at h
     split at h
@@ -13191,15 +13267,19 @@ theorem oarms_lockInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' :
     (hinv : OLockInv t r) (h : oarms t step r = .yield r') : OLockInv t r' := by
   cases step
   case walk c =>
-    simp only [oarms, oGo] at h
-    injection h with h
-    subst h
-    exact hinv
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h
+      subst h
+      exact hinv
   case ret c d =>
-    simp only [oarms, oGo] at h
-    injection h with h
-    subst h
-    exact hinv
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h
+      subst h
+      exact hinv
   case unscaffold c =>
     simp only [oarms, oFail] at h
     repeat' split at h
@@ -16036,13 +16116,12 @@ theorem oPlaceCommit_braid {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   · rename_i hsc
     exact absurd hscaf hsc
 
-/-- `.place`, layer 6, the fourth `k3` test: an accepted scaffold-free commit passed the
-untouched reserve at the POST state — the inserted block, the stamped `begun`, the
-completion-filtered `pending`. -/
+/-- `.place`, layer 6, the fourth `k3` test: an accepted commit passed the untouched
+reserve at the POST state — the inserted block, the stamped `begun`, the
+completion-filtered `pending`. Ungated, so this holds at a mid-burst serve too. -/
 theorem oPlaceCommit_reserve {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
-    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r')
-    (hscaf : (oScaf r).isEmpty = true) :
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') :
     (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) begun (oPending r')
       = true := by
   simp only [oPlaceCommit, oFail] at h
@@ -16052,16 +16131,14 @@ theorem oPlaceCommit_reserve {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     | (rename_i hcond
        injection h with h
        subst h
-       refine bool_of_not_not fun hcon => hcond ?_
-       rw [hscaf, Bool.true_and]
-       exact hcon)
+       exact bool_of_not_not hcond)
 
-/-- `.place`, layer 4's second test: a scaffold-free FIRST serve passed the entry seal at
-the pre-stamp begun set. -/
+/-- `.place`, layer 4's second test: an accepted FIRST serve passed the entry seal at the
+pre-stamp begun set. Ungated, so this holds at a mid-burst first serve too. -/
 theorem oPlaceServe_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : ℕ} {r r' : OSt}
     (h : oPlaceServe t p pes f pey i switches r = .yield r')
-    (hb : (oBegun r).contains i = false) (hscaf : (oScaf r).isEmpty = true) :
+    (hb : (oBegun r).contains i = false) :
     (oD t).entrySealOk (oBegun r) i (oPending r) = true := by
   simp only [oPlaceServe, oFail] at h
   rw [if_pos (show (!(oBegun r).contains i) = true by rw [hb]; rfl)] at h
@@ -16070,9 +16147,7 @@ theorem oPlaceServe_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   · split at h
     · injection h
     · rename_i hcond
-      refine bool_of_not_not fun hcon => hcond ?_
-      rw [hscaf, Bool.true_and]
-      exact hcon
+      exact bool_of_not_not hcond
 
 /-- The two pillar bookkeeping arms write `oChoices`/`oAband` and NOTHING else: every
 field the delivery discharge reads rides through them unchanged, which is what lets a
@@ -16402,7 +16477,7 @@ theorem oPlaceCommit_dossier {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     (hscaf : (oScaf r).isEmpty = true) :
     OPlaceDossier t p pes f pey i begun r r' :=
   ⟨(oPlaceCommit_deliv h).1, (oPlaceCommit_deliv h).2.1, (oPlaceCommit_deliv h).2.2,
-    oPlaceCommit_reserve h hscaf, oPlaceCommit_braid h hscaf⟩
+    oPlaceCommit_reserve h, oPlaceCommit_braid h hscaf⟩
 
 theorem oPlaceLedger_dossier {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
@@ -16425,7 +16500,7 @@ theorem oPlaceServe_dossier {t : Conformance.Trace} {p pes : C3} {f pey : Int}
       OPlaceDossier t p pes f pey i begun' r r' := by
   cases hb : (oBegun r).contains i with
   | false =>
-    refine ⟨(oBegun r).insert i, Or.inl ⟨rfl, rfl, oPlaceServe_entrySeal h hb hscaf⟩, ?_⟩
+    refine ⟨(oBegun r).insert i, Or.inl ⟨rfl, rfl, oPlaceServe_entrySeal h hb⟩, ?_⟩
     simp only [oPlaceServe, oFail] at h
     rw [if_pos (show (!(oBegun r).contains i) = true by rw [hb]; rfl)] at h
     repeat' split at h
@@ -16754,17 +16829,21 @@ def ORenFields (r r' : OSt) (scafW solidW : Std.HashSet C3) : Prop :=
 
 theorem oarms_walk_fields {t : Conformance.Trace} {c : C3} {r r' : OSt}
     (h : oarms t (.walk c) r = .yield r') : ORenFields r r' (oScaf r) (oSolid r) := by
-  simp only [oarms, oGo] at h
-  injection h with h
-  subst h
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  simp only [oarms, oGo, oFail] at h
+  split at h
+  · injection h
+  · injection h with h
+    subst h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem oarms_ret_fields {t : Conformance.Trace} {c : C3} {d : Bool} {r r' : OSt}
     (h : oarms t (.ret c d) r = .yield r') : ORenFields r r' (oScaf r) (oSolid r) := by
-  simp only [oarms, oGo] at h
-  injection h with h
-  subst h
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  simp only [oarms, oGo, oFail] at h
+  split at h
+  · injection h
+  · injection h with h
+    subst h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem oarms_pillarChoice_fields {t : Conformance.Trace} {target : C3} {name : String}
     {forced : Bool} {cells : List C3} {r r' : OSt}
@@ -18172,6 +18251,2415 @@ theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : Stat
       (hQof pre _ post hsplit)
     exact scaffold_opens_burst_item
       (replay_render hterr hpos hI0 hempty h0 hs0 h pre _ hsplit).2.2.1 hb.1.2 hemp
+
+/-! ### `replay_flat`: an accepted run is scaffold-free at every scheduler instant
+
+The tier question, as a theorem rather than as prose. The model's schedule classes come in
+two tiers: the scaffold-free driver (`BraidSched.complete_flat`, whose `σ.scaf = ∅` premise
+refutes `progress`'s pillar disjunct on the spot) and the scaffold-bearing one
+(`BraidSched.complete`, which needs `CornerServed` and a base-case supply nobody has
+discharged). `replay_flat` says which tier a real trace lives in: the model state an
+accepted trace visits carries `σ.scaf = ∅` at EVERY instant the checker's scaffold set is
+empty, and the run's first and last instants are two of those.
+
+The proof is a composition rather than an induction, and that is the point. The checker's
+scaffold set is non-empty exactly on the interior of a burst (`OBurstInv`,
+`obody_burstInv`), each burst opens at a scaffold-free instant (`obody`'s `.scaffold` arm
+takes the burst-writing branch only under `(oScaf r).isEmpty`) and closes at one (`otail`
+refuses a run that leaves scaffolding standing). So the scaffold-free prefixes are the
+scheduler's own instants, `replay_render` renders the model state at every one of them, and
+`scaf_empty_of_render` reads `σ.scaf = ∅` off the render. Nothing tracks an insert against
+an erase.
+
+What this does NOT say: it is a forward statement about a trace, not a fusion. It says the
+existence theorem for the flat class and the forward theorem for a trace are about the same
+tier; it does not compose them. -/
+
+/-- **The finished plan leaves no scaffolding**, read at the state the trace's own steps
+compute. The twin of `opending_final`, and the second half of what makes the scaffold-free
+prefixes of an accepted run a set with both endpoints in it. -/
+theorem oscaf_final {t : Conformance.Trace} {x : Bool} {k n : ℕ}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x k n) :
+    (oScaf (stepRun (obody t) t.steps.toList (oinit t))).isEmpty = true := by
+  obtain ⟨-, htail⟩ := orderReplay_pass hterr h
+  rw [Array.toList_push] at htail
+  have hsp := stepRun_append_of_accept
+    (g := obody t) (Q := fun r => ∃ y k m, otail t r = .pass y k m)
+    (obody_done_not_pass t) t.steps.toList [Conformance.TStep.walk t.start] (oinit t)
+    ⟨x, k, n, htail⟩
+  rw [hsp] at htail
+  simp only [stepRun] at htail
+  cases hw : obody t (Conformance.TStep.walk t.start)
+      (stepRun (obody t) t.steps.toList (oinit t)) with
+  | done cc =>
+    rw [hw] at htail
+    obtain ⟨d, hd'⟩ := obody_done_fail hw
+    rw [otail_of_fail hd'] at htail
+    exact absurd htail (by simp)
+  | yield cc =>
+    rw [hw] at htail
+    rw [← (obody_walk_fields hw).2.1]
+    exact otail_pass_scaf (obody_yield_slot hw) htail
+
+theorem replay_flat {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hempty : σ₀.built = ∅)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x k n) :
+    (∀ pre post : List Conformance.TStep, t.steps.toList = pre ++ post →
+        (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+        (mrun σ₀ pre).scaf = ∅) ∧
+      (oScaf (oinit t)).isEmpty = true ∧
+      (oScaf (stepRun (obody t) t.steps.toList (oinit t))).isEmpty = true := by
+  have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
+  refine ⟨fun pre post hsplit hsc => scaf_empty_of_render
+      (replay_render hterr hpos hI0 hempty h0 hs0 h pre post hsplit).2.2.1 hsc, ?_,
+    oscaf_final hterr h⟩
+  rw [show oScaf (oinit t) = (∅ : Std.HashSet C3) from rfl]
+  simp
+
+/-! ### `replay_burst_atom`: the burst is one act of the block tier
+
+The owner's ruling — *"in the middle of a burst isn't a valid state, they need to be treated
+as an atom"* — as a theorem about the trace. A burst is the checker's own object: the
+`.scaffold` taken at a scaffold-free instant opens it, the scaffold set stands until the
+vanishing that empties it closes it, and `OBurstInv` makes "scaffolded" and "mid-burst" the
+same instants. What the atom adds is that the whole extent, from the opening scaffold to
+the closing vanishing, IS one block-tier act taken at the burst's own opening state: it is a
+`PlacedRun` — literally what `ShapeFits.placeEntryBlock` concludes and literally
+`BraidConforming.route`'s second disjunct — so `built` grows by exactly one cell, `scaf`
+comes back to where it started, the player is left atop the served block, and the cell is
+the target the burst's own pillar column was committed for.
+
+Four pieces, in the order they are proved below.
+
+* **The span exists, and it is least** (`oburst_span`). Not a premise: the run's final state
+  has an empty scaffold set (`oscaf_final`), so a closing index exists, and `Nat.find` takes
+  the first one. Leastness is what makes the interior scaffolded at every proper prefix,
+  which is the hypothesis everything else runs on.
+* **The burst record is stable across the span** (`obody_burst_step`, `oburst_span_carry`).
+  This is the one genuinely new induction. While the scaffolding stands the recorded target
+  never moves and the served flag only goes up, and only a `.place` moves it at all — the
+  five other arms are identities on `burst` and the vanishing that would clear it is exactly
+  the one that empties the set. `oburst_span_at_most_one` is the corollary that matters: once
+  the flag is up no further placement can be taken, because the flag IS L1's own test.
+* **Exactly one placement, and it is the target.** "At most one" is the corollary above; "at
+  least one" is the closing vanishing's own test (`obody_unscaffold_burst`: a burst that
+  breaks its cells without having served is rejected), routed through `obody_scaf_shrink` —
+  only a vanishing can empty the set, so the span's last step is one. The target identity is
+  `oPlaceBurst_shape`, read at the placement's own state and transported to the opening state
+  by the record's stability.
+* **Nothing moves the player after the serve** (`oburst_span_after_serve`), which is the
+  round that moved the pin. Three arms are refused and the other four do not write `feet`:
+  `.walk` and `.ret` are the checker's own new rejections, a second `.place` is L1's, and a
+  `.scaffold` is refused by the two NEW tests TOGETHER — the one-column test forces the cell
+  onto the burst's own column and that column's target is now BUILT, which
+  `checkPillarChoice` rejects. Neither test alone closes that case.
+
+The model side is then three lines: `replay_flat` gives `σ.scaf = ∅` at BOTH ends of the
+span, so the scaffold returns to its starting value with nothing tracking an insert against
+an erase; `mstep`'s built-write table plus "exactly one placement" gives the single insert;
+and `replay_span_run` gives the blocky `WalkRun` that joins the span's two model states,
+because `jren_prefix`'s induction already visits every one of them and only had to keep the
+events it was discarding. Those four facts ARE `PlacedRun` at the burst's opening state.
+
+**What is still not here, and how the three gated obligations split.** The payoff
+`PlacedRun` was for — folding `replay_menu`'s burst arm away, so that EVERY schematic
+placement is a block-tier menu item — needs more than `route`. Three `BraidConforming`
+obligations have suppliers the checker gates on `scafLive.isEmpty`, so none of them fires at
+a mid-burst `.place`: the window/anchor pair that `guard`/`wake`/`unseals`/`esc` are judged
+against, `sep` (`reserveUntouchedOk`) and `entrySeal` (`entrySealOk`). The next section
+settles all three, and they do not settle the same way. The window/anchor pair IS a
+re-derivation, and it lands (`replay_burst_window`): the burst's anchor rule runs at the
+CLOSING vanish and its delivery obligations discharge there, against `windowStep` at the
+served block computed from the window the burst OPENED with. The other two are not
+re-derivations at all — the checker never asks them for a burst target, at any state, and
+nothing it does ask implies them; that section's boundary note gives the exact statements
+and the exact two lines. `MenuSide`'s `Conforming` half carries `(oScaf r).isEmpty = true`
+inside its own payload, so mid-burst the positional item is not exported either. -/
+
+/-- Outside a scaffold-free instant the prologue is not entered. -/
+theorem obody_of_scaf_ne {t : Conformance.Trace} {step : Conformance.TStep} {r : OSt}
+    (hne : (oScaf r).isEmpty = false) : obody t step r = oarms t step r := by
+  simp only [obody, hne, Bool.and_false, Bool.false_eq_true, if_false]
+
+theorem oarms_walk_burst {t : Conformance.Trace} {c : C3} {r : OSt} :
+    oBurst (oarms t (.walk c) r).value = oBurst r := by
+  simp only [oarms, oFail]
+  split <;> rfl
+
+theorem oarms_ret_burst {t : Conformance.Trace} {c : C3} {d : Bool} {r : OSt} :
+    oBurst (oarms t (.ret c d) r).value = oBurst r := by
+  simp only [oarms, oFail]
+  split <;> rfl
+
+theorem oarms_pillarChoice_burst {t : Conformance.Trace} {target : C3} {name : String}
+    {forced : Bool} {cells : List C3} {r : OSt} :
+    oBurst (oarms t (.pillarChoice target name forced cells) r).value = oBurst r := by
+  simp only [oarms, oFail]
+  repeat' split
+  all_goals rfl
+
+theorem oarms_pillarAbandon_burst {t : Conformance.Trace} {target : C3} {cells : List C3}
+    {r : OSt} :
+    oBurst (oarms t (.pillarAbandon target cells) r).value = oBurst r := by
+  simp only [oarms]
+  repeat' split
+  all_goals rfl
+
+theorem oarms_unscaffold_burst_keep {t : Conformance.Trace} {c : C3} {r : OSt} :
+    oBurst (oarms t (.unscaffold c) r).value = oBurst r ∨
+      oBurst (oarms t (.unscaffold c) r).value = none := by
+  simp only [oarms, oFail]
+  repeat' split
+  all_goals first | exact Or.inl rfl | exact Or.inr rfl
+
+theorem oarms_scaffold_burst {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r : OSt} :
+    oBurst (oarms t (.scaffold b f pes pey cert) r).value = oBurst r ∨
+      (oScaf r).isEmpty = true := by
+  simp only [oarms, oFail]
+  repeat' split
+  all_goals first | exact Or.inl rfl | exact Or.inr (by assumption)
+
+/-! #### The burst contract's two new tests, read back
+
+`Conformance.burstServed` and `Conformance.burstOffColumn` are the checker's own spellings of
+the owner's ruling that a burst is ONE act: after the served block the act may only break its
+own column, and every cell it raises belongs to that column. Both are pure functions of the
+burst record, so reading them off an accepted arm is a `split`. -/
+
+theorem burstServed_true {bt : C3} : Conformance.burstServed (some (bt, true)) = some bt := rfl
+
+/-- The one-column test, as an identity: a scaffold taken inside a burst advances a record
+whose target IS the burst's own target. -/
+theorem burstOffColumn_eq {burst : Option (C3 × Bool)} {target bt : C3} {bs : Bool}
+    (hb : burst = some (bt, bs)) (h : Conformance.burstOffColumn burst target = none) :
+    target = bt := by
+  rw [hb] at h
+  simp only [Conformance.burstOffColumn] at h
+  split at h
+  · exact eq_of_beq (by assumption)
+  · exact absurd h (by simp)
+
+/-- **No walk after the serve.** -/
+theorem oarms_walk_notServed {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : oarms t (.walk c) r = .yield r') : Conformance.burstServed (oBurst r) = none := by
+  simp only [oarms, oFail, oGo] at h
+  split at h
+  · injection h
+  · assumption
+
+/-- **No maneuver after the serve.** -/
+theorem oarms_ret_notServed {t : Conformance.Trace} {c : C3} {d : Bool} {r r' : OSt}
+    (h : oarms t (.ret c d) r = .yield r') : Conformance.burstServed (oBurst r) = none := by
+  simp only [oarms, oFail, oGo] at h
+  split at h
+  · injection h
+  · assumption
+
+/-- **One column per burst.** The record `find?` selected for an accepted mid-burst scaffold
+passes the burst's own column test. -/
+theorem oarms_scaffold_column {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.scaffold b f pes pey cert) r = .yield r') :
+    ∃ pair : Conformance.RecordedPillarChoice × Nat,
+      (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
+          = some pair ∧
+        Conformance.burstOffColumn (oBurst r) pair.1.target = none := by
+  simp only [oarms, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · split at h
+      · rename_i pair hfind
+        split at h
+        · injection h
+        · exact ⟨pair, hfind, by assumption⟩
+      · injection h
+
+theorem obody_scaffold_column {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    ∃ pair : Conformance.RecordedPillarChoice × Nat,
+      (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
+          = some pair ∧
+        Conformance.burstOffColumn (oBurst r) pair.1.target = none := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_scaffold_column h; exact hh)
+
+theorem oPlaceBurst_burst {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceBurst t p pes f pey r = .yield r') :
+    ∀ bt bs, oBurst r = some (bt, bs) → oBurst r' = some (bt, true) := by
+  intro bt bs hb
+  simp only [oPlaceBurst, hb, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · rw [(oPlaceRest_keep h).1]
+      rfl
+
+/-- **The burst record is stable at one mid-burst step.** The target never moves and the
+served flag only goes up; and only a `.place` moves it at all. -/
+theorem obody_burst_step {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OBurstInv r) (hne : (oScaf r).isEmpty = false)
+    (hne' : (oScaf r').isEmpty = false) (h : obody t step r = .yield r') :
+    ∀ bt bs, oBurst r = some (bt, bs) →
+      ∃ bs', oBurst r' = some (bt, bs') ∧ (bs = true → bs' = true) ∧
+        ((∀ p f pes pey cert, step ≠ .place p f pes pey cert) → bs' = bs) := by
+  intro bt bs hb
+  have harm : oarms t step r = .yield r' := by rw [← obody_of_scaf_ne hne]; exact h
+  have hval : (oarms t step r).value = r' := by rw [harm]; rfl
+  have hsome : (oBurst r').isSome = true := (obody_burstInv hinv h).2 hne'
+  cases step with
+  | walk c =>
+    exact ⟨bs, by rw [← hval, oarms_walk_burst]; exact hb, fun x => x, fun _ => rfl⟩
+  | ret c d =>
+    exact ⟨bs, by rw [← hval, oarms_ret_burst]; exact hb, fun x => x, fun _ => rfl⟩
+  | pillarChoice tg nm fo ce =>
+    exact ⟨bs, by rw [← hval, oarms_pillarChoice_burst]; exact hb, fun x => x, fun _ => rfl⟩
+  | pillarAbandon tg ce =>
+    exact ⟨bs, by rw [← hval, oarms_pillarAbandon_burst]; exact hb, fun x => x, fun _ => rfl⟩
+  | unscaffold c =>
+    rcases oarms_unscaffold_burst_keep (t := t) (c := c) (r := r) with hk | hk
+    · exact ⟨bs, by rw [← hval, hk]; exact hb, fun x => x, fun _ => rfl⟩
+    · rw [hval] at hk
+      rw [hk] at hsome
+      exact absurd hsome (by simp)
+  | scaffold b f pes pey cert =>
+    rcases oarms_scaffold_burst (t := t) (b := b) (pes := pes) (f := f) (pey := pey)
+        (cert := cert) (r := r) with hk | hk
+    · exact ⟨bs, by rw [← hval, hk]; exact hb, fun x => x, fun _ => rfl⟩
+    · rw [hk] at hne
+      exact absurd hne (by simp)
+  | place p f pes pey cert =>
+    have hp : oPlaceBurst t p pes f pey r = .yield r' := by
+      simpa only [oarms] using harm
+    exact ⟨true, oPlaceBurst_burst hp bt bs hb, fun _ => rfl,
+      fun hno => absurd rfl (hno p f pes pey cert)⟩
+
+/-- **The burst record is stable across a span.** Carried by the same shape
+`burstAlong_of_pass` uses, with "scaffolding stands" supplied at each visited state. -/
+theorem oburst_span_carry {t : Conformance.Trace} {bt : C3} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt), OBurstInv r →
+      (∀ q u : List Conformance.TStep, l = q ++ u →
+        (oScaf (stepRun (obody t) q r)).isEmpty = false) →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      ∀ bs, oBurst r = some (bt, bs) →
+        ∃ bs', oBurst (stepRun (obody t) l r) = some (bt, bs') ∧ (bs = true → bs' = true) ∧
+          ((∀ s ∈ l, ∀ p f pes pey cert, s ≠ .place p f pes pey cert) → bs' = bs) := by
+  intro l
+  induction l with
+  | nil => intro sfx r _ _ _ bs hb; exact ⟨bs, hb, fun x => x, fun _ => rfl⟩
+  | cons a l' ih =>
+    intro sfx r hinv hlive hacc bs hb
+    have hne : (oScaf r).isEmpty = false := hlive [] (a :: l') rfl
+    simp only [List.cons_append, stepRun] at hacc ⊢
+    cases hg : obody t a r with
+    | done c' =>
+      rw [hg] at hacc
+      exact absurd hacc (obody_done_not_pass t a r c' hg)
+    | yield r₁ =>
+      rw [hg] at hacc
+      have hne₁ : (oScaf r₁).isEmpty = false := by
+        simpa only [stepRun, hg] using hlive [a] l' rfl
+      obtain ⟨bs₁, hb₁, hmono, hkeep⟩ := obody_burst_step hinv hne hne₁ hg bt bs hb
+      obtain ⟨bs₂, hb₂, hmono₂, hkeep₂⟩ := ih sfx r₁ (obody_burstInv hinv hg)
+        (fun q u hq => by
+          simpa only [stepRun, hg] using hlive (a :: q) u (by rw [hq, List.cons_append]))
+        hacc bs₁ hb₁
+      exact ⟨bs₂, hb₂, fun hx => hmono₂ (hmono hx),
+        fun hno => (hkeep₂ (fun s hs => hno s (List.mem_cons_of_mem _ hs))).trans
+          (hkeep (fun p f pes pey cert hcon => hno a List.mem_cons_self p f pes pey cert hcon))⟩
+
+/-- `stepRun_append_of_accept`, with the accepted run's own sentinel carried the way
+`along_decompose'` carries it: the split is available at every INTERIOR prefix, not only
+at one whose own suffix the verdict is read from. -/
+theorem stepRun_append_of_accept' {α β : Type} {g : α → β → ForInStep β} {Q : β → Prop}
+    (hdone : ∀ a c c', g a c = .done c' → ¬ Q c') :
+    ∀ (l₁ l₂ sfx : List α) (c : β), Q (stepRun g (l₁ ++ l₂ ++ sfx) c) →
+      stepRun g (l₁ ++ l₂) c = stepRun g l₂ (stepRun g l₁ c) := by
+  intro l₁
+  induction l₁ with
+  | nil => intro l₂ sfx c _; rfl
+  | cons a tl ih =>
+    intro l₂ sfx c hQ
+    simp only [List.cons_append, stepRun] at hQ ⊢
+    cases hg : g a c with
+    | done c' => rw [hg] at hQ; exact absurd hQ (hdone a c c' hg)
+    | yield c' => rw [hg] at hQ; exact ih l₂ sfx c' hQ
+
+/-- The two splits above, with the whole list named — so a caller proves ONE list identity
+by `simp` instead of matching the lemma's own associativity. -/
+theorem stepRun_split_of_accept {α β : Type} {g : α → β → ForInStep β} {Q : β → Prop}
+    (hdone : ∀ a c c', g a c = .done c' → ¬ Q c')
+    (l₁ l₂ L : List α) (c : β) (hL : L = l₁ ++ l₂) (hQ : Q (stepRun g L c)) :
+    stepRun g L c = stepRun g l₂ (stepRun g l₁ c) := by
+  subst hL
+  exact stepRun_append_of_accept hdone l₁ l₂ c hQ
+
+theorem stepRun_split_of_accept' {α β : Type} {g : α → β → ForInStep β} {Q : β → Prop}
+    (hdone : ∀ a c c', g a c = .done c' → ¬ Q c')
+    (l₁ l₂ sfx L : List α) (c : β) (hL : L = l₁ ++ l₂ ++ sfx) (hQ : Q (stepRun g L c)) :
+    stepRun g (l₁ ++ l₂) c = stepRun g l₂ (stepRun g l₁ c) := by
+  subst hL
+  exact stepRun_append_of_accept' hdone l₁ l₂ sfx c hQ
+
+/-- **Only a vanishing empties the scaffold set.** Every other arm either leaves it alone
+or grows it, so the instant a burst closes is an `.unscaffold` and nothing else. -/
+theorem obody_scaf_shrink {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : (oScaf r).isEmpty = false) (hemp : (oScaf r').isEmpty = true)
+    (h : obody t step r = .yield r') :
+    ∃ c, step = .unscaffold c ∧ oScaf r' = (oScaf r).erase (oSh t c) := by
+  rw [obody_of_scaf_ne hne] at h
+  cases step with
+  | walk c =>
+    rw [(oarms_walk_fields h).2.1] at hemp; exact absurd hemp (by rw [hne]; simp)
+  | ret c d =>
+    rw [(oarms_ret_fields h).2.1] at hemp; exact absurd hemp (by rw [hne]; simp)
+  | pillarChoice tg nm fo ce =>
+    rw [(oarms_pillarChoice_fields h).2.1] at hemp; exact absurd hemp (by rw [hne]; simp)
+  | pillarAbandon tg ce =>
+    rw [(oarms_pillarAbandon_fields h).2.1] at hemp; exact absurd hemp (by rw [hne]; simp)
+  | scaffold b f pes pey cert =>
+    rw [(oarms_scaffold_fields h).2.1] at hemp
+    simp at hemp
+  | place p f pes pey cert =>
+    rw [(oPlaceBurst_keep (by simpa only [oarms] using h)).2] at hemp
+    exact absurd hemp (by rw [hne]; simp)
+  | unscaffold c => exact ⟨c, rfl, (oarms_unscaffold_fields h).2.1⟩
+
+theorem mrun_append (σ : State) (l₁ l₂ : List Conformance.TStep) :
+    mrun σ (l₁ ++ l₂) = mrun (mrun σ l₁) l₂ := List.foldl_append
+
+/-- Only a `.place` writes the model's built set. -/
+theorem mrun_built_of_noPlace :
+    ∀ (l : List Conformance.TStep) (σ : State),
+      (∀ s ∈ l, ∀ p f pes pey cert, s ≠ Conformance.TStep.place p f pes pey cert) →
+      (mrun σ l).built = σ.built := by
+  intro l
+  induction l with
+  | nil => intro σ _; rfl
+  | cons a tl ih =>
+    intro σ hno
+    rw [show a :: tl = [a] ++ tl from rfl, mrun_append]
+    rw [ih _ (fun s hs => hno s (List.mem_cons_of_mem _ hs))]
+    cases a with
+    | place p f pes pey cert => exact absurd rfl (hno _ List.mem_cons_self p f pes pey cert)
+    | walk c => rfl
+    | ret c d => rfl
+    | scaffold b f pes pey cert => rfl
+    | unscaffold c => rfl
+    | pillarChoice tg nm fo ce => rfl
+    | pillarAbandon tg ce => rfl
+
+/-- Only `.place` writes the model's feet, apart from the two movement arms — so a list free
+of all three leaves the player exactly where it found them. -/
+theorem mrun_feet_of_frozen :
+    ∀ (l : List Conformance.TStep) (σ : State),
+      (∀ s ∈ l, ∀ τ : State, (mstep τ s).feet = τ.feet) → (mrun σ l).feet = σ.feet := by
+  intro l
+  induction l with
+  | nil => intro σ _; rfl
+  | cons a tl ih =>
+    intro σ hno
+    rw [mrun_cons, ih _ (fun s hs => hno s (List.mem_cons_of_mem _ hs))]
+    exact hno a List.mem_cons_self σ
+
+/-- The order pass's built set only ever grows: `.place` inserts, every other arm is the
+identity on it. -/
+theorem obuilt_run_mono {t : Conformance.Trace} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt),
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      ∀ c : C3, (oBuilt r).contains c = true →
+        (oBuilt (stepRun (obody t) l r)).contains c = true := by
+  intro l
+  induction l with
+  | nil => intro sfx r _ c hc; exact hc
+  | cons a tl ih =>
+    intro sfx r hacc c hc
+    simp only [List.cons_append, stepRun] at hacc ⊢
+    cases hg : obody t a r with
+    | done c' => rw [hg] at hacc; exact absurd hacc (obody_done_not_pass t a r c' hg)
+    | yield r' =>
+      rw [hg] at hacc
+      refine ih sfx r' hacc c ?_
+      by_cases hpl : ∃ p f pes pey cert, a = Conformance.TStep.place p f pes pey cert
+      · obtain ⟨p, f, pes, pey, cert, rfl⟩ := hpl
+        rw [obody_built_place hg, Std.HashSet.contains_insert]
+        exact Bool.or_eq_true _ _ |>.mpr (Or.inr hc)
+      · rw [obody_built_other
+          (fun p f pes pey cert hne => hpl ⟨p, f, pes, pey, cert, hne⟩) hg]
+        exact hc
+
+/-- The burst invariant at every prefix of an accepted run. -/
+theorem oburstInv_prefix {t : Conformance.Trace} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt), OBurstInv r →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      OBurstInv (stepRun (obody t) l r) := by
+  intro l
+  induction l with
+  | nil => intro sfx r hinv _; exact hinv
+  | cons a tl ih =>
+    intro sfx r hinv hacc
+    simp only [List.cons_append, stepRun] at hacc ⊢
+    cases hg : obody t a r with
+    | done c' => rw [hg] at hacc; exact absurd hacc (obody_done_not_pass t a r c' hg)
+    | yield r' => rw [hg] at hacc; exact ih sfx r' (obody_burstInv hinv hg) hacc
+
+/-- **At most one serve per burst.** Once the record's flag is up, no further placement can
+be taken while the scaffolding stands: the flag is exactly the test L1 runs. -/
+theorem oburst_span_at_most_one {t : Conformance.Trace} {bt : C3} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt), OBurstInv r →
+      (∀ q u : List Conformance.TStep, l = q ++ u → u ≠ [] →
+        (oScaf (stepRun (obody t) q r)).isEmpty = false) →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      oBurst r = some (bt, true) →
+      ∀ s ∈ l, ∀ p f pes pey cert, s ≠ Conformance.TStep.place p f pes pey cert := by
+  intro l sfx r hinv hlive hacc hb s hs p f pes pey cert hseq
+  subst hseq
+  obtain ⟨q, u, hqu⟩ := List.append_of_mem hs
+  have hliveq : ∀ q' u' : List Conformance.TStep, q = q' ++ u' →
+      (oScaf (stepRun (obody t) q' r)).isEmpty = false := by
+    intro q' u' hq'
+    exact hlive q' (u' ++ Conformance.TStep.place p f pes pey cert :: u)
+      (by rw [hqu, hq']; simp) (by simp)
+  have haccq : ∃ y k m, otail t (stepRun (obody t)
+      (q ++ (Conformance.TStep.place p f pes pey cert :: u ++ sfx)) r) = .pass y k m := by
+    rw [show q ++ (Conformance.TStep.place p f pes pey cert :: u ++ sfx) = l ++ sfx by
+      rw [hqu]; simp]
+    exact hacc
+  obtain ⟨bs', hbs', hmono, -⟩ := oburst_span_carry q
+    (Conformance.TStep.place p f pes pey cert :: u ++ sfx) r hinv hliveq haccq true hb
+  obtain ⟨r', hy, -⟩ := accepted_at (t := t) q (a := Conformance.TStep.place p f pes pey cert)
+    (post := u ++ sfx) (s := r) haccq
+  rw [obody_of_scaf_ne (hliveq q [] (by simp))] at hy
+  have hshape := oPlaceBurst_shape (t := t) (by simpa only [oarms] using hy) bt bs' hbs'
+  rw [hmono rfl] at hshape
+  exact absurd hshape.1 (by simp)
+
+/-- **The player does not move after the serve.** Once the burst's record carries its served
+flag, every remaining step of the act leaves `mstep`'s feet exactly where the placement put
+them. Three of the seven arms are refused outright and the other four are feet-neutral:
+
+* `.walk` and `.ret` are the checker's own new rejections (`oarms_walk_notServed`,
+  `oarms_ret_notServed`) — the act vanishes its column from the perch the placement left the
+  player on, which is the executable half of `placeEntryBlock`'s `feet = b.up`;
+* a second `.place` is refused by L1, whose test IS the flag (`oPlaceBurst_shape`);
+* a `.scaffold` is refused by the two tests TOGETHER, and neither alone would do it: the
+  one-column test (`oarms_scaffold_column`) forces the cell onto the burst's own column, and
+  that column's target is now built, which `checkPillarChoice` rejects
+  (`checkPillarChoice_none`'s `built.contains target = false`);
+* `.unscaffold`, `.pillarChoice` and `.pillarAbandon` do not write `feet` at all. -/
+theorem oburst_span_after_serve {t : Conformance.Trace} {bt : C3} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt), OBurstInv r →
+      (∀ q u : List Conformance.TStep, l = q ++ u → u ≠ [] →
+        (oScaf (stepRun (obody t) q r)).isEmpty = false) →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      oBurst r = some (bt, true) → (oBuilt r).contains bt = true →
+      ∀ s ∈ l, ∀ τ : State, (mstep τ s).feet = τ.feet := by
+  intro l sfx r hinv hlive hacc hb hbuilt s hs
+  obtain ⟨q, u, hqu⟩ := List.append_of_mem hs
+  have hliveq : ∀ q' u' : List Conformance.TStep, q = q' ++ u' →
+      (oScaf (stepRun (obody t) q' r)).isEmpty = false := by
+    intro q' u' hq'
+    exact hlive q' (u' ++ s :: u) (by rw [hqu, hq']; simp) (by simp)
+  have haccq : ∃ y k m, otail t (stepRun (obody t) (q ++ (s :: u ++ sfx)) r) = .pass y k m := by
+    rw [show q ++ (s :: u ++ sfx) = l ++ sfx by rw [hqu]; simp]
+    exact hacc
+  obtain ⟨bs', hbs', hmono, -⟩ :=
+    oburst_span_carry q (s :: u ++ sfx) r hinv hliveq haccq true hb
+  rw [hmono rfl] at hbs'
+  have hbq : (oBuilt (stepRun (obody t) q r)).contains bt = true :=
+    obuilt_run_mono q (s :: u ++ sfx) r haccq bt hbuilt
+  obtain ⟨r', hy, -⟩ := accepted_at (t := t) q (a := s) (post := u ++ sfx) (s := r) haccq
+  have hne : (oScaf (stepRun (obody t) q r)).isEmpty = false := hliveq q [] (by simp)
+  rw [obody_of_scaf_ne hne] at hy
+  cases s with
+  | walk c =>
+    exact absurd (oarms_walk_notServed hy) (by rw [hbs']; simp [Conformance.burstServed])
+  | ret c d =>
+    exact absurd (oarms_ret_notServed hy) (by rw [hbs']; simp [Conformance.burstServed])
+  | place p f pes pey cert =>
+    have hp : oPlaceBurst t p pes f pey (stepRun (obody t) q r) = .yield r' := by
+      simpa only [oarms] using hy
+    exact absurd (oPlaceBurst_shape hp bt true hbs').1 (by simp)
+  | scaffold b f pes pey cert =>
+    obtain ⟨pair, hfind, hoff⟩ := oarms_scaffold_column hy
+    obtain ⟨pair', sname, scells, sclean, hfind', hcp, -⟩ := oarms_scaffold_choice hy
+    have hpp : pair' = pair := by rw [hfind'] at hfind; exact Option.some.inj hfind
+    subst hpp
+    have htgt : pair'.1.target = bt := burstOffColumn_eq hbs' hoff
+    obtain ⟨i, sh, first, -, -, -, -, hub, -⟩ := checkPillarChoice_none hcp
+    rw [htgt] at hub
+    exact absurd hbq (by rw [hub]; simp)
+  | unscaffold c => intro τ; rfl
+  | pillarChoice tg nm fo ce => intro τ; rfl
+  | pillarAbandon tg ce => intro τ; rfl
+
+/-- The first element of a list satisfying a property, with the prefix before it free of it. -/
+theorem list_first_of_exists {α : Type} (P : α → Prop) :
+    ∀ (l : List α), (∃ a ∈ l, P a) →
+      ∃ (l₀ : List α) (a : α) (l₁ : List α), l = l₀ ++ a :: l₁ ∧ P a ∧ ∀ b ∈ l₀, ¬ P b := by
+  intro l
+  induction l with
+  | nil => rintro ⟨a, ha, -⟩; exact absurd ha (by simp)
+  | cons y tl ih =>
+    intro hex
+    by_cases hy : P y
+    · exact ⟨[], y, tl, rfl, hy, by simp⟩
+    · obtain ⟨a, ha, hPa⟩ := hex
+      rcases List.mem_cons.mp ha with rfl | ha'
+      · exact absurd hPa hy
+      · obtain ⟨l₀, a', l₁, hl, hPa', hno⟩ := ih ⟨a, ha', hPa⟩
+        refine ⟨y :: l₀, a', l₁, by rw [hl]; rfl, hPa', fun b hb => ?_⟩
+        rcases List.mem_cons.mp hb with rfl | hb'
+        · exact hy
+        · exact hno b hb'
+
+/-- **The span, existentially.** From the scaffold that opens a burst, the burst's own
+extent: the shortest continuation after which the scaffold set is empty again. It exists
+because the run's last state has an empty scaffold set (`oscaf_final`), and it is a
+least index, which is what makes the interior scaffolded throughout. -/
+theorem oburst_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x k n)
+    {pre rest : List Conformance.TStep} {c₀ pes₀ : C3} {f₀ pey₀ : Int}
+    {cert₀ : Conformance.Cert}
+    (hsplit : t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest) :
+    ∃ mid post : List Conformance.TStep,
+      rest = mid ++ post ∧
+      (oScaf (stepRun (obody t)
+        (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t))).isEmpty = true ∧
+      (∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
+        (oScaf (stepRun (obody t)
+          (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: q) (oinit t))).isEmpty = false) := by
+  have hfull : (oScaf (stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+      rest.take rest.length) (oinit t))).isEmpty = true := by
+    rw [List.take_length, ← hsplit]
+    exact oscaf_final hterr h
+  have hex : ∃ j : ℕ, (oScaf (stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+      rest.take j) (oinit t))).isEmpty = true := ⟨rest.length, hfull⟩
+  refine ⟨rest.take (Nat.find hex), rest.drop (Nat.find hex),
+    (List.take_append_drop _ _).symm, Nat.find_spec hex, ?_⟩
+  intro q u hqu hu
+  have hle : Nat.find hex ≤ rest.length := Nat.find_le hfull
+  have hlenq : (rest.take (Nat.find hex)).length = Nat.find hex := by
+    rw [List.length_take]; omega
+  have hupos : 0 < u.length := by
+    cases u with
+    | nil => exact absurd rfl hu
+    | cons _ _ => simp
+  have hsum : q.length + u.length = Nat.find hex := by
+    have := congrArg List.length hqu
+    rw [hlenq, List.length_append] at this
+    omega
+  have hmin : min q.length (Nat.find hex) = q.length := by omega
+  have hqeq : rest.take q.length = q := by
+    rw [← hmin, ← List.take_take, hqu]
+    simp
+  have hfind := Nat.find_min hex (m := q.length) (by omega)
+  rw [hqeq] at hfind
+  simpa using hfind
+
+theorem list_ne_nil_concat {α : Type} : ∀ (l : List α), l ≠ [] → ∃ L b, l = L ++ [b] := by
+  intro l
+  induction l with
+  | nil => intro hz; exact absurd rfl hz
+  | cons a tl ih =>
+    intro _
+    cases tl with
+    | nil => exact ⟨[], a, rfl⟩
+    | cons y tl' =>
+      obtain ⟨L, c, hL⟩ := ih (by simp)
+      exact ⟨a :: L, c, by rw [hL]; rfl⟩
+
+
+/-! #### The span run
+
+`movementReplay_walkRun` runs the physics induction from the trace's start over the WHOLE
+step list, which is why the physics end theorem speaks only of the run as a whole. The same
+induction started anywhere and stopped anywhere gives the run a SPAN encodes, and the state
+it carries is already named: `JRen` holds the model state, the movement pass's correspondence
+with it, the live stance and the run invariant — exactly `replay_events`' inputs — and
+`jren_step` already builds the successor. So the span run is `jren_prefix`'s induction with
+the events kept instead of discarded. -/
+
+theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hsh : oShift t = 0) :
+    ∀ (mid rest1 rest2 : List Conformance.TStep) (σ : State) (b : MSt) (c : OSt),
+      JRen t σ b c →
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (mid ++ rest1) b)
+        = none →
+      (∃ y k m, otail t (stepRun (obody t) (mid ++ rest2) c) = .pass y k m) →
+      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) ∧ blocky es := by
+  intro mid
+  induction mid with
+  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2, blocky_nil⟩
+  | cons a mid' ih =>
+    intro rest1 rest2 σ b c hj hmacc hoacc
+    simp only [List.cons_append, stepRun] at hmacc hoacc
+    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a b with
+    | done b'' =>
+      obtain ⟨msg, hmsg⟩ := mbody_done_msg hm
+      simp only [hm] at hmacc
+      simp [mtail, hmsg] at hmacc
+    | yield b' =>
+      cases ho : obody t a c with
+      | done c'' =>
+        obtain ⟨d, hd⟩ := obody_done_fail ho
+        simp only [ho] at hoacc
+        rw [otail_of_fail hd] at hoacc
+        simp at hoacc
+      | yield c' =>
+        simp only [hm] at hmacc
+        simp only [ho] at hoacc
+        obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
+        obtain ⟨es₁, hrun₁, hbl₁⟩ :=
+          replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
+            (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
+        obtain ⟨es₂, hrun₂, hbl₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
+          (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI⟩ hm ho) hmacc hoacc
+        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂,
+          blocky_append hbl₁ hbl₂⟩
+
+/-- **The span run at an accepted trace.** Between any two decomposition points of an
+accepted trace the model states the run visits are joined by a blocky `WalkRun`. This is
+what turns a span-level statement about the checker into a run-level statement about the
+model, and it costs no premise `replay_physics` does not already carry. -/
+theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hI0 : Inv (SchemOf t.blocks) σ₀) (hempty : σ₀.built = ∅)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ pre mid post : List Conformance.TStep, t.steps.toList = pre ++ mid ++ post →
+      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) (mrun σ₀ pre) es
+          (mrun σ₀ (pre ++ mid)) ∧ blocky es := by
+  intro pre mid post hsplit
+  have hsh := oShift_eq_zero hterr hempty h0
+  obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
+  have hmall : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      t.steps.toList (minit t)) = none := by rw [← movementReplay_eq]; exact hmove
+  have hmdone : ∀ (a : Conformance.TStep) (c c' : MSt),
+      mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a c = .done c' → ¬ (mtail c' = none) := by
+    intro a c c' hd
+    obtain ⟨m, hm⟩ := mbody_done_msg hd
+    simp [mtail, hm]
+  have hoall : ∃ y kk mm, otail t (stepRun (obody t)
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
+    ⟨x, k, n, by rw [← Array.toList_push]; exact htail⟩
+  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      (mid ++ post) (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre
+        (minit t))) = none := by
+    rw [← stepRun_split_of_accept hmdone pre (mid ++ post) t.steps.toList (minit t)
+      (by rw [hsplit]; simp) hmall]
+    exact hmall
+  have hoacc : ∃ y kk mm, otail t (stepRun (obody t)
+      (mid ++ (post ++ [Conformance.TStep.walk t.start]))
+      (stepRun (obody t) pre (oinit t))) = .pass y kk mm := by
+    rw [← stepRun_split_of_accept (obody_done_not_pass t) pre
+      (mid ++ (post ++ [Conformance.TStep.walk t.start]))
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [hsplit]; simp) hoall]
+    exact hoall
+  obtain ⟨es, hrun, hbl⟩ := jren_run hpos hsh mid post
+    (post ++ [Conformance.TStep.walk t.start]) (mrun σ₀ pre)
+    (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
+    (stepRun (obody t) pre (oinit t))
+    (replay_render hterr hpos hI0 hempty h0 hs0 h pre (mid ++ post) (by rw [hsplit]; simp))
+    hmacc hoacc
+  exact ⟨es, by rw [mrun_append]; exact hrun, hbl⟩
+
+set_option maxHeartbeats 1000000 in
+-- The assembly threads a dozen list identities through two nested `stepRun` splits, and the
+-- elaborator's defeq work on the order loop's `.place` chain grew past the default budget.
+theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hempty : σ₀.built = ∅)
+    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        (oScaf (stepRun (obody t)
+          (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t))).isEmpty = true ∧
+        (∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
+          (oScaf (stepRun (obody t)
+            (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: q) (oinit t))).isEmpty = false) ∧
+        (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
+          s ≠ Conformance.TStep.place p' f' pes' pey' cert') ∧
+        oBurst (stepRun (obody t)
+            (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) (oinit t))
+          = some (oSh t b, false) ∧
+        (mrun σ₀ pre).scaf = ∅ ∧
+        (mrun σ₀ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).built
+          = insert (toPos b) (mrun σ₀ pre).built ∧
+        (mrun σ₀ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).scaf = (mrun σ₀ pre).scaf ∧
+        (mrun σ₀ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).feet = (toPos b).up ∧
+        PlacedRun (extOf (SchemOf (t.blocks.map (oSh t))))
+          (SchemOf (t.blocks.map (oSh t))) (mrun σ₀ pre) (toPos (oSh t b)) := by
+  intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
+  have hsh := oShift_eq_zero hterr hempty h0
+  have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
+  have hglob : ∃ y kk mm, otail t (stepRun (obody t)
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
+    ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr h).2⟩
+  obtain ⟨mid, post, hrest, hclose, hlive⟩ := oburst_span hterr h hsplit
+  have eA : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+      (rest ++ [Conformance.TStep.walk t.start])
+      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by rw [hsplit]; simp
+  have hlist : (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++
+      (mid ++ post ++ [Conformance.TStep.walk t.start])
+      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by rw [hsplit, hrest]; simp
+  obtain ⟨r₁, hy₁, -⟩ := accepted_at (t := t) pre
+    (a := Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀)
+    (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
+    (by rw [eA]; exact hglob)
+  have hr₁ : stepRun (obody t) (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (oinit t) = r₁ := by
+    rw [stepRun_split_of_accept' (obody_done_not_pass t) pre
+      [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]
+      (rest ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [hsplit]; simp) hglob]
+    simp only [stepRun, hy₁]
+  have haccr₁ : ∃ y kk mm, otail t (stepRun (obody t)
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁) = .pass y kk mm := by
+    rw [← hr₁, ← stepRun_split_of_accept (obody_done_not_pass t)
+      (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (mid ++ post ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t) hlist.symm hglob]
+    exact hglob
+  obtain ⟨pair, sname, scells, sclean, hfind, hcp, hburst⟩ := obody_scaffold_choice hy₁
+  have hb₁ : oBurst r₁ = some (pair.1.target, false) := hburst hemp
+  have hne₁ : (oScaf r₁).isEmpty = false := by
+    rw [(obody_scaffold_fields hy₁).2.1]; simp
+  have hinv₁ : OBurstInv r₁ := by
+    rw [← hr₁]
+    refine oburstInv_prefix (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) (oinit t) (oburstInv_init t) ?_
+    rw [hlist]
+    exact hglob
+  have hcat₁ : ∀ (A B z : List Conformance.TStep), mid ++ post = A ++ B ++ z →
+      stepRun (obody t) (A ++ B) r₁ = stepRun (obody t) B (stepRun (obody t) A r₁) := by
+    intro A B z hz
+    exact stepRun_split_of_accept' (obody_done_not_pass t) A B
+      (z ++ [Conformance.TStep.walk t.start])
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁ (by rw [hz]; simp) haccr₁
+  have hAt : ∀ (A z : List Conformance.TStep), mid ++ post = A ++ z →
+      stepRun (obody t) (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: A) (oinit t)
+        = stepRun (obody t) A r₁ := by
+    intro A z hz
+    have e1 : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: A
+        = (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++ A := by simp
+    rw [e1, stepRun_split_of_accept' (obody_done_not_pass t)
+      (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) A
+      (z ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [hsplit, hrest, hz]; simp) hglob, hr₁]
+  have hclose₁ : (oScaf (stepRun (obody t) mid r₁)).isEmpty = true := by
+    rw [← hAt mid post rfl]; exact hclose
+  have hlive₁ : ∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
+      (oScaf (stepRun (obody t) q r₁)).isEmpty = false := by
+    intro q u hqu hu
+    rw [← hAt q (u ++ post) (by rw [hqu]; simp)]
+    exact hlive q u hqu hu
+  have hmidne : mid ≠ [] := by
+    intro hz
+    rw [hz] at hclose₁
+    simp only [stepRun] at hclose₁
+    exact absurd (hclose₁.symm.trans hne₁) (by simp)
+  obtain ⟨mid', lastStep, hmc⟩ := list_ne_nil_concat mid hmidne
+  have hlast_ne : (oScaf (stepRun (obody t) mid' r₁)).isEmpty = false :=
+    hlive₁ mid' [lastStep] hmc (by simp)
+  have eC : mid' ++ lastStep :: (post ++ [Conformance.TStep.walk t.start])
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmc]; simp
+  obtain ⟨rend, hyend, -⟩ := accepted_at (t := t) mid' (a := lastStep)
+    (post := post ++ [Conformance.TStep.walk t.start]) (s := r₁)
+    (by rw [eC]; exact haccr₁)
+  have hrend : stepRun (obody t) mid r₁ = rend := by
+    rw [hmc, hcat₁ mid' [lastStep] post (by simp [hmc])]
+    simp only [stepRun, hyend]
+  have hend_empty : (oScaf rend).isEmpty = true := by rw [← hrend]; exact hclose₁
+  obtain ⟨cc, hlast_eq, hscafend⟩ := obody_scaf_shrink hlast_ne hend_empty hyend
+  subst hlast_eq
+  have hserved : ∀ bt bs, oBurst (stepRun (obody t) mid' r₁) = some (bt, bs) → bs = true :=
+    obody_unscaffold_burst hyend (by rw [← hscafend]; exact hend_empty)
+  have eD : mid' ++ ([Conformance.TStep.unscaffold cc] ++ post ++
+      [Conformance.TStep.walk t.start])
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmc]; simp
+  obtain ⟨bsE, hbsE, -, hkeepE⟩ := oburst_span_carry (t := t) (bt := pair.1.target) mid'
+    ([Conformance.TStep.unscaffold cc] ++ post ++ [Conformance.TStep.walk t.start]) r₁
+    hinv₁
+    (fun q u hqu => hlive₁ q (u ++ [Conformance.TStep.unscaffold cc])
+      (by rw [hmc, hqu]; simp) (by simp))
+    (by rw [eD]; exact haccr₁) false hb₁
+  have hexPlace : ∃ s ∈ mid', ∃ p' f' pes' pey' cert',
+      s = Conformance.TStep.place p' f' pes' pey' cert' := by
+    by_contra hno
+    refine absurd (hserved _ _ hbsE) ?_
+    rw [hkeepE (fun s hs p' f' pes' pey' cert' hcon =>
+      hno ⟨s, hs, p', f', pes', pey', cert', hcon⟩)]
+    simp
+  obtain ⟨mid₀, sPl, midR, hmid', hPl, hno₀⟩ :=
+    list_first_of_exists (fun s => ∃ p' f' pes' pey' cert',
+      s = Conformance.TStep.place p' f' pes' pey' cert') mid' hexPlace
+  obtain ⟨p, f, pes, pey, cert, hsPl⟩ := hPl
+  subst hsPl
+  have hno₀' : ∀ s ∈ mid₀, ∀ p' f' pes' pey' cert',
+      s ≠ Conformance.TStep.place p' f' pes' pey' cert' :=
+    fun s hs p' f' pes' pey' cert' hcon => hno₀ s hs ⟨p', f', pes', pey', cert', hcon⟩
+  have hmideq : mid = mid₀ ++ Conformance.TStep.place p f pes pey cert ::
+      (midR ++ [Conformance.TStep.unscaffold cc]) := by rw [hmc, hmid']; simp
+  have eE : mid₀ ++ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start]))
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmideq]; simp
+  have hacc₀ : ∃ y kk mm, otail t (stepRun (obody t)
+      (mid₀ ++ (Conformance.TStep.place p f pes pey cert ::
+        ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+          [Conformance.TStep.walk t.start]))) r₁) = .pass y kk mm := by
+    rw [eE]; exact haccr₁
+  have hlive₀ : ∀ q u : List Conformance.TStep, mid₀ = q ++ u →
+      (oScaf (stepRun (obody t) q r₁)).isEmpty = false := fun q u hqu =>
+    hlive₁ q (u ++ Conformance.TStep.place p f pes pey cert ::
+      (midR ++ [Conformance.TStep.unscaffold cc])) (by rw [hmideq, hqu]; simp) (by simp)
+  obtain ⟨bsP, hbsP, -, -⟩ := oburst_span_carry (t := t) (bt := pair.1.target) mid₀
+    (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start])) r₁ hinv₁ hlive₀ hacc₀ false hb₁
+  obtain ⟨rp, hyp, -⟩ := accepted_at (t := t) mid₀
+    (a := Conformance.TStep.place p f pes pey cert)
+    (post := (midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+      [Conformance.TStep.walk t.start]) (s := r₁) hacc₀
+  have hnp : (oScaf (stepRun (obody t) mid₀ r₁)).isEmpty = false := hlive₀ mid₀ [] (by simp)
+  have hypArm : oPlaceBurst t p pes f pey (stepRun (obody t) mid₀ r₁) = .yield rp := by
+    rw [obody_of_scaf_ne hnp] at hyp
+    simpa only [oarms] using hyp
+  have htgt : oSh t p = pair.1.target := (oPlaceBurst_shape hypArm pair.1.target bsP hbsP).2
+  have hbtrue : oBurst rp = some (pair.1.target, true) :=
+    oPlaceBurst_burst hypArm pair.1.target bsP hbsP
+  have hinvP : OBurstInv rp := obody_burstInv
+    (oburstInv_prefix mid₀ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start])) r₁ hinv₁ hacc₀) hyp
+  have hrp : stepRun (obody t) (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) r₁ = rp := by
+    rw [hcat₁ mid₀ [Conformance.TStep.place p f pes pey cert]
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post) (by rw [hmideq]; simp)]
+    simp only [stepRun, hyp]
+  have hstateP : ∀ (A z : List Conformance.TStep),
+      midR ++ [Conformance.TStep.unscaffold cc] = A ++ z →
+      stepRun (obody t) (mid₀ ++ Conformance.TStep.place p f pes pey cert :: A) r₁
+        = stepRun (obody t) A rp := by
+    intro A z hz
+    have e1 : mid₀ ++ Conformance.TStep.place p f pes pey cert :: A
+        = (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) ++ A := by simp
+    rw [e1, hcat₁ (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) A (z ++ post)
+      (by rw [hmideq, hz]; simp), hrp]
+  have hlive₂ : ∀ q u : List Conformance.TStep,
+      midR ++ [Conformance.TStep.unscaffold cc] = q ++ u → u ≠ [] →
+      (oScaf (stepRun (obody t) q rp)).isEmpty = false := by
+    intro q u hq hu
+    rw [← hstateP q u hq]
+    exact hlive₁ (mid₀ ++ Conformance.TStep.place p f pes pey cert :: q) u
+      (by rw [hmideq, hq]; simp) hu
+  have ecat : mid ++ post ++ [Conformance.TStep.walk t.start]
+      = (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) ++
+        ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+          (post ++ [Conformance.TStep.walk t.start])) := by rw [hmideq]; simp
+  have hacc₂ : ∃ y kk mm, otail t (stepRun (obody t)
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+        (post ++ [Conformance.TStep.walk t.start])) rp) = .pass y kk mm := by
+    rw [← hrp, ← stepRun_split_of_accept (obody_done_not_pass t)
+      (mid₀ ++ [Conformance.TStep.place p f pes pey cert])
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+        (post ++ [Conformance.TStep.walk t.start]))
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁ ecat haccr₁]
+    exact haccr₁
+  have hno₁ : ∀ s ∈ midR ++ [Conformance.TStep.unscaffold cc],
+      ∀ p' f' pes' pey' cert', s ≠ Conformance.TStep.place p' f' pes' pey' cert' :=
+    oburst_span_at_most_one (t := t) (bt := pair.1.target)
+      (midR ++ [Conformance.TStep.unscaffold cc])
+      (post ++ [Conformance.TStep.walk t.start]) rp hinvP hlive₂ hacc₂ hbtrue
+  have hflat := replay_flat hterr hpos hempty h0 hs0 h
+  -- the served target is in the built world from the placement on, which is what makes a
+  -- post-serve scaffold on the burst's own column (the only column it may raise) impossible
+  have hbuiltP : (oBuilt rp).contains pair.1.target = true := by
+    rw [obody_built_place hyp, htgt, Std.HashSet.contains_insert]
+    simp
+  have hfrozen : ∀ s ∈ midR ++ [Conformance.TStep.unscaffold cc],
+      ∀ τ : State, (mstep τ s).feet = τ.feet :=
+    oburst_span_after_serve (t := t) (bt := pair.1.target)
+      (midR ++ [Conformance.TStep.unscaffold cc])
+      (post ++ [Conformance.TStep.walk t.start]) rp hinvP hlive₂ hacc₂ hbtrue hbuiltP
+  have e3 : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid
+      = (((pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++ mid₀)
+          ++ [Conformance.TStep.place p f pes pey cert])
+        ++ (midR ++ [Conformance.TStep.unscaffold cc]) := by rw [hmideq]; simp
+  have hbuiltRun : (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).built
+      = insert (toPos p) (mrun σ₀ pre).built := by
+    have e1 : (mrun σ₀ (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])).built
+        = (mrun σ₀ pre).built := by rw [mrun_append]; rfl
+    have e2 : (mrun σ₀ ((pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+        ++ mid₀)).built = (mrun σ₀ pre).built := by
+      rw [mrun_append, mrun_built_of_noPlace mid₀ _ hno₀', e1]
+    have e4 : (mrun (mrun σ₀ ((pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+        ++ mid₀)) [Conformance.TStep.place p f pes pey cert]).built
+        = insert (toPos p) (mrun σ₀ pre).built := by rw [← e2]; rfl
+    rw [e3, mrun_append, mrun_built_of_noPlace _ _ hno₁, mrun_append, e4]
+  have hscafRun : (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).scaf
+      = (mrun σ₀ pre).scaf := by
+    rw [hflat.1 (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post
+      (by rw [hsplit, hrest]; simp) hclose, hflat.1 pre _ hsplit hemp]
+  have hfeetRun : (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).feet
+      = (toPos p).up := by
+    rw [e3, mrun_append, mrun_feet_of_frozen _ _ hfrozen, mrun_append]
+    rfl
+  refine ⟨mid, mid₀, midR ++ [Conformance.TStep.unscaffold cc], post, p, pes, f, pey, cert,
+    hrest, hmideq, hclose, hlive, ?_, ?_, hflat.1 pre _ hsplit hemp, hbuiltRun, hscafRun,
+    hfeetRun, ?_⟩
+  · intro s hs p' f' pes' pey' cert'
+    rcases List.mem_append.mp hs with hs' | hs'
+    · exact hno₀' s hs' p' f' pes' pey' cert'
+    · exact hno₁ s hs' p' f' pes' pey' cert'
+  · rw [hr₁, hb₁, htgt]
+  · obtain ⟨es, hrun, hbl⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
+      (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post
+      (by rw [hsplit, hrest]; simp)
+    rw [oSchem_eq hterr hempty h0, oSh_id hsh p]
+    exact ⟨es, mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid),
+      walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hrun,
+      hbuiltRun, hfeetRun, hscafRun, hbl⟩
+
+/-! ### `replay_burst_window`: the burst's tracked pair, and where its obligations discharge
+
+`replay_burst_atom` says the span is ONE act; this says where the checker judges that act's
+delivery obligations, and against which window and anchor. It is the third of the three
+fields the previous round named as the distance between the atom and folding
+`replay_menu`'s burst arm away, and it is the only one of the three that is a
+RE-DERIVATION rather than a missing test — see the boundary note at the end of the section
+for the other two.
+
+Four facts, none of them an induction over the checker's semantics:
+
+* **The interior is frozen** (`oburst_frozen`). From the scaffold that opens a burst up to
+  the block it serves, no arm the trace can take writes `built`, `begun`, `pending`, the
+  tracked window/anchor pair or the held delivery slot: `.scaffold` writes the pillar
+  bookkeeping, the live sets and the no-strand guard, `.walk`/`.ret` write nothing, a
+  vanishing that does not CLOSE the act writes the two live sets, and the two pillar arms
+  write their own lists. And with scaffolding standing the prologue is not entered at all
+  (`obody_of_scaf_ne`), so nothing is discharged in there either. Therefore every
+  built-set-keyed test the checker runs at the mid-burst `.place` is a test at the burst's
+  OPENING state, and transporting it there is a rewrite rather than an argument.
+* **The serve holds its window** (`obody_place_dossier_ne`). Mid-burst the `.place` arm's
+  routing slot is skipped (`Conformance.lean`'s `if scafLive.isEmpty` around `braidOk`), so
+  the tracked pair rides through untouched; what the arm does write is the G/W/U domains of
+  its own pre-state, the placement's verified feet hint, and the held guard.
+* **The closing vanish applies the anchor rule** (`oarms_unscaffold_window`). The burst's
+  served target re-bases the tracked pair at the act's CLOSING state exactly as a
+  scaffold-free serve re-bases it at its own post-state: `windowStep` at the served block,
+  keyed on the same `braidOk` router, with the retained arm keeping both. So the window the
+  burst's obligations are judged against is `windowStep W b` computed from the window the
+  burst OPENED with — which is the window `BraidConforming.guard` names.
+* **The discharge is at that state** (`deliv_discharged`, `esc_discharged`, unchanged). A
+  burst's closing state is scaffold-free, so the held window reaches its discharge with the
+  verdict read at the closing state's own built/begun/pending and its own tracked pair.
+
+The theorem carries no model-side premise: it is a statement about the checker's own
+bookkeeping along an accepted trace, so `hterr` and acceptance are the whole hypothesis
+set. -/
+
+/-- The fields a serve's ledger tests and its delivery discharge read, framed at one arm.
+The held guard rides as an implication rather than an equality because `.scaffold` WRITES
+it — the discharge only needs it to be outstanding, never to be a particular one. -/
+def OMenuFields (r r' : OSt) : Prop :=
+  oBuilt r' = oBuilt r ∧ oBegun r' = oBegun r ∧ oPending r' = oPending r ∧
+    oWindow r' = oWindow r ∧ oAnchor r' = oAnchor r ∧ oDeliv r' = oDeliv r ∧
+    ((oHeld r).isSome = true → (oHeld r').isSome = true)
+
+theorem OMenuFields.rfl' (r : OSt) : OMenuFields r r :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩
+
+theorem OMenuFields.trans {r r' r'' : OSt} (h : OMenuFields r r') (h' : OMenuFields r' r'') :
+    OMenuFields r r'' :=
+  ⟨h'.1.trans h.1, h'.2.1.trans h.2.1, h'.2.2.1.trans h.2.2.1,
+    h'.2.2.2.1.trans h.2.2.2.1, h'.2.2.2.2.1.trans h.2.2.2.2.1,
+    h'.2.2.2.2.2.1.trans h.2.2.2.2.2.1,
+    fun hx => h'.2.2.2.2.2.2 (h.2.2.2.2.2.2 hx)⟩
+
+theorem oarms_walk_frozen {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : oarms t (.walk c) r = .yield r') : OMenuFields r r' := by
+  simp only [oarms, oGo, oFail] at h
+  split at h
+  · injection h
+  · injection h with h
+    subst h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩
+
+theorem oarms_ret_frozen {t : Conformance.Trace} {c : C3} {d : Bool} {r r' : OSt}
+    (h : oarms t (.ret c d) r = .yield r') : OMenuFields r r' := by
+  simp only [oarms, oGo, oFail] at h
+  split at h
+  · injection h
+  · injection h with h
+    subst h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩
+
+theorem oarms_pillarChoice_frozen {t : Conformance.Trace} {target : C3} {name : String}
+    {forced : Bool} {cells : List C3} {r r' : OSt}
+    (h : oarms t (.pillarChoice target name forced cells) r = .yield r') :
+    OMenuFields r r' := by
+  simp only [oarms, oFail] at h
+  repeat' split at h
+  all_goals first
+    | (injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩)
+    | injection h
+
+theorem oarms_pillarAbandon_frozen {t : Conformance.Trace} {target : C3} {cells : List C3}
+    {r r' : OSt} (h : oarms t (.pillarAbandon target cells) r = .yield r') :
+    OMenuFields r r' := by
+  simp only [oarms] at h
+  repeat' split at h
+  all_goals (injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩)
+
+theorem oarms_scaffold_frozen {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.scaffold b f pes pey cert) r = .yield r') : OMenuFields r r' := by
+  simp only [oarms, oFail] at h
+  repeat' split at h
+  all_goals first
+    | (injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩)
+    | injection h
+
+/-- A vanishing that does not close the act writes only the two live sets. -/
+theorem oarms_unscaffold_frozen {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : oarms t (.unscaffold c) r = .yield r')
+    (hne : ((oScaf r).erase (oSh t c)).isEmpty = false) : OMenuFields r r' := by
+  simp only [oarms, oFail, hne, Bool.false_eq_true, if_false] at h
+  injection h with h
+  subst h
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun hx => hx⟩
+
+/-- The closing vanish keeps the held slots — the burst's obligations are discharged AFTER
+it, at the scaffold-free state it produces. -/
+theorem oarms_unscaffold_slots {t : Conformance.Trace} {c : C3} {r r' : OSt}
+    (h : oarms t (.unscaffold c) r = .yield r') :
+    oBuilt r' = oBuilt r ∧ oBegun r' = oBegun r ∧ oPending r' = oPending r ∧
+      oDeliv r' = oDeliv r ∧ oHeld r' = oHeld r := by
+  simp only [oarms, oFail] at h
+  repeat' split at h
+  all_goals first
+    | (injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl⟩)
+    | injection h
+
+/-- **The anchor rule, at the act's closing state.** A burst that served applies the
+braidOk-keyed routing to the tracked pair exactly where a scaffold-free serve applies it to
+its own post-state: the served target re-bases the window to its own plane, a retained
+target keeps both. -/
+theorem oarms_unscaffold_window {t : Conformance.Trace} {c bt : C3} {ib : Nat} {r r' : OSt}
+    (h : oarms t (.unscaffold c) r = .yield r')
+    (hemp : ((oScaf r).erase (oSh t c)).isEmpty = true)
+    (hb : oBurst r = some (bt, true))
+    (hib : (oW t).sliceOf.get? bt = some ib) :
+    ((oD t).braidOk (oBegun r) ib (oPending r) bt.y = true ∧
+        oAnchor r' = bt.y + 1 ∧
+        oWindow r' = bt :: (oWindow r).filter (fun q => q.y == bt.y)) ∨
+      ((oD t).braidOk (oBegun r) ib (oPending r) bt.y = false ∧
+        oAnchor r' = oAnchor r ∧ oWindow r' = oWindow r) := by
+  simp only [oarms, oFail] at h
+  rw [hemp, hb] at h
+  simp only [reduceIte, hib] at h
+  split at h
+  · rename_i hbr
+    injection h with h
+    subst h
+    exact Or.inl ⟨hbr, rfl, rfl⟩
+  · rename_i hbr
+    injection h with h
+    subst h
+    exact Or.inr ⟨bool_of_not hbr, rfl, rfl⟩
+
+/-- **Interior invariance, at one step.** With scaffolding standing the prologue is not
+entered, so every arm but `.place` — and a vanishing that does not close the act — leaves
+every field the serve's own tests and their discharge read exactly where it found it. -/
+theorem obody_menu_of_scaf_ne {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hne : (oScaf r).isEmpty = false) (hne' : (oScaf r').isEmpty = false)
+    (hnp : ∀ p f pes pey cert, step ≠ Conformance.TStep.place p f pes pey cert)
+    (h : obody t step r = .yield r') : OMenuFields r r' := by
+  rw [obody_of_scaf_ne hne] at h
+  cases step with
+  | walk c => exact oarms_walk_frozen h
+  | ret c d => exact oarms_ret_frozen h
+  | pillarChoice tg nm fo ce => exact oarms_pillarChoice_frozen h
+  | pillarAbandon tg ce => exact oarms_pillarAbandon_frozen h
+  | scaffold b f pes pey cert => exact oarms_scaffold_frozen h
+  | unscaffold c =>
+    refine oarms_unscaffold_frozen h ?_
+    rw [← (oarms_unscaffold_fields h).2.1]
+    exact hne'
+  | place p f pes pey cert => exact absurd rfl (hnp p f pes pey cert)
+
+/-- **Interior invariance, along a mid-burst stretch.** The formal content of "the middle
+of a burst is not a state anything decides at": across a placement-free stretch of a live
+burst the checker's ledger does not move at all. -/
+theorem oburst_frozen {t : Conformance.Trace} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt),
+      (∀ q u : List Conformance.TStep, l = q ++ u →
+        (oScaf (stepRun (obody t) q r)).isEmpty = false) →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      (∀ s ∈ l, ∀ p f pes pey cert, s ≠ Conformance.TStep.place p f pes pey cert) →
+      OMenuFields r (stepRun (obody t) l r) := by
+  intro l
+  induction l with
+  | nil => intro sfx r _ _ _; exact OMenuFields.rfl' r
+  | cons a l' ih =>
+    intro sfx r hlive hacc hnp
+    have hne : (oScaf r).isEmpty = false := hlive [] (a :: l') rfl
+    simp only [List.cons_append, stepRun] at hacc ⊢
+    cases hg : obody t a r with
+    | done c' => rw [hg] at hacc; exact absurd hacc (obody_done_not_pass t a r c' hg)
+    | yield r₁ =>
+      rw [hg] at hacc
+      have hne₁ : (oScaf r₁).isEmpty = false := by
+        simpa only [stepRun, hg] using hlive [a] l' (by simp)
+      have hstep := obody_menu_of_scaf_ne hne hne₁
+        (fun p f pes pey cert hc => hnp a List.mem_cons_self p f pes pey cert hc) hg
+      refine hstep.trans (ih sfx r₁ (fun q u hq => ?_) hacc
+        (fun s hs => hnp s (List.mem_cons_of_mem _ hs)))
+      simpa only [stepRun, hg] using hlive (a :: q) u (by rw [hq]; rfl)
+
+/-- The `.scaffold` arm keeps the tracked pair — the burst's opening cell does not re-base
+anything, which is what makes the closing vanish's rule a step off the OPENING window. -/
+theorem oarms_scaffold_track {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.scaffold b f pes pey cert) r = .yield r') :
+    oWindow r' = oWindow r ∧ oAnchor r' = oAnchor r := by
+  simp only [oarms, oFail] at h
+  repeat' split at h
+  all_goals first
+    | (injection h with h; subst h; exact ⟨rfl, rfl⟩)
+    | injection h
+
+theorem obody_scaffold_track {t : Conformance.Trace} {b pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
+    oWindow r' = oWindow r ∧ oAnchor r' = oAnchor r := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | (have hh := oarms_scaffold_track h; exact hh) | injection h
+
+/-! #### The mid-burst `.place`'s own writes
+
+`OPlaceDossier` is the scaffold-free serve's; this is its mid-burst twin. One of the
+dossier's five clauses is the test the checker still gates on `scafLive.isEmpty` — the
+`braidOk` routing — and it does not fire here; what replaces it is the FRAME (the
+tracked pair rides through), which is the clause the closing vanish's rule is a step
+off. The other four hold verbatim; the untouched reserve, which used to be gated too, is
+carried separately by `obody_place_untouched` below. -/
+
+/-- The `.place` arm's writes at a MID-BURST serve: the delivery-window slot keyed at the
+PRE state, the held no-strand guard, the `begun` stamp, and the tracked pair untouched. -/
+def OPlaceBurstDossier (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i : Nat)
+    (begun : Std.HashSet Nat) (r r' : OSt) : Prop :=
+  oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i
+      (oChoices r ++ oAband r), f - oShift t, p.str) ∧
+    oHeld r' = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes, pey - oShift t,
+      some i, p.str) ∧
+    oBegun r' = begun ∧
+    oAnchor r' = oAnchor r ∧ oWindow r' = oWindow r
+
+theorem oPlaceCommit_braid_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    oAnchor r' = oAnchor r ∧ oWindow r' = oWindow r := by
+  simp only [oPlaceCommit, oFail, hscaf, Bool.false_eq_true, if_false] at h
+  repeat' split at h
+  all_goals first
+    | (injection h; done)
+    | (injection h with h; subst h; exact ⟨rfl, rfl⟩)
+
+theorem oPlaceCommit_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceCommit t p pes f pey i switches begun r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    OPlaceBurstDossier t p pes f pey i begun r r' :=
+  ⟨(oPlaceCommit_deliv h).1, (oPlaceCommit_deliv h).2.1, (oPlaceCommit_deliv h).2.2,
+    (oPlaceCommit_braid_ne h hscaf).1, (oPlaceCommit_braid_ne h hscaf).2⟩
+
+theorem oPlaceLedger_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    OPlaceBurstDossier t p pes f pey i begun r r' := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceCommit_dossier_ne h hscaf
+
+theorem oPlaceServe_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    ∃ begun', (((oBegun r).contains i = false ∧ begun' = (oBegun r).insert i) ∨
+      ((oBegun r).contains i = true ∧ begun' = oBegun r)) ∧
+      OPlaceBurstDossier t p pes f pey i begun' r r' := by
+  cases hb : (oBegun r).contains i with
+  | false =>
+    refine ⟨(oBegun r).insert i, Or.inl ⟨rfl, rfl⟩, ?_⟩
+    simp only [oPlaceServe, oFail] at h
+    rw [if_pos (show (!(oBegun r).contains i) = true by rw [hb]; rfl)] at h
+    repeat' split at h
+    all_goals first | injection h | exact oPlaceLedger_dossier_ne h hscaf
+  | true =>
+    refine ⟨oBegun r, Or.inr ⟨rfl, rfl⟩, ?_⟩
+    simp only [oPlaceServe, oFail] at h
+    rw [if_neg (show ¬((!(oBegun r).contains i) = true) by rw [hb]; decide)] at h
+    exact oPlaceLedger_dossier_ne h hscaf
+
+theorem oPlaceLock_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    ∃ begun', (((oBegun r).contains i = false ∧ begun' = (oBegun r).insert i) ∨
+      ((oBegun r).contains i = true ∧ begun' = oBegun r)) ∧
+      OPlaceBurstDossier t p pes f pey i begun' r r' := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_dossier_ne h hscaf
+
+theorem oPlaceRest_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      ∃ begun', (((oBegun r).contains i = false ∧ begun' = (oBegun r).insert i) ∨
+        ((oBegun r).contains i = true ∧ begun' = oBegun r)) ∧
+        OPlaceBurstDossier t p pes f pey i begun' r r' := by
+  simp only [oPlaceRest, oFail] at h
+  split at h
+  · injection h
+  · rename_i i heq
+    refine ⟨i, heq, ?_⟩
+    (repeat' split at h)
+    all_goals exact oPlaceLock_dossier_ne h hscaf
+
+theorem oarms_place_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      ∃ begun', (((oBegun r).contains i = false ∧ begun' = (oBegun r).insert i) ∨
+        ((oBegun r).contains i = true ∧ begun' = oBegun r)) ∧
+        OPlaceBurstDossier t p pes f pey i begun' r r' := by
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_dossier_ne h hscaf; exact hh)
+
+theorem obody_place_dossier_ne {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r')
+    (hscaf : (oScaf r).isEmpty = false) :
+    ∃ i, (oW t).sliceOf.get? (oSh t p) = some i ∧
+      ∃ begun', (((oBegun r).contains i = false ∧ begun' = (oBegun r).insert i) ∨
+        ((oBegun r).contains i = true ∧ begun' = oBegun r)) ∧
+        OPlaceBurstDossier t p pes f pey i begun' r r' := by
+  rw [obody_of_scaf_ne hscaf] at h
+  exact oarms_place_dossier_ne h hscaf
+
+/-! #### The two menu tests that a burst's served block now answers
+
+`entrySealOk` and `reserveUntouchedOk` are the `.place` arm's two `BraidConforming`
+suppliers that used to be asked only at a scaffold-free placement. They are asked at
+EVERY placement now, so a burst's served block answers them too, and the chains below
+carry each up to the `obody` level with NO scaffold hypothesis at all — the arm's own
+`if` is the whole content. Interior invariance (`oburst_frozen`) is what identifies the
+state they are read at with the burst's OPENING state: both read `built`, `begun` and
+`pending` and nothing else, and those three are exactly the first three fields
+`OMenuFields` freezes.
+
+Neither is redundant with `checkPillarChoice`'s own seal loop, which stays where it is.
+That loop asks `∀ p ∈ T, p.down ∉ C ∧ p.down.down ∉ C` — no begun slice's cell one or
+two BELOW a cell of the committed target — where `entrySeal`'s mirror conjunct asks
+`∀ q ∈ C, q.down ∉ T ∧ q.down.down ∉ T`, and it carries no gate-box clause at all where
+`entrySeal`'s first conjunct is `∀ p ∈ T, ∀ q ∈ C, ¬ gateBox p q`. The two are
+complementary halves of one geometric statement, asked at two different instants (the
+pillar commitment and the serve), so neither subsumes the other. -/
+
+/-- Layer 5, the untouched reserve at the post state, keyed at the OUTPUT `begun`. -/
+theorem oPlaceLedger_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [oPlaceLedger, oFail] at h
+  repeat' split at h
+  all_goals first
+    | injection h
+    | (rw [(oPlaceCommit_deliv h).2.2]; exact oPlaceCommit_reserve h)
+
+theorem oPlaceServe_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceServe t p pes f pey i switches r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [oPlaceServe, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceLedger_untouched h
+
+theorem oPlaceLock_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_untouched h
+
+theorem oPlaceRest_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceRest t p pes f pey r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [oPlaceRest, oFail] at h
+  split at h
+  · injection h
+  · (repeat' split at h)
+    all_goals exact oPlaceLock_untouched h
+
+theorem oarms_place_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_untouched h; exact hh)
+
+/-- **The untouched reserve, read off ANY accepted placement** — scaffold-free or
+mid-burst. The state is the arm's post state: the built world plus the block just laid,
+the stamped `begun`, and the completion-filtered `pending`. This is
+`BraidConforming.sep`'s state written in the checker's vocabulary. -/
+theorem obody_place_untouched {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r') :
+    (oD t).reserveUntouchedOk ((oBuilt r).insert (oSh t p)) (oBegun r') (oPending r')
+      = true := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_untouched h; exact hh)
+
+theorem oPlaceLock_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : Nat} {r r' : OSt}
+    (h : oPlaceLock t p pes f pey i switches r = .yield r')
+    (hb : (oBegun r).contains i = false) :
+    (oD t).entrySealOk (oBegun r) i (oPending r) = true := by
+  simp only [oPlaceLock, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | exact oPlaceServe_entrySeal h hb
+
+theorem oPlaceRest_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int} {i : Nat}
+    {r r' : OSt} (h : oPlaceRest t p pes f pey r = .yield r')
+    (hi : (oW t).sliceOf.get? (oSh t p) = some i)
+    (hb : (oBegun r).contains i = false) :
+    (oD t).entrySealOk (oBegun r) i (oPending r) = true := by
+  simp only [oPlaceRest, oFail] at h
+  split at h
+  · injection h
+  · rename_i i₀ heq
+    obtain rfl : i₀ = i := Option.some.inj (heq.symm.trans hi)
+    (repeat' split at h)
+    all_goals exact oPlaceLock_entrySeal h hb
+
+theorem oarms_place_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int} {i : Nat}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : oarms t (.place p f pes pey cert) r = .yield r')
+    (hi : (oW t).sliceOf.get? (oSh t p) = some i)
+    (hb : (oBegun r).contains i = false) :
+    (oD t).entrySealOk (oBegun r) i (oPending r) = true := by
+  simp only [oarms, oPlaceBurst, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oPlaceRest_entrySeal h hi hb; exact hh)
+
+/-- **The entry seal, read off ANY accepted FIRST serve** — scaffold-free or mid-burst.
+This is `BraidConforming.entrySeal`'s inner conjunction in the checker's vocabulary, at
+the pre-stamp `begun` set. -/
+theorem obody_place_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int} {i : Nat}
+    {cert : Conformance.Cert} {r r' : OSt}
+    (h : obody t (.place p f pes pey cert) r = .yield r')
+    (hi : (oW t).sliceOf.get? (oSh t p) = some i)
+    (hb : (oBegun r).contains i = false) :
+    (oD t).entrySealOk (oBegun r) i (oPending r) = true := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (have hh := oarms_place_entrySeal h hi hb; exact hh)
+
+
+/-- **The router's verdict does not see the served slice leave.** `braidOk` exempts the
+slice being served by its own `j == i` clause, so dropping `i` from the pending list — the
+one thing a completing placement does to it — cannot change the verdict. This is what lets
+a burst's CLOSING anchor rule be read at the burst's OPENING pending list, which is the
+list `braidOk_sound` consumes. -/
+theorem braidOk_pending_self (D : Conformance.Data) (begun : Std.HashSet Nat) (i : Nat)
+    (pending : List Nat) (y : Int) :
+    D.braidOk begun i (pending.filter (fun x => x != i)) y = D.braidOk begun i pending y := by
+  simp only [Conformance.Data.braidOk]
+  rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
+  constructor
+  · intro hall j hj
+    by_cases hji : j = i
+    · subst hji; simp
+    · exact hall j (List.mem_filter.mpr ⟨hj, by simpa using hji⟩)
+  · intro hall j hj
+    exact hall j (List.mem_filter.mp hj).1
+
+/-! #### The theorem
+
+The premise set is `hterr` and acceptance and nothing else: this is a statement about the
+checker's own bookkeeping along an accepted trace, so no ingestion premise and no model
+state appear in it. `rO` is the burst's opening state, `rP` the state its serve is taken
+from, `rC` the act's closing state.
+
+Conjunct (A) is interior invariance: the serve's ledger world IS the opening state's.
+Conjunct (C) is the payoff — the tracked pair at the closing state is `windowStep` at the
+served block computed from the OPENING window, keyed on the same `braidOk` router that
+splits `BlockItem`'s two rows, so the window a burst's obligations are judged against is
+exactly `windowStep W b`. Conjunct (D) is the discharge, at that pair. -/
+set_option maxHeartbeats 1000000 in
+-- Same budget and same reason as `replay_burst_atom`: the span is derived rather than
+-- assumed, so the assembly threads a dozen list identities through two nested `stepRun`
+-- splits and the elaborator's defeq work on the order loop's `.place` chain runs past the
+-- default.
+theorem replay_burst_window {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert) (i : Nat) (begun' : Std.HashSet Nat) (rO rP rC : OSt),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        stepRun (obody t) pre (oinit t) = rO ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) (oinit t) = rP ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t) = rC ∧
+        (oW t).sliceOf.get? (oSh t b) = some i ∧
+        -- (A) the serve is judged on the burst's OPENING data
+        (oBuilt rP = oBuilt rO ∧ oBegun rP = oBegun rO ∧ oPending rP = oPending rO ∧
+          oWindow rP = oWindow rO ∧ oAnchor rP = oAnchor rO) ∧
+        -- (B) the closing state's ledger is the serve's own post-state
+        oBuilt rC = (oBuilt rO).insert (oSh t b) ∧ oBegun rC = begun' ∧
+        (((oBegun rO).contains i = false ∧ begun' = (oBegun rO).insert i) ∨
+          ((oBegun rO).contains i = true ∧ begun' = oBegun rO)) ∧
+        -- (C) the anchor rule at the close IS `windowStep` at the served block
+        (((oD t).braidOk begun' i (oPending rO) (oSh t b).y = true ∧
+            oAnchor rC = (oSh t b).y + 1 ∧
+            oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
+          ((oD t).braidOk begun' i (oPending rO) (oSh t b).y = false ∧
+            oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)) ∧
+        -- (D) the two discharges, at the closing state's own fields
+        (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
+            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
+            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
+              (oChoices rP ++ oAband rP)) = none ∧
+        (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
+            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
+  intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
+  have hglob : ∃ y kk mm, otail t (stepRun (obody t)
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
+    ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr h).2⟩
+  obtain ⟨mid, post, hrest, hclose, hlive⟩ := oburst_span hterr h hsplit
+  have eA : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+      (rest ++ [Conformance.TStep.walk t.start])
+      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by rw [hsplit]; simp
+  have hlist : (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++
+      (mid ++ post ++ [Conformance.TStep.walk t.start])
+      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by rw [hsplit, hrest]; simp
+  obtain ⟨r₁, hy₁, -⟩ := accepted_at (t := t) pre
+    (a := Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀)
+    (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
+    (by rw [eA]; exact hglob)
+  have hr₁ : stepRun (obody t) (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (oinit t) = r₁ := by
+    rw [stepRun_split_of_accept' (obody_done_not_pass t) pre
+      [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]
+      (rest ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [hsplit]; simp) hglob]
+    simp only [stepRun, hy₁]
+  have haccr₁ : ∃ y kk mm, otail t (stepRun (obody t)
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁) = .pass y kk mm := by
+    rw [← hr₁, ← stepRun_split_of_accept (obody_done_not_pass t)
+      (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (mid ++ post ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t) hlist.symm hglob]
+    exact hglob
+  obtain ⟨pair, sname, scells, sclean, hfind, hcp, hburst⟩ := obody_scaffold_choice hy₁
+  have hb₁ : oBurst r₁ = some (pair.1.target, false) := hburst hemp
+  have hne₁ : (oScaf r₁).isEmpty = false := by
+    rw [(obody_scaffold_fields hy₁).2.1]; simp
+  have hinv₁ : OBurstInv r₁ := by
+    rw [← hr₁]
+    refine oburstInv_prefix (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀])
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) (oinit t) (oburstInv_init t) ?_
+    rw [hlist]
+    exact hglob
+  have hcat₁ : ∀ (A B z : List Conformance.TStep), mid ++ post = A ++ B ++ z →
+      stepRun (obody t) (A ++ B) r₁ = stepRun (obody t) B (stepRun (obody t) A r₁) := by
+    intro A B z hz
+    exact stepRun_split_of_accept' (obody_done_not_pass t) A B
+      (z ++ [Conformance.TStep.walk t.start])
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁ (by rw [hz]; simp) haccr₁
+  have hAt : ∀ (A z : List Conformance.TStep), mid ++ post = A ++ z →
+      stepRun (obody t) (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: A) (oinit t)
+        = stepRun (obody t) A r₁ := by
+    intro A z hz
+    have e1 : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: A
+        = (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++ A := by simp
+    rw [e1, stepRun_split_of_accept' (obody_done_not_pass t)
+      (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) A
+      (z ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [hsplit, hrest, hz]; simp) hglob, hr₁]
+  have hclose₁ : (oScaf (stepRun (obody t) mid r₁)).isEmpty = true := by
+    rw [← hAt mid post rfl]; exact hclose
+  have hlive₁ : ∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
+      (oScaf (stepRun (obody t) q r₁)).isEmpty = false := by
+    intro q u hqu hu
+    rw [← hAt q (u ++ post) (by rw [hqu]; simp)]
+    exact hlive q u hqu hu
+  have hmidne : mid ≠ [] := by
+    intro hz
+    rw [hz] at hclose₁
+    simp only [stepRun] at hclose₁
+    exact absurd (hclose₁.symm.trans hne₁) (by simp)
+  obtain ⟨mid', lastStep, hmc⟩ := list_ne_nil_concat mid hmidne
+  have hlast_ne : (oScaf (stepRun (obody t) mid' r₁)).isEmpty = false :=
+    hlive₁ mid' [lastStep] hmc (by simp)
+  have eC : mid' ++ lastStep :: (post ++ [Conformance.TStep.walk t.start])
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmc]; simp
+  obtain ⟨rend, hyend, -⟩ := accepted_at (t := t) mid' (a := lastStep)
+    (post := post ++ [Conformance.TStep.walk t.start]) (s := r₁)
+    (by rw [eC]; exact haccr₁)
+  have hrend : stepRun (obody t) mid r₁ = rend := by
+    rw [hmc, hcat₁ mid' [lastStep] post (by simp [hmc])]
+    simp only [stepRun, hyend]
+  have hend_empty : (oScaf rend).isEmpty = true := by rw [← hrend]; exact hclose₁
+  obtain ⟨cc, hlast_eq, hscafend⟩ := obody_scaf_shrink hlast_ne hend_empty hyend
+  subst hlast_eq
+  have hserved : ∀ bt bs, oBurst (stepRun (obody t) mid' r₁) = some (bt, bs) → bs = true :=
+    obody_unscaffold_burst hyend (by rw [← hscafend]; exact hend_empty)
+  have eD : mid' ++ ([Conformance.TStep.unscaffold cc] ++ post ++
+      [Conformance.TStep.walk t.start])
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmc]; simp
+  obtain ⟨bsE, hbsE, -, hkeepE⟩ := oburst_span_carry (t := t) (bt := pair.1.target) mid'
+    ([Conformance.TStep.unscaffold cc] ++ post ++ [Conformance.TStep.walk t.start]) r₁
+    hinv₁
+    (fun q u hqu => hlive₁ q (u ++ [Conformance.TStep.unscaffold cc])
+      (by rw [hmc, hqu]; simp) (by simp))
+    (by rw [eD]; exact haccr₁) false hb₁
+  have hexPlace : ∃ s ∈ mid', ∃ p' f' pes' pey' cert',
+      s = Conformance.TStep.place p' f' pes' pey' cert' := by
+    by_contra hno
+    refine absurd (hserved _ _ hbsE) ?_
+    rw [hkeepE (fun s hs p' f' pes' pey' cert' hcon =>
+      hno ⟨s, hs, p', f', pes', pey', cert', hcon⟩)]
+    simp
+  obtain ⟨mid₀, sPl, midR, hmid', hPl, hno₀⟩ :=
+    list_first_of_exists (fun s => ∃ p' f' pes' pey' cert',
+      s = Conformance.TStep.place p' f' pes' pey' cert') mid' hexPlace
+  obtain ⟨p, f, pes, pey, cert, hsPl⟩ := hPl
+  subst hsPl
+  have hno₀' : ∀ s ∈ mid₀, ∀ p' f' pes' pey' cert',
+      s ≠ Conformance.TStep.place p' f' pes' pey' cert' :=
+    fun s hs p' f' pes' pey' cert' hcon => hno₀ s hs ⟨p', f', pes', pey', cert', hcon⟩
+  have hmideq : mid = mid₀ ++ Conformance.TStep.place p f pes pey cert ::
+      (midR ++ [Conformance.TStep.unscaffold cc]) := by rw [hmc, hmid']; simp
+  have eE : mid₀ ++ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start]))
+      = mid ++ post ++ [Conformance.TStep.walk t.start] := by rw [hmideq]; simp
+  have hacc₀ : ∃ y kk mm, otail t (stepRun (obody t)
+      (mid₀ ++ (Conformance.TStep.place p f pes pey cert ::
+        ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+          [Conformance.TStep.walk t.start]))) r₁) = .pass y kk mm := by
+    rw [eE]; exact haccr₁
+  have hlive₀ : ∀ q u : List Conformance.TStep, mid₀ = q ++ u →
+      (oScaf (stepRun (obody t) q r₁)).isEmpty = false := fun q u hqu =>
+    hlive₁ q (u ++ Conformance.TStep.place p f pes pey cert ::
+      (midR ++ [Conformance.TStep.unscaffold cc])) (by rw [hmideq, hqu]; simp) (by simp)
+  obtain ⟨bsP, hbsP, -, -⟩ := oburst_span_carry (t := t) (bt := pair.1.target) mid₀
+    (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start])) r₁ hinv₁ hlive₀ hacc₀ false hb₁
+  obtain ⟨rp, hyp, -⟩ := accepted_at (t := t) mid₀
+    (a := Conformance.TStep.place p f pes pey cert)
+    (post := (midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+      [Conformance.TStep.walk t.start]) (s := r₁) hacc₀
+  have hnp : (oScaf (stepRun (obody t) mid₀ r₁)).isEmpty = false := hlive₀ mid₀ [] (by simp)
+  have hypArm : oPlaceBurst t p pes f pey (stepRun (obody t) mid₀ r₁) = .yield rp := by
+    rw [obody_of_scaf_ne hnp] at hyp
+    simpa only [oarms] using hyp
+  have htgt : oSh t p = pair.1.target := (oPlaceBurst_shape hypArm pair.1.target bsP hbsP).2
+  have hbtrue : oBurst rp = some (pair.1.target, true) :=
+    oPlaceBurst_burst hypArm pair.1.target bsP hbsP
+  have hinvP : OBurstInv rp := obody_burstInv
+    (oburstInv_prefix mid₀ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start])) r₁ hinv₁ hacc₀) hyp
+  have hrp : stepRun (obody t) (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) r₁ = rp := by
+    rw [hcat₁ mid₀ [Conformance.TStep.place p f pes pey cert]
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post) (by rw [hmideq]; simp)]
+    simp only [stepRun, hyp]
+  have hstateP : ∀ (A z : List Conformance.TStep),
+      midR ++ [Conformance.TStep.unscaffold cc] = A ++ z →
+      stepRun (obody t) (mid₀ ++ Conformance.TStep.place p f pes pey cert :: A) r₁
+        = stepRun (obody t) A rp := by
+    intro A z hz
+    have e1 : mid₀ ++ Conformance.TStep.place p f pes pey cert :: A
+        = (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) ++ A := by simp
+    rw [e1, hcat₁ (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) A (z ++ post)
+      (by rw [hmideq, hz]; simp), hrp]
+  have hlive₂ : ∀ q u : List Conformance.TStep,
+      midR ++ [Conformance.TStep.unscaffold cc] = q ++ u → u ≠ [] →
+      (oScaf (stepRun (obody t) q rp)).isEmpty = false := by
+    intro q u hq hu
+    rw [← hstateP q u hq]
+    exact hlive₁ (mid₀ ++ Conformance.TStep.place p f pes pey cert :: q) u
+      (by rw [hmideq, hq]; simp) hu
+  have ecat : mid ++ post ++ [Conformance.TStep.walk t.start]
+      = (mid₀ ++ [Conformance.TStep.place p f pes pey cert]) ++
+        ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+          (post ++ [Conformance.TStep.walk t.start])) := by rw [hmideq]; simp
+  have hacc₂ : ∃ y kk mm, otail t (stepRun (obody t)
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+        (post ++ [Conformance.TStep.walk t.start])) rp) = .pass y kk mm := by
+    rw [← hrp, ← stepRun_split_of_accept (obody_done_not_pass t)
+      (mid₀ ++ [Conformance.TStep.place p f pes pey cert])
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++
+        (post ++ [Conformance.TStep.walk t.start]))
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁ ecat haccr₁]
+    exact haccr₁
+  have hno₁ : ∀ s ∈ midR ++ [Conformance.TStep.unscaffold cc],
+      ∀ p' f' pes' pey' cert', s ≠ Conformance.TStep.place p' f' pes' pey' cert' :=
+    oburst_span_at_most_one (t := t) (bt := pair.1.target)
+      (midR ++ [Conformance.TStep.unscaffold cc])
+      (post ++ [Conformance.TStep.walk t.start]) rp hinvP hlive₂ hacc₂ hbtrue
+  -- the opening scaffold keeps the ledger and the tracked pair
+  have hopen := obody_scaffold_fields hy₁
+  have hopenW := obody_scaffold_track hy₁
+  -- interior invariance up to the serve
+  have hfrz₀ : OMenuFields r₁ (stepRun (obody t) mid₀ r₁) :=
+    oburst_frozen mid₀ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post ++
+        [Conformance.TStep.walk t.start])) r₁ hlive₀ hacc₀ hno₀'
+  -- the mid-burst serve's own writes
+  obtain ⟨i, hi, begun', hbcase, hdos⟩ := obody_place_dossier_ne hyp hnp
+  -- interior invariance after the serve, up to the closing vanish
+  have hlive₃ : ∀ q u : List Conformance.TStep, midR = q ++ u →
+      (oScaf (stepRun (obody t) q rp)).isEmpty = false := fun q u hqu =>
+    hlive₂ q (u ++ [Conformance.TStep.unscaffold cc]) (by rw [hqu]; simp) (by simp)
+  have hacc₃ : ∃ y kk mm, otail t (stepRun (obody t)
+      (midR ++ ([Conformance.TStep.unscaffold cc] ++
+        (post ++ [Conformance.TStep.walk t.start]))) rp) = .pass y kk mm := by
+    rw [show midR ++ ([Conformance.TStep.unscaffold cc] ++
+        (post ++ [Conformance.TStep.walk t.start]))
+        = (midR ++ [Conformance.TStep.unscaffold cc]) ++
+          (post ++ [Conformance.TStep.walk t.start]) by simp]
+    exact hacc₂
+  have hfrz₁ : OMenuFields rp (stepRun (obody t) midR rp) :=
+    oburst_frozen midR ([Conformance.TStep.unscaffold cc] ++
+      (post ++ [Conformance.TStep.walk t.start])) rp hlive₃ hacc₃
+      (fun s hs => hno₁ s (List.mem_append_left _ hs))
+  -- the pre-close state is where the tail's frame lands
+  have hr₂ : stepRun (obody t) mid' r₁ = stepRun (obody t) midR rp := by
+    rw [hmid']
+    exact hstateP midR [Conformance.TStep.unscaffold cc] rfl
+  rw [hr₂] at hyend hlast_ne hbsE hscafend hserved
+  -- the closing vanish, at the state the tail's frame lands on
+  have hbt₂ : oBurst (stepRun (obody t) midR rp) = some (pair.1.target, true) := by
+    rw [← hserved _ _ hbsE]; exact hbsE
+  have hemp₂ : ((oScaf (stepRun (obody t) midR rp)).erase (oSh t cc)).isEmpty = true := by
+    rw [← hscafend]; exact hend_empty
+  have hib₂ : (oW t).sliceOf.get? pair.1.target = some i := by rw [← htgt]; exact hi
+  have hyendArm : oarms t (.unscaffold cc) (stepRun (obody t) midR rp) = .yield rend := by
+    rw [← obody_of_scaf_ne hlast_ne]; exact hyend
+  have hwin := oarms_unscaffold_window hyendArm hemp₂ hbt₂ hib₂
+  have hslots := oarms_unscaffold_slots hyendArm
+  -- the chained frames: every field of the closing state, at the opening state's data
+  have hbuiltP : oBuilt (stepRun (obody t) mid₀ r₁) = oBuilt (stepRun (obody t) pre (oinit t)) :=
+    hfrz₀.1.trans hopen.1
+  have hbegunP : oBegun (stepRun (obody t) mid₀ r₁) = oBegun (stepRun (obody t) pre (oinit t)) :=
+    hfrz₀.2.1.trans hopen.2.2.2.1
+  have hpendP : oPending (stepRun (obody t) mid₀ r₁)
+      = oPending (stepRun (obody t) pre (oinit t)) := hfrz₀.2.2.1.trans hopen.2.2.2.2.2
+  have hwinP : oWindow (stepRun (obody t) mid₀ r₁) = oWindow (stepRun (obody t) pre (oinit t)) :=
+    hfrz₀.2.2.2.1.trans hopenW.1
+  have hancP : oAnchor (stepRun (obody t) mid₀ r₁) = oAnchor (stepRun (obody t) pre (oinit t)) :=
+    hfrz₀.2.2.2.2.1.trans hopenW.2
+  have hbuiltC : oBuilt rend = (oBuilt (stepRun (obody t) pre (oinit t))).insert (oSh t p) := by
+    rw [hslots.1, hfrz₁.1, obody_built_place hyp, hbuiltP]
+  have hbegunC : oBegun rend = begun' := by rw [hslots.2.1, hfrz₁.2.1, hdos.2.2.1]
+  have hpendC : oPending rend = oPending rp := by rw [hslots.2.2.1, hfrz₁.2.2.1]
+  have hwinC2 : oWindow (stepRun (obody t) midR rp)
+      = oWindow (stepRun (obody t) pre (oinit t)) := by
+    rw [hfrz₁.2.2.2.1, hdos.2.2.2.2, hwinP]
+  have hancC2 : oAnchor (stepRun (obody t) midR rp)
+      = oAnchor (stepRun (obody t) pre (oinit t)) := by
+    rw [hfrz₁.2.2.2.2.1, hdos.2.2.2.1, hancP]
+  have hbegunC2 : oBegun (stepRun (obody t) midR rp) = begun' := by
+    rw [hfrz₁.2.1, hdos.2.2.1]
+  have hpendC2 : oPending (stepRun (obody t) midR rp) = oPending rp := hfrz₁.2.2.1
+  -- the served slice may leave `pending` at its own serve; `braidOk` exempts it either way
+  obtain ⟨i₂, hi₂, hstepP⟩ := obody_place_step hyp
+  have hii : i₂ = i := Option.some.inj (hi₂.symm.trans hi)
+  rw [hii] at hstepP
+  have hpendRel : (oD t).braidOk begun' i (oPending rp) (oSh t p).y
+      = (oD t).braidOk begun' i (oPending (stepRun (obody t) pre (oinit t))) (oSh t p).y := by
+    rcases hstepP.2.2 with ⟨-, hp⟩ | ⟨-, hp⟩
+    · rw [hp, hpendP, braidOk_pending_self]
+    · rw [hp, hpendP]
+  -- the held delivery window survives to the closing state, and is discharged there
+  have hdelC : oDeliv rend = some ((oD t).deliveryDomains
+      (oBuilt (stepRun (obody t) pre (oinit t))) begun'
+      (oPending (stepRun (obody t) pre (oinit t))) i
+      (oChoices (stepRun (obody t) mid₀ r₁) ++ oAband (stepRun (obody t) mid₀ r₁)),
+      f - oShift t, p.str) := by
+    rw [hslots.2.2.2.1, hfrz₁.2.2.2.2.2.1, hdos.1, hbuiltP, hpendP]
+  have hpairC : (oDeliv rend).isSome = true → (oHeld rend).isSome = true := by
+    intro _
+    rw [hslots.2.2.2.2]
+    exact hfrz₁.2.2.2.2.2.2 (by rw [hdos.2.1]; rfl)
+  have haccC : ∃ y kk mm, otail t (stepRun (obody t)
+      (post ++ [Conformance.TStep.walk t.start]) rend) = .pass y kk mm := by
+    rw [← hrend, ← stepRun_split_of_accept (obody_done_not_pass t) mid
+      (post ++ [Conformance.TStep.walk t.start])
+      (mid ++ post ++ [Conformance.TStep.walk t.start]) r₁ (by simp) haccr₁]
+    exact haccr₁
+  have hviol := deliv_discharged (t := t) (post ++ [Conformance.TStep.walk t.start]) rend
+    haccC (obody_yield_slot hyend) hpairC _ _ _ hdelC hend_empty
+  have hescv := esc_discharged (t := t) (post ++ [Conformance.TStep.walk t.start]) rend
+    haccC (obody_yield_slot hyend) hpairC _ _ _ hdelC hend_empty
+  refine ⟨mid, mid₀, midR ++ [Conformance.TStep.unscaffold cc], post, p, pes, f, pey, cert,
+    i, begun', stepRun (obody t) pre (oinit t), stepRun (obody t) mid₀ r₁, rend,
+    hrest, hmideq, rfl, ?_, ?_, hi, ⟨hbuiltP, hbegunP, hpendP, hwinP, hancP⟩,
+    hbuiltC, hbegunC, ?_, ?_, ?_, ?_⟩
+  · rw [hAt mid₀ (Conformance.TStep.place p f pes pey cert ::
+      ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post)) (by rw [hmideq]; simp)]
+  · rw [hAt mid post rfl]; exact hrend
+  · rcases hbcase with ⟨hb0, hb1⟩ | ⟨hb0, hb1⟩
+    · exact Or.inl ⟨by rw [← hbegunP]; exact hb0, by rw [← hbegunP]; exact hb1⟩
+    · exact Or.inr ⟨by rw [← hbegunP]; exact hb0, by rw [← hbegunP]; exact hb1⟩
+  · rw [hbegunC2, hpendC2, hwinC2, hancC2] at hwin
+    rw [htgt] at hpendRel
+    rw [htgt, ← hpendRel]
+    exact hwin
+  · exact hviol
+  · exact hescv
+
+/-! #### The boundary: the two fields the pinned checker never tests for a burst serve
+
+With `replay_burst_window` in hand the distance between `replay_burst_atom` and folding
+`replay_menu`'s burst arm away is **two `BraidConforming` fields, and they are not
+re-derivations — they are tests the checker does not run**. Field by field, for a burst's
+serve judged at the burst's opening state:
+
+* `mem`, `block`, `unbuilt`, `gates`, `elig`, `post`, `nf` — the mid-burst `.place`'s own
+  UNGATED tests (`Conformance.lean`'s `sliceOf`, `pillarLocked`, `gatesOk`, `eligible`,
+  `reserveOk`, and the `remCount`/`pending` writes), read at the opening state by interior
+  invariance (`oburst_frozen`). Nothing new is needed.
+* `route` — `replay_burst_atom`'s `PlacedRun`, which is literally this disjunct.
+* `braid`, `certLe`, `guard`, `wake`, `unseals`, `cont`, `esc` — the closing state's anchor
+  rule and the two discharges, i.e. `replay_burst_window`. What is left for them is
+  `serve_item`'s own conversion chain (`deliveryViolation_none_guard`/`_unseal`,
+  `delivered_sound`, `escViolation_none_delivered`, the family filters) run at the closing
+  state's fields; that chain is already stated for ANY window the tracked list renders into
+  (`serve_item`'s `hguard`/`hwake`/`hunseal`/`hescR` quantify over `Pwin`, and
+  `windowStep_of_oWindow` is the renderer), but it lives inside `serve_item`'s proof rather
+  than beside it, so the conversion is a lift-and-rerun and not a citation. It is an
+  ASSEMBLY.
+* `sep` and `entrySeal` — the two the checker used to skip for a burst target, both behind
+  a `scafLive.isEmpty &&` guard on their single call site. Those guards are GONE: a burst is
+  one act judged at its opening state, so the questions a scaffold-free serve answers its
+  block must answer for a burst's block too. `obody_place_untouched` and
+  `obody_place_entrySeal` read the two verdicts off any accepted `.place`, and interior
+  invariance identifies the state they are read at with the burst's opening state, since
+  both read `built`/`begun`/`pending` and nothing else.
+
+  The tightening was not free of obligation even though it was free of cost: it was measured
+  before it was recorded. Nothing that stands in for either test would have done. `reserveOk`,
+  which the burst's `.place` runs ungated, gives only the weaker `Reserved`
+  (`ReserveUntouched.reserved` is the one-way implication, `Braid.lean`).
+  `checkPillarChoice`'s own seal loop, which the earlier gate's comment named as the burst's
+  substitute, is a DIFFERENT statement in two ways: it tests
+  `∀ p ∈ T, ∀ q ∈ C, q ≠ p.down 1 ∧ q ≠ p.down 2` — the mirror, `PillarChoiceSide.noseal`,
+  which says T does not sit over a begun slice — where `entrySeal`'s second conjunct asks
+  `∀ q ∈ C, q.down ∉ T ∧ q.down.down ∉ T`, that no begun slice sits over T; and it carries
+  no gate-box clause at all, where `entrySeal`'s first conjunct is
+  `∀ p ∈ T, ∀ q ∈ C, ¬ gateBox p q`. `gatesOk` does not close the gap either:
+  `Gates schematic σ.built T` says a schematic gate cell of T is BUILT, and the
+  configuration `entrySealOk`'s first conjunct exists to reject is exactly a gate cell that
+  is built and belongs to a begun PENDING slice. So the pillar loop stays where it is,
+  alongside the entry seal rather than in place of it.
+
+So what is left between `replay_burst_atom` and a folded burst item is the ASSEMBLY named
+in the `braid`/`certLe`/`guard`/`wake`/`unseals`/`cont`/`esc` bullet — a lift of
+`serve_item`'s conversion chain out of its proof and a re-run at the closing state's
+fields — and nothing else that a test is missing for.
+-/
+
+/-! ### `replay_burst_sep_entry`: the two fields, at the burst's opening state
+
+The two `BraidConforming` obligations the previous round recorded as ABSENT for a burst's
+served block. They are model-side statements now, at the burst's OPENING state — the state
+the owner's ruling says the whole act is judged at.
+
+Both come from the arm's own newly-ungated tests. `obody_place_untouched` reads
+`reserveUntouchedOk` off the mid-burst serve at its post state, and `obody_place_entrySeal`
+reads `entrySealOk` off it at its pre state; `replay_burst_window`'s conjunct (A) — the
+interior freeze — moves both to the burst's opening ledger; and `replay_render` renders
+that ledger at the model state the run visits. The two `_sound` rows do the rest.
+
+The one arithmetic step is that the opening MODEL built set is the mid-burst one: it is not
+an induction over the model, it is read back through the two renders and the checker's own
+frame (`oBuilt rP = oBuilt rO`), so `Finset.ext` closes it. `ReserveUntouched` and `Begun`
+read the state only through `built`, which is why the `sep` row can be stated at exactly
+`BraidConforming.sep`'s post-state `⟨insert b σ.built, σ.scaf, b.up⟩` rather than at the
+mid-burst model state the checker's call site happens to sit at.
+
+This is NOT the fold: `route`, the ledger half and the discharge half all have to be
+assembled beside these two before a burst serve is a `BlockItem`. It is the part of the
+fold this round's checker change actually bought. -/
+set_option maxHeartbeats 1000000 in
+-- Same budget and reason as `replay_burst_window`, whose span this consumes: the assembly
+-- threads the arm's two verdicts through two nested `stepRun` splits and three renders.
+theorem replay_burst_sep_entry {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (hempty : σ₀.built = ∅) (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert) (i : Nat) (r' : OSt),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        (oW t).sliceOf.get? (oSh t b) = some i ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+          (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' ∧
+        -- (sep) `ReserveUntouched` at the opening state plus the ONE block the act serves
+        ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
+          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+          ((oPending r').map (TofOf (oW t)))
+          (⟨insert (toPos (oSh t b)) (mrun σ₀ pre).built, (mrun σ₀ pre).scaf,
+            (toPos (oSh t b)).up⟩ : State) ∧
+        -- (entrySeal) both directions, at the opening state's pending menu
+        (¬ Begun (mrun σ₀ pre) (TofOf (oW t) i) →
+          ∀ C ∈ (oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)),
+            C ≠ TofOf (oW t) i → Begun (mrun σ₀ pre) C →
+            (∀ p ∈ TofOf (oW t) i, ∀ q ∈ C, ¬ gateBox p q) ∧
+            (∀ q ∈ C, q.down ∉ TofOf (oW t) i ∧ q.down.down ∉ TofOf (oW t) i)) := by
+  intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
+  have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
+  obtain ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, begun', rO, rP, rC,
+    hrest, hmideq, hrO, hrP, -, hi, hA, -, -, hbcase, -, -, -⟩ :=
+    replay_burst_window hterr h pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
+  have hglob : ∃ y kk mm, otail t (stepRun (obody t)
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
+    ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr h).2⟩
+  -- the whole list, split at the mid-burst serve
+  have eL : (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) ++
+      Conformance.TStep.place b f pes pey cert ::
+        (mid₁ ++ post ++ [Conformance.TStep.walk t.start])
+      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by
+    rw [hsplit, hrest, hmideq]; simp
+  obtain ⟨r', hy', -⟩ := accepted_at (t := t)
+    (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+    (a := Conformance.TStep.place b f pes pey cert)
+    (post := mid₁ ++ post ++ [Conformance.TStep.walk t.start]) (s := oinit t)
+    (by rw [eL]; exact hglob)
+  rw [hrP] at hy'
+  have hr' : stepRun (obody t) ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+      ++ [Conformance.TStep.place b f pes pey cert]) (oinit t) = r' := by
+    rw [stepRun_split_of_accept' (obody_done_not_pass t)
+      (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+      [Conformance.TStep.place b f pes pey cert]
+      (mid₁ ++ post ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
+      (by rw [← eL]; simp) hglob, hrP]
+    simp only [stepRun, hy']
+  -- the three renders
+  obtain ⟨-, -, hrenO, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h pre
+    (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest) hsplit
+  obtain ⟨-, -, hrenP, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
+    (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+    (Conformance.TStep.place b f pes pey cert :: (mid₁ ++ post))
+    (by rw [hsplit, hrest, hmideq]; simp)
+  obtain ⟨-, -, hren1, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
+    ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+      ++ [Conformance.TStep.place b f pes pey cert]) (mid₁ ++ post)
+    (by rw [hsplit, hrest, hmideq]; simp)
+  rw [hrO] at hrenO
+  rw [hrP] at hrenP
+  rw [hr'] at hren1
+  -- the opening MODEL built set IS the mid-burst one, read back through the two renders
+  have hbuiltL0 : (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).built
+      = (mrun σ₀ pre).built := by
+    ext p
+    have hp1 := hrenP.1 (ofPos p)
+    have hp2 := hrenO.1 (ofPos p)
+    simp only [toPos_ofPos] at hp1 hp2
+    rw [← hp1, ← hp2, hA.1]
+  have hstep : mstep (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀))
+      (Conformance.TStep.place b f pes pey cert)
+      = (⟨insert (toPos (oSh t b))
+          (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).built,
+        (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).scaf,
+        (toPos (oSh t b)).up⟩ : State) := by
+    rw [oSh_id (oShift_eq_zero hterr hempty h0) b]; rfl
+  have hbuiltL1 : (mrun σ₀ ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+      ++ [Conformance.TStep.place b f pes pey cert])).built
+      = insert (toPos (oSh t b)) (mrun σ₀ pre).built := by
+    rw [mrun_append, mrun_cons, mrun_nil, hstep, hbuiltL0]
+  have hr'2 : stepRun (obody t) (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+      (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' := by
+    rw [show pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+        (mid₀ ++ [Conformance.TStep.place b f pes pey cert])
+        = (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
+          ++ [Conformance.TStep.place b f pes pey cert] by simp]
+    exact hr'
+  refine ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, r', hrest, hmideq, hi, hr'2, ?_, ?_⟩
+  · -- `sep`
+    have hresu := obody_place_untouched hy'
+    rw [← obody_built_place hy'] at hresu
+    refine reserveUntouchedOk_sound (t.blocks.map (oSh t)) ?_ ?_
+      (hren1.2.2.2.2.1) hresu
+    · intro q
+      rw [hren1.1 q, hbuiltL1]
+    · intro j
+      rw [hren1.2.2.2.1 j]
+      simp only [Begun, hbuiltL1]
+      exact Iff.rfl
+  · -- `entrySeal`
+    intro hnb
+    rcases hbcase with ⟨hb0, -⟩ | ⟨hb0, -⟩
+    · have hbi : (oBegun rP).contains i = false := by rw [hA.2.1]; exact hb0
+      have hes := obody_place_entrySeal hy' hi hbi
+      rw [hA.2.1, hA.2.2.1] at hes
+      rw [hrO]
+      exact entrySealOk_sound (t.blocks.map (oSh t)) hrenO.2.2.2.1 hes
+    · exact absurd ((hrenO.2.2.2.1 i).mp hb0) hnb
+
+/-! ## The ingestion premises, discharged by the verdict
+
+The three end theorems name five premises besides acceptance — `hterr`, `hpos`, `hempty`,
+`h0 : MReplay σ₀ (minit t)` and `hs0 : MStand (minit t)` — and every one of them is a fact
+about the trace's INGESTED SHAPE: one terrain plate, on the ground row, with the player
+standing on it. Measuring a corpus and finding that shape is evidence about a corpus, not a
+theorem about a trace, and the difference is load-bearing rather than bureaucratic: a trace
+whose terrain is two rows deep replays perfectly well and falsifies `SolidCorr.floor`, so
+without a test for the shape, acceptance does not imply the ingestion premises and no amount
+of measurement can make it.
+
+`Conformance.ingestOk` is that test, and the verdict runs it (`Conformance.replay` is the
+contract, then `replayInFrame`). Four of the five premises are then consequences of
+acceptance, and the fifth is not a fact about `t` at all:
+
+* `hempty` is a CHOICE of `σ₀`, not a hypothesis about the trace: at
+  `σ₀ = ⟨∅, ∅, toPos t.start⟩` it is `rfl`, and `hI0` comes with it
+  (`inv_of_empty_start`).
+* `hterr` is the contract's first conjunct (`ingest_parts`).
+* `h0` and `hs0` are `mreplay_of_ingest`: with the plate on the ground row `solidCorr_ground`
+  supplies `SolidCorr` against the empty state, the terrain fold's own membership
+  (`minit_solid_iff`, `minit_sealing_iff`) closes the `hseal` band and the `Live` discipline,
+  the remaining five fields are about sets that start empty, and the stance is the contract's
+  last two conjuncts read through `canStand`. This is `replayInv_model` generalized from one
+  ground cell to a whole ground row: `terrain_ground_row` proves the row NECESSARY, this
+  proves it SUFFICIENT.
+* `hpos` is the terrain-below-schematic skip filter read through the contract
+  (`hpos_of_pass`): the plate is at `y = -1`, so `oShift_eq_zero` makes the filter's
+  `oTop t < oBot t` into `0 ≤ oBot t`, and `oBot` is a fold that sits below every block's
+  own `y`.
+
+What is left in front of the end theorems is ONE hypothesis, `Conformance.replay t =
+.pass x k n`. It is decidable and it is what the sweep decides, so non-vacuity now rests on
+the corpus and on nothing else — every accepted trace is in the theorems' domain, with no
+side conditions to check by hand. `ingest_model` is the part that is a term rather than
+evidence: the contract is satisfiable, and satisfiable at a trace whose block array is NOT
+empty, which is the degeneracy the older ingestion witness could not escape. -/
+
+theorem mterrFold_contains : ∀ (l : List C3) (s : MProd (Std.HashSet C3) (Std.HashSet C3))
+    (q : C3),
+    (l.foldl (fun r c => (⟨r.fst.insert c, r.snd.insert c⟩ :
+        MProd (Std.HashSet C3) (Std.HashSet C3))) s).snd.contains q = true ↔
+      (q ∈ l ∨ s.snd.contains q = true) := by
+  intro l
+  induction l with
+  | nil => intro s q; simp
+  | cons b tl ih =>
+    intro s q
+    simp only [List.foldl_cons]
+    rw [ih, contains_insert_iff]
+    constructor
+    · rintro (h | rfl | h)
+      · exact Or.inl (List.mem_cons_of_mem _ h)
+      · exact Or.inl (List.mem_cons_self ..)
+      · exact Or.inr h
+    · rintro (h | h)
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+
+/-- The same reading of the `sealing` component; the fold writes both from one insert. -/
+theorem mterrFold_contains_fst : ∀ (l : List C3) (s : MProd (Std.HashSet C3) (Std.HashSet C3))
+    (q : C3),
+    (l.foldl (fun r c => (⟨r.fst.insert c, r.snd.insert c⟩ :
+        MProd (Std.HashSet C3) (Std.HashSet C3))) s).fst.contains q = true ↔
+      (q ∈ l ∨ s.fst.contains q = true) := by
+  intro l
+  induction l with
+  | nil => intro s q; simp
+  | cons b tl ih =>
+    intro s q
+    simp only [List.foldl_cons]
+    rw [ih, contains_insert_iff]
+    constructor
+    · rintro (h | rfl | h)
+      · exact Or.inl (List.mem_cons_of_mem _ h)
+      · exact Or.inl (List.mem_cons_self ..)
+      · exact Or.inr h
+    · rintro (h | h)
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+
+/-- The movement pass's initial solid set is the terrain array, exactly — `minit_solid_terrain`
+in both directions, which is what turns a row condition on the ARRAY into one on the SET. -/
+theorem minit_solid_iff {t : Conformance.Trace} (q : C3) :
+    (mSolid (minit t)).contains q = true ↔ q ∈ t.terrain := by
+  rw [show mSolid (minit t) = (mterr t).snd from rfl, mterr, ← Array.foldl_toList,
+    mterrFold_contains]
+  constructor
+  · rintro (h | h)
+    · exact Array.mem_toList_iff.mp h
+    · simp at h
+  · exact fun h => Or.inl (Array.mem_toList_iff.mpr h)
+
+/-- …and so is the initial sealing set. -/
+theorem minit_sealing_iff {t : Conformance.Trace} (q : C3) :
+    (mSealing (minit t)).contains q = true ↔ q ∈ t.terrain := by
+  rw [show mSealing (minit t) = (mterr t).fst from rfl, mterr, ← Array.foldl_toList,
+    mterrFold_contains_fst]
+  constructor
+  · rintro (h | h)
+    · exact Array.mem_toList_iff.mp h
+    · simp at h
+  · exact fun h => Or.inl (Array.mem_toList_iff.mpr h)
+
+/-- The contract, unpacked into the four facts about the trace that it asserts. -/
+theorem ingest_parts {t : Conformance.Trace} (h : Conformance.ingestOk t = true) :
+    t.terrain.isEmpty = false ∧ (∀ c ∈ t.terrain, c.y = -1) ∧ t.start.y = 0 ∧
+      (⟨t.start.x, -1, t.start.z⟩ : C3) ∈ t.terrain := by
+  unfold Conformance.ingestOk at h
+  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  refine ⟨by simpa using h1, ?_, by simpa using h3, by simpa using h4⟩
+  simp only [Array.all_eq_true, beq_iff_eq] at h2
+  intro c hc
+  obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hc
+  exact h2 i hi
+
+/-- **The correspondence, from the contract alone.** `replayInv_model` at one ground cell,
+generalized to a whole ground row: every field of `ReplayInv` at the movement pass's initial
+state against the empty state, and the live stance beside it. `hscaf`, `burstSub`, `hfresh`
+and `scafPos` are about sets the loop starts empty and `hfeet` is `rfl`; `hsolid` is
+`solidCorr_ground` at the row; `hseal` is the row again, read as "nothing the checker
+ingested sits at or above the ground plane". -/
+theorem mreplay_of_ingest {t : Conformance.Trace} (hg : Conformance.ingestOk t = true) :
+    MReplay ⟨∅, ∅, toPos t.start⟩ (minit t) ∧ MStand (minit t) := by
+  obtain ⟨-, hrow, hy0, hmem⟩ := ingest_parts hg
+  have hlow : ∀ q : C3, (mSolid (minit t)).contains q = true → q.y = -1 :=
+    fun q hq => hrow q ((minit_solid_iff q).mp hq)
+  have hlowS : ∀ q : C3, (mSealing (minit t)).contains q = true → q.y = -1 :=
+    fun q hq => hrow q ((minit_sealing_iff q).mp hq)
+  have hE : ∀ q : C3, (mScaf (minit t)).contains q = true → False := by
+    intro q hq
+    rw [show mScaf (minit t) = (∅ : Std.HashSet C3) from rfl] at hq
+    simp at hq
+  have hEb : ∀ q : C3, (mBurstSolid (minit t)).contains q = true → False := by
+    intro q hq
+    rw [show mBurstSolid (minit t) = (∅ : Std.HashSet C3) from rfl] at hq
+    simp at hq
+  have hinv : ReplayInv ⟨∅, ∅, toPos t.start⟩ (mSolid (minit t)) (mSealing (minit t))
+      (mScaf (minit t)) (mBurstSolid (minit t)) (mPlayer (minit t)) := by
+    refine ⟨⟨fun q hq => (minit_solid_iff q).mpr ((minit_sealing_iff q).mp hq),
+      fun q hq => (hE q hq).elim, fun q hq => (hE q hq).elim⟩,
+      solidCorr_ground (mSolid (minit t)) hlow (toPos t.start),
+      fun q => ⟨fun hq => (hE q hq).elim, fun hq => absurd hq (Finset.notMem_empty _)⟩,
+      fun col yy hy => ⟨fun hq => ?_, fun hq => absurd hq (Finset.notMem_empty _)⟩,
+      rfl, fun q hq => (hEb q hq).elim, fun q hq => (hE q hq).elim,
+      fun q hq => (hE q hq).elim⟩
+    have hyy : yy = -1 := hlowS ⟨col.1, yy, col.2⟩ hq
+    exact absurd hyy (by omega)
+  have hdown : Conformance.MC3 t.start 0 (-1) 0 = (⟨t.start.x, -1, t.start.z⟩ : C3) := by
+    have e1 : Conformance.MC3 t.start 0 (-1) 0
+        = (⟨t.start.x + 0, t.start.y + (-1), t.start.z + 0⟩ : C3) := rfl
+    rw [e1]
+    simp only [Conformance.C3.mk.injEq]
+    exact ⟨by omega, by omega, by omega⟩
+  have h1 : (mSolid (minit t)).contains (Conformance.MC3 t.start 0 (-1) 0) = true := by
+    rw [hdown]
+    exact (minit_solid_iff _).mpr hmem
+  have h2 : (mSolid (minit t)).contains t.start = false := by
+    rw [Bool.eq_false_iff, ne_eq, minit_solid_iff]
+    intro hc
+    have := hrow _ hc
+    omega
+  have h3 : (mSolid (minit t)).contains (Conformance.MC3 t.start 0 1 0) = false := by
+    rw [Bool.eq_false_iff, ne_eq, minit_solid_iff]
+    intro hc
+    have hy : (Conformance.MC3 t.start 0 1 0).y = t.start.y + 1 := rfl
+    have := hrow _ hc
+    rw [hy] at this
+    omega
+  have hstand : Conformance.canStand (mSolid (minit t)) t.start = true := by
+    simp only [Conformance.canStand, h1, h2, h3]
+    decide
+  exact ⟨hinv, hstand⟩
+
+/-- **The block array is non-negative, from acceptance.** The plate is on the ground row, so
+the shift is the identity and the SKIP filter's "terrain strictly below schematic" reads as
+"every schematic cell at `y ≥ 0`", which is `replay_menu`'s `hpos` exactly. -/
+theorem hpos_of_pass {t : Conformance.Trace} {x : Bool} {k n : ℕ}
+    (h : Conformance.replay t = .pass x k n) : ∀ p ∈ t.blocks, 0 ≤ p.y := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  have h0 := (mreplay_of_ingest (ingestOk_of_pass h)).1
+  have hsh : oShift t = 0 := oShift_eq_zero hterr rfl h0
+  have htop : oTop t = -1 := by unfold oShift at hsh; omega
+  have hskip := oprologue_skipTest
+    (v := otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList (oinit t)))
+    (by rw [← orderReplay_eq t hterr]; exact replayInFrame_of_pass h)
+  have hlt : oTop t < oBot t := by
+    by_contra hc
+    exact hskip (decide_eq_true (not_lt.mp hc))
+  intro p hp
+  have hle : oBot t ≤ p.y := by
+    unfold oBot
+    rw [← Array.foldl_toList]
+    exact foldl_minProj_le_of_mem (·.y) t.blocks.toList 1000000 p (Array.mem_toList_iff.mpr hp)
+  omega
+
+/-- One plate cell, one block on it, the player standing. -/
+def ingestTrace : Conformance.Trace :=
+  ⟨"ingest-model", ⟨0, 0, 0⟩, #[⟨0, -1, 0⟩], #[⟨0, 0, 0⟩], #[]⟩
+
+/-- **The contract has a model, and it is not the degenerate one.** `ingestOk` answers `true`
+at a trace whose block array is NON-empty, and the correspondence and the stance come with
+it. What is still evidence rather than a term is acceptance: `Conformance.replay t = .pass …`
+is decided by the sweep, not in the kernel. -/
+theorem ingest_model :
+    Conformance.ingestOk ingestTrace = true ∧ ingestTrace.blocks.isEmpty = false ∧
+      MReplay ⟨∅, ∅, toPos ingestTrace.start⟩ (minit ingestTrace) ∧
+      MStand (minit ingestTrace) :=
+  ⟨by simp [Conformance.ingestOk, ingestTrace], by simp [ingestTrace],
+    (mreplay_of_ingest (by simp [Conformance.ingestOk, ingestTrace])).1,
+    (mreplay_of_ingest (by simp [Conformance.ingestOk, ingestTrace])).2⟩
+
+/-- **The physics end theorem, on acceptance alone.** `replay_physics_exact` with every
+ingestion premise discharged and `σ₀` instantiated at the empty state over the trace's own
+start: an accepted trace is a legal, walk-justified, blocky run that builds EXACTLY the
+schematic, and the only thing asked of the trace is that the checker accepted it. -/
+theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
+        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧ blocky es ∧
+      Inv (SchemOf t.blocks) σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) ∧
+      σ.built = SchemOf t.blocks := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact replay_physics_exact hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0 hs0 h
+
+/-- **The menu end theorem, on acceptance alone.** `replay_menu` with the same discharge:
+for a trace the checker accepts, every schematic placement is a block-tier menu item at the
+state the run visits or the one block its burst was committed for, and every burst-opening
+scaffold runs a column whose target is on the pillar menu. -/
+theorem replay_menu_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    (∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
+        (post : List Conformance.TStep),
+        t.steps.toList = pre ++ .place p f pes pey cert :: post →
+        (∃ (i : ℕ) (r' : OSt),
+            (oW t).sliceOf.get? (oSh t p) = some i ∧
+            obody t (.place p f pes pey cert) (stepRun (obody t) pre (oinit t))
+              = .yield r' ∧
+            BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
+              (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+              ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
+              ((oPending r').map (TofOf (oW t)))
+              (oOwed t (oChoices (stepRun (obody t) pre (oinit t)) ++
+                oAband (stepRun (obody t) pre (oinit t))) i)
+              (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
+              (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
+              (mrun ⟨∅, ∅, toPos t.start⟩ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
+          (∃ bt, oBurst (stepRun (obody t) pre (oinit t)) = some (bt, false) ∧
+            oSh t p = bt)) ∧
+    (∀ (pre : List Conformance.TStep) (b pes : C3) (f pey : Int) (cert : Conformance.Cert)
+        (post : List Conformance.TStep),
+        t.steps.toList = pre ++ .scaffold b f pes pey cert :: post →
+        (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+        ∃ (tgt : C3) (i : ℕ) (c : Pos) (S : Shape),
+          (oW t).sliceOf.get? tgt = some i ∧
+          oBurst ((obody t (.scaffold b f pes pey cert)
+            (stepRun (obody t) pre (oinit t))).value) = some (tgt, false) ∧
+          PillarChoiceSide (extOf (SchemOf (t.blocks.map (oSh t))))
+            (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+            ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
+            (mrun ⟨∅, ∅, toPos t.start⟩ pre) (TofOf (oW t) i) (toPos tgt) c S) := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact replay_menu hterr (hpos_of_pass h) rfl h0 hs0 h
+
+/-- **The tier verdict, on acceptance alone.** For a trace the checker accepts, the model
+state the run visits has an EMPTY scaffold set at every instant the checker's is empty, and
+the run opens and closes at two such instants. This is the citable form: the scaffold-free
+schedule class is the one real traces live in, so a successor writes against
+`BraidSched.complete_flat` and owes neither `CornerServed` nor the scaffold-bearing base
+case. -/
+theorem replay_flat_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    (∀ pre post : List Conformance.TStep, t.steps.toList = pre ++ post →
+        (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+        (mrun ⟨∅, ∅, toPos t.start⟩ pre).scaf = ∅) ∧
+      (oScaf (oinit t)).isEmpty = true ∧
+      (oScaf (stepRun (obody t) t.steps.toList (oinit t))).isEmpty = true := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact replay_flat hterr (hpos_of_pass h) rfl h0 hs0 h
+
+/-- **The burst atom, on acceptance alone.** For a trace the checker accepts, every
+scaffold that opens a burst opens a SPAN: it closes scaffold-free, stands scaffolded
+throughout, contains exactly one schematic placement, that placement is the target the
+burst's own pillar column was committed for, and across the whole span the model's built
+set grows by exactly that one cell while its scaffold set returns to where it started and
+the player is left atop the served block — which is to say the whole act is ONE `PlacedRun`
+taken at the burst's opening state, the object `BraidConforming.route` consumes. -/
+theorem replay_burst_atom_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        (oScaf (stepRun (obody t)
+          (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t))).isEmpty = true ∧
+        (∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
+          (oScaf (stepRun (obody t)
+            (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: q) (oinit t))).isEmpty = false) ∧
+        (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
+          s ≠ Conformance.TStep.place p' f' pes' pey' cert') ∧
+        oBurst (stepRun (obody t)
+            (pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) (oinit t))
+          = some (oSh t b, false) ∧
+        (mrun ⟨∅, ∅, toPos t.start⟩ pre).scaf = ∅ ∧
+        (mrun ⟨∅, ∅, toPos t.start⟩ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).built
+          = insert (toPos b) (mrun ⟨∅, ∅, toPos t.start⟩ pre).built ∧
+        (mrun ⟨∅, ∅, toPos t.start⟩ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).scaf
+          = (mrun ⟨∅, ∅, toPos t.start⟩ pre).scaf ∧
+        (mrun ⟨∅, ∅, toPos t.start⟩ (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid)).feet
+          = (toPos b).up ∧
+        PlacedRun (extOf (SchemOf (t.blocks.map (oSh t))))
+          (SchemOf (t.blocks.map (oSh t))) (mrun ⟨∅, ∅, toPos t.start⟩ pre)
+          (toPos (oSh t b)) := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact replay_burst_atom hterr (hpos_of_pass h) rfl h0 hs0 h
+
+/-- **The burst's tracked pair and its discharge, on acceptance alone.** Where a burst's
+delivery obligations are judged: at the act's CLOSING state, against the window
+`windowStep` builds at the served block from the window the burst OPENED with, and against
+the ledger the burst opened with plus the one cell it served. -/
+theorem replay_burst_window_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert) (i : Nat) (begun' : Std.HashSet Nat) (rO rP rC : OSt),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        stepRun (obody t) pre (oinit t) = rO ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) (oinit t) = rP ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t) = rC ∧
+        (oW t).sliceOf.get? (oSh t b) = some i ∧
+        -- (A) the serve is judged on the burst's OPENING data
+        (oBuilt rP = oBuilt rO ∧ oBegun rP = oBegun rO ∧ oPending rP = oPending rO ∧
+          oWindow rP = oWindow rO ∧ oAnchor rP = oAnchor rO) ∧
+        -- (B) the closing state's ledger is the serve's own post-state
+        oBuilt rC = (oBuilt rO).insert (oSh t b) ∧ oBegun rC = begun' ∧
+        (((oBegun rO).contains i = false ∧ begun' = (oBegun rO).insert i) ∨
+          ((oBegun rO).contains i = true ∧ begun' = oBegun rO)) ∧
+        -- (C) the anchor rule at the close IS `windowStep` at the served block
+        (((oD t).braidOk begun' i (oPending rO) (oSh t b).y = true ∧
+            oAnchor rC = (oSh t b).y + 1 ∧
+            oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
+          ((oD t).braidOk begun' i (oPending rO) (oSh t b).y = false ∧
+            oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)) ∧
+        -- (D) the two discharges, at the closing state's own fields
+        (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
+            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
+            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
+              (oChoices rP ++ oAband rP)) = none ∧
+        (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
+            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  exact replay_burst_window hterr h
+
+/-- `replay_burst_sep_entry` at `σ₀ = ⟨∅, ∅, toPos t.start⟩`, with acceptance as the only
+hypothesis — the `_of_pass` form the rest of the burst section carries. -/
+theorem replay_burst_sep_entry_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
+      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
+      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
+      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
+      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
+        (cert : Conformance.Cert) (i : Nat) (r' : OSt),
+        rest = mid ++ post ∧
+        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
+        (oW t).sliceOf.get? (oSh t b) = some i ∧
+        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
+          (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' ∧
+        ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
+          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+          ((oPending r').map (TofOf (oW t)))
+          (⟨insert (toPos (oSh t b))
+              (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built,
+            (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf,
+            (toPos (oSh t b)).up⟩ : State) ∧
+        (¬ Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) →
+          ∀ C ∈ (oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)),
+            C ≠ TofOf (oW t) i → Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) C →
+            (∀ p ∈ TofOf (oW t) i, ∀ q ∈ C, ¬ gateBox p q) ∧
+            (∀ q ∈ C, q.down ∉ TofOf (oW t) i ∧ q.down.down ∉ TofOf (oW t) i)) := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact replay_burst_sep_entry hterr (hpos_of_pass h) rfl hmr hms h
 
 /-! ## Handoff: the remaining track
 
@@ -20737,12 +23225,11 @@ schematic.* `Reflect.replay_physics_complete` and `Reflect.replay_physics_exact`
 `hs0 : MStand (minit t)` (and `hempty` for `_exact`): events `es` and a state `σ` with
 `WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`, `blocky es`, `Inv … σ`, the
 movement-pass correspondence `MReplay σ …`, and `σ.built = SchemOf t.blocks`. Hypothesis
-class: INGESTION-shaped (`h0`, `hs0`, `hterr`, `hempty`) with a model exhibited in-tree —
-`mreplay_model` at `modelTrace`, resting on `replayInv_model` and `solidCorr_ground`, which
-is precisely the check `no_total_solid` proves the pre-(h1) form could never pass; PHYSICS-
-supplied (`hI0`, `hpos`); plus the EXECUTABLE acceptance premise, whose witness is the
-corpus rather than a term. The checker is `Conformance.lean` at the FINAL pin
-`607eb5bc703756780c80265a0d7caa33`; corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail.
+class: INGESTION-shaped (`h0`, `hs0`, `hterr`, `hempty`), and the ingestion class is
+DISCHARGED by acceptance itself — `Conformance.ingestOk` is a test the verdict runs, and
+`replay_physics_exact_of_pass` is the same conclusion at `σ₀ = ⟨∅, ∅, toPos t.start⟩` with
+acceptance as its only hypothesis. The checker is `Conformance.lean` at the FINAL pin
+`f80450af2e22414ef8efe0d025563a33`; corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail.
 
 *The render construction — NEW this round, and the reason the third leg is now assembly
 with a harness.* `Reflect.replay_render` and `Reflect.serve_site`: at every prefix of an
@@ -20885,22 +23372,25 @@ with `BlockItem Ext S slices remaining remaining' owed W atop certY σ T b` the 
 `BraidConforming … remaining remaining' owed W certY σ T b ∨ RetainedBlockConforming …
 remaining remaining' owed W atop certY σ T b`.
 
-**HYPOTHESIS AUDIT (the standing rule, applied).** Six premises, no more.
+**HYPOTHESIS AUDIT (the standing rule, applied).** Six premises, and five of them come off:
+`replay_menu_of_pass` is the same conclusion at `σ₀ = ⟨∅, ∅, toPos t.start⟩` carrying the
+sixth alone.
 
-* `hterr : t.terrain.isEmpty = false` — INGESTION-shaped. Model exhibited:
-  `menu_ingestion_model` (this round), at `modelTrace`, jointly with the next four.
-* `hpos : ∀ p ∈ t.blocks, 0 ≤ p.y` — INGESTION-shaped (a fact about the trace's own block
-  array; it is what makes the schematic non-negative). Model: `menu_ingestion_model`.
-* `hempty : σ₀.built = ∅` — INGESTION-shaped. Model: `menu_ingestion_model`.
-* `h0 : MReplay σ₀ (minit t)` — INGESTION-shaped, the correspondence the checker's terrain
-  fold is read through. Model: `menu_ingestion_model`, resting on `replayInv_model` and
-  `solidCorr_ground` — the exact check `no_total_solid` proves the pre-(h1) total
-  biconditional could never pass.
-* `hs0 : MStand (minit t)` — INGESTION-shaped. Model: `menu_ingestion_model`.
-* `h : Conformance.replay t = .pass x k n` — the EXECUTABLE acceptance premise. Decidable,
-  and witnessed by the corpus (91,004 OLD / 91,010 REGEN traces, 0 skip, 0 fail at the FINAL
-  pin `607eb5bc703756780c80265a0d7caa33`), NOT by an in-tree term. This is the pre-existing
-  stance of every checker-side theorem in this file and this round does not change it.
+* `hterr : t.terrain.isEmpty = false` — DERIVED from acceptance: `ingest_parts` reads it off
+  `Conformance.ingestOk`, the contract the verdict runs before anything else.
+* `hpos : ∀ p ∈ t.blocks, 0 ≤ p.y` — DERIVED from acceptance (`hpos_of_pass`): the plate is
+  on the ground row, so the terrain-below-schematic SKIP filter says exactly this.
+* `hempty : σ₀.built = ∅` — a CHOICE of `σ₀`, not a fact about `t`; `rfl` at the empty state.
+* `h0 : MReplay σ₀ (minit t)` — DERIVED from acceptance (`mreplay_of_ingest`), the
+  correspondence the checker's terrain fold is read through. It is `replayInv_model`
+  generalized from one ground cell to a whole ground row, and it rests on `solidCorr_ground`
+  — the exact check `no_total_solid` proves the total biconditional could never pass.
+* `hs0 : MStand (minit t)` — DERIVED from acceptance (`mreplay_of_ingest`): on a single
+  ground row the contract's last two conjuncts ARE `canStand` at the start.
+* `h : Conformance.replay t = .pass x k n` — the EXECUTABLE acceptance premise, and the only
+  one left. Decidable, and witnessed by the corpus (91,004 OLD / 91,010 REGEN traces, 0 skip,
+  0 fail at the FINAL pin `f80450af2e22414ef8efe0d025563a33`), NOT by an in-tree term. This
+  is the pre-existing stance of every checker-side theorem in this file and it is unchanged.
 
 DEFINITIONAL, not premises: `Inv (SchemOf t.blocks) σ₀` is derived (`inv_of_empty_start` +
 `mreplay_scaf_empty`), the exterior bridge is derived (`outOfBounds_extOf`), and the render
@@ -20926,14 +23416,17 @@ says the burst-arm fact instead; (v) that the burst's pillar choice is a full
 about `.walk`/`.ret`/`.unscaffold`/`.pillarChoice`/`.pillarAbandon` steps, which change no
 build state and carry no item.
 
-Honest limit on non-vacuity: `menu_ingestion_model`'s trace has an empty block array, so at
-THAT trace both conjuncts are vacuously true. It establishes that the ingestion premises are
-jointly satisfiable — the check (g1) found the pre-(h1) form failing — and no more. A model
-that is simultaneously ingestion-satisfying, checker-ACCEPTED and block-placing would need
-`Conformance.replay t = .pass …` decided in the kernel on a hand-built certified trace;
-`native_decide` is barred and `decide` is out of reach, so that witness is the corpus. This
-is the same stance `replay_physics_complete`/`_exact` have always had and it is stated here
-rather than left implicit.
+Honest limit on non-vacuity: with the ingestion premises discharged, `replay_menu_of_pass`
+has ONE hypothesis, and its satisfaction is exactly the sweep's verdict — every trace the
+checker passes is in the theorem's domain, and there is nothing left to check by hand
+alongside it. `ingest_model` supplies the part that is a term: the contract is satisfiable,
+and satisfiable at a trace whose block array is NOT empty, so the conclusion is not
+vacuously true there for want of a placement. A model that is simultaneously
+contract-satisfying, checker-ACCEPTED and block-placing would still need `Conformance.replay
+t = .pass …` decided in the kernel on a hand-built certified trace; `native_decide` is barred
+and `decide` is out of reach, so THAT witness is the corpus, and it is 182,014 traces wide.
+This is the same stance `replay_physics_complete`/`_exact` have always had and it is stated
+here rather than left implicit.
 
 **PROGRAM SUMMARY, corrected — what is proved, stated once.**
 
@@ -20954,19 +23447,96 @@ ingestion-shaped.
 `hs0 : MStand (minit t)` (and `hempty` for `_exact`): events `es` and a state `σ` with
 `WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`, `blocky es`, `Inv … σ`, the
 movement correspondence, and `σ.built = SchemOf t.blocks`. Classes: INGESTION-shaped
-(`hterr`, `hpos`, `hempty`, `h0`, `hs0`) with the model exhibited by `mreplay_model` at
-`modelTrace` (resting on `replayInv_model`, `solidCorr_ground`); PHYSICS-supplied (`hI0` —
-and now known derivable at an empty start, `inv_of_empty_start`); plus the EXECUTABLE
-acceptance premise, witness = corpus.
+(`hterr`, `hpos`, `hempty`, `h0`, `hs0`), all five DISCHARGED by the verdict's own ingestion
+contract (`ingest_parts`, `mreplay_of_ingest`, `hpos_of_pass`); PHYSICS-supplied (`hI0`,
+derivable at an empty start, `inv_of_empty_start`); plus the EXECUTABLE acceptance premise,
+witness = corpus. `Reflect.replay_physics_exact_of_pass` is the assembled form, with
+acceptance as its only hypothesis.
 
 *Leg 3 — the schedule an accepted trace encodes is on the model's menu.*
 `Reflect.replay_menu` (`Reflect.lean`), verbatim and audited above; per-serve engine
 `Reflect.serve_item`, burst arms `Reflect.place_burst_item` /
 `Reflect.scaffold_opens_burst_item`, state construction `Reflect.replay_render` /
 `Reflect.serve_site` (i1). Hypotheses: `hterr`, `hpos`, `hempty`, `h0`, `hs0` (ingestion,
-model `menu_ingestion_model`) and acceptance (corpus).
+all discharged as in Leg 2) and acceptance (corpus). `Reflect.replay_menu_of_pass` is the
+assembled form.
 
-The checker is `Conformance.lean` at the FINAL pin `607eb5bc703756780c80265a0d7caa33`;
+*Leg 3, two additions (m1).* `Reflect.replay_flat` answers which of the model's two schedule
+tiers a real trace lives in: at EVERY instant the checker's scaffold set is empty the model
+state the run visits has `σ.scaf = ∅`, and the run's first and last instants are two such.
+`BraidSched.complete_flat` is therefore the correct driver for accepted traces, and its
+scaffold-bearing twin's two undischarged premises (`hCS : CornerServed`, `hbase`) are dead
+weight for them — `complete_flat` discharges both on the spot from `σ.scaf = ∅`. The proof
+is a composition, not an induction: the checker's scaffold set is non-empty exactly on burst
+interiors, each bracketed by two scaffold-free instants, and `scaf_empty_of_render` reads
+`σ.scaf = ∅` off `replay_render`. `Reflect.replay_burst_atom` is the owner's burst ruling
+("in the middle of a burst isn't a valid state, they need to be treated as an atom") as a
+forward statement: an opening scaffold determines a SPAN — derived, not assumed, as a least
+index off `oscaf_final` — the span closes scaffold-free and stands scaffolded throughout, it
+contains EXACTLY ONE schematic placement, that placement is the target the burst's own pillar
+column was committed for, and across the span the model's built set grows by exactly that one
+cell while its scaffold set returns to where it started. `_of_pass` forms of both.
+
+*Leg 3, the burst contract (n1).* The checker gained the two tests the atom was missing, both
+measured free on 182,014 traces by sweeping the tightened binary itself: a `.scaffold` taken
+inside a burst must advance the BURST'S OWN column (`Conformance.burstOffColumn`; the record
+`find?` selects is chosen by the CELL alone, and `tamper/twocolumn` is a trace the pre-round
+checker ACCEPTED whose burst interleaves two committed columns), and no `.walk`/`.ret` may
+run between the served block and the closing vanishings (`Conformance.burstServed`,
+`tamper/walkafterserve`). Together they give `oburst_span_after_serve` — after the serve
+nothing moves the player — and with `Reflect.replay_span_run` (the physics induction started
+and stopped anywhere, so any two decomposition points of an accepted trace are joined by a
+blocky `WalkRun`) `replay_burst_atom` now concludes `PlacedRun` at the burst's OPENING state:
+literally `ShapeFits.placeEntryBlock`'s conclusion, literally `BraidConforming.route`'s second
+disjunct.
+
+*Leg 3, the burst's window and the fold's real boundary (o1).* `Reflect.replay_burst_window`
+settles the third of the three `scafLive.isEmpty`-gated obligations, and it settles it
+POSITIVELY: at every burst opening of an accepted trace the checker's ledger is frozen from
+the opening scaffold to the served block (`oburst_frozen` — the formal content of "the middle
+of a burst is not a state anything decides at"), the serve holds the tracked window rather
+than re-basing it (`obody_place_dossier_ne`), the CLOSING vanish applies the braidOk-keyed
+anchor rule to give exactly `windowStep` at the served block computed from the window the
+burst OPENED with (`oarms_unscaffold_window`, with `braidOk_pending_self` transporting the
+router's verdict back to the opening pending list), and the held delivery and residency
+obligations are discharged at that state (`deliv_discharged`/`esc_discharged`, unchanged).
+Its premise set is `hterr` and acceptance — no ingestion premise and no model state appear.
+
+*Leg 4, the two skipped tests, and the two fields they buy (p1).* The other two of the three
+gated obligations — `sep` and `entrySeal` — were not re-derivations but MISSING TESTS:
+`Data.reserveUntouchedOk` and `Data.entrySealOk` each had exactly one call site in the
+`.place` arm behind `scafLive.isEmpty &&`, so for a burst target the checker asked neither at
+any state. That guard is DELETED. `scafLive.isEmpty` is `burst.isNone` (the loop's own
+`OBurstInv`), so deleting it is exactly "ask them at a burst serve too", and the state they
+are then read at IS the burst's opening state: each reads `built`, `begun`, `pending` and the
+served index and nothing else, which are the first three fields `OMenuFields` freezes across
+the interior. `checkPillarChoice`'s own seal loop stays alongside — it is the MIRROR relation
+with no gate-box clause, asked at the pillar commitment rather than at the serve, so neither
+implies the other. The tightening is strictly stricter and costs the corpus NOTHING: both
+corpora swept before and after with the two binaries, all 16 shards byte-identical, bars
+unmoved, 182,014 pass / 0 skip / 0 fail. `obody_place_untouched` and `obody_place_entrySeal`
+read the two verdicts off ANY accepted `.place` with no scaffold hypothesis at all, and
+`replay_burst_sep_entry` turns them into `BraidConforming`'s `sep` — at exactly the field's
+own post-state `⟨insert b σ.built, σ.scaf, b.up⟩` — and `entrySeal`, both at the burst's
+opening state.
+
+What still blocks the fold is now an ASSEMBLY rather than a test: the ledger half
+(`mem`/`block`/`unbuilt`/`gates`/`elig`/`post`/`nf`, the mid-burst `.place`'s own ungated
+tests transported by interior invariance) and the delivery half
+(`braid`/`certLe`/`guard`/`wake`/`unseals`/`cont`/`esc`, `serve_item`'s conversion chain
+lifted out of its proof and re-run at `replay_burst_window`'s closing-state fields). The
+concrete gap met in (p1): `replay_burst_window` exports `oBuilt rC` and `oBegun rC` but not
+`oPending rC`, and that chain needs the post-state pending list at the discharge state. Also
+still open, and recorded rather than glossed: nobody has watched `reserveUntouchedOk` REJECT
+a burst serve. `reserveOk`, run ungated at every placement, already forbids beginning a slice
+that owns ALL of a live ring's surviving direct supports, so a violation needs a ring whose
+supports span two pending slices with both begun — 21 such rings exist in 8,000 corpus
+traces, and 88 burst-serve states sit one pending drainer away, but no accepted schedule
+reaches the shape (`logs/p1-reserve-tamper.log`). `MenuSide`'s `Conforming` half still
+carries the scaffold-free gate inside its payload, so the positional item is not exported
+mid-burst either.
+
+The checker is `Conformance.lean` at the FINAL pin `f80450af2e22414ef8efe0d025563a33`;
 corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail; verdict-line bars
 `722eea3320d7f158fcc6af5d569ab362` / `3c192ea1c72bc071b149cb75b09d4491`.
 
@@ -20994,8 +23564,16 @@ one, and it does not exclude the served slice. A completeness proof would also r
 non-vacuity limit recorded above, because it would exhibit accepted traces as terms.
 
 **SMALLER OPEN ITEMS, recorded.** (1) The burst's pillar item is `PillarChoiceSide`, not
-`PillarOperational`; `PillarChoiceSide.toOperational` names the residue and closing it would
-let `replay_menu`'s scaffold conjunct speak `OperationalWorkMenu` directly. (2) The
+`PillarOperational`; `PillarChoiceSide.toOperational` names the residue. Field by field the
+residue is only a proof task for `clean`, `nf`, `route` and `braid`: `guard` and `esc` are
+judged at `⟨σ.built, insert c σ.scaf, c.up⟩`, the MID-BURST post-scaffold state, and the
+burst ruling declares that no state anything decides at — the checker deliberately holds the
+no-strand guard across the burst and discharges it at the closing scaffold-free instant. So
+"close the residue" is not a well-posed proof task as written; the direction that is
+well-posed is `replay_burst_atom`'s, which makes the burst's SERVED BLOCK an item at the
+burst's own opening state and leaves the column to appear inside it. And by `replay_flat`
+the persistent-pillar tier `PillarOperational` belongs to (`stepPillar`) is one no accepted
+trace enters. (2) The
 `MenuReunion` threading (`strandReason_sound` → `AccessAll`) is still unwritten; it is the
 only consumer of `GroundUnder`, and no end theorem needs it today. (3) `MenuSide`'s span-form
 payload (`Conforming`, `Strategy.lean`'s scaffold-free menu) is still stated under

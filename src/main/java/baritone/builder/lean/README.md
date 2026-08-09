@@ -867,6 +867,43 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
+**Ingestion normalizes the vertical frame.** The dumper writes whatever absolute
+altitudes its Java test world happened to use — in both corpora the terrain plate
+sits at `y = 0` — while the model's ground is the infinite plane below `y = 0`,
+which puts the plate at `y = -1` and the schematic at `y ≥ 0`. `parseTrace`
+therefore translates the whole trace vertically as it reads it, so the terrain top
+lands on the ground row: the world, the plan, the feet hints, the escape planes and
+every coordinate inside the certificates all move together (the certificates' two
+`Bool`s are level *bonuses*, not levels, and do not). A trace with no terrain has no
+plate to place and is left as written.
+
+This is a convention fix, not a semantic one, and it is *the frame the end theorems
+quantify over*. `Reflect.lean`'s `terrain_ground_row` shows that an empty starting
+build forces every ingested terrain cell to `y = -1`, and `oShift_eq_zero` turns
+that into `oShift t = 0`; the menu-leg end theorems (`replay_menu`, `serve_item`,
+`replay_render`, `replay_physics_exact`) are stated under those hypotheses together
+with `hpos : ∀ p ∈ t.blocks, 0 ≤ p.y`. Ingested in the dumper's raw frame no corpus
+trace satisfied them, so the corpus was not a witness for that leg; normalized, it
+is. Nothing about the *verdict* changes: a uniform vertical translation is a
+symmetry of the movement pass (raw coordinates, every test relative) and commutes
+with the order pass's own `shift`, which now computes to zero. Both corpora were
+swept before and after — 91,004 and 91,010 traces — and every verdict line is byte
+identical. The visible difference is only in diagnostics, which now quote cell
+coordinates in the normalized frame.
+
+**The ingestion contract is part of the verdict.** `parseTrace` puts the plate's
+top row on the ground; `Conformance.ingestOk`, which `replay` runs before anything
+else, asks for the rest of the shape the model's ground admits — a non-empty
+terrain, every cell of it at `y = -1`, and the start standing on it. A trace that
+fails it is *skipped*, as an input-contract violation rather than a plan defect.
+Because that shape is now decided rather than assumed, the ingestion hypotheses come
+off the end theorems: `Reflect.replay_physics_exact_of_pass` and
+`Reflect.replay_menu_of_pass` state the same conclusions at
+`σ₀ = ⟨∅, ∅, toPos t.start⟩` with `Conformance.replay t = .pass x k n` as their only
+hypothesis, so what the sweep decides is the whole of what they ask. All 182,014
+traces of the two corpora satisfy the contract, and every verdict line is byte
+identical to the sweep taken before it existed.
+
 Each placement line carries the Java planner's superposition feet hint, its
 escape certificate — the witness chain (reachable exit stance whose plane
 floods to the exterior, landing corridor at or below it, climb by walk
@@ -923,15 +960,34 @@ pass's standing-scaffold check.
 Deferring judgment across a burst is only sound if the burst is one act, so the
 **burst's shape is verified rather than assumed**. The order pass records, at the
 scaffold that raises a column's first cell, which committed column the burst is
-running; inside the burst the only admissible schematic placement is that column's
-own target, and only one such placement may occur; and at the vanishing that empties
+running; every cell the burst raises must be a residual of *that* column and no
+other; inside the burst the only admissible schematic placement is that column's
+own target, and only one such placement may occur; no walk and no return maneuver
+may run between that placement and the vanishings, so the act breaks its column from
+the perch the placement left the player on; and at the vanishing that empties
 the scaffold set, that placement must have happened. This is Java's own assertion —
 `placePillarBundle` throws if a bundle grows the build by anything but one block,
 because one block is the unit a scheduler step grows by — turned into a check, so
 the interior of a burst (the one span no other judgment reaches) cannot hide work.
-The Lean side reads it back: `BurstSide` is the per-step statement, and a burst's
+The Lean side reads it back: `BurstSide` is the per-step statement, a burst's
 menu item is the *pillar choice* (`PillarChoiceSide` at the column's target, at the
-opening state) plus the single block it serves. `conformance --menu <trace> <k>` evaluates
+opening state) plus the single block it serves, and `Reflect.replay_burst_atom`
+concludes that the whole act is one `PlacedRun` — the model's block-tier run — taken
+at the burst's own opening state. `Reflect.replay_burst_window` adds where that act's
+*obligations* are judged: the checker's ledger does not move across the burst's interior,
+so the serve is adjudicated on the data the burst opened with, and the closing vanishing
+re-bases the tracked window/anchor pair to exactly the model's `windowStep` at the served
+block, which is the state and the window the held delivery and residency obligations
+discharge against. The untouched reserve and the entry seal used to be skipped for a burst
+target — their two tests sat behind a scaffold-free guard and so were asked at no state at
+all for the block a burst serves — and that guard is gone: both are asked at every
+placement, and since each reads only the built world, the begun set and the pending list,
+and the interior freezes all three, asking them at the mid-burst placement asks them at the
+burst's opening state. `Reflect.replay_burst_sep_entry` reads the two back as
+`BraidConforming`'s `sep` and `entrySeal` there. What a burst serve still lacks before it is
+an ordinary block item is the ledger half and the delivery half re-run at the closing
+state — an assembly, not a missing test.
+`conformance --menu <trace> <k>` evaluates
 the whole menu counterfactually at an instant; on the pinned reunion test at
 the all-`X` instant it reports M and S on the menu and B off it *solely*
 because placing B strands the player below the owed work — the descent
