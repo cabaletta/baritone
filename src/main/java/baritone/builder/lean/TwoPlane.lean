@@ -335,6 +335,230 @@ statements, and so that only the first of them is admitted:
 for ANY menu item, the successor is in the class AND the schematic is still completable from
 it. -/
 
+/-! ## The item reads the built world, never the player
+
+The deep branch's whole difficulty is the PLAYER: the delivery promises the class carries
+are judged at the anchor, and a perch below the anchor cannot walk up to them. The two
+lemmas here isolate that, by measuring exactly how much of the menu is about the player at
+all. The answer is: one field of the item and two fields of the class.
+
+The transport is nearly `rfl`-grade. `⟨σ.built, σ.scaf, ê⟩` has the same `.built` and
+`.scaf` as `σ` *definitionally* (projection of a constructor), so every field whose
+statement is a `def` over the built set and the scaffolds typechecks at the moved perch
+with no rewriting whatever. The exceptions are the predicates that quantify a `ShapeFits`,
+which is a STRUCTURE indexed by the state and so has to be re-packed field by field; those
+are the three lemmas immediately below, and they are the whole cost of the move. -/
+
+/-- A fit reads the world, not the walker: re-pack its three fields. -/
+theorem ShapeFits.reperch {schematic : Finset Pos} {σ : State} {f b : Pos} {sh : Shape}
+    (h : ShapeFits schematic σ b sh) :
+    ShapeFits schematic ⟨σ.built, σ.scaf, f⟩ b sh :=
+  ⟨h.hdir, h.hsupp, h.hcells⟩
+
+/-- Waiting is a fit plus an unbuilt gate — both world facts. -/
+theorem Waiting.reperch {schematic : Finset Pos} {σ : State} {f : Pos} {T : Finset Pos}
+    (h : Waiting schematic σ T) : Waiting schematic ⟨σ.built, σ.scaf, f⟩ T := by
+  obtain ⟨b, hb, sh, hfit, c, hc, q, hq, hg, hqb⟩ := h
+  exact ⟨b, hb, sh, hfit.reperch, c, hc, q, hq, hg, hqb⟩
+
+/-- A standing dependent is a cell-free fit on standing scaffold — world facts. -/
+theorem StandingDep.reperch {schematic : Finset Pos} {σ : State} {f : Pos}
+    {R : Finset Pos} {h : ℤ}
+    (hs : StandingDep schematic σ R h) :
+    StandingDep schematic ⟨σ.built, σ.scaf, f⟩ R h := by
+  obtain ⟨b, hb, sh, hfit, hnil, hsup, heq⟩ := hs
+  exact ⟨b, hb, sh, hfit.reperch, hnil, hsup, heq⟩
+
+/-- A pillared mint is a clean fit with cells — world facts. -/
+theorem PillaredMint.reperch {schematic : Finset Pos} {σ : State} {f : Pos}
+    {R : Finset Pos}
+    (h : PillaredMint schematic σ R) :
+    PillaredMint schematic ⟨σ.built, σ.scaf, f⟩ R := by
+  obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := h
+  exact ⟨b, hb, sh, hfit.reperch, hclean, hne⟩
+
+/-- **The menu item is blind to the player's altitude — everywhere but `route`.** Every
+other field of `BraidConforming` is a statement about `σ.built`, `σ.scaf` and the FORCED
+post-placement state `⟨insert b σ.built, σ.scaf, b.up⟩`: the ledger fields
+(`gates`/`elig`/`nf`/`post`/`braid`/`entrySeal`), the reservation, the four delivery
+families (`guard`/`cont`/`wake`/`unseals`) and the post-placement certificate `esc` all
+judge the LANDING perch, which the item itself names. `route` alone reads `σ.feet`, and it
+reads it as a physical route from the actual player.
+
+So an item established at a COUNTERFACTUAL perch over the same built world transports
+verbatim to the real state, provided the route is re-supplied there. That is what makes
+the deep branch a question about ONE field rather than about the menu. -/
+theorem BraidConforming.retarget {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {owed : Finset Pos → Finset Pos}
+    {W : Finset Pos} {certY : ℤ} {σ : State} {f : Pos} {T : Finset Pos} {b : Pos}
+    (hc : BraidConforming Ext schematic slices remaining remaining' owed W certY
+      ⟨σ.built, σ.scaf, f⟩ T b)
+    (hroute : PlacedRun Ext schematic σ b) :
+    BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b where
+  mem := hc.mem
+  block := hc.block
+  unbuilt := hc.unbuilt
+  gates := hc.gates
+  elig := hc.elig
+  post := hc.post
+  sep := hc.sep
+  braid := hc.braid
+  entrySeal := hc.entrySeal
+  nf := hc.nf
+  route := Or.inr hroute
+  certLe := hc.certLe
+  guard := by
+    intro T' hT' hne hg hnw hnsl hnh hnf hnp
+    refine hc.guard T' hT' hne hg (fun hw => hnw hw.reperch) hnsl hnh hnf ?_
+    rintro ⟨hs, h, hsd⟩
+    exact hnp ⟨hs, h, hsd.reperch⟩
+  cont := hc.cont
+  wake := by
+    intro T' hT' hne hg hnw hnsl hsusp hnh' hnf' hnp
+    refine hc.wake T' hT' hne hg (fun hw => hnw hw.reperch) hnsl hsusp hnh' hnf' ?_
+    rintro ⟨hs, ⟨h, hsd⟩ | ⟨hlt, hpm⟩⟩
+    · exact hnp ⟨hs, Or.inl ⟨h, hsd.reperch⟩⟩
+    · exact hnp ⟨hs, Or.inr ⟨hlt, hpm.reperch⟩⟩
+  unseals := hc.unseals
+  esc := hc.esc
+
+/-- **A perch at the anchor, and a legal way to stand on it.** The exact residue the
+retargeting above leaves of `progress_park`'s deep branch: a stance `ê` at the anchor plane
+over the SAME built world, at which the class still holds, and which the player can
+actually get to by a blocky, scaffold-neutral run.
+
+The class at `⟨σ.built, σ.scaf, ê⟩` is not a fresh obligation — `BraidSched` reads `σ.feet`
+in exactly two of its twenty-two fields, `feetOK` (the perch is standable) and `escape`
+(the residency certificate departs from the perch and its exit-cover slot is spelled
+`σ.feet.y + 1`, so at the moved perch it reads `atop + 1` and the exit sits at or above the
+anchor). Every other field — the ledger, the window, the stack fields, `deliv`, `committed`,
+`owedLive` — is a statement about the built set and the scaffolds, which the move leaves
+alone. So what this predicate really asks for is: *the anchor plane is standable, its
+certificate holds there, and the player can get to it without touching the scaffolds.*
+
+The run clause is what `BraidConforming.route` needs, and it is scaffold-neutral by
+construction: `WalkRun … σ es ⟨σ.built, σ.scaf, ê⟩` moves the feet and nothing else.
+
+At depth zero this is free (`ê := σ.feet`, the run empty), which is exactly why the
+feet-at-anchor branch of `progress_park` needs none of this machinery. -/
+def AnchorPerch (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State)
+    (owed : Finset Pos → Finset Pos) : Prop :=
+  ∃ (ê : Pos) (es : List Event),
+    ê.y = atop ∧
+    BraidSched Ext schematic slices remaining W atop atop ⟨σ.built, σ.scaf, ê⟩ owed ∧
+    WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ê⟩ ∧ blocky es
+
+/-- **The deep branch, given a perch at the anchor.** The whole of the parking widening,
+proved: from a perch anywhere at or below the anchor, if the anchor plane itself carries a
+standable stance with the class's certificate and a legal blocky route to it, the menu is
+non-empty — by `BraidSched.progress` at the MOVED state (where `hft` is `rfl`) and
+`BraidConforming.retarget` back.
+
+Only `route` is re-established at the real feet, and it is re-established by
+CONCATENATION: the run to the perch, then the item's own run from the perch. The item's
+route may arrive as either disjunct — `access_place` executes the `AccessibleFrom` arm as a
+placement run, so both land on `PlacedRun`, whose scaffold-neutrality composes.
+
+`ParkedE` is not used at all here: the feet's altitude never enters. What the deep branch
+is really about is whether the ANCHOR PLANE is inhabitable and reachable, not how far the
+feet have fallen. -/
+theorem BraidSchedE.progress_park_of_anchorPerch {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ}
+    {σ : State} {owed : Finset Pos → Finset Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSched Ext schematic slices remaining W atop atop σ owed)
+    (hperch : AnchorPerch Ext schematic slices remaining W atop σ owed)
+    (hne : remaining ≠ []) :
+    ∃ T b remaining',
+      BraidConforming Ext schematic slices remaining remaining' owed W (b.y + 1) σ T b := by
+  classical
+  have hflat : ¬ σ.scaf.Nonempty := by
+    rw [hscaf]
+    exact fun h => absurd rfl (Finset.nonempty_iff_ne_empty.mp h)
+  obtain ⟨ê, es₀, hy, hŴ, hrun₀, hbl₀⟩ := hperch
+  rcases BraidSched.progress habove hext hgood hconnS hdisj hrkP hrkL hŴ (Or.inl hy)
+      (cornerServedAt_of_scaf_empty hscaf) (fun _ hscafNE => absurd hscafNE hflat) hne with
+    ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, -, hscafNE, -⟩
+  · refine ⟨T, b, remaining', hc.retarget ?_⟩
+    have hbs : b ∈ schematic := (hgood T (hW.rsub T hc.mem)).sub b hc.block
+    have hair : ¬ (⟨σ.built, σ.scaf, ê⟩ : State).solid b := by
+      rintro (h | h | h)
+      · have := habove b hbs
+        omega
+      · exact hc.unbuilt h
+      · exact hW.inv.scafFree b h hbs
+    have hpr : PlacedRun Ext schematic (⟨σ.built, σ.scaf, ê⟩ : State) b := by
+      rcases hc.route with hacc | hpr
+      · exact access_place hŴ.inv habove hext
+          (fun _ hl => hl) hŴ.feetOK.1 hŴ.feetOK.2.1 hŴ.feetOK.2.2 hbs hair
+          (hc.gates.box b hc.block) hacc
+      · exact hpr
+    obtain ⟨es₁, σ', hrun₁, hb₁, hf₁, hsc₁, hbl₁⟩ := hpr
+    exact ⟨es₀ ++ es₁, σ', hrun₀.append hrun₁, hb₁, hf₁, hsc₁,
+      blocky_append hbl₀ hbl₁⟩
+  · exact absurd hscafNE hflat
+
+/-- **THE RESIDUE, ISOLATED.** `progress_park`'s deep branch with TWO extra hypotheses:
+the perch is strictly below the anchor, AND the anchor plane carries no standable,
+certificate-bearing, reachable stance at all (`¬ AnchorPerch`). This is strictly weaker
+than the branch it replaces — `progress_park_of_anchorPerch` discharges the complementary
+case outright — so admitting it admits strictly less than before.
+
+What the negated hypothesis buys, and why it is not obviously vacuous: `atop` is bounded
+below by the class (`deliv` at the anchor forces the top ready slice's approach under it)
+but NOT above (`DeliveredB.raise` and `BraidSchedE.rebase` show the anchor may always be
+inflated with the window emptied). At an inflated anchor no stance exists at plane `atop`
+at all, so `AnchorPerch` genuinely fails while the menu is still non-empty — served at the
+top READY slice rather than at the anchor. So this residue is not the same statement as its
+complement, and it is where the anchor's slack, rather than the feet's, has to be spent.
+
+The two facts that pin what a proof of it must do:
+
+* `BraidConforming.guard` (`Braid.lean:4863`) forces the item's plane `b.y + 1` to cover
+  every other unsuspended ready slice: `WalkReach`'s approach is `≥ lvl T'`, `ContB`'s
+  anchors pin a support at `b.y` or in the stepped window at `b.y`, and `MintTouch` wants
+  `lvl T' = b.y + 2`. So `b.y + 2 ≥ lvl T'` for every ready `T'` — the item may not be
+  served far below the top of the ready set, however deep the player is.
+* `BraidConforming.braid` (`Braid.lean:4846`) forces `lvl C ≤ b.y` for every OTHER begun
+  slice, so the item may not be served below the open stack either.
+
+Together those say the served block sits within two planes of the top of the ready set,
+which is what makes a low serve unavailable and the anchor plane the thing that has to be
+reached.
+
+And `route` is NOT the obstacle: `Frontier.braidE_step_route` (sorry-free) already supplies
+`PlacedRun` from this very class by towering and breaking the tower again, so the physics
+delivers a run to a block whenever the ledger will admit one. The obstacle is the LEDGER —
+`braid` and `guard` — which is why this residue is about where the ready set's top is, and
+why no amount of movement vocabulary closes it. -/
+theorem BraidSchedE.progress_park_noperch {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ}
+    {σ : State} {owed : Finset Pos → Finset Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSched Ext schematic slices remaining W atop atop σ owed)
+    (hlow : σ.feet.y < atop)
+    (hnoperch : ¬ AnchorPerch Ext schematic slices remaining W atop σ owed)
+    (hne : remaining ≠ []) :
+    ∃ T b remaining',
+      BraidConforming Ext schematic slices remaining remaining' owed W (b.y + 1) σ T b := by
+  sorry
+
 /-- **The parking half, isolated: the menu is non-empty at a DIAGONAL schedule with the
 feet anywhere at or below the anchor.** The plane widening is switched off here — the
 schedule is `BraidSched … atop atop σ owed`, exactly `BraidSched.progress`'s own — and the
@@ -371,11 +595,22 @@ it at all. So a perch strictly below the anchor can be handed a stance it would 
 to, and climbing is available only through the certificate's exit, which lands at `e`, not at
 the delivered fit. That is the real obstruction: not a missing case, a missing ASCENT.
 
-The corroboration is `Frontier.lean`'s `braidE_step` (sorry-free): from this very class, with
-`ParkedE` and the plane gap both unused, a block IS placed — by relocating on the certificate
-and raising a scaffold TOWER to the frontier's leave plane. The tower is exactly the ascent
-`Maneuver` lacks, and it is exactly why that lemma forfeits `BraidConforming.route`'s
-`PlacedRun` (`Braid.lean:4886`) and so is not a menu item.
+The corroboration is `Frontier.lean`'s `braidE_step_route` (sorry-free): from this very
+class, with `ParkedE` and the plane gap both unused, a block IS placed with a genuine
+`PlacedRun` (`Braid.lean:4857`'s second disjunct) — relocate on the certificate, raise a
+scaffold TOWER to the frontier's leave plane, place, and break the tower again
+(`Step.unscaffold` has no side condition and does not move the feet). So `route` is NOT what
+the deep branch lacks.
+
+What it lacks is the rest of the item at the block a tower can reach. `braidE_step_route`
+names a block at the MINIMUM unbuilt level, and the menu refuses a low serve twice over:
+`BraidConforming.braid` (`Braid.lean:4846`) demands `lvl C ≤ b.y` for every other BEGUN
+slice, and `BraidConforming.guard` (`:4863`) makes every other unsuspended ready slice owe
+delivery at the item's own plane `b.y + 1`, which is dead above `b.y + 2` — `WalkReach`'s
+approach is at least the slice's level, `ContB`'s anchors pin a support at `b.y` or in the
+stepped window at `b.y`, and `MintTouch` wants exactly `b.y + 2`. So the served block sits
+within two planes of the TOP of the ready set, and it is the top of the ready set — not the
+anchor's arithmetic and not the feet's altitude — that a deep perch cannot reach.
 
 It is an EXISTENTIAL, so no consumer may read anything off the block it names. -/
 theorem BraidSchedE.progress_park {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -403,8 +638,14 @@ theorem BraidSchedE.progress_park {Ext : ℤ × ℤ → Prop} {schematic : Finse
       ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, hpc, hscafNE, -⟩
     · exact ⟨T, b, remaining', hc⟩
     · exact absurd hscafNE hflat
-  · -- THE HOLE: `σ.feet.y < atop` (`hparked` with `hft`), the band with no follow-up datum.
-    sorry
+  · -- The deep band, split on the ANCHOR rather than on the feet. With a perch at the
+    -- anchor the branch is proved outright (`progress_park_of_anchorPerch`); without one
+    -- the residue is `progress_park_noperch`, which carries the file's only `sorry`.
+    by_cases hperch : AnchorPerch Ext schematic slices remaining W atop σ owed
+    · exact BraidSchedE.progress_park_of_anchorPerch habove hext hgood hconnS hdisj
+        hrkP hrkL hscaf hW hperch hne
+    · exact BraidSchedE.progress_park_noperch habove hext hgood hconnS hdisj hrkP hrkL
+        hscaf hW (by have := hparked; change σ.feet.y ≤ atop at this; omega) hperch hne
 
 /-- **The whole file's remaining hole, in one line.** The three-plane schedule's plane gap
 buys back the diagonal at the cost of parking depth (`BraidSchedE.rebase`), so menu
@@ -703,6 +944,9 @@ theorem BraidSchedE.any_menu_safe {Ext : ℤ × ℤ → Prop} {schematic : Finse
     ⟨es', σ'', hrun', hfin', hbl'⟩,
     ⟨es ++ es', σ'', hrun.append hrun', hfin', blocky_append hbl hbl'⟩⟩
 
+#print axioms BraidConforming.retarget
+#print axioms BraidSchedE.progress_park_of_anchorPerch
+#print axioms BraidSchedE.progress_park_noperch
 #print axioms BraidSchedE.progress_park
 #print axioms BraidSchedE.progress
 #print axioms BraidSchedE.progress_plane

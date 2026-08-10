@@ -584,11 +584,12 @@ second disjunct of `BraidConforming.route` (`Braid.lean:4886`). So at a state al
 at an exterior column at the frontier's leave plane, one of the menu item's fifteen fields is
 discharged by the frontier machinery outright, with no ledger input beyond `PeelSoundBlk`.
 
-This is also the exact conjunct `braidE_step` below forfeits: the perch it builds first is a
-scaffold TOWER, so its composite run ends with `σ'.scaf ≠ σ.scaf` and is not a `PlacedRun`
-from the class's own scaffold-free state. Supplying `route` from a state whose feet are where
-`BraidSchedE` actually leaves them — rather than from a towered relocation of it — is the gap
-between this lemma and `BraidSchedE.progress`. -/
+`braidE_step` below reaches its perch by a scaffold TOWER, so its composite run ends with
+`σ'.scaf ≠ σ.scaf` as written; `braidE_step_route` closes that by breaking the tower again
+(`scaf_teardown`), and the result IS a `PlacedRun` from the class's own scaffold-free state.
+What separates all of this from `BraidSchedE.progress` is therefore not the route but the
+rest of the item: the block named here is at the MINIMUM unbuilt level, which is exactly
+where `BraidConforming.guard` and `BraidConforming.braid` refuse to be served. -/
 theorem frontier_place_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos} {L : ℤ} {dP dL : ℕ}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -624,7 +625,9 @@ Used from the theorem's premise list: `habove`, `hext`, `hgood`, `hconnS`, `hrkP
 The perch is `scratch_frontier_perch`'s tower, which leaves scaffold standing; that is
 harmless — `frontier_place` has no scaffold-freeness hypothesis, `openCol`/`Escape` do not
 see scaffolds, and a `lateral` fit landing on tower scaffold is routed through the leave
-plane like any other. -/
+plane like any other. The standing scaffold is also not permanent: `braidE_step_route`
+breaks it again after the block lands, at which point the composite run is scaffold-neutral
+and is a `PlacedRun`. -/
 theorem braidE_step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
     {σ : State} {owed : Finset Pos → Finset Pos}
@@ -675,6 +678,125 @@ theorem braidE_step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       hbelow htops hP hL (hW.base.pend T hTr) hc₀ (by rw [hσ₁]; simp [hkval])
   exact ⟨es₁ ++ es₂, σ₂, b, hrun₁.append hrun₂, blocky_append hbl₁ hbl₂,
     hgoodT.sub b hbT, hbu, hb₂⟩
+
+/-! # The tower comes down again
+
+`braidE_step` was recorded above as forfeiting `PlacedRun` because its perch is a scaffold
+TOWER and the composite run therefore ends with `σ'.scaf ≠ σ.scaf`. That is a fact about
+the run as written, not about the physics: `Step.unscaffold` (`Rules.lean:83-85`) has NO
+precondition beyond `c ∈ σ.scaf`, does not move the feet, and is `Justified` outright
+(`Justified` constrains teleports only). So the tower can simply be erased after the block
+lands, and the composite IS scaffold-neutral.
+
+This is Java's own `scaffoldOnto` shape — pillar up, place, break the pillar behind you —
+and the model's `Walk`/`Maneuver` vocabulary is untouched by it: the ascent is
+`Event.scaffold`, which `scratch_tower` already uses, not a new movement constructor. -/
+
+/-- Shrinking the scaffold set preserves the run invariant: `GateSound` quantifies over
+solids positively and `scafFree` over the scaffolds. -/
+theorem inv_scaf_mono {schematic built S S' : Finset Pos} {f : Pos}
+    (hsub : S' ⊆ S) (hI : Inv schematic (⟨built, S, f⟩ : State)) :
+    Inv schematic (⟨built, S', f⟩ : State) := by
+  constructor
+  · intro s hs q hq hg
+    refine hI.gateSound s ?_ q hq hg
+    rcases hs with h | h
+    · exact Or.inl h
+    · exact Or.inr (hsub h)
+  · intro p hp
+    exact hI.scafFree p (hsub hp)
+
+/-- **Any standing scaffold comes down, feet unmoved.** One `unscaffold` event per cell:
+each is a legal `Step` with no side condition, each is trivially justified, and none of
+them is a slice placement, so the run is blocky. -/
+theorem scaf_teardown {Ext : ℤ × ℤ → Prop} {schematic built : Finset Pos} {f : Pos} :
+    ∀ S : Finset Pos, Inv schematic (⟨built, S, f⟩ : State) →
+      ∃ es, WalkRun Ext schematic (Inv schematic) ⟨built, S, f⟩ es ⟨built, ∅, f⟩ ∧
+        blocky es := by
+  classical
+  intro S
+  induction S using Finset.induction_on with
+  | empty => exact fun hI => ⟨[], .nil hI, blocky_nil⟩
+  | @insert a S ha ih =>
+    intro hI
+    obtain ⟨es, hrun, hbl⟩ := ih (inv_scaf_mono (Finset.subset_insert a S) hI)
+    have hstep : Step schematic (⟨built, insert a S, f⟩ : State) (.unscaffold a)
+        ⟨built, (insert a S).erase a, f⟩ :=
+      Step.unscaffold (Finset.mem_insert_self a S)
+    rw [Finset.erase_insert ha] at hstep
+    exact ⟨.unscaffold a :: es, .cons hI hstep trivial hrun,
+      blocky_cons (fun _ _ => by simp) hbl⟩
+
+/-- **`braidE_step` DOES supply `PlacedRun`.** From any state of the three-plane class with
+nothing standing and work outstanding, the player relocates on the certificate, raises a
+tower to the frontier's leave plane, places a frontier block, and then breaks the tower
+behind him. The composite run adds exactly `b`, parks the feet on `b.up`, and returns the
+scaffold set it started with — `PlacedRun Ext schematic σ b` on the nose
+(`Interleave.lean:57-60`), hence the second disjunct of `BraidConforming.route`
+(`Braid.lean:4857`).
+
+So the tower is not disqualified by scaffold-neutrality. What it does NOT supply is the
+rest of the menu item: the block it names is at the MINIMUM unbuilt level, and
+`BraidConforming.guard` (`Braid.lean:4863`) makes every other unsuspended ready slice owe
+delivery at the item's own plane `b.y + 1` — dead for any ready slice above `b.y + 2`,
+since `WalkReach`'s approach is at least the slice's level, `ContB`'s anchors pin a support
+at `b.y`, and `MintTouch` wants exactly `b.y + 2`. A minimum-level serve therefore fails
+`guard` whenever the ready set is more than two planes tall, and `BraidConforming.braid`
+(`:4846`) fails it whenever anything begun sits higher. That, and not the scaffolds, is why
+this lemma is not `BraidSchedE.progress`. -/
+theorem braidE_step_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
+    {σ : State} {owed : Finset Pos → Finset Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ owed)
+    (hne : remaining ≠ []) :
+    ∃ b, b ∈ schematic ∧ b ∉ σ.built ∧ PlacedRun Ext schematic σ b := by
+  classical
+  obtain ⟨T, hTr, hTmin⟩ := exists_min_lvl remaining hne
+  have hTs : T ∈ slices := hW.base.rsub T hTr
+  have hgoodT : GoodSlice schematic T := hgood T hTs
+  have hTlev : ∀ q ∈ T, q.y = lvl T := hgoodT.lvl_lev
+  have hbelow : ∀ q ∈ schematic, q.y < lvl T → q ∈ σ.built := by
+    intro q hq hqy
+    by_contra hqb
+    obtain ⟨U, hU, hqU⟩ := hW.base.cover q hq hqb
+    have h1 : q.y = lvl U := (hgood U (hW.base.rsub U hU)).lvl_lev q hqU
+    have h2 := hTmin U hU
+    omega
+  obtain ⟨t₀, ht₀⟩ := hgoodT.nonempty
+  have h0 : 0 ≤ lvl T := by
+    have := habove t₀ (hgoodT.sub t₀ ht₀)
+    have := hTlev t₀ ht₀
+    omega
+  have htops : ∀ p ∈ T, p ∈ σ.built → p.up ∉ σ.built ∧ p.up.up ∉ σ.built :=
+    fun p hp hpb => hW.base.opensTops T hTr ⟨p, hp, hpb⟩ p hp hpb
+  obtain ⟨dP, hP⟩ := hrkP T hTs
+  obtain ⟨dL, hL⟩ := hrkL T hTs
+  set k : ℕ := (lvl T + 1).toNat with hkdef
+  have hkval : (k : ℤ) = lvl T + 1 := by rw [hkdef]; omega
+  obtain ⟨es₁, c₀, S₁, hc₀, hrun₁, hbl₁⟩ :=
+    scratch_frontier_perch hext hscaf hW.base hbelow k (by omega)
+  obtain ⟨b, es₂, σ₂, hbT, hbu, hrun₂, hb₂, hf₂, hs₂, hbl₂⟩ :=
+    frontier_place (Ext := Ext) (σ := ⟨σ.built, S₁, colPos c₀ (k : ℤ)⟩) (T := T)
+      (L := lvl T) habove hext
+      hrun₁.last_inv hW.base.builtSub hW.base.psound hTr hgoodT (hconnS T hTs) hTlev
+      hbelow htops hP hL (hW.base.pend T hTr) hc₀ (by simp [hkval])
+  have hσ₂ : σ₂ = (⟨insert b σ.built, S₁, b.up⟩ : State) := State.ext hb₂ hs₂ hf₂
+  subst hσ₂
+  obtain ⟨es₃, hrun₃, hbl₃⟩ :=
+    scaf_teardown (Ext := Ext) (schematic := schematic) S₁ hrun₂.last_inv
+  refine ⟨b, hgoodT.sub b hbT, hbu, es₁ ++ es₂ ++ es₃, ⟨insert b σ.built, ∅, b.up⟩,
+    (hrun₁.append hrun₂).append hrun₃, rfl, rfl, hscaf.symm, ?_⟩
+  exact blocky_append (blocky_append hbl₁ hbl₂) hbl₃
+
+#print axioms scaf_teardown
+#print axioms braidE_step_route
 
 /-! # Non-vacuity
 
