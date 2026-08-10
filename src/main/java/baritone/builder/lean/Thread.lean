@@ -95,12 +95,20 @@ acts, `replay_braid_ledger_of_pass`, which is the file's one large `sorry`. Ever
 in `BraidSched` is assembled from the item and the render by `braidSched_at_perch`, with no
 sorry at all.
 
+That induction is asked for ONE tracked pair per act — the one the checker's router
+`Data.braidOk` selects — and its arm hypothesis is the router's own model-side rendering
+(`BraidConforming.braid` on the left, `RetainedBlockConforming.heldAbove` on the right, exact
+negations of each other), supplied by the item at the consumption site. Offering the two
+pairs as a free disjunction instead is FALSE on the corpus, in both directions; the numbers
+and the two witness traces are recorded at the lemma.
+
 ## THE SORRY LEDGER: ONE entry, down from nineteen
 
-* `braid-induction` — **LARGE.** The thirteen `BraidLedger` fields at every perch: one
-  induction over the acts plus the bookkeeping agreement. This single entry replaces
-  `cover`, `pend`, `rdisj`, `full`, `psound`, `begunGates`, `sep`, `opensTops`,
-  `javaGatesInv`, `Wsub`, `Wlev`, `braidLe`, `deliv`.
+* `braid-induction` — **LARGE.** The thirteen `BraidLedger` fields at every perch, at the
+  act's own router-selected tracked pair and over the menu's own split: one induction over
+  the acts plus the bookkeeping agreement. This single entry replaces `cover`, `pend`,
+  `rdisj`, `full`, `psound`, `begunGates`, `sep`, `opensTops`, `javaGatesInv`, `Wsub`,
+  `Wlev`, `braidLe`, `deliv`.
 
 The other two entries are closed, one on each side of the seam.
 
@@ -516,7 +524,7 @@ schedule at `σ` and a conforming item it returns a schedule at `remaining'`,
 `windowStep W b`, `b.y + 1`) and every one of them is invariant under a pure feet move, so
 none is a per-act fact that a `_of_pass` row could export. Threading them is ONE induction
 over the trace's acts, with the menu item at each act as `step`'s second argument
-(`replay_menu_folded_of_pass`, `Reflect.lean:21587`) and `BraidSched.init`
+(`replay_menu_folded_of_pass`, `Reflect.lean:21576`) and `BraidSched.init`
 (`Braid.lean:15749`) at the seed.
 
 The one genuinely new obligation the induction carries is a BOOKKEEPING AGREEMENT: that the
@@ -525,20 +533,74 @@ checker's rendered ledger data at the next perch — `(oPending rP').map (TofOf 
 `replay_burst_window_of_pass` exports exactly that correspondence, arm by arm
 (`Reflect.lean:21481-21508`: (A) the serve is judged on the opening data, (B) the closing
 ledger is the serve's post-state, (C) the anchor rule at the close IS `windowStep` at the
-served block). The `harm` hypothesis below is where that agreement enters: the pair `(W,
-atop)` is the item's own post-pair, which is `windowStep`-at-the-block/`b.y + 1` on the braid
-arm of `BlockItem` and the retained pair on the other. -/
+served block).
+
+## ONE PAIR PER ACT — the arm hypothesis is the ROUTER, not a free disjunction
+
+`(W, atop)` is the act's own post-pair, and WHICH pair that is, is decided by the checker's
+router `Data.braidOk` (`Conformance.lean:526`): true re-bases the tracked pair onto the
+landing (`:2030-2031`, and at a burst's close `:1866-1867`), false retains both. A statement
+that offered the two pairs as a free disjunction — "either pair, at every act" — is FALSE,
+measured on the 91,004-trace corpus / 3,873,438 placement acts:
+
+* the retained pair's `Wlev` fails at **620,424** acts (16.0%). `W = WinOf (oWindow rO)` is
+  the act's OPENING window while `atop = oAnchor rC` is its CLOSING anchor; at a re-basing
+  serve the anchor moves to `b.y + 1` and the opening window still sits at the previous
+  level, so the two come from different instants. Witness:
+  `/var/tmp/sweep4/b1/trace-8100801129900477-0.txt` step 3 (block `(1,1,2)`,
+  `W = {(1,0,2)}`, `atop = 2`).
+* the re-based pair's `braidLe` fails at **26,872** acts — exactly the retained-altitude
+  serves, the count matching the router's own false-branch tally to the unit. Witness:
+  `/var/tmp/sweep4/b1/trace-8100807104523927-384.txt` step 55 (block `(5,1,9)`,
+  `atop = 2`, begun pending slice 6 at `lvl = 2`).
+
+So the arm hypothesis below is keyed to the router. It is keyed to the router's MODEL-SIDE
+rendering rather than to `braidOk` itself, because that is what the consumer holds:
+`replay_menu_folded_of_pass` hands out a `BlockItem`, and its two constructors are chosen by
+`braidOk` through `braidOk_sound` / `braidOk_false_heldAbove` (`Reflect.lean:18042-18123`)
+— left arm here is `BraidConforming.braid` (`Braid.lean:4846`) verbatim, right arm is
+`RetainedBlockConforming.heldAbove` (`:6562`) verbatim. The two are exact negations of one
+another on the same `(remaining, T, b, σ)`, so at every act EXACTLY ONE arm applies and the
+lemma claims exactly one pair: at a `braid` act the retained pair is never asserted (its
+`Wlev` counterexamples all have `braidOk = true`, hence no held-above slice), and at a
+`heldAbove` act the re-based pair is never asserted (its `braidLe` counterexamples all have
+`braidOk = false`, hence a held-above slice). Nothing here is available to the checker's
+router bit directly: no `_of_pass` row exports `braidOk`'s value at a general `.place`.
+
+## THE SPLIT IS THE MENU'S OWN
+
+`preO`/`mid₀`/`mid₁`/`post'` are constrained to the split `replay_menu_folded_of_pass`
+produces, hypothesis for hypothesis: no `.place` anywhere in `mid₀ ++ mid₁`, the opening and
+closing instants scaffold-free on both sides of the render, and the placement's slice index.
+Without them `rO` and `rC` — and so `certY = deliveryPlane (oAnchor rC) …` — could be pulled
+to instants the act never visits, and the anchor is exactly what `deliv` is judged at (a
+control with that plane dropped by two fails at 2,696,286 acts). With them the anchor cannot
+drift: `windowAnchor` is written at exactly two sites, the scaffold-free `.place`
+(`Conformance.lean:2030-2031`) and the burst-closing `.unscaffold` (`:1866-1867`), a burst
+that closes has placed its one block (`:1855`), and `mid₀ ++ mid₁` carries no `.place` — so
+the only anchor write inside the span is this act's own, and `(oScaf rC).isEmpty` forces
+`mid₁` to reach past it. -/
 theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     ∀ (preO mid₀ mid₁ post' : List Conformance.TStep) (p pes : C3) (f pey : Int)
-      (cert : Conformance.Cert) (rO rP' rC : OSt) (W : Finset Pos) (atop : ℤ),
+      (cert : Conformance.Cert) (i : ℕ) (rO rP' rC : OSt) (W : Finset Pos) (atop : ℤ),
       t.steps.toList = preO ++ (mid₀ ++ .place p f pes pey cert :: mid₁) ++ post' →
+      (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
+        s ≠ Conformance.TStep.place p' f' pes' pey' cert') →
       stepRun (obody t) preO (oinit t) = rO →
       stepRun (obody t) (preO ++ mid₀ ++ [Conformance.TStep.place p f pes pey cert])
         (oinit t) = rP' →
       stepRun (obody t) (preO ++ mid₀ ++ .place p f pes pey cert :: mid₁) (oinit t) = rC →
-      ((W = windowStep (WinOf (oWindow rO)) (toPos p) ∧ atop = (toPos p).y + 1) ∨
-        (W = WinOf (oWindow rO) ∧ atop = oAnchor rC)) →
+      (oScaf rO).isEmpty = true →
+      (oScaf rC).isEmpty = true →
+      (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ →
+      (oW t).sliceOf.get? (oSh t p) = some i →
+      (((∀ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i →
+              Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) C → lvl C ≤ (toPos p).y) ∧
+            W = windowStep (WinOf (oWindow rO)) (toPos p) ∧ atop = (toPos p).y + 1) ∨
+        ((∃ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i ∧
+              Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) C ∧ (toPos p).y < lvl C) ∧
+            W = WinOf (oWindow rO) ∧ atop = oAnchor rC)) →
       BraidLedger (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
         (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) W atop
         (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
@@ -608,7 +670,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
   have hps : ∀ c : C3, oSh t c = c := oSh_id hsh
   intro pre p pes f pey cert post hsplit
   obtain ⟨preO, mid₀, mid₁, post', i, rO, rP, rP', rC,
-      hpre, hts, hnopl, hrO, -, hrP', hrC, -, -, hflat, -, hitem⟩ :=
+      hpre, hts, hnopl, hrO, -, hrP', hrC, hscO, hscC, hflat, hsl, hitem⟩ :=
     replay_menu_folded_of_pass h pre p pes f pey cert post hsplit
   rw [hblk, hps p] at hitem
   -- ### The two renders: the act's opening instant, and the placement's own post instant
@@ -620,12 +682,6 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     (preO ++ mid₀ ++ [Conformance.TStep.place p f pes pey cert]) (mid₁ ++ post')
     (by rw [hts]; simp)
   rw [hrP'] at hrenP
-  -- ### The two ledger instantiations, before any folding
-  have hledA := replay_braid_ledger_of_pass h preO mid₀ mid₁ post' p pes f pey cert rO rP' rC
-    (windowStep (WinOf (oWindow rO)) (toPos p)) ((toPos p).y + 1) hts hrO hrP' hrC
-    (Or.inl ⟨rfl, rfl⟩)
-  have hledB := replay_braid_ledger_of_pass h preO mid₀ mid₁ post' p pes f pey cert rO rP' rC
-    (WinOf (oWindow rO)) (oAnchor rC) hts hrO hrP' hrC (Or.inr ⟨rfl, rfl⟩)
   -- ### The perch, as a state of the run
   have hbuiltM : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀)).built
       = (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built := by
@@ -762,6 +818,12 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         le_min (by omega) hcertLo, min_le_right _ _, hesc.lower_cover (min_le_left _ _)⟩
   rcases hitem with hc | hr
   · -- ### The ordinary braid item: the anchor re-bases to the landing, and the perch IS it
+    --
+    -- The ledger is asked for THIS arm's pair only, and the router's left side — the item's
+    -- own `braid` field, `braidOk`'s rendering — is what selects it.
+    have hled := replay_braid_ledger_of_pass h preO mid₀ mid₁ post' p pes f pey cert i
+      rO rP' rC (windowStep (WinOf (oWindow rO)) (toPos p)) ((toPos p).y + 1)
+      hts hnopl hrO hrP' hrC hscO hscC hflat hsl (Or.inl ⟨hc.braid, rfl, rfl⟩)
     have hescA := hc.esc
     rw [hflat] at hescA
     obtain ⟨escY, hfeetLe, hescLe, hescE⟩ := hnextP _ _ hc.certLe hescA
@@ -769,9 +831,15 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       windowStep (WinOf (oWindow rO)) (toPos p), (toPos p).y + 1, escY,
       Conformance.deliveryPlane (oAnchor rC) (f - oShift t), fun _ => ∅, hpre, hflat,
       ?_, le_refl _⟩
-    have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hc.certLe hescA hledA
+    have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hc.certLe hescA hled
     exact { base := hbase, feetLe := hfeetLe, escLe := hescLe, escapeE := hescE }
   · -- ### The retained-altitude block item: Java's wake-below-begun serve, anchor RETAINED
+    --
+    -- The ledger is asked for THIS arm's pair only, and the router's right side — the
+    -- item's own `heldAbove` field, `braidOk`'s negation — is what selects it.
+    have hled := replay_braid_ledger_of_pass h preO mid₀ mid₁ post' p pes f pey cert i
+      rO rP' rC (WinOf (oWindow rO)) (oAnchor rC)
+      hts hnopl hrO hrP' hrC hscO hscC hflat hsl (Or.inr ⟨hr.heldAbove, rfl, rfl⟩)
     have hescB := hr.esc
     rw [hflat] at hescB
     -- the retained anchor is at least two above the landing: a begun slice is held above it
@@ -787,14 +855,14 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     -- the block sits at least two below the anchor, i.e. the PERCH at least one: this kills
     -- `LegacyParked`'s left arm outright, and its right arm has no follow-up datum here
     have hlow : (toPos p).y + 2 ≤ oAnchor rC := by
-      have hbr := hledB.braidLe C hCmem hCbeg'
+      have hbr := hled.braidLe C hCmem hCbeg'
       omega
     obtain ⟨escY, hfeetLe, hescLe, hescE⟩ :=
       hnextP _ _ (le_trans (by omega) hr.certLe) hescB
     refine ⟨preO, mid₀, (oPending rP').map (TofOf (oW t)), WinOf (oWindow rO), oAnchor rC,
       escY, Conformance.deliveryPlane (oAnchor rC) (f - oShift t), fun _ => ∅, hpre, hflat,
       ?_, ?_⟩
-    · have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hr.certLe hescB hledB
+    · have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hr.certLe hescB hled
       exact { base := hbase, feetLe := hfeetLe, escLe := hescLe, escapeE := hescE }
     · -- The parking band on the retained tier, from `heldAbove` through the ledger's
       -- `braidLe`. `LegacyParked` is FALSE here and `ParkedE` is what replaced it: the feet
