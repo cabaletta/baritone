@@ -4883,9 +4883,9 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- (`unstartedDirectGates` moves only at schematic first blocks, `pendingLeavesByLevel`
   -- only at leave completions); freeze onset against a live base withdraws it, and the
   -- thaw at the drain's completion re-emits it — no deadlock since a reserve is never a
-  -- drain (`bottom_thaw`). The checker mirrors the exclusion: `deliveryDomains`'s
-  -- `pillarHeldPre` filter keeps a live lock's target out of the W family, and every
-  -- path that hands a target back to generic machinery operates on a dead lock.
+  -- drain (`bottom_thaw`). The exclusion is recorded here, model-side: `deliveryDomains`
+  -- judges the locked population in every family, so the checker imposes MORE than this
+  -- field asks and acceptance discharges it a fortiori.
   wake : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' (owed T') σ.scaf →
     ¬ Waiting schematic σ (T' \ σ.built) →
     ¬ SealedOn σ remaining T' →
@@ -4910,7 +4910,7 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- `Gates` (at the post built set, the state it is judged at), for the same recorded
   -- reason as `wake` — a live-locked slice owes no unseal delivery; the release IS the
   -- throw-enforced column continuation (`Planner.java:652-658, 1080-1130`), and the
-  -- checker's U family excludes `pillarHeldPre` targets exactly as the W family does.
+  -- checker's U family judges a live lock's target exactly as the W family does.
   -- A locked slice CAN be wide-sealed (the commitment's seal loop is own-column only),
   -- which is why the exclusion must be recorded here rather than derived.
   unseals : ∀ T' ∈ remaining, T' ≠ T → SealedOn σ remaining T' →

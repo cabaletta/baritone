@@ -9243,7 +9243,7 @@ returns before the assignment). -/
 def oPlaceCommit (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches : Nat)
     (begun : Std.HashSet Nat) (r : OSt) : ForInStep OSt :=
   let c := oSh t p
-  let dd := (oD t).deliveryDomains (oBuilt r) begun (oPending r) i (oChoices r ++ oAband r)
+  let dd := (oD t).deliveryDomains (oBuilt r) begun (oPending r) i
   -- the braidOk-keyed routing slot: an ordinary serve re-bases the tracked pair to its
   -- own landing, a retained serve keeps it and counts (the PASS-RETAINED payload)
   let k0 : Int → List C3 → Nat → ForInStep OSt := fun anchor window woken =>
@@ -13055,21 +13055,22 @@ theorem scaffold_opens_burst_item {t : Conformance.Trace} {b pes : C3} {f pey : 
 
 /-! ## The lock-discharge invariant: every live lock's target stays eligible
 
-The OQ2 narrowing (owner ruled (c), 2026-08-07) reads `BraidConforming.wake`/`unseals`
-at the owed-form `Gates`, as `guard` always has, so the model excuses exactly the
-live-locked slices — the ones `deliveryDomains`'s `pillarHeldPre` filter (over
-`oChoices r ++ oAband r`) keeps out of the checker's W/U families. What the serve-item
-assembly must therefore supply, per live lock, is (i) the model-side refutation of the
-owed-form `Gates` at the discharge state — the geometry bridge
-`lock_refutes_owed_gates` — and (ii) the death of the `Held` disjunct at the lock's
-target, which is not geometric: it is `checkPillarChoice`'s `eligible` test at
+An owed-form reading of `BraidConforming.wake`/`unseals` excuses exactly the live-locked
+slices, and this section builds what such a reading needs, per live lock: (i) the
+model-side refutation of the owed-form `Gates` at the discharge state — the geometry
+bridge `lock_refutes_owed_gates` — and (ii) the death of the `Held` disjunct at the
+lock's target, which is not geometric: it is `checkPillarChoice`'s `eligible` test at
 commitment (`Conformance.lean:713`), preserved along the run because `pending` only
 shrinks and `eligible` is a `pending.all` over static charge data
 (`Conformance.lean:391-395`). `OLockInv` is that preservation, `OBurstInv`-patterned:
 the def, its `init`, per-arm `yield` preservation, and an `Along` reading off an
 accepted replay; `olockInv_not_held` is the payload — `eligible_iff_end` +
 `not_held_iff_elig` + `Held.mono` read the carried Boolean as the model's `¬ Held` at
-every sub-menu of the pending list. -/
+every sub-menu of the pending list.
+
+The serve-item assembly does not spend any of it: it instantiates `owed` at `∅`, which
+the checker earns by judging the locked population in all three delivery families. What
+this section records is the geometry of a live lock, true on its own terms. -/
 
 /-- `eligible` is antitone in `pending`: it is a `pending.all` over static charge data
 (`hasPeel`/`chargeBlocks` read no run state), so any sub-list keeps it. This is the
@@ -13389,7 +13390,7 @@ commitment (`checkPillarChoice`, Conformance.lean:713), rides the run because `p
 only shrinks, and `eligible_iff_end` + `not_held_iff_elig` read the carried Boolean as
 the model's `¬ Held` — at the current pending menu and, through `Held.mono`, at every
 sub-menu the assembly serves. This is the wake trigger's Held disjunct dying by pure
-proof for a `pillarHeldPre`-excluded slice. -/
+proof at a live lock's target. -/
 theorem olockInv_not_held {t : Conformance.Trace} {r : OSt}
     {cp : Conformance.RecordedPillarChoice × Nat}
     (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
@@ -13422,10 +13423,9 @@ the target (validated at commitment, carried by `OLockInv`), every shape cell li
 the target's own pillar box (`cells_mem_pillarBox`), and the target is a block of the
 slice. So any `owed` instantiation containing the cell fails the pillar conjunct
 wherever the cell is not standing — at `σ.scaf = ∅` in particular, which is every
-state the block tier judges. This is what the serve-item assembly hands the narrowed
-`wake`/`unseals` fields for a `pillarHeldPre`-excluded slice: the fields' owed-form
-premise is FALSE there, so the obligation is vacuous, exactly as the checker's W/U
-domains never contained the slice. -/
+state the block tier judges. It is the geometry behind any owed-form reading of the
+`wake`/`unseals` fields; the serve-item assembly does not spend it, since it takes
+`owed := ∅` and the checker's families contain the locked slices outright. -/
 theorem lock_refutes_owed_gates {t : Conformance.Trace} {r : OSt}
     {cp : Conformance.RecordedPillarChoice × Nat}
     (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
@@ -15195,12 +15195,10 @@ lemmas send the model's per-field hypotheses into the checker's filters, so the
 assembly knows the loop tested every slice the fields obligate — `gwFilter_of_hyps`
 for `guard`/`wake`'s shared pre-triple, `eligPair_of_hyps` for the G mark (pre) and
 the wake's release (post), `sealedWide_iff` for the unseal trigger (pre) and
-`uPost_of_hyps` for its post-filter. The recorded domain caveat: slices still owed
-cells by a live pillar commitment are excluded from all three families (the checker's
-`pillarHeldPre`), exactly as `owedReady` records — the guard field's own
-`Gates … (owed T') σ.scaf` hypothesis excludes them on the model side, and the
-wake/unseal exclusion is the same recorded reading (their delivery is their column's
-continuation, re-judged when the deliverer lands). -/
+`uPost_of_hyps` for its post-filter. There is no domain caveat: a slice still owed
+cells by a live pillar commitment is admitted to all three families exactly like any
+other, so the assembly instantiates the fields' `owed` at `∅` and every `Gates`
+hypothesis is the plain gate. -/
 
 /-- `sealedWide` against `SealedOn` — the wide gate-box form, both polarities: some
 schematic gate cell of the slice is owned by a different pending slice that has
@@ -15318,8 +15316,8 @@ theorem delivered_sound (cells : Array C3) {built : Std.HashSet C3} {σ : State}
 four-conjunct pre-triple that admits a slice to the guard/wake families: `Gates`'s
 schematic conjunct drives `gatesOk`, `¬ Waiting` drives `!waiting`, and `¬ SealedOn`
 drives both seal conjuncts through the adjudicated pair (`not_sealedOn_iff_checker`).
-The checker's remaining conjunct (`!pillarHeldPre`) is the recorded pillar-commitment
-caveat, supplied where consumed. -/
+That is the filter in full: the conclusion IS the G/W filter verbatim, with no lock
+side-condition left to discharge anywhere. -/
 theorem gwFilter_of_hyps (cells : Array C3) {built : Std.HashSet C3} {σ : State}
     {begun : Std.HashSet Nat}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
@@ -16064,8 +16062,8 @@ the same breath, and stamps `begun` through. -/
 theorem oPlaceCommit_deliv {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : Nat} {begun : Std.HashSet Nat} {r r' : OSt}
     (h : oPlaceCommit t p pes f pey i switches begun r = .yield r') :
-    oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i
-        (oChoices r ++ oAband r), f - oShift t, p.str) ∧
+    oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i,
+        f - oShift t, p.str) ∧
       oHeld r' = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes, pey - oShift t,
         some i, p.str) ∧
       oBegun r' = begun := by
@@ -16320,32 +16318,26 @@ theorem mem_filterMap_of_ite {α β : Type} {C : α → Bool} {f : α → β} {l
 /-- **G/W membership in the delivery domains** — a pending slice whose pre-placement
 filter passes is on the guard/wake list, marked by its own eligible/frozen pair. The
 condition is the definition's filter verbatim, `begunPre` inlined; the live-locked
-population is judged like any other, so `locks` rides free. -/
+population is judged like any other, so a lock never enters the statement. -/
 theorem deliveryDomains_mem_gw (D : Conformance.Data) (built : Std.HashSet C3)
-    (begun : Std.HashSet Nat) (pending : List Nat) (i : Nat)
-    (locks : List (Conformance.RecordedPillarChoice × Nat)) {j : Nat} (hj : j ∈ pending)
+    (begun : Std.HashSet Nat) (pending : List Nat) (i : Nat) {j : Nat} (hj : j ∈ pending)
     (hcond : (j != i && Conformance.gatesOk D.w built j && D.javaGatesOk pending j &&
         !D.sealed (if (D.w.slices[i]!).all (fun q => !built.contains q) then
           begun.erase i else begun) j pending &&
         !D.waiting built j) = true) :
     (j, D.eligible j pending && !D.frozen built j pending) ∈
-      (D.deliveryDomains built begun pending i locks).1 := by
+      (D.deliveryDomains built begun pending i).1 := by
   simp only [Conformance.Data.deliveryDomains]
   exact mem_filterMap_of_ite hj hcond
 
 /-- **U membership in the delivery domains** — a pending slice wide-sealed at the
-pre-placement `begunPre` is on the unseal list. -/
+pre-placement `begunPre` is on the unseal list, live lock or not. -/
 theorem deliveryDomains_mem_u (D : Conformance.Data) (built : Std.HashSet C3)
-    (begun : Std.HashSet Nat) (pending : List Nat) (i : Nat)
-    (locks : List (Conformance.RecordedPillarChoice × Nat)) {j : Nat} (hj : j ∈ pending)
+    (begun : Std.HashSet Nat) (pending : List Nat) (i : Nat) {j : Nat} (hj : j ∈ pending)
     (hcond : (j != i &&
         D.sealedWide (if (D.w.slices[i]!).all (fun q => !built.contains q) then
-          begun.erase i else begun) j pending &&
-        !(locks.any fun active =>
-          match D.w.sliceOf.get? active.1.target with
-          | none => false
-          | some k => k == j && (Conformance.pillarNext active).isSome)) = true) :
-    j ∈ (D.deliveryDomains built begun pending i locks).2 := by
+          begun.erase i else begun) j pending) = true) :
+    j ∈ (D.deliveryDomains built begun pending i).2 := by
   simp only [Conformance.Data.deliveryDomains]
   exact List.mem_filter.mpr ⟨hj, hcond⟩
 
@@ -16447,8 +16439,7 @@ hint), the held no-strand guard, the stamp itself, the post-state untouched rese
 and the braidOk routing of the tracked pair. -/
 def OPlaceDossier (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i : Nat)
     (begun : Std.HashSet Nat) (r r' : OSt) : Prop :=
-  oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i
-      (oChoices r ++ oAband r), f - oShift t, p.str) ∧
+  oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i, f - oShift t, p.str) ∧
     oHeld r' = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes, pey - oShift t,
       some i, p.str) ∧
     oBegun r' = begun ∧
@@ -17426,22 +17417,17 @@ theorem serve_site {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
 `W`, so the assembly must SUPPLY both, and the supply is what makes the item's fields
 line up with the checker's filters rather than with a convenient choice.
 
-`oOwed` is the RENDERED live-lock population — Java's "cells actually committed to"
-(`Definitions.lean`'s `Gates` docstring), read off `oChoices r ++ oAband r`, which is
-exactly the lock list `Data.deliveryDomains` filters the U family by. It is keyed by the
-target's own registered slice and it EXCLUDES the served index, which is what makes it
-the right instantiation on both sides at once:
+`owed` is `∅`, and that is forced rather than convenient. `owed` appears only in the
+`Gates` HYPOTHESIS of `gates`/`guard`/`wake`/`unseals`, where a smaller population is a
+STRONGER hypothesis and therefore a weaker obligation; `∅` is the smallest there is. It
+is legal because the checker judges the live-locked population in all three delivery
+families, so no field has a locked class to excuse — the empty instantiation costs
+nothing anywhere and leaves every `Gates` premise the plain gate.
 
-* at the served slice it is empty (`oOwed_served`, by slice disjointness), so the item's
-  `gates` field is the checker's `gatesOk` unweakened — no obligation is dropped there;
-* at a slice the checker's U filter excluded it holds a cell of that slice's own pillar
-  box (`oOwed_locked`), so `lock_refutes_owed_gates` VOIDS the `unseals` obligation
-  there. That is the owner's 2026-08-07 owed-form narrowing discharged rather than
-  assumed.
-
-`guard` and `wake` need no lock condition at all since (f2) — their families judge the
-locked population like any other — and a larger `owed` only weakens their hypotheses, so
-the instantiation costs those two fields nothing.
+`oOwed` renders Java's live-lock population off `oChoices r ++ oAband r` and
+`lock_refutes_owed_gates` refutes an owed-form `Gates` at a live lock's target. Neither
+is spent on this path; they are the machinery an owed-form reading of the fields would
+need, kept because the geometry they record is independently true.
 
 `WinOf` renders the tracked window list. `windowStep_of_oWindow` is the one step of
 correspondence `oPlaceCommit_braid`'s TRUE arm needs: the re-based window the checker
@@ -17501,8 +17487,8 @@ theorem oOwed_served (t : Conformance.Trace)
     (mkWld_sliceOf_mem _ hk) (mem_TofOf.mp hT)
 
 /-- **At a U-excluded slice the rendered population holds a pillar-box cell.** This is
-the membership `lock_refutes_owed_gates` consumes to void the `unseals` obligation of a
-slice the checker's `pillarHeldPre` filter kept out of the family. -/
+the membership `lock_refutes_owed_gates` consumes to void an owed-form `unseals`
+obligation. -/
 theorem oOwed_locked {t : Conformance.Trace}
     {locks : List (Conformance.RecordedPillarChoice × Nat)} {i j : ℕ}
     (hji : j ≠ i)
@@ -17712,8 +17698,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
         ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
         ((oPending r').map (TofOf (oW t)))
-        (oOwed t (oChoices (stepRun (obody t) pre (oinit t)) ++
-          oAband (stepRun (obody t) pre (oinit t))) i)
+        (fun _ => (∅ : Finset Pos))
         (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
         (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
         (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p)) := by
@@ -17813,11 +17798,9 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (TofOf (oW t) j \ σ.built) →
       ¬ SealedOn σ ((oPending r).map (TofOf (oW t))) (TofOf (oW t) j) →
       (j, (oD t).eligible j (oPending r) && !(oD t).frozen (oBuilt r) j (oPending r)) ∈
-        ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i
-          (oChoices r ++ oAband r)).1 := by
+        ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i).1 := by
     intro j hj hji hg hw hns
-    refine deliveryDomains_mem_gw (oD t) (oBuilt r) begun' (oPending r) i
-      (oChoices r ++ oAband r) hj ?_
+    refine deliveryDomains_mem_gw (oD t) (oBuilt r) begun' (oPending r) i hj ?_
     have hfil := gwFilter_of_hyps (t.blocks.map (oSh t)) hbuilt hscafσ hbegun hpr hji hg hw hns
     have hfil' : (j != i && Conformance.gatesOk (oD t).w (oBuilt r) j &&
         (oD t).javaGatesOk (oPending r) j &&
@@ -17828,8 +17811,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   -- the delivery conclusion, at any window the tracked list renders into
   have hdelGW : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
       ∀ (j : ℕ) (g : Bool),
-      (j, g) ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i
-        (oChoices r ++ oAband r)).1 →
+      (j, g) ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i).1 →
       (g = true ∨ ((oD t).eligible j (oPending r') &&
         !(oD t).frozen (oBuilt r') j (oPending r')) = true) →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17840,8 +17822,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
     exact delivered_sound (t.blocks.map (oSh t)) (σ := (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)) hbuilt' hscafσ
       (bsub_of_render hren' hsub') hP (deliveryViolation_none_guard hviol hmem hrel)
   have hdelU : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
-      ∀ j : ℕ, j ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i
-        (oChoices r ++ oAband r)).2 →
+      ∀ j : ℕ, j ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i).2 →
       (Conformance.gatesOk (oD t).w (oBuilt r') j && !(oD t).waiting (oBuilt r') j &&
         !(oD t).sealedWide (oBegun r') j (oPending r')) = true →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17855,7 +17836,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   have hguard : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending r).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
       Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (oOwed t (oChoices r ++ oAband r) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending r).map (TofOf (oW t))) T' →
       ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17881,7 +17862,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   have hwake : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending r).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
       Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (oOwed t (oChoices r ++ oAband r) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending r).map (TofOf (oW t))) T' →
       (Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17913,7 +17894,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
       ¬ SealedOn (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)
         ((oPending r').map (TofOf (oW t))) T' →
       Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t p)) σ.built) T'
-        (oOwed t (oChoices r ++ oAband r) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)
         (T' \ insert (toPos (oSh t p)) σ.built) →
@@ -17923,32 +17904,11 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
     intro Pwin hP T' hT' hne hsl hnsl' hg' hw'
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hT'
     have hji : j ≠ i := fun hc => hne (by rw [hc])
-    -- the live-lock exclusion: a locked slice's owed cell refutes the field's own `Gates`
-    have hnolock : ((oChoices r ++ oAband r).any fun active =>
-        match (oW t).sliceOf.get? active.1.target with
-        | none => false
-        | some kk => kk == j && (Conformance.pillarNext active).isSome) = false := by
-      cases hany : ((oChoices r ++ oAband r).any fun active =>
-          match (oW t).sliceOf.get? active.1.target with
-          | none => false
-          | some kk => kk == j && (Conformance.pillarNext active).isSome) with
-      | false => rfl
-      | true =>
-        exfalso
-        obtain ⟨cp, hcp, c, hc, hk, howed⟩ := oOwed_locked hji hany
-        exact lock_refutes_owed_gates hlock hcp hc hk howed
-          (by rw [hscafσ]; exact Finset.notMem_empty _) hg'
-    have hmem : j ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i
-        (oChoices r ++ oAband r)).2 := by
-      refine deliveryDomains_mem_u (oD t) (oBuilt r) begun' (oPending r) i
-        (oChoices r ++ oAband r) hj ?_
+    have hmem : j ∈ ((oD t).deliveryDomains (oBuilt r) begun' (oPending r) i).2 := by
+      refine deliveryDomains_mem_u (oD t) (oBuilt r) begun' (oPending r) i hj ?_
       have hsw : (oD t).sealedWide (oBegun r) j (oPending r) = true :=
         (sealedWide_iff (t.blocks.map (oSh t)) hbegun hpr).mpr hsl
-      have hnolock' : ((oChoices r ++ oAband r).any fun active =>
-          match (oD t).w.sliceOf.get? active.1.target with
-          | none => false
-          | some kk => kk == j && (Conformance.pillarNext active).isSome) = false := hnolock
-      rw [sealedWide_congr (oD t) hbp j (oPending r), hsw, hnolock']
+      rw [sealedWide_congr (oD t) hbp j (oPending r), hsw]
       simp [hji]
     have hpost' : (Conformance.gatesOk (oD t).w (oBuilt r') j &&
         !(oD t).waiting (oBuilt r') j &&
@@ -17998,8 +17958,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
           hbuilt' hscafσ (bsub_of_render hren' hsub') hP hdd
   -- the shared fields
   have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i)
-      (oOwed t (oChoices r ++ oAband r) i (TofOf (oW t) i)) σ.scaf := by
-    rw [oOwed_served, hscafσ]
+      (∅ : Finset Pos) σ.scaf := by
+    rw [hscafσ]
     exact hled.gates
   have hunb : toPos (oSh t p) ∉ σ.built := by
     intro hin
@@ -18196,8 +18156,7 @@ theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : Stat
               (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
               ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
               ((oPending r').map (TofOf (oW t)))
-              (oOwed t (oChoices (stepRun (obody t) pre (oinit t)) ++
-                oAband (stepRun (obody t) pre (oinit t))) i)
+              (fun _ => (∅ : Finset Pos))
               (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
               (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
               (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
@@ -19459,8 +19418,7 @@ carried separately by `obody_place_untouched` below. -/
 PRE state, the held no-strand guard, the `begun` stamp, and the tracked pair untouched. -/
 def OPlaceBurstDossier (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i : Nat)
     (begun : Std.HashSet Nat) (r r' : OSt) : Prop :=
-  oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i
-      (oChoices r ++ oAband r), f - oShift t, p.str) ∧
+  oDeliv r' = some ((oD t).deliveryDomains (oBuilt r) begun (oPending r) i, f - oShift t, p.str) ∧
     oHeld r' = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes, pey - oShift t,
       some i, p.str) ∧
     oBegun r' = begun ∧
@@ -19765,8 +19723,7 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
       -- (D) the two discharges, at the closing state's own fields
       (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
           (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-            (oChoices rP ++ oAband rP)) = none ∧
+          ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i) = none ∧
       (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
           (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
   have hglob : ∃ y kk mm, otail t (stepRun (obody t)
@@ -20025,8 +19982,7 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
   -- the held delivery window survives to the closing state, and is discharged there
   have hdelC : oDeliv rend = some ((oD t).deliveryDomains
       (oBuilt (stepRun (obody t) pre (oinit t))) begun'
-      (oPending (stepRun (obody t) pre (oinit t))) i
-      (oChoices (stepRun (obody t) mid₀ r₁) ++ oAband (stepRun (obody t) mid₀ r₁)),
+      (oPending (stepRun (obody t) pre (oinit t))) i,
       f - oShift t, p.str) := by
     rw [hslots.2.2.2.1, hfrz₁.2.2.2.2.2.1, hdos.1, hbuiltP, hpendP]
   have hpairC : (oDeliv rend).isSome = true → (oHeld rend).isSome = true := by
@@ -20109,8 +20065,7 @@ theorem replay_burst_window {t : Conformance.Trace} {x : Bool} {k n : Nat}
         -- (D) the two discharges, at the closing state's own fields
         (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
             (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-              (oChoices rP ++ oAband rP)) = none ∧
+            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i) = none ∧
         (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
             (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
   intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
@@ -20427,7 +20382,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (oOwed t (oChoices rP ++ oAband rP) i) (WinOf (oWindow rO))
+          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t b)) := by
   intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
@@ -20581,8 +20536,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         begunPre_begun (t.blocks.map (oSh t)) hbuilt hbegun hbi
       intro g; rw [if_neg (by rw [hall]; simp), hbe]
   have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i)
-      (oOwed t (oChoices rP ++ oAband rP) i (TofOf (oW t) i)) σ.scaf := by
-    rw [oOwed_served, hscafσ]
+      (∅ : Finset Pos) σ.scaf := by
+    rw [hscafσ]
     exact hled.gates
   have hunb : toPos (oSh t b) ∉ σ.built := by
     intro hin
@@ -20621,11 +20576,9 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (TofOf (oW t) j \ σ.built) →
       ¬ SealedOn σ ((oPending rO).map (TofOf (oW t))) (TofOf (oW t) j) →
       (j, (oD t).eligible j (oPending rO) && !(oD t).frozen (oBuilt rO) j (oPending rO)) ∈
-        ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-          (oChoices rP ++ oAband rP)).1 := by
+        ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i).1 := by
     intro j hj hji hg hw hns
-    refine deliveryDomains_mem_gw (oD t) (oBuilt rO) begun' (oPending rO) i
-      (oChoices rP ++ oAband rP) hj ?_
+    refine deliveryDomains_mem_gw (oD t) (oBuilt rO) begun' (oPending rO) i hj ?_
     have hfil := gwFilter_of_hyps (t.blocks.map (oSh t)) hbuilt hscafσ hbegun hpr hji hg hw hns
     have hfil' : (j != i && Conformance.gatesOk (oD t).w (oBuilt rO) j &&
         (oD t).javaGatesOk (oPending rO) j &&
@@ -20635,8 +20588,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     exact hfil'
   have hdelGW : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
       ∀ (j : ℕ) (g : Bool),
-      (j, g) ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-        (oChoices rP ++ oAband rP)).1 →
+      (j, g) ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i).1 →
       (g = true ∨ ((oD t).eligible j (oPending rP') &&
         !(oD t).frozen (oBuilt rP') j (oPending rP')) = true) →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -20651,8 +20603,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     · exact Or.inl hg
     · rw [hbuiltCP, hpendC]; exact Or.inr hw
   have hdelU : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
-      ∀ j : ℕ, j ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-        (oChoices rP ++ oAband rP)).2 →
+      ∀ j : ℕ, j ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i).2 →
       (Conformance.gatesOk (oD t).w (oBuilt rP') j && !(oD t).waiting (oBuilt rP') j &&
         !(oD t).sealedWide (oBegun rP') j (oPending rP')) = true →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -20667,7 +20618,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   have hguard : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending rO).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
       Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (oOwed t (oChoices rP ++ oAband rP) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending rO).map (TofOf (oW t))) T' →
       ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -20692,7 +20643,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   have hwake : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending rO).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
       Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (oOwed t (oChoices rP ++ oAband rP) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending rO).map (TofOf (oW t))) T' →
       (Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -20723,7 +20674,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
       ¬ SealedOn (⟨insert (toPos (oSh t b)) σ.built, σ.scaf, (toPos (oSh t b)).up⟩ : State)
         ((oPending rP').map (TofOf (oW t))) T' →
       Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t b)) σ.built) T'
-        (oOwed t (oChoices rP ++ oAband rP) i T') σ.scaf →
+        (∅ : Finset Pos) σ.scaf →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t b)) σ.built, σ.scaf, (toPos (oSh t b)).up⟩ : State)
         (T' \ insert (toPos (oSh t b)) σ.built) →
@@ -20733,38 +20684,12 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     intro Pwin hP T' hT' hne hsl hnsl' hg' hw'
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hT'
     have hji : j ≠ i := fun hc => hne (by rw [hc])
-    have hnolock : ((oChoices rP ++ oAband rP).any fun active =>
-        match (oW t).sliceOf.get? active.1.target with
-        | none => false
-        | some kk => kk == j && (Conformance.pillarNext active).isSome) = false := by
-      cases hany : ((oChoices rP ++ oAband rP).any fun active =>
-          match (oW t).sliceOf.get? active.1.target with
-          | none => false
-          | some kk => kk == j && (Conformance.pillarNext active).isSome) with
-      | false => rfl
-      | true =>
-        exfalso
-        obtain ⟨cp, hcp, c, hc, hk, howed⟩ := oOwed_locked hji hany
-        exact lock_refutes_owed_gates hlock hcp hc hk howed
-          (by rw [hscafσ]; exact Finset.notMem_empty _) hg'
-    have hmem : j ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-        (oChoices rP ++ oAband rP)).2 := by
-      refine deliveryDomains_mem_u (oD t) (oBuilt rO) begun' (oPending rO) i
-        (oChoices rP ++ oAband rP) hj ?_
+    have hmem : j ∈ ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i).2 := by
+      refine deliveryDomains_mem_u (oD t) (oBuilt rO) begun' (oPending rO) i hj ?_
       have hsw : (oD t).sealedWide (oBegun rO) j (oPending rO) = true :=
         (sealedWide_iff (t.blocks.map (oSh t)) hbegun hpr).mpr hsl
-      have hnolock' : ((oChoices rP ++ oAband rP).any fun active =>
-          match (oD t).w.sliceOf.get? active.1.target with
-          | none => false
-          | some kk => kk == j && (Conformance.pillarNext active).isSome) = false := hnolock
-      have hx : (j != i && true && !((oChoices rP ++ oAband rP).any fun active =>
-          match (oD t).w.sliceOf.get? active.1.target with
-          | none => false
-          | some kk => kk == j && (Conformance.pillarNext active).isSome)) = true := by
-        rw [hnolock']
-        simp [hji]
       rw [sealedWide_congr (oD t) hbp j (oPending rO), hsw]
-      exact hx
+      simp [hji]
     have hpost' : (Conformance.gatesOk (oD t).w (oBuilt rP') j &&
         !(oD t).waiting (oBuilt rP') j &&
         !(oD t).sealedWide (oBegun rP') j (oPending rP')) = true := by
@@ -21037,7 +20962,7 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (oOwed t (oChoices rP ++ oAband rP) i) (WinOf (oWindow rO))
+          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun σ₀ preO) (TofOf (oW t) i) (toPos (oSh t p)) := by
   intro pre p pes f pey cert post hsplit
@@ -21382,8 +21307,7 @@ theorem replay_menu_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
               (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
               ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
               ((oPending r').map (TofOf (oW t)))
-              (oOwed t (oChoices (stepRun (obody t) pre (oinit t)) ++
-                oAband (stepRun (obody t) pre (oinit t))) i)
+              (fun _ => (∅ : Finset Pos))
               (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
               (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
               (mrun ⟨∅, ∅, toPos t.start⟩ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
@@ -21497,8 +21421,7 @@ theorem replay_burst_window_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         -- (D) the two discharges, at the closing state's own fields
         (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
             (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i
-              (oChoices rP ++ oAband rP)) = none ∧
+            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i) = none ∧
         (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
             (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
@@ -21564,7 +21487,7 @@ theorem burst_serve_item_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (oOwed t (oChoices rP ++ oAband rP) i) (WinOf (oWindow rO))
+          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) (toPos (oSh t b)) := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
@@ -21594,7 +21517,7 @@ theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (oOwed t (oChoices rP ++ oAband rP) i) (WinOf (oWindow rO))
+          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
@@ -23235,10 +23158,10 @@ boundary-stops before them with the remaining obligation named exactly, below.
     if j != i && gatesOk D.w built j && D.javaGatesOk pending j &&
         !D.sealed begunPre j pending && !D.waiting built j then
 
-`!pillarHeldPre j` is gone from the FIRST list only. The U family keeps it (the second
-list is unchanged): the locked population under the wide-seal trigger carries no
-measurement, `unseals` excuses it model-side by the owed-form gate, and an unmeasured
-widening is not a widening this program makes. `pillarHeldPre` itself stays, one user.
+`!pillarHeldPre j` is gone from the FIRST list. This round stopped there because the
+locked population under the wide-seal trigger carried no measurement, and an unmeasured
+widening is not a widening this program makes; the U family is dropped by the round
+recorded below, which measures it.
 
 **SWEEPS (the shipped binary, both corpora).** OLD (91,004): **91,004 pass (16,458
 interleaved, 9,387 retained), 0 skip, 0 fail**. REGEN (91,010): **91,010 pass (16,459
@@ -23292,8 +23215,8 @@ mirror lesson paying for itself a second time). The only Reflect change is
 `¬ Waiting` / `¬ SealedOn` triple now yields domain membership for ANY pending slice, with
 no lock side-condition to discharge anywhere on the guard/wake path. `guard`'s premises are
 read at the pre-placement state, so `guard` is supplied with no transport at all, locked
-slices included; `lock_refutes_owed_gates` keeps its job for `wake`/`unseals`, whose
-owed-form gate excuses the locked class model-side.
+slices included; at this round's boundary `lock_refutes_owed_gates` still had a job for
+`wake`/`unseals`, whose owed-form gate excused the locked class model-side.
 
 **THE REMAINING OBLIGATION FOR `esc`, named exactly (boundary-stop).** `esc`'s arms are
 read at the POST state while the delivery domains are keyed at PRE, so the G-family route
@@ -24120,11 +24043,10 @@ still needs:
   + `escViolation_none_delivered` + `delivered_sound`. The window correspondence
   `windowStep (OWin r) (toPos p)` against `oWindow r'` is one small lemma off
   `oPlaceCommit_braid`'s true arm.
-* `owed` — instantiate it as the RENDERED live-lock cells, not `∅`: the G/W families judge
-  the locked population since (f2), so `guard`/`wake` need no lock condition, but the U
-  family still filters `pillarHeldPre`, so `unseals` excludes a locked slice through
-  `lock_refutes_owed_gates` at `σ.scaf = ∅`. Writing that `owed` (a `filterMap` over
-  `oChoices r ++ oAband r` keyed by `sliceOf` and `pillarNext`) is the other small piece.
+* `owed` — `fun _ => ∅`, and nothing to write. All three families judge the locked
+  population, so no field needs a lock condition and the empty instantiation is the
+  strongest one available: it makes every `Gates` premise the plain gate, and it is what
+  the thread already carries.
 * the retained tier — the same suppliers with `braidOk_false_heldAbove` at the RETAINED
   `(atop, W)`; the burst arm is `place_burst_item` / `scaffold_opens_burst_item`.
 * `GroundUnder` (work-order item 3) — nothing to thread it into yet. It is consumed at
@@ -24224,21 +24146,16 @@ program's three legs are now all theorems.
    movement pass's freshness through the first, `route` needs the second at the PREFIX).
    `jren_step` pays for the `Inv` with `replay_events` + `Inv.step`, which costs it `hpos`
    and nothing else.
-2. **The two correspondences.** `oOwed t locks i` is the rendered live-lock population,
-   keyed by the target's registered slice and excluding the served index. Two facts make it
-   the right instantiation on both sides at once: `oOwed_served` (empty at the served slice,
-   by slice disjointness — so the item's `gates` is the checker's `gatesOk` unweakened, no
-   obligation dropped) and `oOwed_locked` (a pillar-box cell at every slice the checker's U
-   family excluded — so `lock_refutes_owed_gates` VOIDS `unseals` there). That is the
-   owner's 2026-08-07 owed-form narrowing DISCHARGED rather than assumed. `guard`/`wake`
-   need no lock condition since (f2), and a larger `owed` only weakens their hypotheses.
+2. **The two correspondences.** `owed` is `∅` at every instantiation: it occurs only in
+   `Gates` HYPOTHESES, where the smallest population is the strongest hypothesis, and the
+   checker earns it by judging the live-locked population in all three delivery families.
    `WinOf` renders the tracked window and `windowStep_of_oWindow` is the step off
    `oPlaceCommit_braid`'s TRUE arm; the FALSE arm keeps the window, so the same `W` serves
    both tiers.
 3. **The serve item.** `serve_item`: at every scaffold-free `.place` of an accepted trace,
    `BlockItem` — `BraidConforming` when the router's `braidOk` accepts the re-base,
-   `RetainedBlockConforming` when it does not — at the rendered pending menu, `oOwed`,
-   `WinOf (oWindow r)`, the retained anchor `oAnchor r'` and the certified plane
+   `RetainedBlockConforming` when it does not — at the rendered pending menu, the empty
+   `owed`, `WinOf (oWindow r)`, the retained anchor `oAnchor r'` and the certified plane
    `Conformance.deliveryPlane (oAnchor r') (f - oShift t)`, over the state `replay_render`
    proves the run visits. Field by field, exactly (f5)'s template: `mem`/`gates`/`elig`
    from `place_menu_item`; `block` from `mkWld_sliceOf_mem`; `unbuilt` from `oplace_fresh`;
@@ -24289,8 +24206,7 @@ program's three legs are now all theorems.
                   (theSlices (SchemOf (t.blocks.map (oSh t))))
                   ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
                   ((oPending r').map (TofOf (oW t)))
-                  (oOwed t (oChoices (stepRun (obody t) pre (oinit t)) ++
-                    oAband (stepRun (obody t) pre (oinit t))) i)
+                  (fun _ => (∅ : Finset Pos))
                   (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
                   (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
                   (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
@@ -24540,5 +24456,51 @@ trace enters. (2) The
 only consumer of `GroundUnder`, and no end theorem needs it today. (3) `MenuSide`'s span-form
 payload (`Conforming`, `Strategy.lean`'s scaffold-free menu) is still stated under
 `MenuReunion`; `serve_item` bypasses it by working at the braid tier throughout. -/
+
+/- ### (k1) THE U FAMILY JUDGES THE LOCKED POPULATION TOO — a false `sorry` DELETED
+     (2026-08-09)
+
+(f2) dropped `!pillarHeldPre` from the G/W filter and left it on the U filter, on the
+stated ground that the locked population under the wide-seal trigger carried no
+measurement. It was measured this round, and it is empty. The conjunct is gone, and with
+it the last reason the thread needed a statement that is FALSE.
+
+**WHY IT IS EMPTY, structurally.** `checkPillarChoice` requires `gatesOk` of its target
+(`Conformance.lean:720`). Under `gatesOk j` every still-pending owner of a schematic gate
+cell of `j` is necessarily begun, so for a locked slice `sealedWide j` collapses to
+`!javaGatesOk j` — and `javaGatesOk` held at all 463,931 pillar commitments across both
+corpora. No locked slice ever reaches the wide-seal trigger.
+
+**WHY IT IS EMPTY, measured.** The widened filter was built and swept with the excluded
+branch instrumented to print. It fired ZERO times over 182,014 traces: the second list is
+bit-identical with the lock filter and without it at all 7,747,235 calls. The shipped
+(uninstrumented) widening then reproduced all 16 shard outputs BYTE-IDENTICAL to the
+standing pin — not merely verdict-identical — and the 22-case tamper suite byte-identical
+(3 PASS / 19 FAIL, messages unchanged).
+
+**WHAT IT BOUGHT: `owed := ∅` everywhere, and one deleted `sorry`.** `owed` occurs only in
+the `Gates` HYPOTHESIS of `gates`/`guard`/`wake`/`unseals`, so a SMALLER population is a
+STRONGER hypothesis and a weaker obligation; `∅` is the smallest available and is now
+legal, because no field has a locked class left to excuse. Consequences, all deletion:
+`deliveryDomains` loses its `locks` parameter outright (the lock list cannot influence the
+delivery families, now by TYPE); `deliveryDomains_mem_u` loses its lock conjunct;
+`gwFilter_of_hyps`'s conclusion and `deliveryDomains_mem_u`'s hypothesis are each the
+checker's filter verbatim; the two `hnolock` blocks that existed only to discharge the
+dropped conjunct are gone; and `Thread.oOwed_flat_of_pass` — which claimed the rendered
+lock population is empty at every act of an accepted trace — is DELETED rather than
+proved. It is false: a live pillar commitment sits at a scaffold-free instant in 531,787
+of 3,873,438 spans, 40.5% of traces. The repair removes the need for it.
+
+`oOwed`, `oOwed_mem`, `oOwed_elim`, `oOwed_served`, `oOwed_locked`,
+`lock_refutes_owed_gates` and `OLockInv`'s payload are RETAINED and now unspent. They are
+true statements about live-lock geometry and the axiom census covers them; whether to
+retire them is the owner's call, not a build issue.
+
+**Boundary.** `lake build conformance` exit 0 and `lake build` exit 0 as SEPARATE
+invocations with the `Reflect.olean` siblings deleted between them (the trap); `Frontier`
+builds clean via `lake env lean`. `replay_menu_folded_of_pass` and
+`replay_physics_exact_of_pass` remain on exactly {`propext`, `Classical.choice`,
+`Quot.sound`} with NO `sorryAx`. The `sorry` census is now TWO, both pre-existing and
+named: `TwoPlane.BraidSchedE.progress_park` and `Thread.opening_sched_of_pass`. -/
 
 end Reflect

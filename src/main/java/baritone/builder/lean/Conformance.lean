@@ -1323,21 +1323,22 @@ eligible/frozen pair left to the discharge instant, marked false — the wake fi
 only if the pair is released there (`BraidConforming.wake`). U (the second list):
 the wide-sealed slices, the unseal family's trigger (`BraidConforming.unseals`).
 
-The G/W filter judges a slice still owed cells by a live pillar commitment (`locks`)
-exactly like any other: Java maintains its delivery too, and the model needs it judged.
+ALL THREE families judge a slice still owed cells by a live pillar commitment exactly
+like any other: Java maintains its delivery too, and the model needs it judged.
 `ResidentCert`'s population arms — `BraidConforming.esc` and its retained twin — read
 the PLAIN `Gates`, so a live-locked slice satisfies them and owes a `DeliveredB` at the
-certified plane, while `guard`/`wake`/`unseals` read the OWED form and excuse it
-(`Reflect.lock_refutes_owed_gates`). Judging the locked population here is what supplies
-that obligation, and it costs nothing on either corpus: over every scaffold-free serve,
-484,700 OLD / 484,856 REGEN locked slices pass this filter and every one of them is
-`delivered` at `deliveryPlane` (481,483 / 481,699 by `walkReach`, the rest by `ContB`) —
-the escape-guarantee ratchet is `max(escY, highest owed approach)`, and a live lock's
-target IS an owed approach, so the certified plane covers it by construction.
-
-The U family still excludes them: a wide-sealed locked slice's unseal delivery is its
-column's continuation, `unseals` excuses it model-side by the same owed-form gate, and
-the locked population under the wide-seal trigger carries no measurement.
+certified plane. Judging the locked population here is what supplies that obligation,
+and it costs nothing on either corpus. G/W: over every scaffold-free serve, 484,700 OLD
+/ 484,856 REGEN locked slices pass that filter and every one of them is `delivered` at
+`deliveryPlane` (481,483 / 481,699 by `walkReach`, the rest by `ContB`) — the
+escape-guarantee ratchet is `max(escY, highest owed approach)`, and a live lock's target
+IS an owed approach, so the certified plane covers it by construction. U: the locked
+population never reaches the wide-seal trigger at all. `checkPillarChoice` demands
+`gatesOk` of its target, so under `gatesOk j` every still-pending owner of a gate cell
+of `j` is already begun, collapsing `sealedWide j` to `!javaGatesOk j` for a locked
+slice — and `javaGatesOk` holds at all 463,931 pillar commitments across both corpora.
+Measured directly: the wide-seal list is bit-identical under the lock filter and without
+it at all 7,747,235 calls, so the model owes nothing extra for dropping it.
 
 There is deliberately NO serviceability filter here: a slice admitted by these gates
 always has a clean fitting shape at the discharge state, and at every later state the
@@ -1348,22 +1349,17 @@ free; a fresh one runs `shape_exists` off its good-slice seed, and the domain's 
 old census's "no fit at any plane" B/A modes were a classifier artifact; the corrected
 re-census (2026-08-06) found the residue pure plane. -/
 def Data.deliveryDomains (D : Data) (built : Std.HashSet C3) (begun : Std.HashSet Nat)
-    (pending : List Nat) (i : Nat) (locks : List (RecordedPillarChoice × Nat)) :
+    (pending : List Nat) (i : Nat) :
     List (Nat × Bool) × List Nat :=
   let begunPre := if (D.w.slices[i]!).all (fun q => !built.contains q) then
     begun.erase i else begun
-  let pillarHeldPre := fun (j : Nat) =>
-    locks.any fun active =>
-      match D.w.sliceOf.get? active.1.target with
-      | none => false
-      | some k => k == j && (pillarNext active).isSome
   (pending.filterMap fun j =>
     if j != i && gatesOk D.w built j && D.javaGatesOk pending j &&
         !D.sealed begunPre j pending && !D.waiting built j then
       some (j, D.eligible j pending && !D.frozen built j pending)
     else none,
    pending.filter fun j =>
-     j != i && D.sealedWide begunPre j pending && !pillarHeldPre j)
+     j != i && D.sealedWide begunPre j pending)
 
 /-- The delivery-window discharge: the first family member with no executable delivery
 arm at the tracked window and the RESOLVED plane (`deliveryPlane` — the tracked anchor
@@ -2019,7 +2015,7 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
           return .fail lines
         -- the G/W/U delivery-window domains, keyed at the PRE-placement state (built is
         -- still pre-write here; `deliveryDomains` recovers the pre-serve begun set)
-        let dd := D.deliveryDomains built begun pending i (pillarChoices ++ abandonedLocks)
+        let dd := D.deliveryDomains built begun pending i
         -- the braidOk-keyed routing slot: an ordinary serve re-bases the tracked
         -- anchor/window to its own landing (`windowStep`), a retained serve - below a
         -- begun pending slice, the retained-altitude block tier - leaves both untouched
