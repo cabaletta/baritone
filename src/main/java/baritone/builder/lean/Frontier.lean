@@ -2,189 +2,15 @@ import TwoPlane
 
 /-!
 Adversarial probe for `BraidSchedE.complete`: is a deep `ParkedE` / a wide `escY..certY`
-gap a PHYSICAL obstruction?  These two lemmas say no: from any state carrying an escape
-certificate the player relocates to ground level at an exterior column, and from there
-raises a scaffold tower to one plane above the work frontier — neither step mentions
-`atop`, `escY`, `certY`, `W`, `owed`, or the feet's altitude.
+gap a PHYSICAL obstruction?  `TwoPlane.lean`'s relocation/tower/corridor legs
+(`scratch_relocate`, `scratch_tower`, `frontier_corridor`, `scaf_teardown`) say no; this
+file rides them to the work frontier itself: the perch over the minimum unbuilt level,
+the fit that survives any certified plane, and the last mile — walking in, mounting a
+stance, and landing a frontier block (`frontier_place`, `braidE_step_route`). Nothing
+here mentions `atop`, `escY`, `certY`, `W`, `owed`, or the feet's altitude.
 -/
 
 namespace Builder
-
-theorem scratch_gateBox_y {b q : Pos} (h : gateBox b q) : q.y = b.y - 1 ∨ q.y = b.y - 2 := by
-  obtain ⟨c, hc, hq⟩ := h
-  have hcy : c.y = b.y := by
-    rcases hc with rfl | ⟨d, hd, rfl⟩
-    · rfl
-    · simp
-  rcases hq with rfl | rfl
-  · left; simp [hcy]
-  · right; simp [hcy]; omega
-
-/-- **The canonical relocation.** Any state with an escape certificate, a schematic-free
-exterior and no standing scaffold puts the player at ground level in an exterior column by
-a blocky walk-run.  Nothing about `σ.feet`'s altitude, the anchor, or the certified plane
-is used: `ParkedE`'s missing lower bound costs the physics nothing. -/
-theorem scratch_relocate {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hsub : σ.built ⊆ schematic) (hscaf : σ.scaf = ∅)
-    (hI : Inv schematic σ) (hstance : ¬ σ.solid σ.feet)
-    (hcert : EscapeCert Ext σ) :
-    ∃ (es : List Event) (c₀ : ℤ × ℤ), Ext c₀ ∧
-      WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, colPos c₀ 0⟩ ∧
-      blocky es := by
-  obtain ⟨e, hclimb, hfe, hesc⟩ := hcert
-  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hI hclimb
-  obtain ⟨c₀, hc₀, hwalk⟩ := hesc.walk_out
-  have hfy : 0 ≤ σ.feet.y := by
-    by_contra h
-    exact hstance (Or.inl (by omega))
-  have hey : (0 : ℤ) ≤ e.y := le_trans hfy hfe
-  have hnb : ∀ yy : ℤ, colPos c₀ yy ∉ σ.built := fun yy h => hext c₀ hc₀ yy (hsub h)
-  have hns : ∀ yy : ℤ, colPos c₀ yy ∉ σ.scaf := by
-    intro yy h; rw [hscaf] at h; exact absurd h (by simp)
-  have hI₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) := ⟨hI.gateSound, hI.scafFree⟩
-  have hwalk₁ : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e (colPos c₀ 0) := by
-    have h0 : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos e.col e.y) (colPos c₀ e.y) :=
-      Walk.built_indifferent (σ := σ) (σ' := (⟨σ.built, σ.scaf, e⟩ : State)) rfl hwalk
-    exact Walk.free h0 hc₀ hc₀ (by simpa using hey)
-  have hstep : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport (colPos c₀ 0))
-      ⟨σ.built, σ.scaf, colPos c₀ 0⟩ := by
-    refine Step.teleport (by simpa using hey) ?_ ?_ (Or.inl (by norm_num))
-    · rintro (h | h | h)
-      · exact absurd h (by norm_num)
-      · exact hnb 0 h
-      · exact hns 0 h
-    · rintro (h | h | h)
-      · exact absurd h (by norm_num)
-      · exact hnb 1 h
-      · exact hns 1 h
-  have hI₂ : Inv schematic (⟨σ.built, σ.scaf, colPos c₀ 0⟩ : State) :=
-    ⟨hI.gateSound, hI.scafFree⟩
-  have hj : Justified Ext (⟨σ.built, σ.scaf, e⟩ : State) (.teleport (colPos c₀ 0)) :=
-    Maneuver.walk hwalk₁
-  refine ⟨es₁ ++ [.teleport (colPos c₀ 0)], c₀, hc₀,
-    hrun₁.append (.cons hI₁ hstep hj (.nil hI₂)), ?_⟩
-  exact blocky_append hbl₁ (blocky_cons (fun _ _ => by simp) blocky_nil)
-
-/-- **The exterior tower.** With every schematic cell below plane `L` already built, the
-player standing at ground level in an exterior column raises a scaffold tower to feet plane
-`k` for any `k ≤ L + 1`: the gate box of a scaffold at level `j ≤ L` only ever reaches
-planes `j - 1, j - 2 < L`, and an exterior column holds nothing at all.  So the work
-frontier's own perch plane is always attainable, from any starting altitude. -/
-theorem scratch_tower {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {built : Finset Pos}
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hsub : built ⊆ schematic) {c₀ : ℤ × ℤ} (hc₀ : Ext c₀) {L : ℤ}
-    (hL : ∀ q ∈ schematic, q.y < L → q ∈ built)
-    (hgs : GateSound schematic (⟨built, ∅, colPos c₀ 0⟩ : State)) :
-    ∀ k : ℕ, (k : ℤ) ≤ L + 1 →
-      ∃ es : List Event,
-        WalkRun Ext schematic (Inv schematic) ⟨built, ∅, colPos c₀ 0⟩ es
-          ⟨built, (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
-            colPos c₀ (k : ℤ)⟩ ∧
-        blocky es := by
-  have hnb : ∀ yy : ℤ, colPos c₀ yy ∉ built := fun yy h => hext c₀ hc₀ yy (hsub h)
-  have hmem : ∀ (k : ℕ) (p : Pos),
-      p ∈ (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)) →
-      ∃ j : ℕ, j < k ∧ p = colPos c₀ (j : ℤ) := by
-    intro k p hp
-    obtain ⟨j, hj, rfl⟩ := Finset.mem_image.mp hp
-    exact ⟨j, Finset.mem_range.mp hj, rfl⟩
-  have hgate : ∀ j : ℕ, (j : ℤ) ≤ L → ∀ q ∈ schematic, gateBox (colPos c₀ (j : ℤ)) q →
-      q ∈ built := by
-    intro j hj q hq hg
-    have h2 := scratch_gateBox_y hg
-    refine hL q hq ?_
-    have : (colPos c₀ (j : ℤ)).y = (j : ℤ) := rfl
-    omega
-  have hInv : ∀ k : ℕ, (k : ℤ) ≤ L + 1 →
-      Inv schematic (⟨built, (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
-        colPos c₀ (k : ℤ)⟩ : State) := by
-    intro k hk
-    constructor
-    · intro s hs q hq hg
-      rcases hs with hs | hs
-      · exact hgs s (Or.inl hs) q hq hg
-      · obtain ⟨j, hjk, rfl⟩ := hmem k s hs
-        refine hgate j ?_ q hq hg
-        have : (j : ℤ) < (k : ℤ) := by exact_mod_cast hjk
-        omega
-    · intro p hp
-      obtain ⟨j, -, rfl⟩ := hmem k p hp
-      exact hext c₀ hc₀ _
-  intro k
-  induction k with
-  | zero =>
-    intro _
-    exact ⟨[], .nil (by simpa using hInv 0 (by omega)), blocky_nil⟩
-  | succ k ih =>
-    intro hk
-    have hk1 : (k : ℤ) ≤ L + 1 := by push_cast at hk; omega
-    have hkL : (k : ℤ) ≤ L := by push_cast at hk; omega
-    obtain ⟨es, hrun, hbl⟩ := ih hk1
-    have hne : ∀ (m : ℕ) (j : ℕ), j < k →
-        colPos c₀ ((k : ℤ) + (m : ℤ)) ≠ colPos c₀ (j : ℤ) := by
-      intro m j hj hcon
-      have h1 : (k : ℤ) + (m : ℤ) = (j : ℤ) := congrArg Pos.y hcon
-      have h2 : (j : ℤ) < (k : ℤ) := by exact_mod_cast hj
-      have h3 : (0 : ℤ) ≤ (m : ℤ) := Int.ofNat_nonneg m
-      omega
-    have hbase : Step schematic
-        (⟨built, (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
-          colPos c₀ (k : ℤ)⟩ : State) .scaffold
-        ⟨built, insert (colPos c₀ (k : ℤ))
-          ((Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ))),
-          (colPos c₀ (k : ℤ)).up⟩ := by
-      refine Step.scaffold ?_ (hext c₀ hc₀ _) ?_ ?_ ?_ (hgate k hkL)
-      · rintro (h | h | h)
-        · exact absurd h (by simp)
-        · exact hnb _ h
-        · obtain ⟨j, hj, hjj⟩ := hmem k _ h
-          exact hne 0 j hj (by simpa using hjj)
-      · rcases Nat.eq_zero_or_pos k with rfl | hpos
-        · exact Or.inl (by simp [Pos.down])
-        · refine Or.inr (Or.inr ?_)
-          refine Finset.mem_image.mpr ⟨k - 1, Finset.mem_range.mpr (by omega), ?_⟩
-          have hc : ((k - 1 : ℕ) : ℤ) = (k : ℤ) - 1 := by
-            have h1 : 1 ≤ k := hpos
-            omega
-          simp only [Pos.down, colPos, hc]
-      · rintro (h | h | h)
-        · exact absurd h (by simp [Pos.up]; omega)
-        · exact hnb _ h
-        · obtain ⟨j, hj, hjj⟩ := hmem k _ h
-          have h1 : (k : ℤ) + 1 = (j : ℤ) := by simpa [Pos.up, colPos] using hjj
-          have h2 : (j : ℤ) < (k : ℤ) := by exact_mod_cast hj
-          omega
-      · rintro (h | h | h)
-        · exact absurd h (by simp [Pos.up]; omega)
-        · exact hnb _ h
-        · obtain ⟨j, hj, hjj⟩ := hmem k _ h
-          have h1 : (k : ℤ) + 1 + 1 = (j : ℤ) := by simpa [Pos.up, colPos] using hjj
-          have h2 : (j : ℤ) < (k : ℤ) := by exact_mod_cast hj
-          omega
-    have hins : insert (colPos c₀ (k : ℤ))
-        ((Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)))
-        = (Finset.range (k + 1)).image (fun j : ℕ => colPos c₀ (j : ℤ)) := by
-      ext p
-      simp only [Finset.mem_insert, Finset.mem_image, Finset.mem_range]
-      constructor
-      · rintro (rfl | ⟨j, hj, rfl⟩)
-        · exact ⟨k, by omega, rfl⟩
-        · exact ⟨j, by omega, rfl⟩
-      · rintro ⟨j, hj, rfl⟩
-        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with h | rfl
-        · exact Or.inr ⟨j, h, rfl⟩
-        · exact Or.inl rfl
-    have hfeet : (colPos c₀ (k : ℤ)).up = colPos c₀ ((k + 1 : ℕ) : ℤ) := by
-      have hc : ((k + 1 : ℕ) : ℤ) = (k : ℤ) + 1 := by push_cast; ring
-      simp [Pos.up, colPos, hc]
-    rw [hins, hfeet] at hbase
-    have hjs : Justified Ext (⟨built,
-        (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
-        colPos c₀ (k : ℤ)⟩ : State) Event.scaffold := trivial
-    refine ⟨es ++ [.scaffold],
-      hrun.append (.cons (hInv k hk1) hbase hjs (.nil (hInv (k + 1) hk))),
-      blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)⟩
 
 /-- **The punchline.**  From ANY state of the three-plane class with nothing standing, the
 player reaches feet plane `k` at an exterior column, for every `k` at or below one above
@@ -262,119 +88,7 @@ theorem scratch_frontier_serviceable {Ext : ℤ × ℤ → Prop} {schematic : Fi
   · exact absurd hscaf (Finset.nonempty_iff_ne_empty.mp hne)
 
 #print axioms scratch_frontier_serviceable
-#print axioms scratch_relocate
-#print axioms scratch_tower
 #print axioms scratch_frontier_perch
-
-/-! # TARGET 1 — the frontier corridor
-
-The claim under test: for a pending slice `T` at the MINIMUM unbuilt level, `PeelSoundBlk`
-alone (no `Atomic`, no whole-slice unbuiltness) opens `T`'s leave band `lvl T + 1` in the
-LIVE state.  The two ingredients are (i) the erased set of `T`'s leave round is unbuilt —
-the block-granular twin of `PeelSoundB.reach_above` — and (ii) `T` is never its own
-blocker, because a band-`(lvl T + 1)` peel demands a cell in rows `lvl T + 1` or
-`lvl T + 2` and `T`'s cells all sit at `lvl T`.
--/
-
-/-- **The leave band's erased set is unbuilt, block-granularly.** `PeelSoundB.reach_above`
-(`Progress.lean:2413`) with `Atomic` deleted: a slice that erased before `T`'s leave round
-has a strictly shallower peel in that band, so if any of its cells were built it would be
-`Begun`, and `PeelSoundBlk` would floor `T`'s leave charge at that shallower peel.  The
-`U ≠ W` side condition `PeelSoundBlk` carries (and `PeelSoundB` does not) is discharged by
-the row test: the erased slice is band-peel-ranked, hence has a cell one or two rows above
-`T`'s own level. -/
-theorem peelSoundBlk_leave_erased {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos} {L : ℤ} {d : ℕ}
-    (hPS : PeelSoundBlk Ext schematic slices remaining σ)
-    (hTr : T ∈ remaining) (hTlev : ∀ q ∈ T, q.y = L)
-    (hd : HasLeaveRank Ext schematic slices (L + 1) T d) :
-    ∀ q ∈ erasedUpTo Ext schematic slices (L + 1) d, q ∉ σ.built := by
-  intro q hq hb
-  obtain ⟨S', hS's, hqS', p', hp', hpeel'⟩ := mem_erasedUpTo_iff.mp hq
-  have hTS : T ≠ S' := by
-    rintro rfl
-    obtain ⟨⟨c, c', -, -, s, hsT, -, hsy⟩, -⟩ := hpeel'
-    have := hTlev s hsT
-    omega
-  refine absurd (hPS S' hS's ⟨q, hqS', hb⟩ (L + 1) p' hpeel' T hTr hTS d
-    (Or.inr ⟨?_, hd⟩)) (by omega)
-  intro r hr
-  have := hTlev r hr
-  omega
-
-/-- **The reach band's erased set is unbuilt, block-granularly.** The same argument in the
-slice's own band; here `T` *is* band-ranked, so the `U ≠ W` side condition is discharged by
-uniqueness of the peel instead of by the row test. -/
-theorem peelSoundBlk_reach_erased {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos} {L : ℤ} {p : ℕ}
-    (hPS : PeelSoundBlk Ext schematic slices remaining σ)
-    (hTr : T ∈ remaining) (hTlev : ∀ q ∈ T, q.y = L)
-    (hp : HasPeel Ext schematic slices L T p) :
-    ∀ q ∈ erasedUpTo Ext schematic slices L p, q ∉ σ.built := by
-  intro q hq hb
-  obtain ⟨S', hS's, hqS', p', hp', hpeel'⟩ := mem_erasedUpTo_iff.mp hq
-  have hTS : T ≠ S' := by
-    rintro rfl
-    exact absurd (HasPeel.unique hp hpeel') (by omega)
-  exact absurd (hPS S' hS's ⟨q, hqS', hb⟩ L p' hpeel' T hTr hTS p (Or.inl ⟨hTlev, hp⟩))
-    (by omega)
-
-/-- **A pending slice's whole top is open at its leave plane.** Unbuilt cells hold their
-own two rows open (`openCol_above_unbuilt` — anything up there would have been gated on
-them); built cells of a *pending* slice hold them open by `BraidSched.opensTops`
-(`Braid.lean:4400`), which is the hypothesis `htops` here. -/
-theorem slice_tops_open {schematic : Finset Pos} {σ : State} {T : Finset Pos} {L : ℤ}
-    (hI : Inv schematic σ) (h0 : 0 ≤ L)
-    (hTsub : ∀ q ∈ T, q ∈ schematic) (hTlev : ∀ q ∈ T, q.y = L)
-    (htops : ∀ p ∈ T, p ∈ σ.built → p.up ∉ σ.built ∧ p.up.up ∉ σ.built) :
-    ∀ q ∈ T, openCol σ (L + 1) q.col := by
-  intro q hq
-  have hqy : q.y = L := hTlev q hq
-  by_cases hb : q ∈ σ.built
-  · obtain ⟨h1, h2⟩ := htops q hq hb
-    have h : openCol σ (q.y + 1) q.col := by
-      refine ⟨by omega, ?_, ?_⟩
-      · rw [show colPos q.col (q.y + 1) = q.up from rfl]; exact h1
-      · rw [show colPos q.col (q.y + 1 + 1) = q.up.up from rfl]; exact h2
-    rwa [hqy] at h
-  · have h := openCol_above_unbuilt hI.gateSound (hTsub q hq) (by omega) hb
-    rwa [hqy] at h
-
-/-- An escape corridor slides along a slice whose columns are all open at that plane. -/
-theorem escape_along {Ext : ℤ × ℤ → Prop} {σ : State} {T : Finset Pos} {y : ℤ}
-    (hopen : ∀ q ∈ T, openCol σ y q.col) {a b : Pos}
-    (hpath : Relation.ReflTransGen (sliceAdj T) a b)
-    (h : Escape Ext σ y a.col) : Escape Ext σ y b.col := by
-  induction hpath with
-  | refl => exact h
-  | @tail m z _ hstep ih =>
-    obtain ⟨hmem, dd, hdd, rfl⟩ := hstep
-    exact .step ih (colAdj_side m hdd) (hopen _ hmem)
-
-/-- **TARGET 1, formalised.** For a pending slice `T` whose tops are open (every pending
-slice of a `BraidSched` state — `opensTops` plus freshness), the leave-band flood of `T`'s
-own escape rank is live: EVERY column of `T` is level-walk connected to the exterior at
-plane `lvl T + 1`.  No `Atomic`, no whole-slice unbuiltness, no minimum-level hypothesis —
-only `PeelSoundBlk`, `T ∈ remaining`, and `T`'s leave rank.
-
-The corridor is `Escape`, so `Escape.walk_in` walks it inward from any exterior column at
-or above the plane and `Escape.walk_out` walks it back out. -/
-theorem frontier_corridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos} {L : ℤ} {d : ℕ}
-    (hbuiltSub : σ.built ⊆ schematic)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hI : Inv schematic σ) (h0 : 0 ≤ L)
-    (hPS : PeelSoundBlk Ext schematic slices remaining σ)
-    (hTr : T ∈ remaining)
-    (hTsub : ∀ q ∈ T, q ∈ schematic) (hTlev : ∀ q ∈ T, q.y = L)
-    (hconn : SliceConn T)
-    (htops : ∀ p ∈ T, p ∈ σ.built → p.up ∉ σ.built ∧ p.up.up ∉ σ.built)
-    (hd : HasLeaveRank Ext schematic slices (L + 1) T d) :
-    ∀ b ∈ T, Escape Ext σ (L + 1) b.col := by
-  have hopen := slice_tops_open hI h0 hTsub hTlev htops
-  obtain ⟨q, hqT, hesc⟩ :=
-    peel_enter_above hbuiltSub hext h0 hopen (peelSoundBlk_leave_erased hPS hTr hTlev hd) hd.1
-  exact fun b hb => escape_along hopen (hconn q hqT b hb) hesc
 
 /-! # TARGET 2 — the last mile
 
@@ -692,41 +406,6 @@ This is Java's own `scaffoldOnto` shape — pillar up, place, break the pillar b
 and the model's `Walk`/`Maneuver` vocabulary is untouched by it: the ascent is
 `Event.scaffold`, which `scratch_tower` already uses, not a new movement constructor. -/
 
-/-- Shrinking the scaffold set preserves the run invariant: `GateSound` quantifies over
-solids positively and `scafFree` over the scaffolds. -/
-theorem inv_scaf_mono {schematic built S S' : Finset Pos} {f : Pos}
-    (hsub : S' ⊆ S) (hI : Inv schematic (⟨built, S, f⟩ : State)) :
-    Inv schematic (⟨built, S', f⟩ : State) := by
-  constructor
-  · intro s hs q hq hg
-    refine hI.gateSound s ?_ q hq hg
-    rcases hs with h | h
-    · exact Or.inl h
-    · exact Or.inr (hsub h)
-  · intro p hp
-    exact hI.scafFree p (hsub hp)
-
-/-- **Any standing scaffold comes down, feet unmoved.** One `unscaffold` event per cell:
-each is a legal `Step` with no side condition, each is trivially justified, and none of
-them is a slice placement, so the run is blocky. -/
-theorem scaf_teardown {Ext : ℤ × ℤ → Prop} {schematic built : Finset Pos} {f : Pos} :
-    ∀ S : Finset Pos, Inv schematic (⟨built, S, f⟩ : State) →
-      ∃ es, WalkRun Ext schematic (Inv schematic) ⟨built, S, f⟩ es ⟨built, ∅, f⟩ ∧
-        blocky es := by
-  classical
-  intro S
-  induction S using Finset.induction_on with
-  | empty => exact fun hI => ⟨[], .nil hI, blocky_nil⟩
-  | @insert a S ha ih =>
-    intro hI
-    obtain ⟨es, hrun, hbl⟩ := ih (inv_scaf_mono (Finset.subset_insert a S) hI)
-    have hstep : Step schematic (⟨built, insert a S, f⟩ : State) (.unscaffold a)
-        ⟨built, (insert a S).erase a, f⟩ :=
-      Step.unscaffold (Finset.mem_insert_self a S)
-    rw [Finset.erase_insert ha] at hstep
-    exact ⟨.unscaffold a :: es, .cons hI hstep trivial hrun,
-      blocky_cons (fun _ _ => by simp) hbl⟩
-
 /-- **`braidE_step` DOES supply `PlacedRun`.** From any state of the three-plane class with
 nothing standing and work outstanding, the player relocates on the certificate, raises a
 tower to the frontier's leave plane, places a frontier block, and then breaks the tower
@@ -795,7 +474,6 @@ theorem braidE_step_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrun₁.append hrun₂).append hrun₃, rfl, rfl, hscaf.symm, ?_⟩
   exact blocky_append (blocky_append hbl₁ hbl₂) hbl₃
 
-#print axioms scaf_teardown
 #print axioms braidE_step_route
 
 /-! # Non-vacuity
@@ -862,7 +540,6 @@ theorem frontier_place_nonvacuous (schematic : Finset Pos)
     have h2 := hmin U hU
     omega
 
-#print axioms frontier_corridor
 #print axioms frontier_place
 #print axioms frontier_place_route
 #print axioms braidE_step

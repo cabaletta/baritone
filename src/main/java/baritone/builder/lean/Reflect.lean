@@ -17672,6 +17672,29 @@ the router's two sides, `entrySeal` from `entrySealOk_sound`, `cont` from `front
 (`residentCert_of_flatEscapes_covered`) with the residency discharge paying its population
 arms. The state everything is judged at is the one `replay_render` proves the run visits. -/
 
+/-- **The router's verdict at one act, on BOTH sides at once.** `Data.braidOk`
+(`Conformance.lean:526`) decides whether an act re-bases the tracked window/anchor pair onto
+its own landing or retains the pair the act opened with, and it decides the block tier with
+the same bit: `braidOk_sound` renders its true side as `BraidConforming.braid` and
+`braidOk_false_heldAbove` renders its false side as `RetainedBlockConforming.heldAbove`, the
+two being exact negations of one another.
+
+`BlockItem` carries the model side of that bit and nothing else. This carries the model side
+PAIRED WITH THE WRITE it selects, so a consumer holding either arm of the item reads off the
+checker's own window/anchor write at the act's closing instant — the identification the
+per-act ledger needs and that no field of the item can supply. Both model-side conditions are
+read at the act's OPENING state, which is where the item is judged; the write is stated in
+the checker's own spelling (`WinOf`/`toPos` render it). -/
+def OBraidWrite (t : Conformance.Trace) (σ : State) (b : C3) (i : Nat) (rO rC : OSt) :
+    Prop :=
+  ((∀ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i → Begun σ C →
+        lvl C ≤ (toPos (oSh t b)).y) ∧
+      oAnchor rC = (oSh t b).y + 1 ∧
+      oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
+    ((∃ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i ∧ Begun σ C ∧
+        (toPos (oSh t b)).y < lvl C) ∧
+      oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)
+
 /-- The two scaffold-free block tiers, as one adjudication — the router's own case split. -/
 def BlockItem (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining remaining' : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
@@ -17701,7 +17724,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         (fun _ => (∅ : Finset Pos))
         (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
         (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
-        (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p)) := by
+        (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p)) ∧
+      OBraidWrite t (mrun σ₀ pre) p i (stepRun (obody t) pre (oinit t)) r' := by
   obtain ⟨b', r', hjpre, hm, ho, hjpost, hrest⟩ :=
     serve_site hterr hpos hI0 hempty h0 hs0 h pre post hsplit
   have hQ : ∃ y kk mm, otail t (stepRun (obody t)
@@ -18001,13 +18025,17 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   refine ⟨i, r', hi, ho, ?_⟩
   rcases hbr with ⟨hbrt, hanch, hwin⟩ | ⟨hbrf, hanch, hwin⟩
   · -- the ordinary braid row
+    have hbraid : ∀ C ∈ (oPending r).map (TofOf (oW t)), C ≠ TofOf (oW t) i →
+        Begun σ C → lvl C ≤ (toPos (oSh t p)).y := fun C hC hne hbeg =>
+      braidOk_sound (t.blocks.map (oSh t)) (fun j => by rw [← hbeg']; exact hbegun' j)
+        hpr hbrt C hC hne (hbeg.mono (Finset.subset_insert _ _))
     have hPw : ∀ c ∈ oWindow r',
         toPos c ∈ windowStep (WinOf (oWindow r)) (toPos (oSh t p)) := by
       rw [hwin]; exact windowStep_of_oWindow
     have hcertLe : (toPos (oSh t p)).y + 1 ≤
         Conformance.deliveryPlane (oAnchor r') (f - oShift t) := by
       rw [hanch]; exact le_max_left _ _
-    refine Or.inl
+    refine ⟨Or.inl
       { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
         block := hbT
         unbuilt := hunb
@@ -18015,7 +18043,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         elig := hled.elig
         post := hpostf
         sep := hsep
-        braid := ?_
+        braid := hbraid
         entrySeal := hentry
         nf := hnf
         route := Or.inr hroute
@@ -18026,10 +18054,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
         unseals := fun T' hT' hne hsl hnsl hg hw _ =>
           hunseal _ hPw T' hT' hne hsl hnsl hg hw
-        esc := hescR _ hPw _ hanch }
-    · intro C hC hne hbeg
-      refine braidOk_sound (t.blocks.map (oSh t)) (fun j => by rw [← hbeg']; exact hbegun' j)
-        hpr hbrt C hC hne (hbeg.mono (Finset.subset_insert _ _))
+        esc := hescR _ hPw _ hanch },
+      Or.inl ⟨hbraid, hanch, hwin⟩⟩
     · intro w hw hwn hwb
       have hlvlT : lvl (TofOf (oW t) i) = (oW t).lvl[i]! :=
         lvl_TofOf (t.blocks.map (oSh t)) hilt
@@ -18048,28 +18074,9 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
       rw [hlvb, hanch]
       exact le_max_left _ _
   · -- the retained-altitude row
-    have hPw : ∀ c ∈ oWindow r', toPos c ∈ WinOf (oWindow r) := by
-      rw [hwin]; exact fun c hc => mem_WinOf hc
-    refine Or.inr
-      { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
-        block := hbT
-        unbuilt := hunb
-        gates := hgatesT
-        elig := hled.elig
-        post := hpostf
-        sep := hsep
-        heldAbove := ?_
-        entrySeal := hentry
-        nf := hnf
-        route := Or.inr hroute
-        certLe := le_max_left _ _
-        guard := hguard _ hPw
-        wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
-          hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
-        unseals := fun T' hT' hne hsl hnsl hg hw _ =>
-          hunseal _ hPw T' hT' hne hsl hnsl hg hw
-        esc := hescR _ hPw _ rfl }
-    · obtain ⟨C, hC, hne, hbeg, hlt⟩ :=
+    have hheld : ∃ C ∈ (oPending r).map (TofOf (oW t)), C ≠ TofOf (oW t) i ∧ Begun σ C ∧
+        (toPos (oSh t p)).y < lvl C := by
+      obtain ⟨C, hC, hne, hbeg, hlt⟩ :=
         braidOk_false_heldAbove (t.blocks.map (oSh t))
           (fun j => by rw [← hbeg']; exact hbegun' j) hpr hbrf
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hC
@@ -18081,6 +18088,28 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
           mkWld_slices_disj (t.blocks.map (oSh t)) (Ne.symm hji) _
             (mkWld_sliceOf_mem _ hi) (mem_TofOf.mp hin))
       · exact hq
+    have hPw : ∀ c ∈ oWindow r', toPos c ∈ WinOf (oWindow r) := by
+      rw [hwin]; exact fun c hc => mem_WinOf hc
+    exact ⟨Or.inr
+      { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
+        block := hbT
+        unbuilt := hunb
+        gates := hgatesT
+        elig := hled.elig
+        post := hpostf
+        sep := hsep
+        heldAbove := hheld
+        entrySeal := hentry
+        nf := hnf
+        route := Or.inr hroute
+        certLe := le_max_left _ _
+        guard := hguard _ hPw
+        wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
+          hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
+        unseals := fun T' hT' hne hsl hnsl hg hw _ =>
+          hunseal _ hPw T' hT' hne hsl hnsl hg hw
+        esc := hescR _ hPw _ rfl },
+      Or.inr ⟨hheld, hanch, hwin⟩⟩
 
 /-! ### The start invariant is not a premise, and the ingestion set has a model
 
@@ -18187,7 +18216,9 @@ theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : Stat
   constructor
   · intro pre p pes f pey cert post hsplit
     by_cases hsc : (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true
-    · exact Or.inl (serve_item hterr hpos hI0 hempty h0 hs0 h pre post hsplit hsc)
+    · obtain ⟨i, r', hi, ho, hitem, -⟩ :=
+        serve_item hterr hpos hI0 hempty h0 hs0 h pre post hsplit hsc
+      exact Or.inl ⟨i, r', hi, ho, hitem⟩
     · refine Or.inr ?_
       have hb := along_decompose' (obody_done_not_pass t) pre (oinit t)
         (by rw [← hsplit]; exact menuBurstPendingAlong_of_pass hterr hpos h0 hs0 h)
@@ -20384,7 +20415,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
           (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t b)) := by
+          (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t b)) ∧
+        OBraidWrite t (mrun σ₀ pre) b i rO rC := by
   intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
   have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
   -- the span, from the atom, and with it the `route` field
@@ -20744,13 +20776,18 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   refine ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, rO, rP, rP', rC,
     hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveA, hnoA, hscafσ, ?_⟩
   rcases hCwin with ⟨hbrt, hanch, hwin⟩ | ⟨hbrf, hanch, hwin⟩
-  · have hPw : ∀ c ∈ oWindow rC,
+  · have hbraid : ∀ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i →
+        Begun σ C → lvl C ≤ (toPos (oSh t b)).y := fun C hC hne hbeg =>
+      braidOk_sound (t.blocks.map (oSh t))
+        (fun j => by rw [← hbegunP']; exact hbegun' j) hpr hbrt C hC hne
+        (hbeg.mono (Finset.subset_insert _ _))
+    have hPw : ∀ c ∈ oWindow rC,
         toPos c ∈ windowStep (WinOf (oWindow rO)) (toPos (oSh t b)) := by
       rw [hwin]; exact windowStep_of_oWindow
     have hcertLe : (toPos (oSh t b)).y + 1 ≤
         Conformance.deliveryPlane (oAnchor rC) (f - oShift t) := by
       rw [hanch]; exact le_max_left _ _
-    refine Or.inl
+    refine ⟨Or.inl
       { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
         block := hbT
         unbuilt := hunb
@@ -20758,7 +20795,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         elig := hled.elig
         post := hpostf
         sep := hsep
-        braid := ?_
+        braid := hbraid
         entrySeal := hentry
         nf := hnf
         route := Or.inr hrouteA
@@ -20769,11 +20806,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
         unseals := fun T' hT' hne hsl hnsl hg hw _ =>
           hunseal _ hPw T' hT' hne hsl hnsl hg hw
-        esc := hescR _ hPw _ hanch }
-    · intro C hC hne hbeg
-      exact braidOk_sound (t.blocks.map (oSh t))
-        (fun j => by rw [← hbegunP']; exact hbegun' j) hpr hbrt C hC hne
-        (hbeg.mono (Finset.subset_insert _ _))
+        esc := hescR _ hPw _ hanch },
+      Or.inl ⟨hbraid, hanch, hwin⟩⟩
     · intro w hw hwn hwb
       have hlvlT : lvl (TofOf (oW t) i) = (oW t).lvl[i]! :=
         lvl_TofOf (t.blocks.map (oSh t)) hilt
@@ -20791,28 +20825,9 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
           · exact hwn hc')))
       rw [hlvb, hanch]
       exact le_max_left _ _
-  · have hPw : ∀ c ∈ oWindow rC, toPos c ∈ WinOf (oWindow rO) := by
-      rw [hwin]; exact fun c hc => mem_WinOf hc
-    refine Or.inr
-      { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
-        block := hbT
-        unbuilt := hunb
-        gates := hgatesT
-        elig := hled.elig
-        post := hpostf
-        sep := hsep
-        heldAbove := ?_
-        entrySeal := hentry
-        nf := hnf
-        route := Or.inr hrouteA
-        certLe := le_max_left _ _
-        guard := hguard _ hPw
-        wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
-          hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
-        unseals := fun T' hT' hne hsl hnsl hg hw _ =>
-          hunseal _ hPw T' hT' hne hsl hnsl hg hw
-        esc := hescR _ hPw _ rfl }
-    · obtain ⟨C, hC, hne, hbeg, hlt⟩ :=
+  · have hheld : ∃ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i ∧ Begun σ C ∧
+        (toPos (oSh t b)).y < lvl C := by
+      obtain ⟨C, hC, hne, hbeg, hlt⟩ :=
         braidOk_false_heldAbove (t.blocks.map (oSh t))
           (fun j => by rw [← hbegunP']; exact hbegun' j) hpr hbrf
       obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hC
@@ -20824,6 +20839,28 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
           mkWld_slices_disj (t.blocks.map (oSh t)) (Ne.symm hji) _
             (mkWld_sliceOf_mem _ hi) (mem_TofOf.mp hin))
       · exact hq
+    have hPw : ∀ c ∈ oWindow rC, toPos c ∈ WinOf (oWindow rO) := by
+      rw [hwin]; exact fun c hc => mem_WinOf hc
+    exact ⟨Or.inr
+      { mem := List.mem_map.mpr ⟨i, hip, rfl⟩
+        block := hbT
+        unbuilt := hunb
+        gates := hgatesT
+        elig := hled.elig
+        post := hpostf
+        sep := hsep
+        heldAbove := hheld
+        entrySeal := hentry
+        nf := hnf
+        route := Or.inr hrouteA
+        certLe := le_max_left _ _
+        guard := hguard _ hPw
+        wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
+          hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
+        unseals := fun T' hT' hne hsl hnsl hg hw _ =>
+          hunseal _ hPw T' hT' hne hsl hnsl hg hw
+        esc := hescR _ hPw _ rfl },
+      Or.inr ⟨hheld, hanch, hwin⟩⟩
 
 /-- **Only a scaffold grows the set from empty.** The mirror of `obody_scaf_shrink`: every
 other arm leaves the scaffold set alone or shrinks it, so the instant a burst OPENS is a
@@ -20964,7 +21001,8 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
           (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          (mrun σ₀ preO) (TofOf (oW t) i) (toPos (oSh t p)) := by
+          (mrun σ₀ preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
+        OBraidWrite t (mrun σ₀ preO) p i rO rC := by
   intro pre p pes f pey cert post hsplit
   have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
   have hglob : ∃ y kk mm, otail t (stepRun (obody t)
@@ -20972,7 +21010,7 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
     ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr h).2⟩
   by_cases hsc : (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true
   · -- the scaffold-free serve: the act is the placement alone
-    obtain ⟨i, r', hi, ho, hitem⟩ :=
+    obtain ⟨i, r', hi, ho, hitem, hwrite⟩ :=
       serve_item hterr hpos hI0 hempty h0 hs0 h pre post hsplit hsc
     have hrun' : stepRun (obody t) (pre ++ [Conformance.TStep.place p f pes pey cert])
         (oinit t) = r' := by
@@ -20983,13 +21021,14 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
       simp only [stepRun, ho]
     refine ⟨pre, [], [], post, i, stepRun (obody t) pre (oinit t),
       stepRun (obody t) pre (oinit t), r', r', by simp, by rw [hsplit]; simp, by simp,
-      by simp, by simp, ?_, ?_, hsc, ?_, ?_, hi, ?_⟩
+      by simp, by simp, ?_, ?_, hsc, ?_, ?_, hi, ?_, ?_⟩
     · simpa using hrun'
     · simpa using hrun'
     · rw [obody_place_scaf ho]; exact hsc
     · exact (replay_flat hterr hpos hempty h0 hs0 h).1 pre
         (Conformance.TStep.place p f pes pey cert :: post) hsplit hsc
     · simpa using hitem
+    · exact hwrite
   · -- the mid-burst serve: walk back to the scaffold that opened the burst
     have hne : (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = false := by
       cases hx : (oScaf (stepRun (obody t) pre (oinit t))).isEmpty with
@@ -21011,7 +21050,8 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         (l₁ ++ Conformance.TStep.place p f pes pey cert :: post) := by
       rw [hsplit, hpre]; simp
     obtain ⟨mid, mid₀, mid₁, post₂, b, pesB, fB, peyB, certB, i, rO, rP, rP', rC,
-      hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveS, hnoS, hscafO, hitem⟩ :=
+      hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveS, hnoS, hscafO, hitem,
+      hwrite⟩ :=
       burst_serve_item hterr hpos hempty h0 hs0 h preO c₀ pes₀ f₀ pey₀ cert₀
         (l₁ ++ Conformance.TStep.place p f pes pey cert :: post) hsplitO hflat
     -- the walked-back span is the burst's own, and its one placement is this one
@@ -21035,7 +21075,8 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
       place_decomp_unique hmideq hv hnoS
     subst hub; subst huf; subst hupes; subst hupey; subst hucert
     refine ⟨preO, Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀, mid₁, post₂,
-      i, rO, rP, rP', rC, ?_, ?_, ?_, hrO, hrP, ?_, ?_, hempO, hcloseO, hscafO, hi, hitem⟩
+      i, rO, rP, rP', rC, ?_, ?_, ?_, hrO, hrP, ?_, ?_, hempO, hcloseO, hscafO, hi, hitem,
+      hwrite⟩
     · rw [hu0, hpre]
     · rw [hsplitO, hrest, hmideq]; simp
     · intro s hs p' f' pes' pey' cert'
@@ -21489,7 +21530,8 @@ theorem burst_serve_item_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
           (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) (toPos (oSh t b)) := by
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) (toPos (oSh t b)) ∧
+        OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) b i rO rC := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   exact burst_serve_item hterr (hpos_of_pass h) rfl hmr hms h
@@ -21519,7 +21561,8 @@ theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
           (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) := by
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
+        OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   exact replay_menu_folded hterr (hpos_of_pass h) rfl hmr hms h
