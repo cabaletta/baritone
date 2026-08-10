@@ -66,7 +66,7 @@ theorem Climb.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
 theorem blocky_nil : blocky [] := by intro e he; simp at he
 
 theorem blocky_cons {e : Event} {es : List Event}
-    (he : ∀ S b, e ≠ Event.place S b) (hes : blocky es) : blocky (e :: es) := by
+    (he : ∀ S b, e ≠ Event.placeSlice S b) (hes : blocky es) : blocky (e :: es) := by
   intro e' he' S b
   rcases List.mem_cons.mp he' with rfl | h
   · exact he S b

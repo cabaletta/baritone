@@ -363,7 +363,7 @@ the serve Java's return schedule was observed taking. The pending remainder sits
 above the corridor plane and holds a clean mint fit whose bottom pillar cell — the
 footed entry, its underside the fit's own support and the per-shape entry stance
 (`(sh.support b).up = c₀` for every pillar form) — grounds AT the corridor plane with
-a live corridor cardinally adjacent to its column: the walk teleports in level and the
+a live corridor cardinally adjacent to its column: the walk returns in level and the
 entry jump-places (`mint_touch_serve`, `ShapeFits.placeEntryBlock`). A `diag1` fit
 never carries this arm (its cell sits one above the plane); it is served raised
 (`MintTouchRaised`). Everything else the service needs — ascent and descent
@@ -727,7 +727,7 @@ theorem held_deep_band {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     omega
 
 /-- **The scaffold pin, executed.** From a maneuver landing on the climb's source
-stance `nb.up`, the pillar-top entry is three events: the teleport, one ascending
+stance `nb.up`, the pillar-top entry is three events: the returnManeuver, one ascending
 climb onto the standing scaffold `s` (feet landing at `s.up` — the block's own cell
 for a direct fit, the side perch for a lateral one), and the placement from that
 stance. Nothing is scaffolded or broken — the ascent is `Step.climb` over existing
@@ -744,9 +744,9 @@ theorem scafpin_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ :
     (hu1 : ¬ σ.solid nb.up) (hu2 : ¬ σ.solid nb.up.up) (hu3 : ¬ σ.solid nb.up.up.up)
     (hdesc : nb.up.y ≤ σ.feet.y)
     (hman : Maneuver Ext σ σ.feet nb.up) :
-    WalkRun Ext schematic (Inv schematic) σ [.teleport nb.up, .climb s.up, .placeBlock b]
+    WalkRun Ext schematic (Inv schematic) σ [.returnManeuver nb.up, .climb s.up, .placeBlock b]
       ⟨insert b σ.built, σ.scaf, b.up⟩ ∧
-    blocky [Event.teleport nb.up, .climb s.up, .placeBlock b] := by
+    blocky [Event.returnManeuver nb.up, .climb s.up, .placeBlock b] := by
   have hcell : ¬ σ.solid s.up := by
     rcases hst with rfl | ⟨d, hd, rfl⟩
     · rw [Pos.down_up]
@@ -757,8 +757,8 @@ theorem scafpin_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ :
     · rw [Pos.down_up]
       exact hsky _ ⟨b, Or.inl rfl, Or.inl rfl⟩
     · exact hsky _ (skyBox_side_upUp b hd)
-  have hstep1 : Step schematic σ (.teleport nb.up) ⟨σ.built, σ.scaf, nb.up⟩ :=
-    .teleport hdesc hu1 hu2 (by rw [Pos.up_down]; exact Or.inr (Or.inl hnb))
+  have hstep1 : Step schematic σ (.returnManeuver nb.up) ⟨σ.built, σ.scaf, nb.up⟩ :=
+    .returnManeuver hdesc hu1 hu2 (by rw [Pos.up_down]; exact Or.inr (Or.inl hnb))
   have hI1 : Inv schematic (⟨σ.built, σ.scaf, nb.up⟩ : State) := hI.step hstep1
   have hstep2 : Step schematic (⟨σ.built, σ.scaf, nb.up⟩ : State) (.climb s.up)
       ⟨σ.built, σ.scaf, s.up⟩ := by
@@ -891,16 +891,16 @@ theorem ImprintedWork.Delivered.of_returnRoute
   let σexit : State := ⟨σ.built, σ.scaf, exit⟩
   let σlanding : State := ⟨σ.built, σ.scaf, landing⟩
   have hIexit : Inv schematic σexit := hrun₁.last_inv
-  have hteleport : Step schematic σexit (.teleport landing) σlanding :=
-    .teleport hdesc hlanding.2.1 hlanding.2.2 hlanding.1
-  have hrun₂ : WalkRun Ext schematic (Inv schematic) σexit [.teleport landing] σlanding :=
-    .cons hIexit hteleport hmaneuver (.nil (hIexit.step hteleport))
+  have hreturnManeuver : Step schematic σexit (.returnManeuver landing) σlanding :=
+    .returnManeuver hdesc hlanding.2.1 hlanding.2.2 hlanding.1
+  have hrun₂ : WalkRun Ext schematic (Inv schematic) σexit [.returnManeuver landing] σlanding :=
+    .cons hIexit hreturnManeuver hmaneuver (.nil (hIexit.step hreturnManeuver))
   have hclimb' : Climb σlanding σlanding.feet w.stance :=
     Climb.of_fields (σ := σ) (σ' := σlanding) rfl rfl hclimb
   obtain ⟨es₃, hrun₃, hbl₃⟩ :=
-    climb_run (Ext := Ext) (hIexit.step hteleport) hclimb'
+    climb_run (Ext := Ext) (hIexit.step hreturnManeuver) hclimb'
   have hrun := hrun₁.append (hrun₂.append hrun₃)
-  refine ⟨es₁ ++ [.teleport landing] ++ es₃, ?_, ?_⟩
+  refine ⟨es₁ ++ [.returnManeuver landing] ++ es₃, ?_, ?_⟩
   · simpa only [List.append_assoc, σlanding, ImprintedWork.atStance] using hrun
   · exact blocky_append
       (blocky_append hbl₁ (blocky_cons (fun _ _ => by simp) blocky_nil)) hbl₃
@@ -1250,12 +1250,12 @@ theorem placedPillarRun_of_mount {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hgate : ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) :
     PlacedPillarRun Ext schematic σ c := by
   have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) := hrun₁.last_inv
-  have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport c)
-      ⟨σ.built, σ.scaf, c⟩ := .teleport hcy hfree.1 hh1 hstand
+  have hstep1 : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver c)
+      ⟨σ.built, σ.scaf, c⟩ := .returnManeuver hcy hfree.1 hh1 hstand
   have hI1 : Inv schematic (⟨σ.built, σ.scaf, c⟩ : State) := hIe.step hstep1
   have hstep2 : Step schematic (⟨σ.built, σ.scaf, c⟩ : State) .scaffold
       ⟨σ.built, insert c σ.scaf, c.up⟩ := .scaffold hfree.1 hfree.2 hstand hh1 hh2 hgate
-  have hrun : WalkRun Ext schematic (Inv schematic) σ (es₁ ++ [.teleport c, .scaffold])
+  have hrun : WalkRun Ext schematic (Inv schematic) σ (es₁ ++ [.returnManeuver c, .scaffold])
       ⟨σ.built, insert c σ.scaf, c.up⟩ :=
     hrun₁.append (.cons hIe hstep1 hman
       (.cons hI1 hstep2 trivial (.nil (hI1.step hstep2))))
@@ -1294,7 +1294,7 @@ The exit stance is existentially quantified, so the certificate's own `escY` sta
 witness and not the only candidate: any climb-reachable stance at or above the base with a
 non-ascending leg to it serves. What the travel leg can spell is one flat corridor plus at
 most one terminal descending step, because `Maneuver`'s drop is terminal by construction
-(the `descendOntoWork` discipline: a justified teleport never staircases down through the
+(the `descendOntoWork` discipline: a justified returnManeuver never staircases down through the
 interior, its deeper descents happening outside through `Walk.free`). So a base two or more
 planes under the chosen stance, descending through the interior, wants a lower witness
 stance — the measured `base.y - e.y` distribution puts at most 2,920 of the 1,062,378
@@ -1304,7 +1304,7 @@ def BaseRoute (Ext : ℤ × ℤ → Prop) (σ : State) (c : Pos) : Prop :=
   ∃ e, Climb σ σ.feet e ∧ c.y ≤ e.y ∧ Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e c
 
 /-- **The pillar base's route, executed.** The climb leg is a run of `.climb` events
-(`climb_run`), the travel leg justifies the one teleport onto the base, and the jump-place
+(`climb_run`), the travel leg justifies the one returnManeuver onto the base, and the jump-place
 stands the player atop it — `placedPillarRun_of_mount` fed by the route's own two legs.
 Java's `scaffoldOnto` (`Planner.java:657-699`) places exactly here: the cell is reached,
 `Step.scaffold` puts the block under the feet, and each further cell raises the perch until
@@ -3963,9 +3963,9 @@ theorem standing_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     exact colPos_up_of_lev rfl
   have hwalk : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) :=
     (he_eq ▸ hwout).trans (hsup_eq ▸ hwin)
-  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport (sh.support b).up)
+  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver (sh.support b).up)
       ⟨σ.built, σ.scaf, (sh.support b).up⟩ := by
-    refine .teleport ?_ hcell hhead ?_
+    refine .returnManeuver ?_ hcell hhead ?_
     · change ((sh.support b).up).y ≤ e.y
       simp only [Pos.up_y]
       omega
@@ -3982,11 +3982,11 @@ theorem standing_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
       rw [Pos.up_down]
       exact Or.inr (Or.inr hsup)
   have hrun : WalkRun Ext schematic (Inv schematic) σ
-      (es₁ ++ [.teleport (sh.support b).up, .placeBlock b])
+      (es₁ ++ [.returnManeuver (sh.support b).up, .placeBlock b])
       ⟨insert b σ.built, σ.scaf, b.up⟩ :=
     hrun₁.append (.cons hIe htel (Maneuver.walk hwalk)
       (.cons hI1 hplace trivial (.nil (hI1.step hplace))))
-  exact ⟨es₁ ++ [.teleport (sh.support b).up, .placeBlock b], hrun,
+  exact ⟨es₁ ++ [.returnManeuver (sh.support b).up, .placeBlock b], hrun,
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))⟩
 
@@ -4042,8 +4042,8 @@ theorem standing_local_mount {schematic : Finset Pos} {σ : State} {s b : Pos}
 /-- **The mint-touch serve** — the far-deep thaw's service run. From an exit at or above
 the corridor plane, the run descends outside, walks the corridor in at plane `h`, then
 TELEPORTS into the fit's bottom cell (its support is the fit's own — the mint invariant
-satisfied at service; the teleport carries no adjacency, so any corridor column at the
-plane reaches it) and jump-places the scaffold. One teleport, one flat walk, no climb:
+satisfied at service; the returnManeuver carries no adjacency, so any corridor column at the
+plane reaches it) and jump-places the scaffold. One returnManeuver, one flat walk, no climb:
 the fit must ground AT the corridor plane (`hc₀y` — a gap or diag2 pillar; a diag1 cell
 sits one above the plane and a maneuver cannot ascend to it). -/
 theorem mint_touch_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
@@ -4121,9 +4121,9 @@ theorem mint_touch_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     Walk.step Walk.refl hadj' hy' hopen₀
   have hwalk : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e c₀ :=
     ((he_eq ▸ hwout).trans hwin).trans hstep
-  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport c₀)
+  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver c₀)
       ⟨σ.built, σ.scaf, c₀⟩ := by
-    refine .teleport ?_ hcell₀ hup₀ hstand₀
+    refine .returnManeuver ?_ hcell₀ hup₀ hstand₀
     change c₀.y ≤ e.y
     omega
   have hI1 : Inv schematic (⟨σ.built, σ.scaf, c₀⟩ : State) := hIe.step htel
@@ -4131,10 +4131,10 @@ theorem mint_touch_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
       ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
     .scaffold hcell₀ hschem₀ hstand₀ hup₀ hupup₀ (hclean c₀ hc₀)
   have hrun : WalkRun Ext schematic (Inv schematic) σ
-      (es₁ ++ [.teleport c₀, .scaffold]) ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
+      (es₁ ++ [.returnManeuver c₀, .scaffold]) ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
     hrun₁.append (.cons hIe htel (Maneuver.walk hwalk)
       (.cons hI1 hscaf trivial (.nil (hI1.step hscaf))))
-  exact ⟨es₁ ++ [.teleport c₀, .scaffold], hrun,
+  exact ⟨es₁ ++ [.returnManeuver c₀, .scaffold], hrun,
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))⟩
 
@@ -4142,7 +4142,7 @@ theorem mint_touch_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
 mechanics. From an exit at or above the RAISED plane, the run descends outside and
 walks the raised corridor in at plane `h + 1` — floorless over the built ties' tops —
 then enters the fit's bottom cell: one terminal drop for a plane-`h` cell (a gap or
-diag2 pillar base, the teleport landing on the fit's own support) or one level step
+diag2 pillar base, the returnManeuver landing on the fit's own support) or one level step
 for a `diag1` cell (whose support is already solid at the plane), and jump-places the
 scaffold. No climb: the raised walk is the ascent-free route the constructors admit,
 and the bottom cell is the footed one — its underside is the shape's own support for
@@ -4236,9 +4236,9 @@ theorem mint_touch_serve_raised {Ext : ℤ × ℤ → Prop} {schematic : Finset 
     · refine .walk (Walk.step hwalkTo hadj' ?_ hopen₀)
       change c₀.y = h + 1
       exact hcy
-  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport c₀)
+  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver c₀)
       ⟨σ.built, σ.scaf, c₀⟩ := by
-    refine .teleport ?_ hcell₀ hup₀ hstand₀
+    refine .returnManeuver ?_ hcell₀ hup₀ hstand₀
     change c₀.y ≤ e.y
     rcases hcy with hcy | hcy <;> omega
   have hI1 : Inv schematic (⟨σ.built, σ.scaf, c₀⟩ : State) := hIe.step htel
@@ -4246,10 +4246,10 @@ theorem mint_touch_serve_raised {Ext : ℤ × ℤ → Prop} {schematic : Finset 
       ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
     .scaffold hcell₀ hschem₀ hstand₀ hup₀ hupup₀ (hclean c₀ hc₀mem)
   have hrun : WalkRun Ext schematic (Inv schematic) σ
-      (es₁ ++ [.teleport c₀, .scaffold]) ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
+      (es₁ ++ [.returnManeuver c₀, .scaffold]) ⟨σ.built, insert c₀ σ.scaf, c₀.up⟩ :=
     hrun₁.append (.cons hIe htel hman
       (.cons hI1 hscaf trivial (.nil (hI1.step hscaf))))
-  exact ⟨es₁ ++ [.teleport c₀, .scaffold], hrun,
+  exact ⟨es₁ ++ [.returnManeuver c₀, .scaffold], hrun,
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))⟩
 
@@ -9933,9 +9933,9 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hqup : colPos q.col (lvl T + 1) = q.up := colPos_up_of_lev (hlev q hqX)
   have hwalk : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) e q.up :=
     (he_eq ▸ hwout).trans (hqup ▸ hwin)
-  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.teleport q.up)
+  have htel : Step schematic (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver q.up)
       ⟨σ.built, σ.scaf, q.up⟩ := by
-    refine Step.teleport ?_ ?_ ?_ ?_
+    refine Step.returnManeuver ?_ ?_ ?_ ?_
     · have hq' := hlev q hqX
       change q.up.y ≤ e.y
       simp only [Pos.up_y]
@@ -9982,13 +9982,13 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · exact fun r hr hgr => hgatesT.1 w hwX r hr hgr
   set σ' : State := ⟨insert w σ.built, σ.scaf, w.up⟩ with hσ'def
   have hrun : WalkRun Ext schematic (Inv schematic) σ
-      (es₁ ++ [.teleport q.up, .placeBlock w]) σ' :=
+      (es₁ ++ [.returnManeuver q.up, .placeBlock w]) σ' :=
     hrun₁.append (.cons hIe htel (.walk hwalk) (.cons hI1 hplace trivial (.nil (hI1.step hplace))))
-  have hbl : blocky (es₁ ++ [.teleport q.up, .placeBlock w]) :=
+  have hbl : blocky (es₁ ++ [.returnManeuver q.up, .placeBlock w]) :=
     blocky_append hbl₁
       (blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil))
   have hroute : PlacedRun Ext schematic σ w :=
-    ⟨es₁ ++ [.teleport q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩
+    ⟨es₁ ++ [.returnManeuver q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩
   -- the post-placement top, corridor, and certificate
   have htops' : ∀ p ∈ T, p.up ∉ insert w σ.built ∧ p.up.up ∉ insert w σ.built := by
     intro p hp
@@ -11251,7 +11251,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (by change nb.up.y ≤ e.y; simp only [Pos.up_y]; omega)
             (.walk hwalk)
           exact ⟨b, hbT, hbnb,
-            es₁ ++ [.teleport nb.up, .climb (sh.support b).up, .placeBlock b],
+            es₁ ++ [.returnManeuver nb.up, .climb (sh.support b).up, .placeBlock b],
             ⟨insert b σ.built, σ.scaf, b.up⟩, hrun₁.append hrun₂, rfl, rfl, rfl,
             blocky_append hbl₁ hbl₂⟩
         obtain ⟨es₁, e, hrun₁, hbl₁, hfe, hesc⟩ :=
@@ -15493,7 +15493,7 @@ discharged on the spot.
 
 Scaffold-freeness is a statement about the *persistent* scaffold set, never about placing no
 pillars. A served fit's pillar cells are jump-placed and broken inside the placement's own
-run — `ShapeFits.placeEntryBlock` emits `.teleport … .scaffold … .placeBlock b …
+run — `ShapeFits.placeEntryBlock` emits `.returnManeuver … .scaffold … .placeBlock b …
 .unscaffold …` for `gap`/`diag1`/`diag2` and concludes `σ'.scaf = σ.scaf`, which is exactly
 what `PlacedRun` (and `step`) demand — so a schematic whose blocks admit only pillar shapes
 (a cap over a hollow column, reachable solely from a neighbouring wall top: its unique fit

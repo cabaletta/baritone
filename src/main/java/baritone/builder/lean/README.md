@@ -11,7 +11,8 @@ they quantify over — and those are deliberately kept small and in one place ea
 The definition of a valid plan is implemented twice: executably in
 [`PlanValidator.java`](../../../../../test/java/baritone/builder/PlanValidator.java)
 (with the helpers it calls in `SliceManager`, `Work`, `Planner`, and `Navmesh`)
-and formally in [`Rules.lean`](Rules.lean).
+and formally in [`Rules.lean`](Rules.lean), over the world model of
+[`Definitions.lean`](Definitions.lean).
 Both are kept as simple as possible so they can be read side by side and checked against
 each other directly: the placement physics (stance, support, headroom, and the ten-cell
 gate box — the one dependency constraint), the movement (flat corridor walks, the
@@ -123,9 +124,8 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
 ## Reading further
 
 * [`OUTLINE.md`](OUTLINE.md) — the guided tour: what each file contains, how the proof
-  towers stack, how the validator's two passes work, and where the boundaries are.
+  towers stack, how the validator's two passes work, and where the boundaries are. The
+  proofs themselves live under [`proof/`](proof/).
 * [`ThreeSplitters/`](ThreeSplitters/) — a separate development: the PLAN §9 scheduler's
   3-way-split impossibility and the wake system, with its own
   [README](ThreeSplitters/README.md) and [OUTLINE](ThreeSplitters/OUTLINE.md).
-* The python scripts in this directory are adversarial searchers and fuzzers used for
-  hypothesis selection while the rules were designed — never part of the trust chain.

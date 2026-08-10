@@ -2,7 +2,7 @@ name = "builder_lean"
 version = "0.1.0"
 keywords = ["math"]
 defaultTargets = ["Proof3Splitters", "Definitions", "Rules", "RulesLemmas", "Strategy", "Progress",
-  "Interleave", "Braid", "TwoPlane", "DeepPavedCounterexample", "Reflect", "Thread",
+  "Interleave", "Braid", "TwoPlane", "Reflect", "Thread",
   "GuaranteedProgress", "TraceSoundness"]
 
 [leanOptions]
@@ -30,30 +30,35 @@ name = "Rules"
 
 [[lean_lib]]
 name = "RulesLemmas"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Strategy"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Progress"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Interleave"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Braid"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "TwoPlane"
-
-[[lean_lib]]
-name = "DeepPavedCounterexample"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Reflect"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "Thread"
+srcDir = "proof"
 
 [[lean_lib]]
 name = "GuaranteedProgress"

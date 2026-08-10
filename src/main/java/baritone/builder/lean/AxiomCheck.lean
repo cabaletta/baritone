@@ -20,8 +20,7 @@ Auditing only these declarations is deliberate: every claim the README makes is 
 these theorems, and `#print axioms` is transitive — it reports the axioms of everything
 a proof uses, all the way down. A `sorry`, a project-specific `axiom`, or a
 `native_decide` anywhere in the tens of thousands of lines these theorems rest on would
-show up here. (The finite regressions in `DeepPavedCounterexample.lean` do use
-`native_decide`; they are not imported here and enter no soundness theorem.)
+show up here.
 -/
 
 -- The strategy guarantee (`GuaranteedProgress.lean`)

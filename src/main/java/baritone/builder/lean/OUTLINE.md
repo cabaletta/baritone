@@ -11,20 +11,19 @@ each layer as it is built.
 | File | Contents | Java counterpart |
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes and the pillar box, player state, columns, slices with their gates | the vocabulary shared by planner, slicer, and validator |
-| [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every teleport maneuver-justified) | `PlanValidator.java` |
-| [`RulesLemmas.lean`](RulesLemmas.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`) | `Navmesh.descentThreat`'s arithmetic |
-| [`Strategy.lean`](Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
-| [`Progress.lean`](Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer (`theSlices`) that computes the strategy's inputs from the schematic — plus decidability of the ledger menu | — |
-| [`Interleave.lean`](Interleave.lean) | the block-level tower: `BlockSched`/`BlockConforming`, the per-block chooser with one open span at a time | `Planner.java`'s per-block placement loop |
-| [`Braid.lean`](Braid.lean) | the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | the planner's slice-granular unlock discipline |
-| [`TwoPlane.lean`](TwoPlane.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
-| [`Conformance.lean`](Conformance.lean) | the executable trace validator (a `lake_exe`, unverified code, verified meaning) | consumes `PlanValidator.java`'s trace dumps |
-| [`Reflect.lean`](Reflect.lean) | the verified meaning of the validator: renders each checker test as the model proposition it decides, and concludes the physics/menu/burst end theorems from acceptance alone | — |
-| [`Thread.lean`](Thread.lean) | the fusion: threads the checker's per-act verdicts into the class invariant at every placement (`replay_braid_thread_of_pass`) and concludes `replay_never_stuck_of_pass` | — |
+| [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
+| [`RulesLemmas.lean`](proof/RulesLemmas.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`) | `Navmesh.descentThreat`'s arithmetic |
+| [`Strategy.lean`](proof/Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
+| [`Progress.lean`](proof/Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer (`theSlices`) that computes the strategy's inputs from the schematic — plus decidability of the ledger menu | — |
+| [`Interleave.lean`](proof/Interleave.lean) | the block-level tower: `BlockSched`/`BlockConforming`, the per-block chooser with one open span at a time | `Planner.java`'s per-block placement loop |
+| [`Braid.lean`](proof/Braid.lean) | the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | the planner's slice-granular unlock discipline |
+| [`TwoPlane.lean`](proof/TwoPlane.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
+| [`Conformance.lean`](Conformance.lean) | the executable trace validator (a `lean_exe`, unverified code, verified meaning) | consumes `PlanValidator.java`'s trace dumps |
+| [`Reflect.lean`](proof/Reflect.lean) | the verified meaning of the validator: renders each checker test as the model proposition it decides, and concludes the physics/menu/burst end theorems from acceptance alone | — |
+| [`Thread.lean`](proof/Thread.lean) | the fusion: threads the checker's per-act verdicts into the class invariant at every placement (`replay_braid_thread_of_pass`) and concludes `replay_never_stuck_of_pass` | — |
 | [`GuaranteedProgress.lean`](GuaranteedProgress.lean) | the strategy headliners, restated in one page and proved by `exact` from the towers | — |
 | [`TraceSoundness.lean`](TraceSoundness.lean) | the trace headliners, restated in one page and proved by `exact` from `Reflect`/`Thread` | — |
 | [`AxiomCheck.lean`](AxiomCheck.lean) | prints the axioms under exactly the README-linked theorems | — |
-| [`DeepPavedCounterexample.lean`](DeepPavedCounterexample.lean) | finite countermodels that refuted rejected proof directions; its route decisions use `native_decide`, so it is quarantined — imported by nothing on the soundness path | — |
 | [`ThreeSplitters/`](ThreeSplitters/) | a separate development: no reachable state forces a 3-way split (Rule C-7), and the deadness-hint wake system never misses a subscribed downgrade | the PLAN §9 scheduler |
 
 ## The world model and the rules
@@ -38,11 +37,12 @@ components of the schematic with their gate populations.
 `Rules.lean` is the mirror of `PlanValidator.java` and holds definitions only. `Step`
 gives the legal events: block placement from a jump or perch stance with support,
 headroom, and a built gate box; scaffold placement at the feet under the `addScaffold`
-gate; scaffold removal; the descent-only teleport; and `climb`, one navmesh move — the
+gate; scaffold removal; the descent-only return maneuver (`returnManeuver`); and
+`climb`, one navmesh move — the
 only ascent over existing terrain. `Walk` is the flat corridor walk (open columns, free
 exterior descent), `Maneuver` adds the one terminal drop of the validator's
 `descendOntoWork` arrival, `Escape` is openness to the exterior as a path witness, and
-`WalkRun` is a run whose every teleport carries its own `Maneuver` — the honest, on-foot
+`WalkRun` is a run whose every `returnManeuver` carries its own `Maneuver` — the honest, on-foot
 reading of a plan. One deliberate difference from Java: the validator *asserts* openness
 at every return and rest, whereas the model never assumes it — escape walks are
 constructed, so a `WalkRun` carries its own witnesses.
@@ -90,10 +90,11 @@ Four towers, each an `init`/`progress`/`step`/`complete` quadruple over a richer
   serves the minimum-level slice at the delivery plane), `step_any` proves ANY menu item
   at ANY certified plane preserves the class, and `complete` is the measure induction
   over the two. `any_menu_safe` packages the sentence "you can do anything from the menu
-  and maintain all invariants" for the ordinary arm, and
-  `GuaranteedProgress.any_retained_choice_safe` packages the retained-altitude arm
-  (its step is `BraidSched.stepBlockRetained`, its completability `complete`'s own
-  retained branch); `complete_flat_of_complete` re-derives the braid driver's exact
+  and maintain all invariants" for the ordinary arm, and `any_retained_safe` packages
+  the retained-altitude arm at ANY window/anchor pair (step
+  `BraidSched.stepBlockRetained`, completability `complete`'s own retained branch) —
+  `MenuE`'s ∅-window arm and the trace side's checker-rendered pair are both instances
+  of it; `complete_flat_of_complete` re-derives the braid driver's exact
   statement as the diagonal instance, so the widening is conservative.
 
 Two structural theorems worth knowing by name: `block_menu_nonempty` (a conforming
@@ -199,10 +200,6 @@ Operational notes that have bitten before:
   (both corpora, verdict lines byte-compared against the recorded bar) and the tamper
   suite (22 mutated traces/certificates; the 19 tampered ones must fail, the 3 benign
   ones pass) before recording a new pin.
-* The python scripts here (`progress_fuzz.py`, `fortress.py`, `static_hthaw_search.py`,
-  `mutual_dynamic.py`, `engineered.py`, `dissect_hit.py`) are adversarial searchers that
-  found the countermodels (the fortress family that deadlocked the weak charge ledger)
-  and stress-tested candidate rules — hypothesis selection only, never trust-chain.
 
 ## Boundaries
 
@@ -223,8 +220,3 @@ Operational notes that have bitten before:
   burst atom — while the proven completion path is the scaffold-free class with its
   transient in-run pillars. The scaffold-bearing abstract driver (`BraidSched.complete`)
   still carries its menu-nonemptiness premise and is not on the headline path.
-* **`DeepPavedCounterexample.lean`** uses `native_decide` (Lean's trusted native
-  evaluator) for its finite route regressions; it is imported by nothing on the
-  soundness path and enters no theorem the README links.
-* **`Frontier.lean`** holds route lemmas from the three-plane campaign that were partly
-  absorbed into `TwoPlane.lean`; it is not currently a build target.

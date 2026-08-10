@@ -107,7 +107,7 @@ and the two witness traces are recorded at the lemma.
 
 `BraidSched.step` consumes the schedule and the item AT THE SAME STATE. The schedule act
 `k − 1` leaves is at act `k − 1`'s PERCH; the item `replay_menu_folded_of_pass` hands out
-for act `k` is judged at act `k`'s OPENING stance; the player walked (or teleported)
+for act `k` is judged at act `k`'s OPENING stance; the player walked (or took a return maneuver)
 between them. Exactly one of the two transports exists, and this is not a matter of cost:
 
 * the schedule cannot move forward to the opening stance, because `BraidSched.escape` is a
@@ -175,7 +175,7 @@ section), and its conclusion is always the `PlacedRun` arm of the disjunct.
     trace's own steps — act `k - 1` closes AT the perch (the placement itself when it is
     scaffold-free, `replay_burst_atom_of_pass` when it is bursted), the inter-act interval
     is movement-only and renders by `replay_moves_run_of_pass` (a `.ret` inside it is one
-    walk-justified teleport, so it does not obstruct the run), and act `k`'s own span is
+    walk-justified returnManeuver, so it does not obstruct the run), and act `k`'s own span is
     `opening_place_run_of_pass`.
 
   The SIXTH piece — **arm/write agreement** — is DONE, on the `Reflect.lean` side:
@@ -1533,7 +1533,7 @@ across non-`.place` steps (`obody_ledger_of_noPlace`) and the closing vanish wit
 down is a `.fail` (`Reflect.lean:9392-9396`) — so the far end could not be scaffold-free
 (`oscaf_nonempty_of_noPlace`). An `.unscaffold` inside it is refused by the MOVEMENT pass,
 whose standing set renders the model's empty one (`mbody_unscaffold_contains` against
-`MReplay.hscaf`). What remains is `.walk`s (checker-verified `Climb`s), `.ret`s (teleports
+`MReplay.hscaf`). What remains is `.walk`s (checker-verified `Climb`s), `.ret`s (return maneuvers
 `Justified` by `Maneuver` — `ret_events`) and the two pillar no-ops, which is exactly
 `replay_events`' movement repertoire, composed by `replay_moves_run_of_pass`. -/
 
@@ -1681,7 +1681,7 @@ theorem oscaf_empty_of_moves_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
 /-- **One accepted movement step, rendered.** A `.walk`, a `.ret` or a pillar no-op of an
 accepted trace is a blocky walk-run from the model state at its own prefix to the state it
 leaves: the walk by `walkConnected_sound` through `climb_run_gen`, the return by
-`ret_events` (one teleport, `Justified` by the arm's own two `flatEscapes`), the no-ops by
+`ret_events` (one returnManeuver, `Justified` by the arm's own two `flatEscapes`), the no-ops by
 the empty run — `replay_events`' three movement arms, at the state `replay_render` proves
 the run visits. -/
 theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
@@ -2035,7 +2035,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
 
 The composition changes no built or scaffold cells before the final placement, so the
 endpoints are `PlacedRun`'s own. A `.ret` inside the interval is one walk-justified
-teleport — ascent is `Step.climb`, descent is the maneuver — so no arm of this route is
+returnManeuver — ascent is `Step.climb`, descent is the maneuver — so no arm of this route is
 obstructed by where Java actually walked. -/
 theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
@@ -2474,7 +2474,7 @@ state is exactly this file's perch. But `step` consumes the schedule and the ite
 SAME STATE, and the two are handed over at DIFFERENT stances: the schedule act `k - 1`
 leaves is at act `k - 1`'s perch, while the item `replay_menu_folded_of_pass` hands out for
 act `k` is judged at act `k`'s opening stance. Between them the player walked (and may have
-teleported: a `.ret` severs any climb by construction, `Conformance.lean:1586`).
+return-maneuvered: a `.ret` severs any climb by construction, `Conformance.lean:1586`).
 
 Only one of the two transports exists.
 
@@ -2540,7 +2540,7 @@ with no sorry of its own.
    `opening_place_run_of_pass` starts there directly). It is a TRACE-side statement,
    proved forward through the trace's own steps, and it never consumes the item or the
    schedule: the perch is where act `k - 1` provably closes, the inter-act interval is
-   movement-only (a `.ret` inside it is one walk-justified teleport, so it severs a
+   movement-only (a `.ret` inside it is one walk-justified returnManeuver, so it severs a
    `Climb` but not a `WalkRun`), and act `k`'s own span places the block. The `.walk`s
    Java took after a `.ret` are re-walked from wherever the maneuver landed — the run
    IS Java's own movement, so no reachability question is left open.

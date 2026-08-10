@@ -66,7 +66,10 @@ opening and closing checker states are scaffold-free, and the placement is a `Bl
 — the ordinary or retained-altitude arm of the proven menu — judged at the model state
 the run visits at the opening, at the checker's own rendered pending list, window,
 anchor, and certified delivery plane. `OBraidWrite` pins which arm was taken to the
-checker's own window/anchor write at the act's close. -/
+checker's own window/anchor write at the act's close. The safety theorems consume both
+arms in exactly this rendered shape: `Builder.any_menu_choice_safe` takes the ordinary
+arm at any window and plane, and `Builder.any_retained_choice_safe` takes the retained
+arm at any window/anchor pair — the rendered pair included. -/
 theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)

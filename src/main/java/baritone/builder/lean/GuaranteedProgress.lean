@@ -23,8 +23,8 @@ The vocabulary, and where each piece is defined:
 
 * `WalkRun`, `Inv`, `blocky` (`Rules.lean`) — a legal run: every event is a `Step`
   (the placement physics and the gate constraint), every state keeps gate soundness,
-  every teleport carries its own descent-only movement witness, every placement is a
-  single block.
+  every return maneuver carries its own descent-only movement witness, every placement
+  is a single block.
 * `BraidConforming`, `RetainedBlockConforming`, `windowStep` (`Braid.lean`) — the menu.
 * `BraidSchedE`, `ParkedE`, `MenuE` (`TwoPlane.lean`) — the three-plane scheduler class
   the strategy maintains: the anchor `atop`, the retained escape plane `escY`, and the
@@ -43,10 +43,10 @@ is `BottomSupported`: after terrain normalization, every connected slice with no
 schematic gate rests on the floor — the same check Java's own solve-time registration
 enforces by throwing.
 
-Each theorem is stated here in full and proved from its original in
-`TwoPlane.lean`/`Braid.lean`, so the statement printed on this page is kernel-checked
-against the statement proved there. `AxiomCheck.lean` audits exactly these
-declarations.
+Each theorem is stated here in full and proved by a bare `exact` from its original in
+`proof/TwoPlane.lean`/`proof/Braid.lean` — this file contains no proof of its own, so
+the statement printed on this page is kernel-checked to be the statement proved there.
+`AxiomCheck.lean` audits exactly these declarations.
 -/
 
 namespace Builder
@@ -119,15 +119,19 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
         σ''.built = schematic ∧ blocky esAll) :=
   BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc
 
-/-- **Anything on the menu's retained-altitude arm is safe.** The other arm of `MenuE`:
-an arbitrary `RetainedBlockConforming` item together with the diagonal class at its
-retained anchor — exactly the package `menu_nonempty`'s second arm produces. The
+/-- **Anything on the menu's retained-altitude arm is safe — at any window and anchor.**
+The other arm of the menu: an arbitrary `RetainedBlockConforming` item at an arbitrary
+window/anchor pair `(W, A')`, judged against a scheduler class at that same pair. The
 placement lands the player strictly below the retained anchor (parked), the class is
-re-established at that same anchor with the escape plane at Java's cap, and the
-schematic remains completable from the landing (and, appended, from `σ` itself). -/
+re-established at the same window and anchor with the escape plane at Java's cap, and
+the schematic remains completable from the landing (and, appended, from `σ` itself).
+
+The pair is fully general: `MenuE`'s retained arm is the `W = ∅, certY₀ = A'` instance,
+and the trace side's `BlockItem` retained arm (`TraceSoundness.lean`), which arrives at
+the checker's own rendered window/anchor pair, is consumed by this statement as-is. -/
 theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {T : Finset Pos}
-    {A' certY : ℤ} {σ : State} {b : Pos} {owed : Finset Pos → Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {T : Finset Pos}
+    {A' certY₀ certY : ℤ} {σ : State} {b : Pos} {owed : Finset Pos → Finset Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
@@ -136,13 +140,13 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
-    (hWd : BraidSched Ext schematic slices remaining ∅ A' A' σ owed)
-    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' owed ∅ A'
+    (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ owed)
+    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' owed W A'
       certY σ T b) :
     ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
-      BraidSchedE Ext schematic slices remaining' ∅ A' (min (b.y + 2) certY) certY
+      BraidSchedE Ext schematic slices remaining' W A' (min (b.y + 2) certY) certY
         σ' owed' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
@@ -150,40 +154,8 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
         σ''.built = schematic ∧ blocky es') ∧
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
-        σ''.built = schematic ∧ blocky esAll) := by
-  obtain ⟨es₁, σ₁, owed₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
-    BraidSched.stepBlockRetained habove hext hgood hconnS hdisj hWd hc
-  have hAb : b.y + 2 ≤ A' := by
-    obtain ⟨C, hC, hCT, hbegC, hlt⟩ := hc.heldAbove
-    have := hWd.braidLe C hC hbegC
-    omega
-  have hcY : b.y + 2 ≤ certY := le_trans hAb hc.certLe
-  have hσ₁ : σ₁ = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
-    State.ext hbuilt₁ hscaf₁ hfeet₁
-  have hWE₁ : BraidSchedE Ext schematic slices remaining' ∅ A'
-      (min (b.y + 2) certY) certY σ₁ owed₁ :=
-    { base := hW₁
-      feetLe := by
-        rw [hfeet₁]
-        simp only [Pos.up_y]
-        exact le_min (by omega) (by omega)
-      escLe := min_le_right _ _
-      escapeE := by
-        rw [hσ₁]
-        exact hc.esc.lower_cover (min_le_left _ _) }
-  have hparked₁ : ParkedE A' σ₁ := by
-    change σ₁.feet.y ≤ A'
-    rw [hfeet₁]
-    simp only [Pos.up_y]
-    omega
-  have hscafE : σ₁.scaf = ∅ := by rw [hscaf₁, hscaf]
-  obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
-    BraidSchedE.complete habove hext hgood hconnS hdisj hrkP hrkL
-      (schematic \ σ₁.built).card remaining' ∅ A' (min (b.y + 2) certY) certY σ₁ owed₁
-      (le_refl _) hscafE hWE₁ hparked₁
-  exact ⟨es₁, σ₁, owed₁, hrun₁, hbl₁, hbuilt₁, hscafE, hfeet₁, hWE₁, hparked₁,
-    ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩,
-    ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩⟩
+        σ''.built = schematic ∧ blocky esAll) :=
+  BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hWd hc
 
 /-- **The strategy completes any schematic.** For a schematic that sits at or above the
 floor and passes Java's own solve-time terrain check (`BottomSupported` — every connected

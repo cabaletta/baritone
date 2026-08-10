@@ -67,7 +67,7 @@ inductive Shape where
 
 namespace Shape
 
-/-- The solid cell the shape rests on. The player enters every shape by teleporting onto
+/-- The solid cell the shape rests on. The player enters every shape by the return maneuver onto
 this support, so the entry height is uniformly `(support b).y + 1`. -/
 def support (sh : Shape) (b : Pos) : Pos :=
   match sh with
@@ -166,7 +166,7 @@ theorem gates_locked_of_owed_cell {schematic : Finset Pos} {σ : State}
 
 /-- Slice `T` is *reachable* at height `h`: some block admits a clean shape — the pillar
 cells' own gate boxes all built — whose support top sits at or below `h`, so the entry
-teleport is level-or-descending and the pillar then lifts the feet one jump-place at a
+returnManeuver is level-or-descending and the pillar then lifts the feet one jump-place at a
 time. This is the formal reading of "the player never acts above its own feet". -/
 def Reach (schematic : Finset Pos) (σ : State) (T : Finset Pos) (h : ℤ) : Prop :=
   ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧

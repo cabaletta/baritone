@@ -7080,7 +7080,7 @@ derivation: if the target's column is itself exterior the maneuver is a plain `W
 down onto it, and otherwise the derivation hands back the adjacent column the chain came
 through, which is open at `c.y + 1` and cardinally adjacent — precisely `Maneuver.drop`'s
 shape. Either way the conclusion is the full `Maneuver Ext σ σ.feet (toPos c)`, i.e. exactly
-`Justified Ext σ (.teleport (toPos c))`, with nothing deferred about the movement itself.
+`Justified Ext σ (.returnManeuver (toPos c))`, with nothing deferred about the movement itself.
 What *is* deferred is downstream: at a `descend` arrival the row establishes no `EscapeCert`
 at the new feet, because the corridor verified sits one plane above them. The next
 placement's ambient assert re-establishes the flat form (`escapeCert_of_flatEscapes`), and
@@ -7089,7 +7089,7 @@ an end theorem holding a `BlockSched` across a `.ret` must therefore either re-d
 
 **Two checker tests are unmatched, and neither is a missing premise.** `!walkConnected solid
 player c` — the "this is a real return" test — has no model counterpart at all: nothing in
-`Justified` asks a teleport to be genuine. And `scafStanding.isEmpty` is `BlockSched.scafEmpty`,
+`Justified` asks a returnManeuver to be genuine. And `scafStanding.isEmpty` is `BlockSched.scafEmpty`,
 a field of the schedule rather than a premise of `Step`. Both only narrow the checker. -/
 
 theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
@@ -7139,17 +7139,17 @@ theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
       · simp only [toPos_y]; omega
       · exact hopenc
 
-/-- The `.ret` arm's *physics* half: a teleport's own four premises, all four of them the
-arm's `canStand solid c` plus its no-ascent test. `Step.teleport` and `Justified` together
+/-- The `.ret` arm's *physics* half: a returnManeuver's own four premises, all four of them the
+arm's `canStand solid c` plus its no-ascent test. `Step.returnManeuver` and `Justified` together
 are the whole of a `.ret`. -/
 theorem ret_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos} {c : C3}
     (hsolid : SolidCorr solid σ)
     (hdesc : (toPos c).y ≤ σ.feet.y) (hstand : Conformance.canStand solid c = true) :
-    Step schematic σ (.teleport (toPos c)) ⟨σ.built, σ.scaf, toPos c⟩ := by
+    Step schematic σ (.returnManeuver (toPos c)) ⟨σ.built, σ.scaf, toPos c⟩ := by
   have h := canStand_sound c hsolid hstand
-  exact Step.teleport hdesc h.2.1 h.2.2 h.1
+  exact Step.returnManeuver hdesc h.2.1 h.2.2 h.1
 
-/-- `Justified` at a teleport IS `Maneuver` from the feet, so the row above is literally the
+/-- `Justified` at a returnManeuver IS `Maneuver` from the feet, so the row above is literally the
 `.ret` arm's obligation. -/
 theorem ret_justified {solid sealing : Std.HashSet C3} {σ : State}
     {minX maxX minZ maxZ : ℤ} {player c corridor : C3}
@@ -7161,7 +7161,7 @@ theorem ret_justified {solid sealing : Std.HashSet C3} {σ : State}
     (hstand : Conformance.canStand solid c = true) (hle : corridor.y ≤ player.y)
     (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
     (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
-    Justified (OutOfBounds minX maxX minZ maxZ) σ (.teleport (toPos c)) :=
+    Justified (OutOfBounds minX maxX minZ maxZ) σ (.returnManeuver (toPos c)) :=
   ret_maneuver hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
 
 /-! ## The shift, in one place
@@ -8457,7 +8457,7 @@ over `stepRun` through `stepRun_accept'`, gluing with `WalkRun.append`.
 **What each arm contributes.** `.walk` is a whole chain: `walkConnected_sound` turns the
 checker's BFS into a `Climb` and `climb_run_gen` realizes it as `Step.climb` events, one per
 navmesh move. `.place`, `.scaffold` and `.unscaffold` are single events through the handler
-rows. `.ret` is one walk-justified teleport, `ret_step` for the physics and `ret_justified`
+rows. `.ret` is one walk-justified returnManeuver, `ret_step` for the physics and `ret_justified`
 for the `Maneuver`; `ret_events` packages the two with the level bookkeeping the arm's
 `corridor.y ≤ player.y` test supplies in both the `descend` and the flat case.
 `.pillarChoice` and `.pillarAbandon` contribute no events at all.
@@ -8489,7 +8489,7 @@ theorem walkRun_single {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I :
     WalkRun Ext schematic I σ [e] σ' :=
   .cons hI hstep hj (.nil (hpres _ _ _ hI hstep))
 
-theorem blocky_single {e : Event} (he : ∀ S b, e ≠ Event.place S b) : blocky [e] :=
+theorem blocky_single {e : Event} (he : ∀ S b, e ≠ Event.placeSlice S b) : blocky [e] :=
   blocky_cons he blocky_nil
 
 def OrderSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
@@ -8523,7 +8523,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     · simp only [Conformance.MC3] at hle; omega
   have hstep := ret_step (schematic := schematic) hsolid hdesc hstand
   have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
-  exact ⟨[.teleport (toPos c)], walkRun_single hpres hI hstep hj,
+  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj,
     blocky_single (fun _ _ => by simp)⟩
 
 set_option maxHeartbeats 1000000 in
@@ -8696,7 +8696,7 @@ extra conclusions that sandwich `σ.built` between `SchemOf t.blocks` and
 | `.place` ⇒ `Step.placeBlock` | `place_step`, in `replay_events` |
 | `.scaffold` ⇒ `Step.scaffold` | `scaffold_step`, in `replay_events` |
 | `.unscaffold` ⇒ `Step.unscaffold` | `unscaffold_step`, in `replay_events` |
-| `.ret` ⇒ `Step.teleport` + `Justified` | `ret_events` |
+| `.ret` ⇒ `Step.returnManeuver` + `Justified` | `ret_events` |
 | gate premises, shifted → raw | `gate_transport`, `schem_transport`, `SchemOf_map_shift` |
 | `hgate` from the order pass | `gatesOk` + `mem_gateCells_iff` |
 | `hschem` from the order pass | `Conformance.lean:1387` |
@@ -10716,7 +10716,7 @@ inner loop the source does not name should take this route.
 `hseal`. So `replay_physics_complete` concludes the SANDWICH —
 `SchemOf t.blocks ⊆ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks` — whose upper half is
 `walkRun_built_sub`, a five-line induction over `WalkRun` off the fact that only
-`Step.place` and `Step.placeBlock` write `built` and both write into the schematic. The
+`Step.placeSlice` and `Step.placeBlock` write `built` and both write into the schematic. The
 equality is then `replay_physics_exact`, under `σ₀.built = ∅`, which at the raw frame is
 precisely "the trace's terrain sits below `y = 0`". Stating the upper bound rather than
 hiding it in the corollary is deliberate: it is a fact about the run, true whatever `σ₀`
@@ -11285,8 +11285,8 @@ slice is fully built, `mkWld_slices_covered` says every schematic cell is in som
 cancels on the way — `oUn_oSh` — so nothing here needs a transport.
 
 `walkRun_built_sub` is the other half and it belongs to the MODEL, not to the checker: of
-`Step`'s six constructors only `place` and `placeBlock` touch `built`, and both write into
-the schematic. That is the whole proof, and it is why the sandwich costs five lines rather
+`Step`'s six constructors only `placeSlice` and `placeBlock` touch `built`, and both write
+into the schematic. That is the whole proof, and it is why the sandwich costs five lines rather
 than a second joint induction. -/
 
 theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
@@ -11297,7 +11297,7 @@ theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {
   | @cons σ σa σb e es hI hstep hj hrest ih =>
     refine ih.trans (Finset.union_subset ?_ Finset.subset_union_right)
     cases hstep with
-    | place hS hb hlevel hair hstance hstand hhead hgate =>
+    | placeSlice hS hb hlevel hair hstance hstand hhead hgate =>
       exact Finset.union_subset Finset.subset_union_left (hS.trans Finset.subset_union_right)
     | placeBlock hb hair hstance hstand hhead hgate =>
       exact Finset.insert_subset (Finset.mem_union_right _ hb) Finset.subset_union_left
@@ -15926,7 +15926,7 @@ and the second disjunct is exactly what the movement pass verifies at a `.place`
 shape on the nose. The only gap is the exterior: the movement pass runs at
 `OutOfBounds minX maxX minZ maxZ` and the item's `Ext` is the model's, so the run is widened
 through the ingestion bounds. `Ext` enters `WalkRun` ONLY through `Justified`, hence only
-through a teleport's `Maneuver`, hence only through `Walk.free`'s two exterior columns —
+through a returnManeuver's `Maneuver`, hence only through `Walk.free`'s two exterior columns —
 three one-line inductions. -/
 
 theorem walk_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
@@ -24540,10 +24540,9 @@ true statements about live-lock geometry and the axiom census covers them; wheth
 retire them is the owner's call, not a build issue.
 
 **Boundary.** `lake build conformance` exit 0 and `lake build` exit 0 as SEPARATE
-invocations with the `Reflect.olean` siblings deleted between them (the trap); `Frontier`
-builds clean via `lake env lean`. `replay_menu_folded_of_pass` and
+invocations with the `Reflect.olean` siblings deleted between them (the trap).
+`replay_menu_folded_of_pass` and
 `replay_physics_exact_of_pass` remain on exactly {`propext`, `Classical.choice`,
-`Quot.sound`} with NO `sorryAx`. The `sorry` census is now TWO, both pre-existing and
-named: `TwoPlane.BraidSchedE.progress_park` and `Thread.opening_sched_of_pass`. -/
+`Quot.sound`} with NO `sorryAx`. The `sorry` census is ZERO. -/
 
 end Reflect

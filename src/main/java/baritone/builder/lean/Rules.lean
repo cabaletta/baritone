@@ -6,8 +6,8 @@ import Definitions
 The Lean mirror of the Java `PlanValidator`: the physics plus THE constraint, with no
 strategy content — nothing in this file names an order, a rank, or a menu.
 
-* `Step`: the legal events. A teleport goes only level or down (the descent-only return
-  maneuver); a climb is one navmesh move — cardinal, one down to one up, standable
+* `Step`: the legal events. A return maneuver (`returnManeuver`, the planner's
+  `RETURN_MANEUVER_TO`) goes only level or down; a climb is one navmesh move — cardinal, one down to one up, standable
   landing — the only ascent over existing terrain; a scaffold is jump-placed at the
   feet — solid support below, two cells of headroom, never in a schematic cell — under
   the `addScaffold` gate; a slice is placed atomically from a jump or side stance with
@@ -22,8 +22,8 @@ strategy content — nothing in this file names an order, a rank, or a menu.
   arrival). Two flat floods joined outside, descent-only: the maneuver's exact shape.
 * `Escape`: a level walk between a column and the exterior — the validator's
   `assertOpenToTheOutside` flood, as a path witness rather than an assertion.
-* `WalkRun`: a `Run` whose every teleport is `Justified` by a `Maneuver` — the honest,
-  on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
+* `WalkRun`: a `Run` whose every `returnManeuver` is `Justified` by a `Maneuver` — the
+  honest, on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
 
 One deliberate difference from the Java: the validator *asserts* openness to the
 outside at every return and rest, whereas here openness is never assumed — the escape
@@ -32,7 +32,7 @@ matches the validator: `Step.placeBlock` is its block-by-block form (one cell, j
 perch stance, feet ending atop the block), and `RulesLemmas.lean`'s
 `placed_against_solid` makes the placement physics explicit — every block lands against
 an existing solid face, the cell below or a cardinal neighbour, ground included.
-`Step.place` (a slice atomically from one stance) is the slice tower's transitional
+`Step.placeSlice` (a slice atomically from one stance) is the slice tower's transitional
 event, refined cell by cell by the block-granular layer (PLAN §13).
 
 This file contains definitions only. Every proof about these relations — and the
@@ -42,15 +42,16 @@ arithmetic model of the Java descent guard — lives in `RulesLemmas.lean`.
 namespace Builder
 
 inductive Event where
-  | teleport (target : Pos)
+  | returnManeuver (target : Pos)
   | climb (target : Pos)
   | scaffold
   | unscaffold (c : Pos)
-  | place (S : Finset Pos) (b : Pos)
+  | placeSlice (S : Finset Pos) (b : Pos)
   | placeBlock (b : Pos)
 
-/-- The physics plus THE constraint. A teleport may only go to the same height or lower
-(the idealized descent-only return maneuver). A climb is one navmesh move — a cardinal
+/-- The physics plus THE constraint. A return maneuver may only go to the same height or
+lower — the idealized, descent-only reading of the planner's `RETURN_MANEUVER_TO`; its
+actual movement is what `Justified` below demands. A climb is one navmesh move — a cardinal
 step to a standable stance one level down, level, or one level up (the plain Minecraft
 jump), with the extra headroom cell a descent needs at the destination and an ascent
 needs over the source. It is the single-step form of `Climb` below, and the only event
@@ -67,10 +68,10 @@ climbing scaffolds are transient, unwanted, and removed behind the player.
 Dependencies are the plus shape and nothing else; no ordering between unrelated slices is
 imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
-  | teleport {σ : State} {t : Pos}
+  | returnManeuver {σ : State} {t : Pos}
       (hdesc : t.y ≤ σ.feet.y)
       (hcell : ¬ σ.solid t) (hhead : ¬ σ.solid t.up) (hstand : σ.solid t.down) :
-      Step schematic σ (.teleport t) ⟨σ.built, σ.scaf, t⟩
+      Step schematic σ (.returnManeuver t) ⟨σ.built, σ.scaf, t⟩
   | climb {σ : State} {t : Pos}
       (hadj : colAdj σ.feet.col t.col)
       (hy : t.y = σ.feet.y - 1 ∨ t.y = σ.feet.y ∨ t.y = σ.feet.y + 1)
@@ -87,7 +88,7 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
   | unscaffold {σ : State} {c : Pos}
       (hc : c ∈ σ.scaf) :
       Step schematic σ (.unscaffold c) ⟨σ.built, σ.scaf.erase c, σ.feet⟩
-  | place {σ : State} {S : Finset Pos} {b : Pos}
+  | placeSlice {σ : State} {S : Finset Pos} {b : Pos}
       (hS : S ⊆ schematic) (hb : b ∈ S)
       (hlevel : ∀ p ∈ S, p.y = b.y)
       (hair : ∀ p ∈ S, ¬ σ.solid p)
@@ -95,7 +96,7 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hstand : σ.solid σ.feet.down)
       (hhead : ¬ σ.solid σ.feet.up)
       (hgate : ∀ p ∈ S, ∀ q ∈ schematic, gateBox p q → q ∈ σ.built) :
-      Step schematic σ (.place S b) ⟨σ.built ∪ S, σ.scaf, b.up⟩
+      Step schematic σ (.placeSlice S b) ⟨σ.built ∪ S, σ.scaf, b.up⟩
   | placeBlock {σ : State} {b : Pos}
       (hb : b ∈ schematic)
       (hair : ¬ σ.solid b)
@@ -155,7 +156,7 @@ inductive Walk (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Prop
 descending step off the corridor into the landing stance — the validator's
 `descendOntoWork` arrival (travel the work's `(y + 1, y + 2)` plane, drop onto it). The
 drop is terminal by construction — no constructor extends a `Maneuver` — so a justified
-teleport can never staircase down through the interior: its descent happens outside
+returnManeuver can never staircase down through the interior: its descent happens outside
 (`Walk.free`) or in this one last step. -/
 inductive Maneuver (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Prop
   | walk {p q : Pos} (h : Walk Ext σ p q) : Maneuver Ext σ p q
@@ -164,14 +165,14 @@ inductive Maneuver (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Pr
 
 /-! ## Walk-justified runs -/
 
-/-- An event is justified when its movement is walkable: a teleport must be a legal
+/-- An event is justified when its movement is walkable: a returnManeuver must be a legal
 maneuver from the current feet to its target. Scaffold jumps and placements move the
 feet by the step's own physics and need nothing more. -/
 def Justified (Ext : ℤ × ℤ → Prop) (σ : State) : Event → Prop
-  | .teleport t => Maneuver Ext σ σ.feet t
+  | .returnManeuver t => Maneuver Ext σ σ.feet t
   | _ => True
 
-/-- A run in which every teleport is walk-justified in its pre-state — the honest,
+/-- A run in which every returnManeuver is walk-justified in its pre-state — the honest,
 maneuver-based reading of a `Run`. -/
 inductive WalkRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : State → Prop) :
     State → List Event → State → Prop
@@ -239,8 +240,8 @@ def AccessibleFrom (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : St
 /-! ## Block-granular runs -/
 
 /-- A run free of atomic slice placements — only single-block places, scaffolds, and
-teleports. The refined tower's runs are `blocky`: every placement in them is one block,
+return maneuvers. The refined tower's runs are `blocky`: every placement in them is one block,
 landed against a solid face (`placed_against_solid`) from a legal stance. -/
-def blocky (es : List Event) : Prop := ∀ e ∈ es, ∀ S b, e ≠ Event.place S b
+def blocky (es : List Event) : Prop := ∀ e ∈ es, ∀ S b, e ≠ Event.placeSlice S b
 
 end Builder

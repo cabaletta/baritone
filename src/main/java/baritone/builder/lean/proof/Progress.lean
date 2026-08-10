@@ -9,7 +9,7 @@ maneuver on foot. The tower, in file order:
 
 * the order-free invariants of the plus constraint (`Inv.step`, `Inv.openSky`,
   `air_of_unbuilt_gate`) and the shape search (`shape_exists`, `ShapeFits.execute`);
-* the teleport-level scheduler (`SchedInv`): the maxY invariant with suspension —
+* the returnManeuver-level scheduler (`SchedInv`): the maxY invariant with suspension —
   service, unconditional progress, completion (`buildable_conforming`, `buildable`) —
   and the wait-graph acyclicity (`no_wait_cycle`);
 * the return maneuver made real: the static band flood transferred to live states
@@ -135,7 +135,7 @@ cell is sound by its own step precondition; old cells only see `built` grow. -/
 theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
     (hI : Inv schematic σ) (hs : Step schematic σ e σ') : Inv schematic σ' := by
   cases hs with
-  | teleport hdesc hcell hhead hstand =>
+  | returnManeuver hdesc hcell hhead hstand =>
     exact ⟨fun s hs q hq hgq => hI.gateSound s hs q hq hgq, fun p hp => hI.scafFree p hp⟩
   | climb hadj hy hstand hcell hhead hdesc hasc =>
     exact ⟨fun s hs q hq hgq => hI.gateSound s hs q hq hgq, fun p hp => hI.scafFree p hp⟩
@@ -159,7 +159,7 @@ theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
       · exact hI.gateSound s (Or.inr (Finset.mem_of_mem_erase h)) q hq hgq
     · intro p hp
       exact hI.scafFree p (Finset.mem_of_mem_erase hp)
-  | place hS hb hlevel hair hstance hstand hhead hgate =>
+  | placeSlice hS hb hlevel hair hstance hstand hhead hgate =>
     constructor
     · intro s hs q hq hgq
       rcases hs with h | h
@@ -624,7 +624,7 @@ theorem solid_insert_self (built scaf : Finset Pos) (c : Pos) :
     c.y < 0 ∨ c ∈ built ∨ c ∈ insert c scaf :=
   Or.inr (Or.inr (Finset.mem_insert_self c scaf))
 
-/-- **Every fitting shape is physically executable.** The entry teleport lands on the
+/-- **Every fitting shape is physically executable.** The entry returnManeuver lands on the
 support's top (which the `hdesc` hypothesis puts at or below the feet — the altitude side
 condition), each pillar cell is jump-placed at the feet, and every cell of headroom the
 jumps need is supplied by the open-sky box of the very block being reached. `hgates` is
@@ -646,7 +646,7 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       Run schematic (Inv schematic) σ es σ' ∧
       σ'.built = σ.built ∪ S ∧ σ'.feet = b.up ∧
       σ'.scaf = σ.scaf ∧
-      ∃ es₀, es = .teleport ((sh.support b).up) :: es₀ ∧ ∀ t, Event.teleport t ∉ es₀ := by
+      ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧ ∀ t, Event.returnManeuver t ∉ es₀ := by
   have hopen : OpenSky schematic σ := hI.openSky habove
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
     hopen b (hS hb) (fun h => hair b hb (Or.inr (Or.inl h)))
@@ -657,14 +657,14 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
     have hdesc' : b.y ≤ σ.feet.y := by
       simp only [Shape.support, Pos.down_y] at hdesc
       omega
-    have s₁ : Step schematic σ (.teleport b) ⟨σ.built, σ.scaf, b⟩ :=
-      .teleport hdesc' (hair b hb) (hsky _ (skyBox_up b)) hsupp
-    have s₂ : Step schematic ⟨σ.built, σ.scaf, b⟩ (.place S b) ⟨σ.built ∪ S, σ.scaf, b.up⟩ :=
-      .place hS hb hlevS hair (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgates
-    exact ⟨[.teleport b, .place S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
+    have s₁ : Step schematic σ (.returnManeuver b) ⟨σ.built, σ.scaf, b⟩ :=
+      .returnManeuver hdesc' (hair b hb) (hsky _ (skyBox_up b)) hsupp
+    have s₂ : Step schematic ⟨σ.built, σ.scaf, b⟩ (.placeSlice S b) ⟨σ.built ∪ S, σ.scaf, b.up⟩ :=
+      .placeSlice hS hb hlevS hair (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgates
+    exact ⟨[.returnManeuver b, .placeSlice S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl,
-      [.place S b], by simp [Shape.support], by simp⟩
+      [.placeSlice S b], by simp [Shape.support], by simp⟩
   | lateral d =>
     have hd : d ∈ dirs := hfit.hdir
     have hsupp : σ.solid (b.side d) := hfit.hsupp
@@ -673,16 +673,16 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       simp only [Pos.up_y, Pos.side_y]
       omega
     have hstand : σ.solid ((b.side d).up.down) := by rw [Pos.up_down]; exact hsupp
-    have s₁ : Step schematic σ (.teleport (b.side d).up) ⟨σ.built, σ.scaf, (b.side d).up⟩ :=
-      .teleport hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd)) hstand
-    have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).up⟩ (.place S b)
+    have s₁ : Step schematic σ (.returnManeuver (b.side d).up) ⟨σ.built, σ.scaf, (b.side d).up⟩ :=
+      .returnManeuver hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd)) hstand
+    have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).up⟩ (.placeSlice S b)
         ⟨σ.built ∪ S, σ.scaf, b.up⟩ :=
-      .place hS hb hlevS hair (Or.inr ⟨d, hd, rfl⟩) hstand
+      .placeSlice hS hb hlevS hair (Or.inr ⟨d, hd, rfl⟩) hstand
         (hsky _ (skyBox_side_upUp b hd)) hgates
-    exact ⟨[.teleport (b.side d).up, .place S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
+    exact ⟨[.returnManeuver (b.side d).up, .placeSlice S b], ⟨σ.built ∪ S, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl,
-      [.place S b], by simp [Shape.support], by simp⟩
+      [.placeSlice S b], by simp [Shape.support], by simp⟩
   | gap =>
     have hsupp : σ.solid b.down.down := hfit.hsupp
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
@@ -705,26 +705,26 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       exact not_solid_insert
         (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y]; omega))
         (hsky _ (skyBox_up b))
-    have s₁ : Step schematic σ (.teleport b.down) ⟨σ.built, σ.scaf, b.down⟩ :=
-      .teleport hdesc' hcair hbair hsupp
+    have s₁ : Step schematic σ (.returnManeuver b.down) ⟨σ.built, σ.scaf, b.down⟩ :=
+      .returnManeuver hdesc' hcair hbair hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.down⟩ .scaffold
         ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ :=
       .scaffold hcair hcsch hsupp hbair hbup (hcgate b.down (by simp [Shape.cells]))
-    have s₃ : Step schematic ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ (.place S b)
+    have s₃ : Step schematic ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ (.placeSlice S b)
         ⟨σ.built ∪ S, insert b.down σ.scaf, b.up⟩ :=
-      .place hS hb hlevS hair2 (Or.inl (by simp)) hstand2 hhead2 hgates
+      .placeSlice hS hb hlevS hair2 (Or.inl (by simp)) hstand2 hhead2 hgates
     have hnotin : b.down ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
     have s₄ : Step schematic ⟨σ.built ∪ S, insert b.down σ.scaf, b.up⟩
         (.unscaffold b.down)
         ⟨σ.built ∪ S, (insert b.down σ.scaf).erase b.down, b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _)
-    exact ⟨[.teleport b.down, .scaffold, .place S b, .unscaffold b.down],
+    exact ⟨[.returnManeuver b.down, .scaffold, .placeSlice S b, .unscaffold b.down],
       ⟨σ.built ∪ S, (insert b.down σ.scaf).erase b.down, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
       rfl, rfl, Finset.erase_insert hnotin,
-      [.scaffold, .place S b, .unscaffold b.down], by simp [Shape.support], by simp⟩
+      [.scaffold, .placeSlice S b, .unscaffold b.down], by simp [Shape.support], by simp⟩
   | diag1 d =>
     have hd : d ∈ dirs := hfit.hdir
     have hsupp : σ.solid ((b.side d).down) := hfit.hsupp
@@ -746,26 +746,26 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
         ((b.side d).up.up) :=
       not_solid_insert
         (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup
-    have s₁ : Step schematic σ (.teleport (b.side d)) ⟨σ.built, σ.scaf, b.side d⟩ :=
-      .teleport hdesc' hcair hup hsupp
+    have s₁ : Step schematic σ (.returnManeuver (b.side d)) ⟨σ.built, σ.scaf, b.side d⟩ :=
+      .returnManeuver hdesc' hcair hup hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.side d⟩ .scaffold
         ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ :=
       .scaffold hcair hcsch hsupp hup hupup (hcgate (b.side d) (by simp [Shape.cells]))
-    have s₃ : Step schematic ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ (.place S b)
+    have s₃ : Step schematic ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ (.placeSlice S b)
         ⟨σ.built ∪ S, insert (b.side d) σ.scaf, b.up⟩ :=
-      .place hS hb hlevS hair2 (Or.inr ⟨d, hd, rfl⟩) hstand2 hhead2 hgates
+      .placeSlice hS hb hlevS hair2 (Or.inr ⟨d, hd, rfl⟩) hstand2 hhead2 hgates
     have hnotin : b.side d ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
     have s₄ : Step schematic ⟨σ.built ∪ S, insert (b.side d) σ.scaf, b.up⟩
         (.unscaffold (b.side d))
         ⟨σ.built ∪ S, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _)
-    exact ⟨[.teleport (b.side d), .scaffold, .place S b, .unscaffold (b.side d)],
+    exact ⟨[.returnManeuver (b.side d), .scaffold, .placeSlice S b, .unscaffold (b.side d)],
       ⟨σ.built ∪ S, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
       rfl, rfl, Finset.erase_insert hnotin,
-      [.scaffold, .place S b, .unscaffold (b.side d)], by simp [Shape.support], by simp⟩
+      [.scaffold, .placeSlice S b, .unscaffold (b.side d)], by simp [Shape.support], by simp⟩
   | diag2 d =>
     have hd : d ∈ dirs := hfit.hdir
     have hsupp : σ.solid ((b.side d).down.down) := hfit.hsupp
@@ -825,9 +825,9 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
         (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
         (not_solid_insert
           (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega)) hupup3)
-    have s₁ : Step schematic σ (.teleport (b.side d).down)
+    have s₁ : Step schematic σ (.returnManeuver (b.side d).down)
         ⟨σ.built, σ.scaf, (b.side d).down⟩ :=
-      .teleport hdesc' h1air h2air' hsupp
+      .returnManeuver hdesc' h1air h2air' hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).down⟩ .scaffold
         ⟨σ.built, insert (b.side d).down σ.scaf, (b.side d).down.up⟩ :=
       .scaffold h1air h1sch hsupp h2air' hup'
@@ -838,9 +838,9 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       .scaffold hcell3 h2sch' hstand3 hhead3a hhead3b hgate3
     have s₄ : Step schematic
         ⟨σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf),
-          (b.side d).down.up.up⟩ (.place S b)
+          (b.side d).down.up.up⟩ (.placeSlice S b)
         ⟨σ.built ∪ S, insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩ :=
-      .place hS hb hlevS hair4 (Or.inr ⟨d, hd, hstance4⟩) hstand4 hhead4 hgates
+      .placeSlice hS hb hlevS hair4 (Or.inr ⟨d, hd, hstance4⟩) hstand4 hhead4 hgates
     have hnotin1 : (b.side d).down ∉ σ.scaf := fun h => h1air (Or.inr (Or.inr h))
     have hnotinA : (b.side d).down.up ∉ insert (b.side d).down σ.scaf := by
       intro h
@@ -871,7 +871,7 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
           ((b.side d).down) = σ.scaf := by
       rw [hscafA]
       exact Finset.erase_insert hnotin1
-    exact ⟨[.teleport (b.side d).down, .scaffold, .scaffold, .place S b,
+    exact ⟨[.returnManeuver (b.side d).down, .scaffold, .scaffold, .placeSlice S b,
       .unscaffold (b.side d).down.up, .unscaffold ((b.side d).down)],
       ⟨σ.built ∪ S, ((insert (b.side d).down.up
         (insert (b.side d).down σ.scaf)).erase (b.side d).down.up).erase
@@ -882,12 +882,12 @@ theorem ShapeFits.execute {schematic : Finset Pos} {σ : State} {S : Finset Pos}
             (.cons (((((hI.step s₁).step s₂).step s₃).step s₄).step s₅) s₆
               (.nil ((((((hI.step s₁).step s₂).step s₃).step s₄).step s₅).step s₆))))))),
       rfl, rfl, hfinal,
-      [.scaffold, .scaffold, .place S b, .unscaffold (b.side d).down.up,
+      [.scaffold, .scaffold, .placeSlice S b, .unscaffold (b.side d).down.up,
         .unscaffold ((b.side d).down)], by simp [Shape.support], by simp⟩
 
 /-- The scheduler-level invariant. `deliv` is the maxY invariant with suspension: every
 unlocked slice is either *reachable* — a clean shape entered at or below the player's
-feet, an entry teleport that only ever descends followed by feet-level jump-places — or
+feet, an entry returnManeuver that only ever descends followed by feet-level jump-places — or
 *waiting* on a pillar blocker, suspended from any altitude claim until the blocker lands
 (the Java's `dependSliceOnScaffold`). -/
 structure SchedInv (schematic : Finset Pos) (remaining : List (Finset Pos)) (σ : State) :
@@ -1464,11 +1464,11 @@ theorem build_sorted (schematic : Finset Pos)
         omega)
     exact ⟨es₁ ++ es₂, σ₂, run₁.append run₂, hfinal⟩
 
-/-- **Completion.** In the plus-proximity model with a teleporting (descent-only) return:
+/-- **Completion.** In the plus-proximity model with a descent-only return maneuver:
 any finite schematic above the ground, partitioned into same-level adjacency-closed slices
 each of whose gate box meets the ground or the schematic, is entirely buildable by a legal
 gate-respecting run — slices placed whole, scaffolds only ever the one- or two-cell
-pillars of the five shapes, every teleport a descent, and the invariant (gate soundness,
+pillars of the five shapes, every returnManeuver a descent, and the invariant (gate soundness,
 hence the open sky above every unplaced block) holding at every intermediate state. -/
 theorem buildable (schematic : Finset Pos)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -1798,7 +1798,7 @@ theorem peel_leave {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ' 
 
 /-! ## The return maneuver as a walk
 
-The maneuver that replaces the teleport. The player moves column to column in cardinal
+The maneuver that replaces the returnManeuver. The player moves column to column in cardinal
 steps, level or descending; a descending side-step of any height is justified by the
 scaffold fiat (sneak-place a floor, break it behind, descend through passable
 scaffolds), so a step needs exactly the 2-high corridor at the *landing*. Exterior
@@ -2090,7 +2090,7 @@ theorem mint_no_built_dependent {schematic : Finset Pos} {σ : State} {b : Pos}
 
 /-- Placing a cell that respected both kinds of pending airspace preserves the
 kind-sensitive Work gate invariant. -/
-theorem GateSoundW.place {schematicWorks scaffoldWorks placed : Finset Pos}
+theorem GateSoundW.placeSlice {schematicWorks scaffoldWorks placed : Finset Pos}
     (hGS : GateSoundW schematicWorks scaffoldWorks placed)
     {c : Pos}
     (hschematic : ∀ q ∈ schematicWorks, gateBox c q → q ∈ placed)
@@ -2798,36 +2798,36 @@ theorem WalkRun.last_inv {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I
   | nil h => exact h
   | cons _ _ _ _ ih => exact ih
 
-/-- A teleport-free run is trivially walk-justified. -/
-theorem WalkRun.of_run_no_teleport {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+/-- A returnManeuver-free run is trivially walk-justified. -/
+theorem WalkRun.of_run_no_returnManeuver {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {I : State → Prop} {σ σ' : State} {es : List Event}
     (hr : Run schematic I σ es σ') :
-    (∀ t, Event.teleport t ∉ es) → WalkRun Ext schematic I σ es σ' := by
+    (∀ t, Event.returnManeuver t ∉ es) → WalkRun Ext schematic I σ es σ' := by
   induction hr with
   | nil h => exact fun _ => .nil h
   | @cons σ₀ σ₁ σ₂ e es' h hstep _ ih =>
     intro hnone
     refine .cons h hstep ?_ (ih fun t ht => hnone t (List.mem_cons_of_mem _ ht))
     cases e with
-    | teleport t => exact absurd List.mem_cons_self (hnone t)
+    | returnManeuver t => exact absurd List.mem_cons_self (hnone t)
     | climb t => trivial
     | scaffold => trivial
     | unscaffold c => trivial
-    | place S b => trivial
+    | placeSlice S b => trivial
     | placeBlock b => trivial
 
-/-- Lift a run whose head is its only teleport, given a maneuver justifying it. -/
+/-- Lift a run whose head is its only returnManeuver, given a maneuver justifying it. -/
 theorem WalkRun.of_head_walk {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {I : State → Prop} {σ σ'' : State} {t : Pos} {es : List Event}
-    (hr : Run schematic I σ (.teleport t :: es) σ'')
+    (hr : Run schematic I σ (.returnManeuver t :: es) σ'')
     (hw : Maneuver Ext σ σ.feet t)
-    (hnone : ∀ t', Event.teleport t' ∉ es) :
-    WalkRun Ext schematic I σ (.teleport t :: es) σ'' := by
+    (hnone : ∀ t', Event.returnManeuver t' ∉ es) :
+    WalkRun Ext schematic I σ (.returnManeuver t :: es) σ'' := by
   cases hr with
-  | cons h hstep hrest => exact .cons h hstep hw (WalkRun.of_run_no_teleport hrest hnone)
+  | cons h hstep hrest => exact .cons h hstep hw (WalkRun.of_run_no_returnManeuver hrest hnone)
 
 /-- **Every fitting shape is executable behind a walk**: `ShapeFits.execute` with its
-entry teleport justified by a walk to the support top. The scaffold jumps and the
+entry returnManeuver justified by a walk to the support top. The scaffold jumps and the
 placement move the feet by their own physics; the only travel is the walk. -/
 theorem ShapeFits.executeWalk {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {S : Finset Pos} {b : Pos} {sh : Shape} {L : ℤ} (hfit : ShapeFits schematic σ b sh)
@@ -2943,8 +2943,8 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
       · rw [colPos_upup_of_lev (hSlev q hqS)]; exact (htops q hqS).2
     have hwalk : Walk Ext σ σ.feet b.up := by
       rw [hfe]; exact walk_atop hopen hSlev hcS (hconn c hcS b hbS)
-    have hstep : Step schematic σ (.teleport b.up) ⟨σ.built, σ.scaf, b.up⟩ := by
-      refine Step.teleport ?_ ?_ ?_ ?_
+    have hstep : Step schematic σ (.returnManeuver b.up) ⟨σ.built, σ.scaf, b.up⟩ := by
+      refine Step.returnManeuver ?_ ?_ ?_ ?_
       · have hb' := hSlev b hbS; have hc' := hSlev c hcS
         rw [hfe]; simp only [Pos.up_y]; omega
       · rintro (h | h | h)
@@ -2956,7 +2956,7 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
         · exact (htops b hbS).2 h
         · exact (hscafS b hbS).2.2 h
       · exact Or.inr (Or.inl (by rw [Pos.up_down]; exact hbσ))
-    refine ⟨[.teleport b.up], ⟨σ.built, σ.scaf, b.up⟩,
+    refine ⟨[.returnManeuver b.up], ⟨σ.built, σ.scaf, b.up⟩,
       .cons hI hstep (.walk hwalk) (.nil (hI.step hstep)), ?_, rfl, rfl, ?_⟩
     · rw [Finset.union_eq_left.mpr hSsub']
     · exact blocky_cons (fun _ _ => by simp) blocky_nil
@@ -2984,8 +2984,8 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
     obtain ⟨c, hcS, hfe, _hcb⟩ := hfeet
     have hwalkq : Walk Ext σ σ.feet q.up := by
       rw [hfe]; exact walk_atop hopen hSlev hcS (hconn c hcS q hqS)
-    have htel : Step schematic σ (.teleport q.up) ⟨σ.built, σ.scaf, q.up⟩ := by
-      refine Step.teleport ?_ ?_ ?_ ?_
+    have htel : Step schematic σ (.returnManeuver q.up) ⟨σ.built, σ.scaf, q.up⟩ := by
+      refine Step.returnManeuver ?_ ?_ ?_ ?_
       · have hq' := hSlev q hqS; have hc' := hSlev c hcS
         rw [hfe]; simp only [Pos.up_y]; omega
       · rintro (h | h | h)
@@ -3057,8 +3057,8 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
       ⟨r, hrS, by rw [hσ2], by rw [hσ2, hσ1]; exact Finset.mem_insert_self r σ.built⟩
     obtain ⟨es, σ', hrun, hb', hf', hs', hbl'⟩ :=
       ih σ2 hcard2 hI2 hscafS2 hgates2 htops2 hbσ2 hfeet2
-    -- assemble: teleport atop q, placeBlock r, then the recursive fill
-    refine ⟨.teleport q.up :: .placeBlock r :: es, σ',
+    -- assemble: returnManeuver atop q, placeBlock r, then the recursive fill
+    refine ⟨.returnManeuver q.up :: .placeBlock r :: es, σ',
       .cons hI htel (.walk hwalkq)
         (.cons hI1 hplace trivial hrun), ?_, hf', ?_, ?_⟩
     · rw [hb']
@@ -3069,9 +3069,9 @@ theorem fill_slice {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {S : Fin
     · exact blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) hbl')
 
 /-- **Placing a slice's entry block, block-granularly.** `ShapeFits.execute` restricted
-to the single block `b`: the same per-shape entry (teleport onto the support, jump-place
+to the single block `b`: the same per-shape entry (returnManeuver onto the support, jump-place
 the pillar, break it behind) but the block lands via `Step.placeBlock`, not an atomic
-slice place. The run is `blocky` and its head is the entry teleport. -/
+slice place. The run is `blocky` and its head is the entry returnManeuver. -/
 theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos}
     {sh : Shape} (hfit : ShapeFits schematic σ b sh)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -3083,19 +3083,19 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     ∃ (es : List Event) (σ' : State),
       Run schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es ∧
-      ∃ es₀, es = .teleport ((sh.support b).up) :: es₀ ∧ ∀ t, Event.teleport t ∉ es₀ := by
+      ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧ ∀ t, Event.returnManeuver t ∉ es₀ := by
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
     hI.openSky habove b hbschem (fun h => hairb (Or.inr (Or.inl h)))
   cases sh with
   | direct =>
     have hsupp : σ.solid b.down := hfit.hsupp
     have hdesc' : b.y ≤ σ.feet.y := by simp only [Shape.support, Pos.down_y] at hdesc; omega
-    have s₁ : Step schematic σ (.teleport b) ⟨σ.built, σ.scaf, b⟩ :=
-      .teleport hdesc' hairb (hsky _ (skyBox_up b)) hsupp
+    have s₁ : Step schematic σ (.returnManeuver b) ⟨σ.built, σ.scaf, b⟩ :=
+      .returnManeuver hdesc' hairb (hsky _ (skyBox_up b)) hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgateb
-    exact ⟨[.teleport b, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
+    exact ⟨[.returnManeuver b, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl,
       blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil),
@@ -3107,13 +3107,13 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       simp only [Shape.support, Pos.side_y] at hdesc
       simp only [Pos.up_y, Pos.side_y]; omega
     have hstand : σ.solid ((b.side d).up.down) := by rw [Pos.up_down]; exact hsupp
-    have s₁ : Step schematic σ (.teleport (b.side d).up) ⟨σ.built, σ.scaf, (b.side d).up⟩ :=
-      .teleport hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd)) hstand
+    have s₁ : Step schematic σ (.returnManeuver (b.side d).up) ⟨σ.built, σ.scaf, (b.side d).up⟩ :=
+      .returnManeuver hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd)) hstand
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).up⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inr ⟨d, hd, rfl⟩) hstand
         (hsky _ (skyBox_side_upUp b hd)) hgateb
-    exact ⟨[.teleport (b.side d).up, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
+    exact ⟨[.returnManeuver (b.side d).up, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl,
       blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil),
@@ -3136,8 +3136,8 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       rw [Pos.down_up]
       exact not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y]; omega))
         (hsky _ (skyBox_up b))
-    have s₁ : Step schematic σ (.teleport b.down) ⟨σ.built, σ.scaf, b.down⟩ :=
-      .teleport hdesc' hcair hbair hsupp
+    have s₁ : Step schematic σ (.returnManeuver b.down) ⟨σ.built, σ.scaf, b.down⟩ :=
+      .returnManeuver hdesc' hcair hbair hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.down⟩ .scaffold
         ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ :=
       .scaffold hcair hcsch hsupp hbair hbup (hcgate b.down (by simp [Shape.cells]))
@@ -3149,7 +3149,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (.unscaffold b.down)
         ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _)
-    exact ⟨[.teleport b.down, .scaffold, .placeBlock b, .unscaffold b.down],
+    exact ⟨[.returnManeuver b.down, .scaffold, .placeBlock b, .unscaffold b.down],
       ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
@@ -3176,8 +3176,8 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have hhead2 : ¬ (State.mk σ.built (insert (b.side d) σ.scaf) (b.side d).up).solid
         ((b.side d).up.up) :=
       not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup
-    have s₁ : Step schematic σ (.teleport (b.side d)) ⟨σ.built, σ.scaf, b.side d⟩ :=
-      .teleport hdesc' hcair hup hsupp
+    have s₁ : Step schematic σ (.returnManeuver (b.side d)) ⟨σ.built, σ.scaf, b.side d⟩ :=
+      .returnManeuver hdesc' hcair hup hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.side d⟩ .scaffold
         ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ :=
       .scaffold hcair hcsch hsupp hup hupup (hcgate (b.side d) (by simp [Shape.cells]))
@@ -3189,7 +3189,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (.unscaffold (b.side d))
         ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _)
-    exact ⟨[.teleport (b.side d), .scaffold, .placeBlock b, .unscaffold (b.side d)],
+    exact ⟨[.returnManeuver (b.side d), .scaffold, .placeBlock b, .unscaffold (b.side d)],
       ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
@@ -3254,9 +3254,9 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
         (not_solid_insert
           (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega)) hupup3)
-    have s₁ : Step schematic σ (.teleport (b.side d).down)
+    have s₁ : Step schematic σ (.returnManeuver (b.side d).down)
         ⟨σ.built, σ.scaf, (b.side d).down⟩ :=
-      .teleport hdesc' h1air h2air' hsupp
+      .returnManeuver hdesc' h1air h2air' hsupp
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).down⟩ .scaffold
         ⟨σ.built, insert (b.side d).down σ.scaf, (b.side d).down.up⟩ :=
       .scaffold h1air h1sch hsupp h2air' hup'
@@ -3301,7 +3301,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
           ((b.side d).down) = σ.scaf := by
       rw [hscafA]
       exact Finset.erase_insert hnotin1
-    exact ⟨[.teleport (b.side d).down, .scaffold, .scaffold, .placeBlock b,
+    exact ⟨[.returnManeuver (b.side d).down, .scaffold, .scaffold, .placeBlock b,
       .unscaffold (b.side d).down.up, .unscaffold ((b.side d).down)],
       ⟨insert b σ.built, ((insert (b.side d).down.up
         (insert (b.side d).down σ.scaf)).erase (b.side d).down.up).erase
@@ -3319,7 +3319,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         .unscaffold ((b.side d).down)], by simp [Shape.support], by simp⟩
 
 /-- **A slice, executed block by block, behind a walk.** The entry block is placed by
-`placeEntryBlock` (its teleport justified by `hwalk`), then `fill_slice` completes the
+`placeEntryBlock` (its returnManeuver justified by `hwalk`), then `fill_slice` completes the
 slice one perch-placed cell at a time. Same net effect as `ShapeFits.executeWalk`
 (built grows by `S`, feet atop `b`, scaffolds untouched) with a `blocky` run — so it
 swaps into the tower wherever `executeWalk` was used. -/
@@ -3389,7 +3389,7 @@ theorem ShapeFits.executeBlocks {Ext : ℤ × ℤ → Prop} {schematic : Finset 
 a climb to a stance of the owed block, or the full return maneuver — exit, escape,
 descend outside, land at an owed approach corridor, climb. The theorems here realize
 every arm of that predicate as an actual `WalkRun`: climbs become `Step.climb` events,
-the maneuver becomes one walk-justified teleport (the at-feet jump raised by a transient
+the maneuver becomes one walk-justified returnManeuver (the at-feet jump raised by a transient
 feet scaffold, broken again behind), and the final stance places the block. This is what
 lets the widened menu — reunion-served slices whose approach sits *above* the landing
 band — keep the tower's conclusions honest: accessible means placeable. -/
@@ -3453,7 +3453,7 @@ theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ
 
 /-- **Accessible means placeable.** An `AccessibleFrom` route from the current feet to
 an owed block `w` executes as a walk run: climbs are climb events; the return maneuver
-is one walk-justified teleport — out along the exit corridor (raised one plane by a
+is one walk-justified returnManeuver — out along the exit corridor (raised one plane by a
 transient feet scaffold when the route uses the at-feet jump, broken again behind),
 descending freely outside, in along the landing corridor, into the landing stance —
 followed by the climb to a stance of `w`; and the stance places the block, the player
@@ -3511,7 +3511,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     obtain ⟨hstand, -, hhead⟩ := hend hcl
     obtain ⟨es₂, σ', hrun₂, hb, hf, hs, hbl₂⟩ := hplace sw hwsw hstand hhead
     exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs, blocky_append hbl₁ hbl₂⟩
-  · -- the genuine return: exit climb, one maneuver teleport, landing climb, place
+  · -- the genuine return: exit climb, one maneuver returnManeuver, landing climb, place
     obtain ⟨hse, hce', hhe⟩ := hend hce
     obtain ⟨hlsch, hlub⟩ := howed l hl
     have h0l : 0 ≤ l.y := habove l hlsch
@@ -3532,10 +3532,10 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl) hwsl hsOK
-        have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.teleport sl)
+        have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
             ⟨σ.built, σ.scaf, sl⟩ :=
-          .teleport (by change sl.y ≤ e.y; omega) hsOK.2.1 hsOK.2.2 hsOK.1
-        exact ⟨[.teleport sl],
+          .returnManeuver (by change sl.y ≤ e.y; omega) hsOK.2.1 hsOK.2.2 hsOK.1
+        exact ⟨[.returnManeuver sl],
           .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩),
           blocky_cons (fun _ _ => by simp) blocky_nil⟩
       · -- the at-feet jump: a transient feet scaffold raises the corridor one plane
@@ -3575,9 +3575,9 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
             hl1
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, insert e σ.scaf, e.up⟩) rfl hescl)
             hwsl ⟨hstand₂, hcell₂, hhead₂⟩
-        have hstept : Step schematic ⟨σ.built, insert e σ.scaf, e.up⟩ (.teleport sl)
+        have hstept : Step schematic ⟨σ.built, insert e σ.scaf, e.up⟩ (.returnManeuver sl)
             ⟨σ.built, insert e σ.scaf, sl⟩ :=
-          .teleport (by change sl.y ≤ e.up.y; simp only [Pos.up_y]; omega)
+          .returnManeuver (by change sl.y ≤ e.up.y; simp only [Pos.up_y]; omega)
             hcell₂ hhead₂ hstand₂
         have hIσ₃ : Inv schematic (⟨σ.built, insert e σ.scaf, sl⟩ : State) :=
           hIσ₂.step hstept
@@ -3587,7 +3587,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         have herase : (⟨σ.built, (insert e σ.scaf).erase e, sl⟩ : State)
             = ⟨σ.built, σ.scaf, sl⟩ := by
           rw [Finset.erase_insert fun h => hce' (Or.inr (Or.inr h))]
-        refine ⟨[.scaffold, .teleport sl, .unscaffold e],
+        refine ⟨[.scaffold, .returnManeuver sl, .unscaffold e],
           .cons hIσ₁ hstepS trivial (.cons hIσ₂ hstept hwalk
             (.cons hIσ₃ hstepU trivial ?_)),
           blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp)
@@ -3793,7 +3793,7 @@ the peel-eligible slice `X`; then for any still-pending, gates-complete slice `T
 below the landing feet, fitted by a ground shape: the player walks from atop `X` out
 along `X`'s escape rank, around the exterior, in along `T`'s reach rank, through `T`'s
 unbuilt footprint into the shape's entry stance — and executes the shape. One `WalkRun`,
-every teleport justified, every corridor discharged by the peel invariant. -/
+every returnManeuver justified, every corridor discharged by the peel invariant. -/
 theorem peel_service {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {σ σ' : State}
     {X T : Finset Pos} {ℓ yT : ℤ} {dX dT : ℕ} {b bT : Pos} {sh : Shape}

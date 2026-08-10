@@ -756,8 +756,8 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hwalkq : Walk Ext σ σ.feet q.up := by
     rw [hfeet]
     exact walk_atop hopen hlev hbAX (hconnX bA hbAX q hqX)
-  have htel : Step schematic σ (.teleport q.up) ⟨σ.built, σ.scaf, q.up⟩ := by
-    refine Step.teleport ?_ ?_ ?_ ?_
+  have htel : Step schematic σ (.returnManeuver q.up) ⟨σ.built, σ.scaf, q.up⟩ := by
+    refine Step.returnManeuver ?_ ?_ ?_ ?_
     · have hq' := hlev q hqX
       rw [hfy]
       simp only [Pos.up_y]
@@ -799,9 +799,9 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         exact absurd h (Finset.notMem_empty _)
     · exact fun r hr hgr => hgatesX.1 w hwX r hr hgr
   set σ' : State := ⟨insert w σ.built, σ.scaf, w.up⟩ with hσ'def
-  have hrun : WalkRun Ext schematic (Inv schematic) σ [.teleport q.up, .placeBlock w] σ' :=
+  have hrun : WalkRun Ext schematic (Inv schematic) σ [.returnManeuver q.up, .placeBlock w] σ' :=
     .cons hW.inv htel (.walk hwalkq) (.cons hI1 hplace trivial (.nil (hI1.step hplace)))
-  have hbl : blocky [.teleport q.up, .placeBlock w] :=
+  have hbl : blocky [.returnManeuver q.up, .placeBlock w] :=
     blocky_cons (fun _ _ => by simp) (blocky_cons (fun _ _ => by simp) blocky_nil)
   have hbSub' : insert w σ.built ⊆ schematic :=
     Finset.insert_subset_iff.mpr ⟨hwschem, hW.builtSub⟩
@@ -953,7 +953,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · -- the span stays open: nothing unsuspends, the wake is vacuous
     refine ⟨w, remaining, hX, hwX, hwnb, hgatesX, heligX, Or.inl ⟨hfin, rfl⟩,
       hreserve remaining (fun U hU => hU), Or.inl hbegX, hW.openNF hX,
-      Or.inr ⟨[.teleport q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩,
+      Or.inr ⟨[.returnManeuver q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩,
       hguard, hcont, ?_, hesc'⟩
     intro T' hT' hne' hg' hnw' hHF hnh' hnf'
     exfalso
@@ -973,7 +973,7 @@ theorem span_continue {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     refine ⟨w, remaining.filter (· ≠ X), hX, hwX, hwnb, hgatesX, heligX,
       Or.inr ⟨Finset.not_nonempty_iff_eq_empty.mp hfin, rfl⟩,
       hreserve _ (fun U hU => (List.mem_filter.mp hU).1), Or.inl hbegX, hW.openNF hX,
-      Or.inr ⟨[.teleport q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩,
+      Or.inr ⟨[.returnManeuver q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl, hbl⟩,
       hguard, hcont, ?_, hesc'⟩
     intro T' hT' hne' hg' hnw' hHF hnh' hnf'
     have hT'un : ∀ p ∈ T', p ∉ σ.built := by
