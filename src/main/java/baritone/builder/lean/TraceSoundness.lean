@@ -1,0 +1,117 @@
+import Thread
+
+/-!
+# Trace soundness: a passing trace followed the proven strategy
+
+`Conformance.lean` is the executable validator: it replays a planner trace block by
+block — the state is the set of placed cells, everything re-derived from the built
+world, nothing taken on the planner's word — and answers `pass` or `fail`. The three
+theorems below say what a `pass` verdict *means*. For the first two, acceptance
+(`Conformance.replay t = .pass x k n`) is the only hypothesis about the trace; the
+third adds the `BottomSupported` terrain contract the completion theorem carries.
+
+* `accepted_trace_builds_the_schematic` — an accepted trace is a legal, walk-justified,
+  block-by-block run (`WalkRun`, `Rules.lean`) from the trace's own start that builds
+  EXACTLY the schematic.
+* `accepted_trace_on_the_menu` — every schematic placement of an accepted trace is a
+  menu item, judged at the state the run visits at the placement's own opening instant.
+  `BlockItem` (`Reflect.lean`) is by definition
+  `BraidConforming ∨ RetainedBlockConforming` — literally the menu
+  `GuaranteedProgress.lean` proves safe, the same constants, not a lookalike.
+* `accepted_trace_never_stuck` — from the perch of every placement of an accepted
+  trace, the rest of the schematic is still completable by a legal blocky run of the
+  proven strategy: an accepted planner never paints itself into a corner.
+
+How the trace is read: `parseTrace` normalizes the vertical frame (the terrain plate's
+top row lands on the model's ground row), and `Conformance.ingestOk` — run before
+anything else — decides the input contract; both are part of `replay` itself, so the
+theorems' single acceptance hypothesis includes them. The statements name the trace in
+the checker's own vocabulary (`stepRun`/`obody` is the checker's order pass, `mrun` the
+model state it visits, `oSh`/`oShift` the frame shift, which acceptance forces to zero);
+each theorem is stated in full here and proved by `exact` from its original in
+`Reflect.lean`/`Thread.lean`, so the statement printed on this page is kernel-checked
+to be the statement proved there. `AxiomCheck.lean` audits exactly these declarations.
+
+What is deliberately NOT claimed: the converse (that the validator accepts every
+menu-conforming trace) is unproven, and no theorem is about `Planner.java` itself —
+the bridge to Java is running this validator on Java's traces, where the emitted
+movement data is itself movement-verified by the replay.
+-/
+
+namespace Reflect
+
+open Builder
+open Conformance (C3)
+
+/-- **An accepted trace is a valid plan.** For a trace the checker accepts, there is a
+legal, walk-justified, blocky run from the empty world at the trace's own start whose
+final built set is EXACTLY the schematic, visiting the very states the checker's
+movement pass replays (`MReplay`). -/
+theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
+    {k n : Nat} (h : Conformance.replay t = .pass x k n) :
+    ∃ (es : List Event) (σ : State),
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
+        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧ blocky es ∧
+      Inv (SchemOf t.blocks) σ ∧
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        t.steps.toList (minit t)) ∧
+      σ.built = SchemOf t.blocks :=
+  replay_physics_exact_of_pass h
+
+/-- **Every placement of an accepted trace is on the menu.** For every schematic
+placement of a trace the checker accepts, the act's span is located (`preO` is the
+opening instant — the placement's own instant, or its burst's opening when the placement
+is mid-burst; nothing between opening and closing places another schematic block), the
+opening and closing checker states are scaffold-free, and the placement is a `BlockItem`
+— the ordinary or retained-altitude arm of the proven menu — judged at the model state
+the run visits at the opening, at the checker's own rendered pending list, window,
+anchor, and certified delivery plane. `OBraidWrite` pins which arm was taken to the
+checker's own window/anchor write at the act's close. -/
+theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
+      (post : List Conformance.TStep),
+      t.steps.toList = pre ++ .place p f pes pey cert :: post →
+      ∃ (preO mid₀ mid₁ post' : List Conformance.TStep) (i : ℕ) (rO rP rP' rC : OSt),
+        preO ++ mid₀ = pre ∧
+        t.steps.toList = preO ++ (mid₀ ++ .place p f pes pey cert :: mid₁) ++ post' ∧
+        (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
+          s ≠ Conformance.TStep.place p' f' pes' pey' cert') ∧
+        stepRun (obody t) preO (oinit t) = rO ∧
+        stepRun (obody t) (preO ++ mid₀) (oinit t) = rP ∧
+        stepRun (obody t) (preO ++ mid₀ ++ [Conformance.TStep.place p f pes pey cert])
+          (oinit t) = rP' ∧
+        stepRun (obody t) (preO ++ mid₀ ++ .place p f pes pey cert :: mid₁) (oinit t) = rC ∧
+        (oScaf rO).isEmpty = true ∧ (oScaf rC).isEmpty = true ∧
+        (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ ∧
+        (oW t).sliceOf.get? (oSh t p) = some i ∧
+        BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
+          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
+          ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
+          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
+          (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
+        OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC :=
+  replay_menu_folded_of_pass h
+
+/-- **An accepted planner is never stuck.** From the perch of every schematic placement
+of an accepted trace — the block placed, nothing standing, the player atop it — the rest
+of the schematic is still completable by a legal, blocky, walk-justified run of the
+proven strategy. `hbottom` is the same solve-time terrain contract
+`GuaranteedProgress.strategy_completes_any_schematic` carries; acceptance supplies
+everything else. -/
+theorem accepted_trace_never_stuck {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n)
+    (hbottom : BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks))) :
+    ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
+      (post : List Conformance.TStep),
+      t.steps.toList = pre ++ .place p f pes pey cert :: post →
+      ∃ preO mid₀ : List Conformance.TStep, preO ++ mid₀ = pre ∧
+        ∃ es σ', WalkRun (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+            (Inv (SchemOf t.blocks))
+            (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
+              (toPos p).up⟩ : State) es σ' ∧
+          σ'.built = SchemOf t.blocks ∧ blocky es :=
+  replay_never_stuck_of_pass h hbottom
+
+end Reflect

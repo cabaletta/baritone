@@ -1,4 +1,4 @@
-import Rules
+import RulesLemmas
 
 /-!
 # The rules of a conforming strategy
