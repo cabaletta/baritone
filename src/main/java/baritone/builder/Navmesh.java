@@ -391,19 +391,21 @@ public class Navmesh {
 
     /**
      * Park a splitter's deadness subscription: mark the tour visits of its BLADE - the standing cell its own placement
-     * would sever, i.e. the gate joining the regions it would strand - so a probe walking a freshly-dead region meets the
-     * mark at that region's own boundary, ahead of any other subscriber (the proof's receiver: {@code downgrade_woken}
-     * orders the tour by blade positions). The work's stance is the wrong home for the mark: it carries the penalty key,
-     * but nothing ties it to the dying region - it can land in a different post-cut fragment, where no probe can walk to
-     * it. The blade key is unique (two works sharing a blade would violate the frozen zone) and a parked work's blade
-     * never re-seats (candidate standability depends only on its own column, which the frozen zone locks while it is
-     * pending), so the mark is seated exactly once, here.
+     * (of {@link Work#netBlock}, the one block the work nets; for a bundle handle that is the served block, not the
+     * base) would sever, i.e. the gate joining the regions it would strand - so a probe walking a freshly-dead region
+     * meets the mark at that region's own boundary, ahead of any other subscriber (the proof's receiver:
+     * {@code downgrade_woken} orders the tour by blade positions). The work's stance is the wrong home for the mark: it
+     * carries the penalty key, but nothing ties it to the dying region - it can land in a different post-cut fragment,
+     * where no probe can walk to it. The blade key is unique (two works netting blocks in one blade column would
+     * violate the frozen zone) and a parked work's blade never re-seats (candidate standability depends only on the net
+     * block's own column, which the frozen zone locks while it is pending; a handle re-pointed onto a different served
+     * block is retracted - unsubscribing it - and minted afresh), so the mark is seated exactly once, here.
      */
     public void subscribeDeadness(Work work) {
         if (work.subscribedBlade != null) {
             throw new IllegalStateException("work at " + work.blockPos + " is already subscribed at blade " + work.subscribedBlade);
         }
-        BetterBlockPos blade = bladeCell(work.blockPos);
+        BetterBlockPos blade = bladeCell(work.netBlock);
         if (blade == null) {
             throw new IllegalStateException("subscribing work at " + work.blockPos + " whose placement severs nothing - it cannot be a splitter");
         }
@@ -804,16 +806,40 @@ public class Navmesh {
     }
 
     /**
+     * The splitter judgment for committing {@code work} - one judgment for every kind of work. It happens at the
+     * work's {@link Work#netBlock}: its own cell for a schematic block, the one served block for a pillar bundle. A
+     * burst's net world delta is exactly that block - the transient column is air on both sides of the act, and
+     * nothing chooses mid-burst - so the surface the next choice faces is this one plus that block, and the judgment
+     * needs no notion of the column at all. The work's own imprint is spent first, the way its commit would spend it;
+     * the spend matters for a bundle handle, whose imprint sits at the base rather than at the judged block, and
+     * without it the handle would count itself a live fragment.
+     */
+    public int imagineSurfaceCountIfPlacedAt(BetterBlockPos playerPos, Work work) {
+        List<RemovedWorks> spent = removeImprintedWorksAt(work.blockPos);
+        try {
+            return imagineSurfaceCountIfPlacedAt(playerPos, work.netBlock);
+        } finally {
+            restoreImprintedWorks(spent);
+        }
+    }
+
+    /**
      * Speculatively evaluate placing at {@code placeAt} while the player stands in {@code playerPos}'s component, without
-     * committing: place the block, measure how the surface fragments around the blade, then roll the placement back.
-     * Because the speculative place passes no probe callback it has no side effects for the rollback to miss.
+     * committing: place the block, measure what the act leaves behind, then roll the placement back. Because the
+     * speculative place passes no probe callback it has no side effects for the rollback to miss.
      * <p>
-     * Returns the number of pieces the player's own component would split into, counting only pieces that contain work
-     * or the player (empty fragments are ignored). 1 means the placement does not disconnect the player's surface -
-     * including when the blade lies in a disjoint mesh the player is not on, which cannot touch the player's surface
-     * (a placement affects exactly one standing cell, which lives in one component). This is deliberately the whole
-     * report: any promise fallout, on the player's mesh or a lower one, is {@link #commit}'s repair, not a
-     * speculation's.
+     * Returns the number of pieces the act leaves, counting only pieces that contain work or the ending player (empty
+     * fragments are ignored): the pieces the blade's cut severs, the perch the player ends on, and the surface the
+     * player LEAVES ({@code playerPos}'s piece). The departure seed is redundant for any placement the player walks to
+     * - the player's piece always borders the blade, so a severed endpoint already seeds it - but a pillar bundle
+     * TELEPORTS: the act can end the player on an island while its net block severed nothing near the surface it rose
+     * from, and that abandoned surface is a piece the schedule must weigh (it is what spreads the twoGaps/manyGaps
+     * bursts out). One rule covers both, so no caller distinguishes.
+     * <p>
+     * 1 means the act leaves the player's surface whole - including when the blade lies in a disjoint mesh the player
+     * is not on, whose severance cannot touch the player's surface (a placement affects exactly one standing cell,
+     * which lives in one component; such a cut is not counted for anyone). This is deliberately the whole report: any
+     * promise fallout, on the player's mesh or a lower one, is {@link #commit}'s repair, not a speculation's.
      */
     public int imagineSurfaceCountIfPlacedAt(BetterBlockPos playerPos, BetterBlockPos placeAt) {
         requireAir(placeAt);
@@ -829,10 +855,10 @@ public class Navmesh {
             BetterBlockPos playerEnds = placeAt.up();
 
             if (!bladeInPlayerComponent) {
-                return 1; // the player's own surface is untouched
+                seeds.clear(); // any cut happened in a disjoint mesh the player is not on: not this report's to count
             }
-            // the placement splits the player's own component; count the prongs that still hold work or the player
             seeds.add(playerEnds.toLong());
+            seeds.add(playerPos.toLong()); // the departure - the surface the act leaves behind
             List<BetterBlockPos> prongs = distinctComponentReps(seeds);
             int surfaceCount = 0;
             for (BetterBlockPos prong : prongs) {
@@ -847,46 +873,6 @@ public class Navmesh {
             // leave no trace, even if a query above threw: the rollback is the whole contract of "imagine"
             setBlock(placeAt, false, null);
             restoreImprintedWorks(removedCompletedWorks);
-        }
-    }
-
-    /**
-     * The splitter count for a whole pillar burst, judged on the burst's NET effect: the column's cells are air on both
-     * sides of it, exactly one block is added, and the player ends atop that block with the column gone. Asking about the
-     * served block on its own would measure a state the plan never occupies - right now that block is not even reachable,
-     * because its column is not up - so the burst has to be imagined whole.
-     * <p>
-     * Two seeds beyond the block's own severed edges. The new perch, because it is where the player ends; and the cell
-     * the player is standing on NOW, because with the column gone the perch is usually an island and everything the burst
-     * walked away from is a piece in its own right. That departure is the burst's real split, and it is invisible to a
-     * one-block imagination: the block alone severs nothing, while the burst abandons a whole surface.
-     */
-    public int imagineBundleSurfaceCount(BetterBlockPos playerPos, List<BetterBlockPos> cells, BetterBlockPos target) {
-        requireAir(target);
-        List<List<RemovedWorks>> removed = new ArrayList<>(cells.size() + 1);
-        LongSet seeds = new LongOpenHashSet();
-        try {
-            for (BetterBlockPos cell : cells) {
-                removed.add(removeImprintedWorksAt(cell)); // the column's works are spent by the burst
-            }
-            removed.add(removeImprintedWorksAt(target));
-            setBlock(target, true, severed -> seeds.addAll(severed));
-            BetterBlockPos perch = target.up();
-            seeds.add(perch.toLong());
-            seeds.add(playerPos.toLong());
-            int surfaceCount = 0;
-            for (BetterBlockPos prong : distinctComponentReps(seeds)) {
-                if (connGraph.connected(prong.toLong(), perch.toLong())
-                        || lookupRootNodeSummary(prong).hasWork()) {
-                    surfaceCount++;
-                }
-            }
-            return surfaceCount;
-        } finally {
-            setBlock(target, false, null);
-            for (int i = removed.size() - 1; i >= 0; i--) {
-                restoreImprintedWorks(removed.get(i));
-            }
         }
     }
 

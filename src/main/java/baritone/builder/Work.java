@@ -37,6 +37,14 @@ public class Work {
     // never assumed runnable "right now".
     public final boolean pillarBase;
 
+    // The one block committing this work adds to the world: a schematic work's own cell, or the block a bundle
+    // serves. A burst's net world delta is exactly its served block - the transient column is air on both sides of
+    // the act, and nothing chooses mid-burst - so for every judgment about the surface the next choice faces
+    // (the splitter gauntlet, the deadness blade), committing the handle IS placing this block. Pinned at mint: a
+    // handle whose bundle would now serve a different block is retracted and minted afresh
+    // (Planner.refreshPillarHandles), so the pin never goes stale.
+    public final BetterBlockPos netBlock;
+
     public int penalty;
 
     public BetterBlockPos subscribedBlade; // null unless parked as a splitter with a deadness subscription; the cell carrying the mark, maintained by Navmesh.subscribeDeadness/unsubscribeDeadness
@@ -44,12 +52,19 @@ public class Work {
     public BetterBlockPos playerStance; // null until a potential stance becomes standable and this work imprints on it
 
     public Work(BetterBlockPos blockPos) {
-        this(blockPos, false);
+        this.blockPos = blockPos;
+        this.pillarBase = false;
+        this.netBlock = blockPos;
     }
 
-    public Work(BetterBlockPos blockPos, boolean pillarBase) {
+    /**
+     * A pillar-bundle handle: {@code blockPos} is the column's base cell, {@code serves} the one schematic block the
+     * burst nets.
+     */
+    public Work(BetterBlockPos blockPos, BetterBlockPos serves) {
         this.blockPos = blockPos;
-        this.pillarBase = pillarBase;
+        this.pillarBase = true;
+        this.netBlock = serves;
     }
 
     /**

@@ -39,14 +39,22 @@ public class PlannerTest {
      * Run the planner on the drawn world, then replay its plan on an independent copy ({@link PlanValidator}).
      */
     private static List<Planner.PlanStep> solveAndValidate(AsciiWorld world) {
-        List<Planner.PlanStep> plan = new Planner(world.buildNavmesh(), world.schematic, world.start).solve();
+        return solveAndValidatePlanner(world).testOnlyPlan();
+    }
+
+    /**
+     * {@link #solveAndValidate}, returning the planner itself so a test can also pin its test-only counters.
+     */
+    private static Planner solveAndValidatePlanner(AsciiWorld world) {
+        Planner planner = new Planner(world.buildNavmesh(), world.schematic, world.start);
+        List<Planner.PlanStep> plan = planner.solve();
         PlanValidator.validate(world, plan);
         for (long seed = 0; seed < 3; seed++) {
             List<Planner.PlanStep> arbitrary = Planner.testOnlyBlackBoxStrategy(
                     world.buildNavmesh(), world.schematic, world.start, seed).solve();
             PlanValidator.validateWithoutTrace(world, arbitrary);
         }
-        return plan;
+        return planner;
     }
 
     /**
@@ -684,18 +692,21 @@ public class PlannerTest {
         // the usual mirror-sharing, because the start at x=19 breaks this world's symmetry: the order is determined,
         // not a don't-care, and shared letters spell a sweep and a leap identically - which is exactly how this hid.
         // B is the west end and J the east end, so "..B-..J-.I-..." is one full-width traversal spent for nothing,
-        // then a clean east-to-west sweep. Every burst abandons the slab, so all nine sit at the same penalty and
-        // nothing separates them but the return schedule's tie-break, which is Navmesh.imprintedByHeight's largest-x
-        // tail - arbitrary, and here deciding everything. Proximity would spell B C D E F G H I J; it is not a sort
-        // this can be fixed by, because the reunion descends to the LOWEST work of the chosen target's component and
-        // different top-tier works sit in different components. (The inner prongs really are 3-splits, cutting the
-        // slab's walk surface at their own column, against the outer pair's 2-splits; a burst defers rather than
-        // parks, so that difference costs nothing in the order.)
+        // then a clean east-to-west sweep. The inner prongs really are 3-splits - each burst's net block cuts the
+        // slab's walk surface at its own column - so they park under deadness marks exactly like schematic
+        // 3-splitters, while the outer pair's long-scissor cuts (the ground's climb onto the slab edge) are 2-splits
+        // that defer and open the forced tier. Each burst's placements then wake the parked field one prong at a
+        // time, and the woken order still follows the return schedule's tie-break, which is
+        // Navmesh.imprintedByHeight's largest-x tail - arbitrary, and here deciding everything. Proximity would spell
+        // B C D E F G H I J; it is not a sort this can be fixed by, because the reunion descends to the LOWEST work
+        // of the chosen target's component and different top-tier works sit in different components.
         AsciiWorld world = AsciiWorld.parse(
                 "B  C D E F G H I  J",
                 "                   ",
                 " XXXXXXXXXXXXXXXXX @");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
+        Planner planner = solveAndValidatePlanner(world);
+        List<Planner.PlanStep> plan = planner.testOnlyPlan();
+        assertTrue("the inner gap bursts must park as 3-splitters", planner.testOnlyParkedCount() > 0);
         assertPlacementOrder(world, plan, letters('X', 17) + "..B-..J-.I-.H-.G-.F-.E-.D-.C");
     }
 
@@ -1743,7 +1754,9 @@ public class PlannerTest {
                         "...A..",
                         "...A..",
                         "......"});
-        solveAndValidate(world);
+        Planner planner = solveAndValidatePlanner(world);
+        assertTrue("the diverted-pillar world must exercise 3-split parking",
+                planner.testOnlyParkedCount() > 0);
     }
 
     @Test

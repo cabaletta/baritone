@@ -192,6 +192,7 @@ public class Planner {
     private boolean admittingUnlocks; // admitUnlocks recurses; only the outermost call closes the batch
     private final Set<BetterBlockPos> placed = new LinkedHashSet<>();
     private final List<PlanStep> plan = new ArrayList<>();
+    private int testOnlyParkedCount; // how many times the gauntlet parked a 3-splitter (any kind of work)
     // Non-null only in tests. This deliberately scans the component and ignores every
     // ordering/cost hint so the black-box menu contract is exercised independently.
     private final Random testOnlyArbitraryChoices;
@@ -243,6 +244,10 @@ public class Planner {
         return plan;
     }
 
+    int testOnlyParkedCount() {
+        return testOnlyParkedCount;
+    }
+
     public List<PlanStep> solve() {
         for (BetterBlockPos block : schematic) {
             if (navmesh.hasBlock(block)) {
@@ -287,8 +292,19 @@ public class Planner {
             int minPenalty = area.minPenalty;
             if (testOnlyArbitraryChoices == null && minPenalty > 1) {
                 // Guarantee 1 (not_all_realThreeSplitters): while an area has work, it has a <=2-split work, and
-                // <=2-split work sits at penalty <=1. a parked 3-splitter surfacing as the area MINIMUM therefore
-                // means the deadness wake failed to downgrade it when its region died - fail at the first symptom.
+                // <=2-split work sits at penalty <=1. The theorem covers this menu with bundle handles on it: a
+                // handle enters it as its net block - one stance (the base), works counted by net block, blade = the
+                // net block's blade, distinct blades by the frozen zone (lean/ThreeSplitters/README.md, "Pillar
+                // bundles") - so the existence of a <=2-split work is proven for the mixed population, not only the
+                // schematic one. What the theorem does NOT prove is this implementation's bookkeeping between states:
+                // that every park recorded a genuine >=3 measurement of the work's CURRENT net block (a handle's net
+                // block is pinned at mint, and refreshPillarHandles re-mints a handle whose bundle re-points, so a
+                // parked handle never describes a stale column), and that every region death rides a probe-firing
+                // placement (a retractWork withdrawal - a staged handle, a reserve re-lock - and an unscaffold's
+                // stance re-home fire none; if the moved imprint was its region's last, that region dies unprobed).
+                // Within those obligations, a
+                // parked 3-splitter surfacing as the area MINIMUM means the deadness wake failed to downgrade it when
+                // its region died - fail at the first symptom.
                 throw new IllegalStateException("area minimum penalty is " + minPenalty
                         + ": a parked splitter is the best remaining work, so a deadness wake was missed");
             }
@@ -322,46 +338,24 @@ public class Planner {
             // never committed voluntarily), so the schedule spreads out - the combManyProngs shape - instead of
             // cornering itself.
             //
-            // A pillar runs the gauntlet too, but as ONE UNIT: the column plus the single block it serves. Its cells are
-            // no splitters of their own - they are gone before the next choice - and its served block cannot be judged
-            // alone either, because the world where that block sits by itself is a world the plan never occupies (the
-            // block is out of reach until the column is up). What the next choice actually faces is the burst's net
-            // effect, and THAT is what is counted ({@link Navmesh#imagineBundleSurfaceCount}).
-            int surfaceCount;
-            if (work.pillarBase) {
-                PillarChoice serving = bundleServing(work);
-                if (serving == null) {
-                    throw new IllegalStateException("pillar base " + work.blockPos + " is on the menu with no column"
-                            + " that can be run in one stroke - " + describeBundleHold(work.blockPos));
-                }
-                surfaceCount = navmesh.imagineBundleSurfaceCount(playerSuperposition, serving.cells, serving.target);
-            } else {
-                surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
-            }
+            // A pillar bundle runs the gauntlet as the one block it nets ({@link Work#netBlock}): the burst's net world
+            // delta is the single block it serves - the column's cells are air on both sides of the act, and nothing
+            // chooses mid-burst - and a block's blade does not care how the block is reached. So a bundle is judged,
+            // deferred, parked and woken EXACTLY like a schematic block: the mark rides the net block's blade, where
+            // every later placement's probes walk (a burst's interior cells fire commit's probe set themselves,
+            // {@link Navmesh#placeScaffold}), and the 3-splitters proof covers the mixed menu verbatim
+            // (lean/ThreeSplitters/README.md, "Pillar bundles").
+            int surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work);
             if (TRACE) System.err.println("SELECT " + (work.pillarBase ? "pillar   " : "block    ") + work.blockPos
                     + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
                     + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
-            if (testOnlyArbitraryChoices == null && work.pillarBase) {
-                // A burst DEFERS but never PARKS, however many pieces it would leave. Parking is not a stronger form of
-                // deferral, it is a bet on being woken: the mark rides the BLADE the placement severs, and a probe
-                // walking a freshly-dead region has to meet it at that region's own boundary
-                // ({@link Navmesh#subscribeDeadness}). A burst's probes do not come from there - they fire from the
-                // pillar, at a stance about to stop existing, in the column's component rather than the surface the
-                // parked work lives on - so the wake that should downgrade it never arrives and it surfaces as the area
-                // minimum still parked. Deferring once buys the spread-out schedule; committing a 3-split burst
-                // afterwards costs a few returns, and a split never seals the player.
-                if (surfaceCount >= 2 && work.penalty == 0) {
-                    if (TRACE) System.err.println("  DEFER split " + work.blockPos + " surf=" + surfaceCount);
-                    work.penalty++;
-                    navmesh.propagateUpdatedAttachmentFrom(work);
-                    continue;
-                }
-            } else if (testOnlyArbitraryChoices == null) {
+            if (testOnlyArbitraryChoices == null) {
                 if (surfaceCount >= 3) {
                     if (TRACE) System.err.println("  PARK 3split " + work.blockPos);
                     // the dreaded 3-splitter: defer, never commit. park it with a deadness subscription on its blade;
                     // a region dying beside it wakes it back to penalty 1 (Navmesh.fireDeadnessProbe).
                     work.penalty += 2;
+                    testOnlyParkedCount++;
                     if (work.subscribedBlade == null) { // a terminal resurface while still parked keeps its existing mark
                         navmesh.subscribeDeadness(work);
                     }
@@ -586,11 +580,23 @@ public class Planner {
      * Which of the columns rooted at this base the bundle will run - the shortest one that can be run start to finish
      * right now, so the burst places and vanishes as few cells as it can. Null when none can, which
      * {@link #refreshPillarHandles} is supposed to have made unreachable: a base with no runnable column holds no
-     * handle and is not on the menu at all.
+     * handle and is not on the menu at all. The receipt here is the handle's pin: everything judged about the handle
+     * (penalty, deadness mark) is about {@link Work#netBlock}, so the column actually run must serve exactly that
+     * block - {@link #refreshPillarHandles} re-mints the handle whenever the shortest runnable column re-points.
      */
     private PillarChoice bundleServing(Work base) {
+        PillarChoice serving = shortestRunnableChoice(bundleChoices(base));
+        if (serving != null && !serving.target.equals(base.netBlock)) {
+            throw new IllegalStateException("pillar handle " + base.blockPos + " nets " + base.netBlock
+                    + " but its bundle would run the column serving " + serving.target
+                    + " - the handle was not re-minted onto the column it now denotes");
+        }
+        return serving;
+    }
+
+    private PillarChoice shortestRunnableChoice(List<PillarChoice> choices) {
         PillarChoice serving = null;
-        for (PillarChoice choice : bundleChoices(base)) {
+        for (PillarChoice choice : choices) {
             if (!columnRunnable(choice)) {
                 continue;
             }
@@ -846,6 +852,7 @@ public class Planner {
         sliceManager.auditPillared(committedTargets);
         List<Work> works = navmesh.testOnlyImprintedWorks();
         Set<BetterBlockPos> blocks = new HashSet<>();
+        Set<BetterBlockPos> netBlocks = new HashSet<>();
         boolean connectedWork = false;
         for (Work work : works) {
             if (work.playerStance == null) {
@@ -853,6 +860,10 @@ public class Planner {
             }
             if (!blocks.add(work.blockPos)) {
                 throw new IllegalStateException("two imprinted works occupy " + work.blockPos);
+            }
+            if (!netBlocks.add(work.netBlock)) {
+                // the proof's "works counted by block" input, on the mixed menu: work -> net block is injective
+                throw new IllegalStateException("two imprinted works net the same block " + work.netBlock);
             }
             if (!work.potentialStances().contains(work.playerStance)) {
                 throw new IllegalStateException("work " + work.blockPos + " has impossible stance " + work.playerStance);
@@ -876,10 +887,13 @@ public class Planner {
                 if (schematic.contains(work.blockPos)) {
                     throw new IllegalStateException("pillar handle occupies schematic cell " + work.blockPos);
                 }
+                if (!schematic.contains(work.netBlock)) {
+                    throw new IllegalStateException("pillar handle " + work.blockPos + " nets non-schematic block " + work.netBlock);
+                }
                 if (pillarHandles.get(work.blockPos) != work) {
                     throw new IllegalStateException("pillar handle " + work.blockPos + " has stale registry provenance");
                 }
-                if (bundleServing(work) == null) {
+                if (bundleServing(work) == null) { // also receipts the pin: the runnable column serves netBlock
                     throw new IllegalStateException("pillar handle " + work.blockPos + " is on the menu with no runnable column");
                 }
             } else if (registered.get(work.blockPos) != work || !schematic.contains(work.blockPos)) {
@@ -1470,32 +1484,31 @@ public class Planner {
     }
 
     /**
-     * Re-read every committed bundle against the ledger and put exactly the runnable ones on the menu: a base with a
-     * runnable column ({@link #columnRunnable}) holds a fresh handle, force-registered so it imprints at the base cell
-     * (or parks until the cell is standable); a base with none is STAGED - its handle, if any, is withdrawn so nothing
-     * selects or returns to it while the bundle cannot run. Like the direct-support reservation this binds by STATE
-     * and is re-read at every placement boundary ({@link #placeWork}) and at every commitment, so the thaw needs no
-     * bookkeeping of its own: the placement that completes a cell's gate-box slice or a frozen target's drain is the
-     * boundary whose refresh mints the handle back.
+     * Re-read every committed bundle against the ledger and put exactly the runnable ones on the menu, each handle
+     * pinned to the column its selection would run: a base whose shortest runnable column ({@link #columnRunnable})
+     * serves the handle's {@link Work#netBlock} keeps it; a base with no runnable column is STAGED - its handle, if
+     * any, is withdrawn so nothing selects or returns to it while the bundle cannot run; and a base whose shortest
+     * runnable column now serves a DIFFERENT block is withdrawn the same way and minted afresh, because everything
+     * judged about the handle - imprint, penalty, deadness mark - described the old net block (a reserve freeze
+     * migrating onto the served block, or a shorter column thawing, can re-point a base between placements). Like the
+     * direct-support reservation this binds by STATE and is re-read at every placement boundary ({@link #placeWork})
+     * and at every commitment, so the thaw needs no bookkeeping of its own: the placement that completes a cell's
+     * gate-box slice or a frozen target's drain is the boundary whose refresh mints the handle back.
      */
     private void refreshPillarHandles() {
         for (Map.Entry<BetterBlockPos, List<PillarChoice>> entry : pillarsByBase.entrySet()) {
             BetterBlockPos base = entry.getKey();
-            boolean runnable = false;
-            for (PillarChoice choice : entry.getValue()) {
-                if (columnRunnable(choice)) {
-                    runnable = true;
-                    break;
-                }
-            }
+            PillarChoice serving = shortestRunnableChoice(entry.getValue());
             Work handle = pillarHandles.get(base);
-            if (runnable && handle == null) {
-                handle = new Work(base, true);
-                pillarHandles.put(base, handle);
-                navmesh.registerNewlyUnlockedWork(handle, playerSuperposition, true);
-            } else if (!runnable && handle != null) {
+            if (handle != null && (serving == null || !serving.target.equals(handle.netBlock))) {
                 pillarHandles.remove(base);
                 navmesh.retractWork(handle);
+                handle = null;
+            }
+            if (serving != null && handle == null) {
+                handle = new Work(base, serving.target);
+                pillarHandles.put(base, handle);
+                navmesh.registerNewlyUnlockedWork(handle, playerSuperposition, true);
             }
         }
     }
