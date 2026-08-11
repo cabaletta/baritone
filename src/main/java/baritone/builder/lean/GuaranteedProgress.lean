@@ -5,9 +5,9 @@ import TwoPlane
 
 The strategy proved here is a *menu*, not a chooser. At every scheduler state, the menu
 names the blocks that may legally be placed next; which one actually gets placed is a
-black box. The menu has two arms — the ordinary braid item (`BraidConforming`,
-`Braid.lean`) and the retained-altitude item (`RetainedBlockConforming`, `Braid.lean`),
-packaged as `MenuE` (`TwoPlane.lean`) — and the four theorems below are the whole
+black box. The menu has two arms — the ordinary braid item (`BraidConforming`) and the
+retained-altitude item (`RetainedBlockConforming`), both in `proof/Braid.lean`, packaged
+as `MenuE` (`proof/TwoPlane.lean`) — and the four theorems below are the whole
 guarantee:
 
 * `menu_nonempty` — while schematic blocks remain, the menu offers at least one item;
@@ -25,28 +25,30 @@ The vocabulary, and where each piece is defined:
   (the placement physics and the gate constraint), every state keeps gate soundness,
   every return maneuver carries its own descent-only movement witness, every placement
   is a single block.
-* `BraidConforming`, `RetainedBlockConforming`, `windowStep` (`Braid.lean`) — the menu.
-* `BraidSchedE`, `ParkedE`, `MenuE` (`TwoPlane.lean`) — the three-plane scheduler class
-  the strategy maintains: the anchor `atop`, the retained escape plane `escY`, and the
+* `BraidConforming`, `RetainedBlockConforming`, `windowStep` (`proof/Braid.lean`) — the
+  menu.
+* `BraidSchedE`, `ParkedE`, `MenuE` (`proof/TwoPlane.lean`) — the three-plane scheduler
+  class the strategy maintains: the anchor `atop`, the retained escape plane `escY`, and the
   delivery plane `certY`, with `atop ≤ escY ≤ certY` mirroring the Java planner's
   `playerSuperposition` / `escapeY` / delivery entitlement.
-* `theSlices`, `BottomSupported`, `GoodSlice`, `HasPeel`, `HasLeaveRank`
-  (`Strategy.lean`/`Progress.lean`) — the slicer and its band ranks, computed from the
-  schematic.
+* `GoodSlice` (`Definitions.lean`) — what the schedule needs from a slice.
+* `theSlices`, `BottomSupported`, `HasPeel`, `HasLeaveRank`
+  (`proof/Strategy.lean`/`proof/Progress.lean`) — the slicer and its band ranks,
+  computed from the schematic.
 
 The slice-structure hypotheses (`hgood`/`hconnS`/`hdisj`/`hrkP`/`hrkL`) are parameters
 of the first three statements so they cover any conforming slicing; for the computed
 slices they are theorems (`theSlices_good_of_bottom`, `theSlices_conn`,
-`theSlices_disj`, `theSlices_rkP`, `theSlices_rkL` in `Progress.lean`), which is how
+`theSlices_disj`, `theSlices_rkP`, `theSlices_rkL` in `proof/Progress.lean`), which is how
 the end-to-end theorem discharges them. The one genuine input contract left standing
 is `BottomSupported`: after terrain normalization, every connected slice with no
 schematic gate rests on the floor — the same check Java's own solve-time registration
 enforces by throwing.
 
-Each theorem is stated here in full and proved by a bare `exact` from its original in
-`proof/TwoPlane.lean`/`proof/Braid.lean` — this file contains no proof of its own, so
-the statement printed on this page is kernel-checked to be the statement proved there.
-`AxiomCheck.lean` audits exactly these declarations.
+Each theorem is stated here in full and proved by a one-line application of its
+original in `proof/TwoPlane.lean`/`proof/Braid.lean` — this file contains no proof of
+its own, so the kernel checks that every statement printed on this page follows from
+the one proved there. `AxiomCheck.lean` audits exactly these declarations.
 -/
 
 namespace Builder
@@ -55,7 +57,7 @@ namespace Builder
 standing (`σ.scaf = ∅`), the player parked at or below the anchor (`ParkedE`) — with
 pending slices remaining, the menu offers an item: an ordinary `BraidConforming` block at
 its own certified plane, or a retained-altitude block together with the re-anchored class
-it steps against (`MenuE`, `TwoPlane.lean`).
+it steps against (`MenuE`, `proof/TwoPlane.lean`).
 
 The witness inside the existential is confined to it: nothing about which block Java (or
 anyone) actually places can be read back out of this theorem. Invariant preservation for
@@ -173,7 +175,7 @@ theorem strategy_completes_any_schematic (schematic : Finset Pos)
     ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
       (∀ q ∈ schematic, start.x < q.x) ∧
       ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
-        σ'.built = schematic ∧ blocky es :=
+        σ'.built = schematic ∧ σ'.scaf = ∅ ∧ blocky es :=
   braid_buildable_from_the_plain schematic habove hbottom
 
 end Builder

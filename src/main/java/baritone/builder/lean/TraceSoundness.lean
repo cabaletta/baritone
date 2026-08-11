@@ -28,9 +28,10 @@ anything else — decides the input contract; both are part of `replay` itself, 
 theorems' single acceptance hypothesis includes them. The statements name the trace in
 the checker's own vocabulary (`stepRun`/`obody` is the checker's order pass, `mrun` the
 model state it visits, `oSh`/`oShift` the frame shift, which acceptance forces to zero);
-each theorem is stated in full here and proved by `exact` from its original in
-`Reflect.lean`/`Thread.lean`, so the statement printed on this page is kernel-checked
-to be the statement proved there. `AxiomCheck.lean` audits exactly these declarations.
+each theorem is stated in full here and proved by a one-line application of its
+original in `proof/Reflect.lean`/`proof/Thread.lean`, so the kernel checks that every
+statement printed on this page follows from the one proved there. `AxiomCheck.lean`
+audits exactly these declarations.
 
 What is deliberately NOT claimed: the converse (that the validator accepts every
 menu-conforming trace) is unproven, and no theorem is about `Planner.java` itself —
@@ -55,7 +56,7 @@ theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
-      σ.built = SchemOf t.blocks :=
+      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ :=
   replay_physics_exact_of_pass h
 
 /-- **Every placement of an accepted trace is on the menu.** For every schematic
@@ -69,9 +70,12 @@ anchor, and certified delivery plane. `OBraidWrite` pins which arm was taken to 
 checker's own window/anchor write at the act's close. The safety theorems consume both
 arms in exactly this rendered shape: `Builder.any_menu_choice_safe` takes the ordinary
 arm at any window and plane, and `Builder.any_retained_choice_safe` takes the retained
-arm at any window/anchor pair — the rendered pair included. -/
+arm at any window/anchor pair — the rendered pair included. The frame shift is pinned to
+zero in-statement, so the `SchemOf (t.blocks.map (oSh t))` this theorem speaks of is
+`SchemOf t.blocks` — the same schematic as the other two theorems. -/
 theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
+    oShift t = 0 ∧
     ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
       (post : List Conformance.TStep),
       t.steps.toList = pre ++ .place p f pes pey cert :: post →
@@ -95,7 +99,7 @@ theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
         OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC :=
-  replay_menu_folded_of_pass h
+  ⟨oShift_zero_of_pass h, replay_menu_folded_of_pass h⟩
 
 /-- **An accepted planner is never stuck.** From the perch of every schematic placement
 of an accepted trace — the block placed, nothing standing, the player atop it — the rest

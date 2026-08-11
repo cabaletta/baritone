@@ -7,15 +7,17 @@ The Lean mirror of the Java `PlanValidator`: the physics plus THE constraint, wi
 strategy content — nothing in this file names an order, a rank, or a menu.
 
 * `Step`: the legal events. A return maneuver (`returnManeuver`, the planner's
-  `RETURN_MANEUVER_TO`) goes only level or down; a climb is one navmesh move — cardinal, one down to one up, standable
-  landing — the only ascent over existing terrain; a scaffold is jump-placed at the
+  `RETURN_MANEUVER_TO`) goes only level or down; a climb is one navmesh move —
+  a cardinal step, at most one level up or down, onto a standable landing — the only
+  ascent over existing terrain; a scaffold is jump-placed at the
   feet — solid support below, two cells of headroom, never in a schematic cell — under
-  the `addScaffold` gate; a slice is placed atomically from a jump or side stance with
+  the `cellGateBoxClear` gate; a slice is placed atomically from a jump or side stance with
   every schematic cell in every block's gate box already built — slice eligibility.
   These are `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance, support, and headroom checks.
 * `Run`: a step sequence whose every state satisfies a given invariant. `Inv` is the one
   the validator re-derives from physics — gate soundness (`GateSound`) plus scaffolds
-  never sitting in schematic cells — and `OpenSky` is its transposed reading.
+  never sitting in schematic cells — and `OpenSky` is its transposed reading
+  (`Inv.openSky`, `proof/Progress.lean`, derives one from the other).
 * `Walk`/`Maneuver`: the player's movement between placements — flat cardinal steps
   through open columns, free descending travel between exterior columns, and at most
   one final drop off the corridor onto the landing (the validator's `descendOntoWork`
@@ -57,8 +59,8 @@ jump), with the extra headroom cell a descent needs at the destination and an as
 needs over the source. It is the single-step form of `Climb` below, and the only event
 that raises the feet over existing terrain. A scaffold is jump-placed at the player's
 own feet: solid support below, two cells of headroom for the jump, never a schematic
-cell, and — the plus constraint, the Java `addScaffold` gate — every schematic cell in
-its own gate box already built. A slice is placed atomically from a jump stance (feet
+cell, and — the plus constraint, the Java `cellGateBoxClear` gate — every schematic cell
+in its own gate box already built. A slice is placed atomically from a jump stance (feet
 at a block of the slice) or a side stance (feet one above a cardinal neighbour of a
 block), with every schematic cell in every block's gate box already built — slice
 eligibility. A single block is placed from the same two stances with its *own* gate box
@@ -107,7 +109,8 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       Step schematic σ (.placeBlock b) ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- A run whose every state (including the endpoints) satisfies the invariant `I`. -/
-inductive Run (schematic : Finset Pos) (I : State → Prop) : State → List Event → State → Prop
+inductive Run (schematic : Finset Pos) (I : State → Prop) :
+    State → List Event → State → Prop
   | nil {σ : State} (h : I σ) : Run schematic I σ [] σ
   | cons {σ σ' σ'' : State} {e : Event} {es : List Event} (h : I σ)
       (hstep : Step schematic σ e σ') (hrest : Run schematic I σ' es σ'') :

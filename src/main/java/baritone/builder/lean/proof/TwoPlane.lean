@@ -14,10 +14,9 @@ throws that away the moment the feet drop.
 
 This file names the three-plane schedule `BraidSchedE`, which records the escape plane `escY`
 as its own parameter between the perch and the delivery plane, and states the completion
-theorem over it. The collapsed `escY = certY = atop` schedule — the flat driver — is exhibited
-as an instance (`BraidSchedE.of_flat`), and the existing proven driver `BraidSched.complete_flat`
-is re-derived from the generalized statement (`complete_flat_of_complete`), which is what makes
-the generalization a statement about a strictly larger class rather than an empty one.
+theorem over it. The proven flat driver `BraidSched.complete_flat` is the diagonal
+`escY = certY = atop` instance of the class, which is what makes the generalization a
+statement about a strictly larger class rather than an empty one.
 
 **The headline is `BraidSchedE.any_menu_safe`**: from a state of the class, for ANY menu item,
 the successor is in the class and the schematic is still completable from it. It is deliberately
@@ -215,13 +214,6 @@ scaffold-free driver must make progress from a perch anywhere at or below the an
 the statement Java's own scheduler needs. -/
 def ParkedE (atop : ℤ) (σ : State) : Prop := σ.feet.y ≤ atop
 
-/-- `LegacyParked` lands in the band from either arm: at the anchor, or one below it. -/
-theorem ParkedE.of_legacy {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
-    (h : LegacyParked Ext schematic slices remaining W atop σ) : ParkedE atop σ := by
-  change σ.feet.y ≤ atop
-  rcases h with hft | ⟨hlow, -⟩ <;> omega
-
 /-- **The three-plane braid schedule.** `base` is the braid class verbatim, so every structural
 field — ledger, window, stack separation, delivery disjunction, commitment map — reads exactly
 as before, and `base.certLe` still supplies `atop ≤ certY`. What is added is the escape plane
@@ -241,26 +233,6 @@ structure BraidSchedE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   feetLe : σ.feet.y ≤ escY
   escLe : escY ≤ certY
   escapeE : ResidentCert Ext schematic slices remaining W atop escY σ certY
-
-/-- **The flat driver is the diagonal instance.** Collapsing `escY` and `certY` onto the anchor
-recovers exactly the schedule the existing driver runs on: the escape plane is the anchor, and
-the anchor's certificate is `base.escape`'s with its cover lowered from the perch's `σ.feet.y + 1`
-to `atop`.
-
-The hypotheses are the two-sided band `σ.feet.y ≤ atop ≤ σ.feet.y + 1` — the perch is at the
-anchor or one below it. Both are needed and both are cheap: the lower bound is `feetLe`, the
-upper bound is what lets `ResidentCert.lower_cover` move the cover down onto `atop`. `LegacyParked`
-supplies both from either of its arms. -/
-theorem BraidSchedE.of_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop : ℤ} {σ : State}
-    {owed : Finset Pos → Finset Pos}
-    (hW : BraidSched Ext schematic slices remaining W atop atop σ owed)
-    (hfeet : σ.feet.y ≤ atop) (hcov : atop ≤ σ.feet.y + 1) :
-    BraidSchedE Ext schematic slices remaining W atop atop atop σ owed where
-  base := hW
-  feetLe := hfeet
-  escLe := le_refl atop
-  escapeE := hW.escape.lower_cover hcov
 
 /-- **The anchor moves up onto the delivery plane.** A three-plane schedule whose anchor
 sits STRICTLY below its delivery plane is a DIAGONAL schedule at the higher anchor, with an
@@ -330,8 +302,6 @@ statements — and both are now theorems:
   serve: the anchor's own arithmetic is spent by `BraidSched.reanchor`, the capped
   no-perch case is the pin serve, and the deep case is `braid_min_serve` on the routed
   minimum (`pin_route`/`lateral_route`).
-  `BraidSchedE.progress_plane` isolates the other widening and is a corollary of
-  `progress`, not an independent obligation: see its own note.
 * **`BraidSchedE.step_any` — any menu item preserves the class.** Universally quantified over
   the item: an ARBITRARY `BraidConforming` at an arbitrary certified plane, from an arbitrary
   state of the class, executes as one blocky run and lands back in the class. Fully proven.
@@ -1024,17 +994,17 @@ theorem scaf_teardown {Ext : ℤ × ℤ → Prop} {schematic built : Finset Pos}
 
 The claim under test: for a pending slice `T` at the MINIMUM unbuilt level, `PeelSoundBlk`
 alone (no `Atomic`, no whole-slice unbuiltness) opens `T`'s leave band `lvl T + 1` in the
-LIVE state.  The two ingredients are (i) the erased set of `T`'s leave round is unbuilt —
-the block-granular twin of `PeelSoundB.reach_above` — and (ii) `T` is never its own
+LIVE state.  The two ingredients are (i) the erased set of `T`'s leave round is unbuilt
+(`peelSoundBlk_leave_erased` below) and (ii) `T` is never its own
 blocker, because a band-`(lvl T + 1)` peel demands a cell in rows `lvl T + 1` or
 `lvl T + 2` and `T`'s cells all sit at `lvl T`.
 -/
 
-/-- **The leave band's erased set is unbuilt, block-granularly.** `PeelSoundB.reach_above`
-(`Progress.lean:2413`) with `Atomic` deleted: a slice that erased before `T`'s leave round
+/-- **The leave band's erased set is unbuilt, block-granularly.** A slice that erased
+before `T`'s leave round
 has a strictly shallower peel in that band, so if any of its cells were built it would be
 `Begun`, and `PeelSoundBlk` would floor `T`'s leave charge at that shallower peel.  The
-`U ≠ W` side condition `PeelSoundBlk` carries (and `PeelSoundB` does not) is discharged by
+`U ≠ W` side condition `PeelSoundBlk` carries is discharged by
 the row test: the erased slice is band-peel-ranked, hence has a cell one or two rows above
 `T`'s own level. -/
 theorem peelSoundBlk_leave_erased {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -1324,7 +1294,7 @@ Three pieces the residues ride on.
 `MenuE` is the conclusion shape the progress chain now produces. Its first arm is the
 ordinary braid item at an EXISTENTIAL certified plane — `BraidConforming.guard`
 (`Braid.lean:4862`) concludes at the ITEM'S OWN `certY`, with `certLe : b.y + 1 ≤ certY` a
-lower bound only, and `BraidMenu` (`Braid.lean:4977`) quantifies that plane existentially,
+lower bound only, and the menu's ordinary arm quantifies that plane existentially,
 so this arm is a menu item on the nose. The second arm is the retained-altitude block item
 (`RetainedBlockConforming`, `Braid.lean:6550`) packaged WITH a diagonal class at its own
 retained anchor, which is exactly what its step theorem consumes
@@ -3669,7 +3639,7 @@ class IS the diagonal, and at `atop < certY` the anchor moves up onto the delive
 with the window emptied, which the item carries back by `BraidConforming.mono_window`.
 
 The conclusion is the widened menu `MenuE`: an ordinary item at ITS OWN certified plane —
-`BraidMenu` (`Braid.lean:4977`) quantifies the certified plane existentially, so every such
+the ordinary arm quantifies the certified plane existentially, so every such
 item is a menu item on the nose — or the retained-altitude block item with the re-anchored
 diagonal class it steps against. Universality over the plane lives in `step_any`, which
 consumes an ordinary item at ANY `certY`; the retained arm is consumed by
@@ -3698,46 +3668,6 @@ theorem BraidSchedE.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       ⟨T, b, remaining', cY, hc⟩ | hr
     · exact Or.inl ⟨T, b, remaining', cY, hc.mono_window (Finset.empty_subset W)⟩
     · exact Or.inr hr
-
-/-- **The plane half, isolated: the menu is non-empty at the three-plane schedule with the
-STRONG parking.** `LegacyParked` is back — the perch is at the anchor or one below it with a
-follow-up — and the only widening left is the schedule's, from the diagonal
-`BraidSched … atop atop` to `BraidSchedE … atop escY certY` with `atop ≤ certY`.
-
-**This half is NOT independently free, and it is NOT independently hard either: it is the
-parking half in disguise.** `deliv` at the ratcheted plane is strictly WEAKER than at the
-anchor (`DeliveredB` raises, `DeliveredB.raise` `Braid.lean:507`, `WalkReach.le` `:465`; it
-never lowers), so the diagonal cannot be recovered by moving the PLANE down. The one route
-that works moves the ANCHOR up (`BraidSchedE.rebase`) — and the feet stay where they are, so
-what was a `certY - atop` plane gap becomes exactly that much parking depth, and
-`LegacyParked` at the old anchor says nothing at the new one. Hence this statement is a
-corollary of `progress` rather than an independent obligation: it lands in
-`progress_park`'s deep branch at depth `certY - σ.feet.y`, which `LegacyParked` bounds
-only below — and which the min-level serve closes.
-
-The precise negative worth recording: `BraidSchedE`'s own extra fields do not help here.
-`escapeE` is a `ResidentCert` whose EXIT covers `escY` and whose population arms sit at
-`certY` (the trailing `delY`), and `progress_topped` consumes the certificate through neither
-— it wants `σ.feet.y = atop`, a fact about the PLAYER, which no certificate at any plane
-supplies. The delivery plane never enters `progress_topped`'s hypothesis except through the
-diagonal spelling of `hW`. -/
-theorem BraidSchedE.progress_plane {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
-    {σ : State} {owed : Finset Pos → Finset Pos}
-    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
-    (hconnS : ∀ S ∈ slices, SliceConn S)
-    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
-    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
-    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (hscaf : σ.scaf = ∅)
-    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ owed)
-    (hparked : LegacyParked Ext schematic slices remaining W atop σ)
-    (hne : remaining ≠ []) :
-    MenuE Ext schematic slices remaining owed W σ :=
-  BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW
-    (ParkedE.of_legacy hparked) hne
 
 /-- **Any menu item preserves the class.** The item is universally quantified: an arbitrary
 `BraidConforming` at an arbitrary certified plane `certY`, judged at the arbitrary state `σ`
@@ -3803,10 +3733,9 @@ and the same `(schematic \ σ.built).card` erase argument to feed the inductive 
 It has NO hole of its own — and `progress` no longer carries one either; `progress` is an
 existential, so the class preservation this driver iterates is `step_any`'s universal one.
 
-`complete_flat_of_complete` below discharges non-vacuity: it exhibits the existing proven
-driver `BraidSched.complete_flat` as this statement's diagonal instance
-(`escY = certY = atop`, `ParkedE` from `LegacyParked`), so what is generalized is a statement
-about a strictly larger class of schedules, not an empty or malformed one. -/
+`BraidSched.complete_flat` is this statement's diagonal instance (`escY = certY = atop`),
+so what is generalized is a statement about a strictly larger class of schedules, not an
+empty or malformed one. -/
 theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -3914,36 +3843,6 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           ih remaining' ∅ A' (min (b.y + 2) certY') certY' σ₁ owed₁ hlen₁
             (by rw [hscaf₁, hscaf]) hWE₁ hparked₁
         exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
-
-/-- **The existing driver, re-derived.** `BraidSched.complete_flat`'s exact statement — same
-hypotheses, same conclusion — as a corollary of `BraidSchedE.complete` at `escY = certY = atop`.
-
-The only work is `of_flat`'s band. `LegacyParked` is a disjunction: its left arm parks the feet
-at the anchor (`σ.feet.y = atop`), its right arm one below it (`σ.feet.y + 1 = atop`, the pillar
-follow-up), and both land inside `σ.feet.y ≤ atop ≤ σ.feet.y + 1`. The lower half is also the
-whole of `ParkedE`, so the widened parking premise is discharged from the same rcases. -/
-theorem complete_flat_of_complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices : List (Finset Pos)}
-    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
-    (hconnS : ∀ S ∈ slices, SliceConn S)
-    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
-    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
-    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d) :
-    ∀ (n : ℕ) (remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State)
-      (owed : Finset Pos → Finset Pos),
-      (schematic \ σ.built).card ≤ n → σ.scaf = ∅ →
-      BraidSched Ext schematic slices remaining W atop atop σ owed →
-      LegacyParked Ext schematic slices remaining W atop σ →
-      ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-        σ'.built = schematic ∧ blocky es := by
-  intro n remaining W atop σ owed hlen hscaf hW hparked
-  have hband : σ.feet.y ≤ atop ∧ atop ≤ σ.feet.y + 1 := by
-    rcases hparked with hft | ⟨hlow, -⟩ <;> omega
-  exact BraidSchedE.complete habove hext hgood hconnS hdisj hrkP hrkL
-    n remaining W atop atop atop σ owed hlen hscaf
-    (BraidSchedE.of_flat hW hband.1 hband.2) hband.1
 
 /-- **THE HEADLINE. Anything on the menu is safe.**
 
@@ -4106,11 +4005,9 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
 #print axioms BraidSchedE.progress_park_noperch
 #print axioms BraidSchedE.progress_park
 #print axioms BraidSchedE.progress
-#print axioms BraidSchedE.progress_plane
 #print axioms BraidSchedE.rebase
 #print axioms BraidSchedE.step_any
 #print axioms BraidSchedE.complete
-#print axioms complete_flat_of_complete
 #print axioms BraidSchedE.any_menu_safe
 #print axioms BraidSchedE.any_retained_safe
 

@@ -27,8 +27,7 @@ strategy. At every state it offers a *menu* of blocks that may legally be placed
 and it maintains invariants under which that menu never goes empty until the schematic
 is complete: whichever menu item the builder picks, every invariant survives and the
 build can always be finished. Which item gets picked is a black box; the guarantee is
-universal over the menu. We are confident this is true because the Lean kernel assures
-us so.
+universal over the menu, and it is the Lean kernel that assures it.
 
 The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 
@@ -82,9 +81,10 @@ leanrun lake build
 leanrun lake env lean AxiomCheck.lean
 ```
 
-[`AxiomCheck.lean`](AxiomCheck.lean) prints the axioms under exactly the theorems this
-file links. Every line must read `[propext, Classical.choice, Quot.sound]` — mathlib's three
-standard axioms. `#print axioms` is transitive, so a `sorry` or a project-specific axiom
+[`AxiomCheck.lean`](AxiomCheck.lean) prints the axioms under exactly the headline
+theorems — the seven linked above, plus the [`ThreeSplitters/`](ThreeSplitters/)
+development's. Every line must read `[propext, Classical.choice, Quot.sound]` —
+mathlib's three standard axioms. `#print axioms` is transitive, so a `sorry` or a project-specific axiom
 anywhere beneath these statements would surface here; there are none.
 
 To check the corpus claim yourself:

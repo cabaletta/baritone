@@ -9,11 +9,11 @@ import Proof3Splitters
 
 prints the axioms under every theorem `README.md` links — the seven headline theorems of
 `GuaranteedProgress.lean` and `TraceSoundness.lean`, plus the separate `ThreeSplitters/`
-development's headliner. Each line must report exactly
+development's headliners. Each line must report exactly
 
     [propext, Classical.choice, Quot.sound]
 
-— mathlib's three standard axioms. Anything else, above all `sorryAx`, means a hole
+— mathlib's three standard axioms. Anything else — `sorryAx` especially — means a hole
 somewhere beneath the statement, and this file is how it surfaces.
 
 Auditing only these declarations is deliberate: every claim the README makes is one of
@@ -36,3 +36,5 @@ show up here.
 
 -- The separate `ThreeSplitters/` development (its own README/OUTLINE live there)
 #print axioms Proof3Splitters.not_all_realThreeSplitters
+#print axioms Proof3Splitters.OriginalState.downgrade_woken
+#print axioms Proof3Splitters.OriginalState.probeOrigins_ncard_le_five

@@ -21,13 +21,17 @@ theorems, see [`OUTLINE.md`](OUTLINE.md); the proof itself is
 From the Lake project root ([`lean/`](../), one directory up):
 
 ```sh
+mkdir -p /var/tmp/baritone-lean/lake
 docker build -t builder-lean4 .
-docker run --rm -v "$PWD":/work builder-lean4 lake build Proof3Splitters   # ~10s
-docker run --rm -v "$PWD":/work builder-lean4 lake env lean AxiomCheck.lean
+alias leanrun='docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+    -v "$PWD":/work -v /var/tmp/baritone-lean/lake:/work/.lake -w /work builder-lean4'
+leanrun lake build Proof3Splitters   # ~10s on a warm cache
+leanrun lake env lean AxiomCheck.lean
 ```
 
-(`AxiomCheck.lean` audits the whole directory; this proof's prints are the
-`Proof3Splitters.*` block.) Every headline theorem reports exactly
+(the flags and the cache mount are explained in the [root README](../README.md)'s
+"Verifying it"). `AxiomCheck.lean` prints this development's headliners in its
+`Proof3Splitters.*` block. Every audited theorem reports exactly
 `[propext, Classical.choice, Quot.sound]` — mathlib's standard axioms. No
 `sorry`, no project-specific axiom: nothing is asserted, everything below the
 inputs is derived.

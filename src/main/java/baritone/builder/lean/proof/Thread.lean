@@ -137,10 +137,9 @@ section), and its conclusion is always the `PlacedRun` arm of the disjunct.
     place-free stretch, which is the leg over a burst's closing tail, where the served
     flag is up and the window rule does fire), `oledger_between_of_pass` (the two instants
     in whichever order they come — nothing exported orders them), and `winOf_windowStep`
-    with `winOf_of_anchorRule` and its two arm-level instances
-    `winOf_of_placeDossier`/`winOf_of_unscaffold` (the checker's window write rendered —
-    the EQUALITY, where `windowStep_of_oWindow`, `Reflect.lean:17524`, exports only `⊆`,
-    and `⊆` is the wrong direction because `deliv` reads `W` positively).
+    (the checker's window write rendered as an EQUALITY, where `windowStep_of_oWindow`
+    exports only `⊆`, and `⊆` is the wrong direction because `deliv` reads `W`
+    positively).
   * **list plumbing** — `last_place_split` below names the previous act (or says there is
     none), which is the recursion's own case split. **DONE.**
   * **prefix ordering** — `opening_carry_of_pass` below, the carry's three instants placed
@@ -151,10 +150,9 @@ section), and its conclusion is always the `PlacedRun` arm of the disjunct.
     longer tail, hence is place-free either way. **DONE.**
   * **seed** — a `BraidSched` at the trace's FIRST opening state (`built = ∅`). **DONE**,
     `braidSched_seed` below, with `escape_of_empty_built` and `feet_y_zero_of_stance`
-    beside it and `braidSched_seed_nonvacuous` as the hypothesis-set model. It is *not*
-    `BraidSched.init` (`Braid.lean:15749`): that theorem concludes a `ReachableBraidSched`
-    at a state the STRATEGY reaches after placing its own pristine first block
-    (`:15763-15767`), which is not a state of the trace at all. Two of `init`'s premises
+    beside it. It is *not*
+    `BraidSched.init`: that theorem concludes at a state the STRATEGY reaches after
+    placing its own pristine first block, which is not a state of the trace at all. Two of `init`'s premises
     turn out not to be needed here, which matters because acceptance supplies neither:
     `hstart : Ext start.col` (at `built = ∅` every column is open at every non-negative
     plane, so the exit is a ray, not a hypothesis) and `hstartY : 0 ≤ start.y` (`stanceOK`
@@ -1138,62 +1136,12 @@ theorem winOf_windowStep (win : List C3) (p : C3) :
       obtain ⟨c, hc, rfl⟩ := (hmem win z).mp hzw
       exact ⟨c, List.mem_cons_of_mem _ (List.mem_filter.mpr ⟨hc, by simpa using hzy⟩), rfl⟩
 
-/-- **The checker's braidOk-keyed anchor rule, rendered.** The checker writes the same rule
-at three sites — the scaffold-free serve (`OPlaceDossier`'s last clause,
-`Reflect.lean:16440`), the burst's closing vanish (`oarms_unscaffold_window`, `:19316`),
-and the `_of_pass` export of the latter (`replay_burst_window_of_pass` clause (C),
-`Reflect.lean:21417-21420`) — and all three spell it on the SHIFTED cell. This renders any
-of them into the model's pair, at a trace whose shift is zero. -/
-theorem winOf_of_anchorRule {t : Conformance.Trace} {b : C3} {rO rC : OSt}
-    (hsh : oShift t = 0)
-    (hrule : (oAnchor rC = (oSh t b).y + 1 ∧
-        oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
-      (oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)) :
-    (oAnchor rC = (toPos b).y + 1 ∧
-        WinOf (oWindow rC) = windowStep (WinOf (oWindow rO)) (toPos b)) ∨
-      (oAnchor rC = oAnchor rO ∧ WinOf (oWindow rC) = WinOf (oWindow rO)) := by
-  have hps : oSh t b = b := oSh_id hsh b
-  rcases hrule with ⟨ha, hw⟩ | ⟨ha, hw⟩
-  · exact Or.inl ⟨by rw [ha, hps]; rfl, by rw [hw, hps]; exact winOf_windowStep _ _⟩
-  · exact Or.inr ⟨ha, by rw [hw]⟩
-
-/-- **The window write at a scaffold-free serve, rendered.** `OPlaceDossier`
-(`Reflect.lean:16440`) states the checker's own routing; this is that clause read through
-`WinOf`, which is the form `BraidSched.step`'s output pair is in. -/
-theorem winOf_of_placeDossier {t : Conformance.Trace} {p pes : C3} {f pey : Int}
-    {i : Nat} {begun : Std.HashSet Nat} {r r' : OSt} (hsh : oShift t = 0)
-    (hd : OPlaceDossier t p pes f pey i begun r r') :
-    (oAnchor r' = (toPos p).y + 1 ∧
-        WinOf (oWindow r') = windowStep (WinOf (oWindow r)) (toPos p)) ∨
-      (oAnchor r' = oAnchor r ∧ WinOf (oWindow r') = WinOf (oWindow r)) := by
-  refine winOf_of_anchorRule hsh ?_
-  rcases hd.2.2.2.2 with ⟨-, ha, hw⟩ | ⟨-, ha, hw⟩
-  · exact Or.inl ⟨ha, hw⟩
-  · exact Or.inr ⟨ha, hw⟩
-
-/-- **The window write at a burst's closing vanish, rendered.** The mid-burst serve rides
-its tracked pair through untouched (`oPlaceCommit_braid_ne`, `Reflect.lean:19427`) and the
-closing `.unscaffold` applies the same routing at the act's closing state
-(`oarms_unscaffold_window`, `:19316`); so for a bursted act this is where the model's
-`windowStep` lands. -/
-theorem winOf_of_unscaffold {t : Conformance.Trace} {c bt : C3} {ib : Nat} {r r' : OSt}
-    (h : oarms t (.unscaffold c) r = .yield r')
-    (hemp : ((oScaf r).erase (oSh t c)).isEmpty = true)
-    (hb : oBurst r = some (bt, true))
-    (hib : (oW t).sliceOf.get? bt = some ib) :
-    (oAnchor r' = (toPos bt).y + 1 ∧
-        WinOf (oWindow r') = windowStep (WinOf (oWindow r)) (toPos bt)) ∨
-      (oAnchor r' = oAnchor r ∧ WinOf (oWindow r') = WinOf (oWindow r)) := by
-  rcases oarms_unscaffold_window h hemp hb hib with ⟨-, ha, hw⟩ | ⟨-, ha, hw⟩
-  · exact Or.inl ⟨ha, by rw [hw]; exact winOf_windowStep _ _⟩
-  · exact Or.inr ⟨ha, by rw [hw]⟩
-
 /-! ## SEED: the schedule at the pristine world
 
 The trace's first act opens at a state with nothing built and nothing standing. That is
-NOT `BraidSched.init`'s state: `init` (`Braid.lean:15749`) concludes a
-`ReachableBraidSched` at `σ₁`, the state reached AFTER the strategy walks in and places
-its own pristine first block (`:15763-15767`), which no instant of the trace visits. What
+NOT `BraidSched.init`'s state: `init` concludes at `σ₁`, the state reached AFTER the
+strategy walks in and places its own pristine first block, which no instant of the
+trace visits. What
 the seed needs is the schedule one step earlier, and at the empty world most of it is
 vacuous — nothing is `Begun`, so `psound`, `begunGates`, `opensTops`, `javaGatesInv` and
 `braidLe` have no instances, and nothing stands, so `grounded`, `committed` and `owedLive`
@@ -1372,29 +1320,6 @@ theorem braidSched_seed {schematic : Finset Pos} {slices remaining : List (Finse
       deliv := fun T hT hg => Or.inl (hserve T hT hg)
       committed := by intro hne; exact absurd hne (by simp)
       owedLive := by intro T hne; exact absurd hne (by simp) }
-
-/-- **The seed is not vacuous**, at exactly the data the thread instantiates it with: the
-computed slices of any schematic that passes the terrain check, taken whole as the pending
-list, with the player on the ground plane. The standing rule (a statement is recorded as a
-result only once a model of its hypotheses is exhibited) applies to the hypothesis SET
-here, not to the conclusion — the conclusion is proved above. -/
-theorem braidSched_seed_nonvacuous {schematic : Finset Pos}
-    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hbottom : BottomSupported schematic (theSlices schematic)) :
-    BraidSched (extOf schematic) schematic (theSlices schematic) (theSlices schematic)
-      ∅ (0 : ℤ) (0 + 1 : ℤ) (⟨∅, ∅, ⟨0, 0, 0⟩⟩ : State) (fun _ => ∅) := by
-  refine braidSched_seed (f := (⟨0, 0, 0⟩ : Pos)) habove
-    (theSlices_good_of_bottom hbottom) theSlices_conn theSlices_cover
-    (fun _ hU => hU) (fun _ hS => hS) theSlices_disj ⟨Or.inl ?_, ?_, ?_⟩
-  · norm_num [Pos.down_y]
-  · rintro (hs | hs | hs)
-    · norm_num at hs
-    · exact absurd hs (Finset.notMem_empty _)
-    · exact absurd hs (Finset.notMem_empty _)
-  · rintro (hs | hs | hs)
-    · norm_num [Pos.up_y] at hs
-    · exact absurd hs (Finset.notMem_empty _)
-    · exact absurd hs (Finset.notMem_empty _)
 
 /-! ## The prefixes, ordered: act `k - 1`'s two instants against act `k`'s opening
 
@@ -2508,11 +2433,9 @@ with no sorry of its own.
    `oledger_between_of_pass` takes the disjunction, which costs one `.symm`. Second, the
    window equality has two homes, not one: at a scaffold-free serve the checker writes it
    at the placement (`OPlaceDossier`'s last clause), and at a bursted act it writes it at
-   the closing vanish with the served flag up (`oarms_unscaffold_window`, and —
-   `_of_pass`-exported already — clause (C) of `replay_burst_window_of_pass`,
-   `Reflect.lean:21417-21420`). `winOf_of_anchorRule` renders all three into the model's
-   pair, and `winOf_of_placeDossier`/`winOf_of_unscaffold` are the two arm-level
-   instances, so both homes are covered.
+   the closing vanish with the served flag up (`oarms_unscaffold_window`).
+   `winOf_windowStep` renders the write into the model's pair, so both homes are
+   covered.
 3. **prefix ordering** — **DONE.** `opening_carry_of_pass` above puts act `k - 1`'s two
    instants and act `k`'s opening one on one line and spends the two carry rows against
    them. It is the piece that makes "the carry" usable rather than merely available: the

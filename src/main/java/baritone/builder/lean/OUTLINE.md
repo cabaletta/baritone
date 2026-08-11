@@ -14,8 +14,8 @@ each layer as it is built.
 | [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
 | [`RulesLemmas.lean`](proof/RulesLemmas.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`) | `Navmesh.descentThreat`'s arithmetic |
 | [`Strategy.lean`](proof/Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
-| [`Progress.lean`](proof/Progress.lean) | the slice-level tower: any conforming choice preserves the ledger, the menu is never empty, the completion induction, and the slicer (`theSlices`) that computes the strategy's inputs from the schematic — plus decidability of the ledger menu | — |
-| [`Interleave.lean`](proof/Interleave.lean) | the block-level tower: `BlockSched`/`BlockConforming`, the per-block chooser with one open span at a time | `Planner.java`'s per-block placement loop |
+| [`Progress.lean`](proof/Progress.lean) | the physical foundation: shapes executed cell by cell, the return maneuver as a real walk, band accessibility, the executed access route, and the slicer (`theSlices`) with its structure proven | — |
+| [`Interleave.lean`](proof/Interleave.lean) | the block-granular vocabulary the tower speaks: `Begun`, the per-block ledger, continuation corridors, the escape certificate | `Planner.java`'s per-block judgments |
 | [`Braid.lean`](proof/Braid.lean) | the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | the planner's slice-granular unlock discipline |
 | [`TwoPlane.lean`](proof/TwoPlane.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
 | [`Conformance.lean`](Conformance.lean) | the executable trace validator (a `lean_exe`, unverified code, verified meaning) | consumes `PlanValidator.java`'s trace dumps |
@@ -36,14 +36,14 @@ components of the schematic with their gate populations.
 
 `Rules.lean` is the mirror of `PlanValidator.java` and holds definitions only. `Step`
 gives the legal events: block placement from a jump or perch stance with support,
-headroom, and a built gate box; scaffold placement at the feet under the `addScaffold`
-gate; scaffold removal; the descent-only return maneuver (`returnManeuver`); and
-`climb`, one navmesh move — the
-only ascent over existing terrain. `Walk` is the flat corridor walk (open columns, free
+headroom, and a built gate box; scaffold placement at the feet under the
+`cellGateBoxClear` gate; scaffold removal; the descent-only return maneuver
+(`returnManeuver`); and `climb`, one navmesh move — the only ascent over existing
+terrain. `Walk` is the flat corridor walk (open columns, free
 exterior descent), `Maneuver` adds the one terminal drop of the validator's
 `descendOntoWork` arrival, `Escape` is openness to the exterior as a path witness, and
-`WalkRun` is a run whose every `returnManeuver` carries its own `Maneuver` — the honest, on-foot
-reading of a plan. One deliberate difference from Java: the validator *asserts* openness
+`WalkRun` is a run whose every `returnManeuver` carries its own `Maneuver` — the
+honest, on-foot reading of a plan. One deliberate difference from Java: the validator *asserts* openness
 at every return and rest, whereas the model never assumes it — escape walks are
 constructed, so a `WalkRun` carries its own witnesses.
 
@@ -57,18 +57,24 @@ drains complete), and the suspensions (`Waiting` on a schematic gate under a pil
 cell, `SealedOn` for slices born over a begun blocker). The strategy itself is a black
 box everywhere: no theorem names a build order, only the menu of what may be chosen.
 
-## The towers
+## The tower
 
-Four towers, each an `init`/`progress`/`step`/`complete` quadruple over a richer class:
+Two layers of foundation, then one tower with a widened class on top:
 
-* **Slice tower** (`Progress.lean`, `buildable_on_foot`): slices served atomically; the
-  original order-free guarantee. Its final section proves the ledger menu *decidable*
-  (`LedgerStep`, `ReserveFor`) with the decision core proven exact against the flood.
-* **Block tower** (`Interleave.lean`): the same guarantee at true mid-fill states — the
-  ledger rechecked per block, one open span at a time, the anchored no-strand guard
-  (`AccessAll` judged at the literal post-placement state), and the escape certificate
-  (`EscapeCert`, the model twin of the planner's maintained escape).
-* **Braid tower** (`Braid.lean`): the open span widened to the open *stack* — any number
+* **The foundation** (`Progress.lean`): every physical leg the tower's steps ride on —
+  a shape executed cell by cell from real stances (the block-granular refinement), the
+  return maneuver as an actual walk, peel/leave-band accessibility, the executed access
+  route (the no-strand guard's `AccessibleFrom` arms as real movement), the
+  wait-order's well-foundedness, the conforming class's black-box framing, and the
+  slicer (`theSlices`) that computes the strategy's inputs from the schematic with its
+  structure proven (`theSlices_*`).
+* **The block-granular vocabulary** (`Interleave.lean`): what the tower's per-block
+  judgments speak — begun slices (`Begun`), the per-block ledger (`PeelSoundBlk`),
+  continuation corridors (`Cont`), the escape certificate (`EscapeCert`, the model twin
+  of the planner's maintained escape), and the transport lemmas for what a single
+  placement cannot disturb.
+* **The braid tower** (`Braid.lean`, `init`/`progress`/`step`/`complete_flat`): the open
+  *stack* — any number
   of co-open slices across levels under three disciplines Java's slice-granular unlocks
   satisfy exactly (placements at or above every begun slice; a slice never begins over a
   begun slice's columns; a dangered ring's reserve stays in an untouched slice).
@@ -94,14 +100,15 @@ Four towers, each an `init`/`progress`/`step`/`complete` quadruple over a richer
   the retained-altitude arm at ANY window/anchor pair (step
   `BraidSched.stepBlockRetained`, completability `complete`'s own retained branch) —
   `MenuE`'s ∅-window arm and the trace side's checker-rendered pair are both instances
-  of it; `complete_flat_of_complete` re-derives the braid driver's exact
-  statement as the diagonal instance, so the widening is conservative.
+  of it. The widening is conservative: the braid tower's own diagonal (`escY = certY =
+  atop`) is contained in the class by construction.
 
-Two structural theorems worth knowing by name: `block_menu_nonempty` (a conforming
-choice's entry block is always a placeable, unbuilt schematic cell) and the wide
-`AccessibleFrom` arms of the menu's positional guards, which are executable movement end
-to end (`climb_run`/`access_place`/`access_serve_slice`) — the menu contains the Java
-planner's reunion-form choices as real walks, not assertions.
+Two structural facts worth knowing by name: `BraidSchedE.progress` (menu non-emptiness
+is *along conforming histories* — from arbitrary states the menu can be empty; a
+stranded state IS one with an empty menu) and the wide `AccessibleFrom` arms of the
+menu's positional guards, which are executable movement end to end
+(`climb_run`/`access_place`) — the menu contains the Java planner's reunion-form
+choices as real walks, not assertions.
 
 ## The validator: two passes over a trace
 
@@ -111,8 +118,9 @@ derived; every block is judged against the menu at the true built world of that 
 
 * **The order pass** reconstructs the ledger — gates, peel eligibility, the
   direct-support reservation, the pillar lock — from the built set at every placement.
-  Gates and eligibility persist by `menu_mono`, so their per-block recheck is a
-  formality; the reservation is the substantive per-block guarantee.
+  Gates and eligibility are monotone in the built set, so their per-block recheck is a
+  formality; the reservation — the one non-monotone rule — is the substantive per-block
+  guarantee.
 * **The movement pass** walks every cell of every walk, return corridor, and burst
   against the exact built set, by the same twelve-move repertoire as `Climb`. Each
   placement line carries the planner's feet hint and escape certificate (exit stance,
@@ -141,7 +149,7 @@ climb or a descending return to every owed block, the emitted escape retained on
 its stance stays reachable. Its routes run over the real solid world plus exactly two
 entitlement footings, both facts of the planner's real repertoire: owed cells
 (build-as-you-climb) and delivery pillars (the gate-clean vertical runs
-`scaffoldOnto`/`dependSliceOnScaffold` may erect beneath a stance of owed work, and
+`scaffoldOnto` may erect beneath a stance of owed work, and
 nothing more). `conformance --menu <trace> <k>` evaluates the whole menu
 counterfactually at an instant; on the pinned reunion test it reports the stranding
 placement off the menu *solely* because it strands — the descent invariant, recognized
@@ -215,8 +223,8 @@ Operational notes that have bitten before:
   after terrain normalization) is the input contract of the completion theorems — the
   same check Java's solve-time registration enforces by throwing. Only one seed per
   connected slice is needed, so arbitrarily long overhangs are in scope.
-* **Persistent scaffold works** (Java's `addScaffold` slices living across scheduler
-  states) are modeled on the trace side — the checker's delivery-pillar footing and the
-  burst atom — while the proven completion path is the scaffold-free class with its
-  transient in-run pillars. The scaffold-bearing abstract driver (`BraidSched.complete`)
-  still carries its menu-nonemptiness premise and is not on the headline path.
+* **Scaffolding is transient by design, on both sides.** The model's pillars live and
+  die inside one placement run, and the Java planner executes a committed pillar as one
+  atomic bundle (`placePillarBundle`). The checker still verifies scaffolds standing
+  *mid-burst* (footing for the guard's climbs, the burst-atom shape) — that is exactly
+  what makes the burst one act, not a relic of persistent scaffolding.

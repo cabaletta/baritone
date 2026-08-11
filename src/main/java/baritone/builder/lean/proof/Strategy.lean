@@ -21,8 +21,8 @@ it trivializes every corridor argument and is not a build order the mod could sh
   is the round the flood one band up first comes cardinally adjacent to the slice's
   footprint (`LeaveTouched`, `HasLeaveRank` — first contact of the escape plane of a
   player standing atop it).
-* **The ledger** (`Charges`, `RankedAt`, and the `PeelSound*` generations ending in
-  `PeelSoundB`): while a deeper slice still charges a band, what may be built there.
+* **The ledger** (`Charges`): while a deeper slice still charges a band, what may be
+  built there.
   All charges compare weakly — ties never hold, because the round-`d` flood already
   routes around every tied column; what a tie could smuggle in (completing a held
   ring's whole support row, the fortress seal shells of fortress.py) is the
@@ -39,9 +39,7 @@ it trivializes every corridor argument and is not a build order the mod could sh
   the perch it forces.
 
 Java counterpart: `SliceManager` (bands, peels, charges, floors, reservations) and
-`Planner`'s serve loop. The superseded ledger generations (`PeelSound`, `PeelSoundE`)
-stay because the tower proves theorems about each — the record of why every refinement
-was forced.
+`Planner`'s serve loop.
 -/
 
 namespace Builder
@@ -113,9 +111,6 @@ theorem cells_y_le {sh : Shape} {b c : Pos} (hc : c ∈ sh.cells b) : c.y ≤ b.
     · simp only [Pos.down_y, Pos.side_y]
       omega
     · simp
-
-theorem support_y_le {sh : Shape} (b : Pos) : (sh.support b).y ≤ b.y := by
-  cases sh <;> simp only [support, Pos.down_y, Pos.side_y] <;> omega
 
 end Shape
 
@@ -249,14 +244,6 @@ def HasLeaveRank (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
 
 /-! ## The peel ledger as a state invariant -/
 
-/-- Band `y` ranks slice `W` at depth `r`: by first contact (`W`'s cells in the band's
-two rows — its reach membership at its own level, or the rank-only membership of a slice
-one above the band's feet row) or as the band's escape plane (`W` one below). A slice's
-ranks are assigned by the static flood and never change. -/
-def RankedAt (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List (Finset Pos))
-    (y : ℤ) (W : Finset Pos) (r : ℕ) : Prop :=
-  HasPeel Ext schematic slices y W r ∨ HasLeaveRank Ext schematic slices y W r
-
 /-- Slice `U` *charges* band `y` at depth `d` — the Java ledger's outstanding entries:
 its reach band (its own level) and its leave band (one above). Its membership one band
 further down is rank-only and never charges: no work on `U` ever puts the player's body
@@ -265,27 +252,6 @@ def Charges (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (slices : List 
     (y : ℤ) (U : Finset Pos) (d : ℕ) : Prop :=
   ((∀ q ∈ U, q.y = y) ∧ HasPeel Ext schematic slices y U d) ∨
     ((∀ q ∈ U, q.y = y - 1) ∧ HasLeaveRank Ext schematic slices y U d)
-
-/-- The peel half of serviceability: in every band that ranks `T`, no *other* pending
-slice charges deeper — `p ≥ releasedFloor` in every ledger `T` belongs to. -/
-def PeelEligible (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
-  ∀ y r, RankedAt Ext schematic slices y T r →
-    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d → d ≤ r
-
-/-- Slices are placed whole: every slice is fully pending or fully built. -/
-def Atomic (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
-  (∀ S ∈ remaining, ∀ q ∈ S, q ∉ σ.built) ∧
-    (∀ S ∈ slices, S ∈ remaining ∨ ∀ q ∈ S, q ∈ σ.built)
-
-/-- **The peel invariant** — order-free and state-level: nothing was ever built over a
-deeper outstanding charge. For every built slice `W`, every band ranking `W`, and every
-pending charge in that band, the charge sits at or above `W`'s rank. -/
-def PeelSound (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
-  ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
-    ∀ y r, RankedAt Ext schematic slices y W r →
-      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d → d ≤ r
 
 /-! ## Kind-sensitive Work proximity
 
@@ -296,13 +262,6 @@ jump-only, so another Work need only stay out of the two cells directly above it
 exactly `SliceManager.addScaffold`: it gates a new scaffold on every pending schematic
 slice in its full gate box, but on another scaffold only when that scaffold is directly
 beneath it. -/
-
-/-- Every standing Work respected the kind-sensitive airspace of pending Works.
-`placed` contains standing schematic and scaffold cells. -/
-def GateSoundW (schematicWorks scaffoldWorks placed : Finset Pos) : Prop :=
-  ∀ s ∈ placed,
-    (∀ q ∈ schematicWorks, gateBox s q → q ∈ placed) ∧
-    (∀ q ∈ scaffoldWorks, (s = q.up ∨ s = q.up.up) → q ∈ placed)
 
 /-! ## The excuse: the proximity/peel cycle, pardoned
 
@@ -316,28 +275,6 @@ pardoned — the excuse covers only the dependent's reach charge one level up. T
 dependent, unlocked by the slice's completion, enters on its own reach band from the
 gate's immediate vicinity. -/
 
-/-- The pardoned configuration: at `T`'s leave band `y`, a feet-row dependent gated on
-`T`. -/
-def Excused (T U : Finset Pos) (y : ℤ) : Prop :=
-  (∀ q ∈ T, q.y = y - 1) ∧ (∀ q ∈ U, q.y = y) ∧ ∃ b ∈ U, ∃ t ∈ T, gateBox b t
-
-/-- The peel invariant, excuse-carrying: every depth inversion between a built slice and
-a pending charge is the pardoned configuration. -/
-def PeelSoundE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
-  ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
-    ∀ y r, RankedAt Ext schematic slices y W r →
-      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d →
-        d ≤ r ∨ Excused W U y
-
-/-- Eligibility modulo the excuse: `p ≥ releasedFloor` in every band ranking `T`, after
-dropping the pardoned entries. -/
-def PeelEligibleE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
-  ∀ y r, RankedAt Ext schematic slices y T r →
-    ∀ U ∈ remaining, U ≠ T → ∀ d, Charges Ext schematic slices y U d →
-      d ≤ r ∨ Excused T U y
-
 /-! ## The body discipline: no cycle, no excuse
 
 Building a slice adds cells at its own level — the rows of exactly two bands, its feet
@@ -350,19 +287,6 @@ strictly increases the reach rank within one shared band, so the min-level max-r
 pending slice is always serviceable: progress needs no excuse at all. Charges are
 unchanged — a pending slice still holds its leave band's walls; dropped is only the
 walls' converse claim against the slice's own escape rank. -/
-
-/-- The body invariant: for every built slice and every band its body meets, no pending
-charge is deeper. Ties never bind: the round-`d` flood assumes every rank-`d` column
-still blocks, so a built tied cell closes no corridor a pending charge protects —
-neither the drain's escape at its own rank nor a shallower ring's entry strictly
-inside it. What a tie CAN do is complete a dangerously held ring's support row (the
-fortress seal shells, `fortress.py`), and that is the reservation's job (`Reserved`),
-caught support by support rather than by a band-wide floor. -/
-def PeelSoundB (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
-  ∀ W ∈ slices, (∀ q ∈ W, q ∈ σ.built) →
-    ∀ y r, HasPeel Ext schematic slices y W r →
-      ∀ U ∈ remaining, ∀ d, Charges Ext schematic slices y U d → d ≤ r
 
 /-- Body eligibility: in the two bands the slice's body meets, no other pending charge
 is deeper. The slice's own leave rank is never compared. -/
@@ -384,7 +308,7 @@ keeps one **direct support** unbuilt — a schematic cell directly beneath its
 plus-dilated footprint, whichever the strategy happens to leave last. The reserve's
 own freshness is free (everything over an unbuilt cell gates on it), its plane is the
 drain's landing plane (`reserved_below`), and placing it converts the ring's unlock
-into a proximity unlock with the stance on the seed — `peel_continue`.
+into a proximity unlock with the stance on the seed.
 
 Only a direct support may carry the reserve, and this is what keeps the freezes
 well-founded: a drain lives exactly two below its ring, a reserve exactly one below,
@@ -403,8 +327,8 @@ The reservation has an escape hatch, and it needs one: rings can mutually reserv
 exempt when it carries its own wake — `GapSeeded`: at the ring's head-band rank the
 flood reaches a block with nothing (non-schematic) directly below and its support two
 below. Completing such a ring's gates is always permitted, because the wake is a
-theorem (`peel_wake`): while the drain pends, its deeper leave charge floors every
-placement meeting the head band (`PeelSoundB`), so the ring's own touch corridor —
+theorem: while the drain pends, its deeper leave charge floors every
+placement meeting the head band (`PeelSoundBlk`), so the ring's own touch corridor —
 strictly shallower than the drain's charge — survives to the drain's completion; the
 player departs the drain, walks that corridor in at eye level, steps into the seed
 column, and executes the ring's gap shape one below its approach band. No reserve, no
@@ -430,19 +354,6 @@ def Drains (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   ∃ r d, HasPeel Ext schematic slices (lvl R - 1) R r ∧
     (∀ q ∈ U, q.y = lvl R - 2) ∧
     HasLeaveRank Ext schematic slices (lvl R - 1) U d ∧ r < d
-
-/-- Completing a drain parks the player exactly one level below its target slice:
-every drain cell is two below the target, and placement ends at that cell's `up`.
-This is the precise altitude behind Java's above-feet peel-release branch. -/
-theorem Drains.target_one_above_perch
-    {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices : List (Finset Pos)} {R U : Finset Pos} {w : Pos}
-    (h : Drains Ext schematic slices R U) (hw : w ∈ U) :
-    lvl R = w.up.y + 1 := by
-  obtain ⟨r, d, hr, hlev, hd, hrd⟩ := h
-  have hwy := hlev w hw
-  simp only [Pos.up_y]
-  omega
 
 /-- A dangerous hold on pending `R`: some pending slice drains it. -/
 def DangerHold (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
@@ -503,7 +414,7 @@ def approachY (sh : Shape) (b : Pos) : ℤ :=
 
 /-- Walk-reachability at feet height `h`: a clean fitting shape whose approach band is
 at or below `h`. The walk in runs on the approach band — held open by the slice's own
-outstanding charges, never by history — and `mount`/`mount_lateral` step from the band
+outstanding charges, never by history — and `mount` steps from the band
 porch down into the stance. -/
 def WalkReach (schematic : Finset Pos) (σ : State) (T : Finset Pos) (h : ℤ) : Prop :=
   ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧
@@ -537,28 +448,14 @@ def Serviceable (schematic : Finset Pos) (σ : State) (T : Finset Pos) : Prop :=
   ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧
     ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built
 
-/-- The slice is *ripe*: a clean fitting shape together with a full walk-run placing
-the slice from the current state — the wake form the head-band revival constructs
-(`peel_wake`), consumed the moment the strategy picks the slice, and superseded by
-band monotonicity the moment any other conforming choice lifts the feet back over its
-approach. -/
-def Ripe (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
-    (T : Finset Pos) : Prop :=
-  ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧
-    (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
-    (sh.support b).y < σ.feet.y ∧
-    ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-      σ'.built = σ.built ∪ T ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧ blocky es
-
 /-- **The anchored no-strand guard, per slice.** Every unbuilt block of `T` is
 `AccessibleFrom` the state's own feet, the landing menu the unbuilt schematic — the
 conformance checker's `strandReason`, in the model's movement vocabulary. Judged at a
 post-placement state (feet atop the fresh block, `Conforming.preempt`'s wide arm), it
 says exactly "placing that block strands nothing": the reunion invariant the Java
 planner maintains (`Navmesh.descentThreat`). Judged at the current state
-(`WalkSched.deliv`'s access arm and `Conforming.below`'s wide arm), it says the player
-can genuinely go there now — and `access_serve_slice` executes it. -/
+(`Conforming.below`'s wide arm), it says the player
+can genuinely go there now — and `access_place` executes it. -/
 def AccessAll (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
     (T : Finset Pos) : Prop :=
   ∀ w ∈ T, w ∉ σ.built →

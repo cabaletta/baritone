@@ -23,7 +23,7 @@ concrete state and the model's are hypotheses, named at each lemma:
 * `hschem`/`hbuilt`/`hsolid` — hash-set membership against `Finset`/`State.solid`
   membership. `hsolid` is `SolidCorr`: sound everywhere, complete above the ground plane,
   floored. It cannot be a biconditional — the model's `State.solid` is true on the whole
-  half-space `y < 0` and a hash set is finite (`no_total_solid`) — and the floor is what
+  half-space `y < 0` and a hash set is finite — and the floor is what
   makes the one-sided form enough (`canStand_nonneg`).
 * `hslice` — the checker's slice array against a model slice family `Tof`. Proving the
   checker's connected-components slicer equals `theSlices` is deliberately out of scope
@@ -38,6 +38,13 @@ band correspondence's roster — `hschem`, `hslice`, `hinj` and the two registry
 charge row reads — is discharged against `mkWld`/`mkData`/`components` below, so the
 charge row's headline rows are stated unconditionally at the data the checker builds
 (`eligible_iff_mkWld`). See "The hypothesis roster, spent".
+
+**Building this file against a changed `Conformance.lean`.** `Conformance` is only a
+`lean_exe` root, not in `defaultTargets`, and this module's trace does not record it as a
+dependency, so `lake build` can leave a cached `Reflect.olean` compiled against a stale
+`Conformance` (`touch` does not help — lake hashes content). To recompile `Reflect`
+against a changed `Conformance`, delete `.lake/build/lib/lean/Reflect.olean` (and its
+`.trace`), or edit `Reflect.lean` in the same round.
 -/
 
 namespace Reflect
@@ -144,8 +151,8 @@ instance c3LawfulHashable : LawfulHashable C3 where
 **The ingestion correspondence, and the only form it can take.** The model's `State.solid`
 is `p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf` — true on the whole half-space below the ground
 plane — while the checker answers out of a `Std.HashSet C3`, which is finite. A
-biconditional between the two has no model at all (`no_total_solid`, at the end of this
-file). So every row below states the correspondence the checker's loop actually maintains:
+biconditional between the two has no model at all — the model is solid on infinitely many
+cells. So every row below states the correspondence the checker's loop actually maintains:
 SOUND everywhere, COMPLETE above the ground plane, and FLOORED — the ground part reaches no
 deeper than `y = -1`. `canStand_nonneg` is what makes that enough: `canStand` demands a
 solid cell one below, so under the floor every stance the checker admits sits at `0 ≤ y`,
@@ -172,11 +179,6 @@ theorem solidCorr_ground (ground : Std.HashSet C3)
     · exact absurd h (Finset.notMem_empty _)
     · exact absurd h (Finset.notMem_empty _)
   floor := fun q hq => by rw [hlow q hq]
-
-/-- Above the ground plane the correspondence IS an equality. -/
-theorem solidCorr_iff {solid : Std.HashSet C3} {σ : State} (h : SolidCorr solid σ)
-    {q : C3} (hy : 0 ≤ q.y) : solid.contains q = true ↔ σ.solid (toPos q) :=
-  ⟨h.sound q, h.complete q hy⟩
 
 /-- The air reading: above the ground plane, a cell the checker does not hold is model-air.
 This is the direction every handler row consumes, and the one the total form was invented
@@ -217,7 +219,7 @@ theorem footing_nonneg {solid : Std.HashSet C3} {s : C3}
 /-- `Conformance.solid` against `State.solid`, at a scaffold-free state. The checker's
 `built` carries schematic placements only, so the model's scaffold disjunct has to be
 empty for the two to agree — which is exactly the state class the no-strand deferral now
-judges at, and exactly what `Gates`'s owed conjunct turns on (see `gates_owed_empty`). -/
+judges at, and exactly what `Gates`'s owed conjunct turns on. -/
 theorem solid_iff {built : Std.HashSet C3} {σ : State} (p : C3)
     (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
     (hscaf : σ.scaf = ∅) :
@@ -246,54 +248,6 @@ theorem canStand_sound {solidSet : Std.HashSet C3} {σ : State} (s : C3)
   · exact solidCorr_air hsolid hy hcell
   · rw [← hu]
     exact solidCorr_air hsolid (by simp only [Conformance.MC3]; omega) hhead
-
-/-- The converse, in the band where it holds: a stance one clear of the ground plane has
-its footing inside the equality too. -/
-theorem canStand_complete {solidSet : Std.HashSet C3} {σ : State} (s : C3)
-    (hsolid : SolidCorr solidSet σ) (hy : 1 ≤ s.y) (h : stanceOK σ (toPos s)) :
-    Conformance.canStand solidSet s = true := by
-  obtain ⟨hdn, hcell, hhead⟩ := h
-  have hd : toPos (Conformance.MC3 s 0 (-1) 0) = (toPos s).down := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.down]
-    ring
-  have hu : toPos (Conformance.MC3 s 0 1 0) = (toPos s).up := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
-  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true']
-  refine ⟨⟨hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rw [hd]; exact hdn),
-    ?_⟩, ?_⟩
-  · by_contra hcon
-    rw [Bool.not_eq_false] at hcon
-    exact hcell (hsolid.sound _ hcon)
-  · by_contra hcon
-    rw [Bool.not_eq_false] at hcon
-    exact hhead (by rw [← hu]; exact hsolid.sound _ hcon)
-
-/-- **And the band is not an artifact of the proof.** At `s.y = 0` the model's footing is
-the ground half-space, which no finite set answers: the empty set is a `SolidCorr` of the
-empty state, and every cell of the plane `y = 0` is a model stance the checker refuses. So
-the completeness direction of `canStand` — and with it every completeness half the movement
-BFS rows used to carry — is FALSE over the repaired correspondence, not merely unproved. -/
-theorem canStand_complete_refuted :
-    ∃ (solid : Std.HashSet C3) (σ : State) (s : C3),
-      SolidCorr solid σ ∧ stanceOK σ (toPos s) ∧ Conformance.canStand solid s = false := by
-  refine ⟨∅, ⟨∅, ∅, ⟨0, 0, 0⟩⟩, ⟨0, 0, 0⟩, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_⟩
-  · intro q hq; simp at hq
-  · intro q hy hs
-    rcases hs with h | h | h
-    · rw [toPos_y] at h; omega
-    · exact absurd h (Finset.notMem_empty _)
-    · exact absurd h (Finset.notMem_empty _)
-  · intro q hq; simp at hq
-  · exact Or.inl (by simp [toPos, Pos.down])
-  · rintro (h | h | h)
-    · simp [toPos] at h
-    · exact absurd h (Finset.notMem_empty _)
-    · exact absurd h (Finset.notMem_empty _)
-  · rintro (h | h | h)
-    · simp [toPos, Pos.up] at h
-    · exact absurd h (Finset.notMem_empty _)
-    · exact absurd h (Finset.notMem_empty _)
-  · simp [Conformance.canStand]
 
 /-! ## Shapes -/
 
@@ -444,8 +398,8 @@ theorem cleanSh_false_iff {w : Wld} {built : Std.HashSet C3} {σ : State}
     exact hnq (hall c hc q hq hgb)
 
 /-- `gatesOk` against `Gates`'s SCHEMATIC conjunct. The owed/pillar conjunct has no
-checker counterpart; `gates_owed_empty` and `gates_owed_not_vacuous` say exactly when
-that omission is sound. -/
+checker counterpart; at the scaffold-free states the checker judges, the owed set is
+empty and the omission is sound. -/
 theorem gatesOk_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
     {i : Nat} {T : Finset Pos}
     (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
@@ -473,36 +427,6 @@ theorem gatesOk_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic :
 The inventory listed `Gates`'s second conjunct as having no checker counterpart — the
 first candidate UNDER-strictness the harness has produced. These three lemmas settle when
 that is sound. -/
-
-/-- With nothing owed, `Gates` IS the schematic conjunct — for any scaffold set. This is
-the sound case, and it is the case the checker judges: a slice with a committed pillar
-cell is `pillarLocked`, and no block of a pillar-locked slice is admitted. -/
-theorem gates_owed_empty (schematic built T scaf : Finset Pos) :
-    Gates schematic built T ∅ scaf ↔ ∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built := by
-  simp [Gates]
-
-/-- `σ.scaf = ∅` alone does NOT make the owed conjunct vacuous — it makes it maximally
-demanding: no owed cell may lie in any block's pillar box. Concretely, one block owing
-the cell directly beneath it already fails, with an empty schematic and nothing built. -/
-theorem gates_owed_not_vacuous :
-    ¬ Gates (∅ : Finset Pos) ∅ {(⟨0, 0, 0⟩ : Pos)} {(⟨0, -1, 0⟩ : Pos)} ∅ := by
-  intro h
-  have hx := h.2 ⟨0, 0, 0⟩ (by simp) ⟨0, -1, 0⟩ (by simp) (Or.inl (by simp [Pos.down]))
-  simp at hx
-
-/-- And with an empty scaffold set the owed conjunct is exactly a pillar-box exclusion. -/
-theorem gates_scaf_empty (schematic built T owed : Finset Pos) :
-    Gates schematic built T owed ∅ ↔
-      (∀ b ∈ T, ∀ q ∈ schematic, gateBox b q → q ∈ built) ∧
-        ∀ b ∈ T, ∀ c ∈ owed, ¬ pillarBox b c := by
-  simp only [Gates]
-  constructor
-  · rintro ⟨h1, h2⟩
-    refine ⟨h1, fun b hb c hc hp => ?_⟩
-    have hx := h2 b hb c hc hp
-    simp at hx
-  · rintro ⟨h1, h2⟩
-    exact ⟨h1, fun b hb c hc hp => absurd hp (h2 b hb c hc)⟩
 
 /-! ## Waiting -/
 
@@ -668,7 +592,7 @@ Three things the statement has to get right:
 3. **`hin` is not optional.** The model's flood leaves the box freely; the checker's
    cannot. Outside the box the two disagree trivially (`ExtOf` holds, `reached` does not),
    so the biconditional is in-box only and every downstream consumer inherits the bound.
-   That the disagreement is harmless is `ext_of_not_inBox` and `ext_of_adj_out`: an
+   That the disagreement is harmless is `ext_of_adj_out`: an
    out-of-box column is `Ext` anyway, and a step back into the box lands on a seed.
 -/
 
@@ -826,9 +750,6 @@ theorem seedIns_inv {w : Wld} {st : SeedSt} {c : Col} (hin : w.inBox c = true)
       · exact ⟨hin, hext⟩
       · exact hr n hn
 
-
-
-
 theorem foldl_seed_mono {α : Type} (f : SeedSt → α → SeedSt)
     (hf : ∀ st a n, st.snd.contains n = true → (f st a).snd.contains n = true) :
     ∀ (l : List α) (st : SeedSt) {n : Col}, st.snd.contains n = true →
@@ -942,7 +863,6 @@ theorem length_le_boxVolume {w : Wld} {l : List Col} (hnd : l.Nodup)
   rw [e1, e2] at hcard
   exact hcard
 
-
 /-! ### Absorbing one scanned column's neighbours
 
 `floodAbsorb` is a `foldl` over `dirs`, and the four directions are *not* independent:
@@ -1047,9 +967,6 @@ theorem absorb_fold_spec (w : Wld) (blocked : Col → Bool) (c : Col) :
           exact (hc1 _).mpr (Or.inl hR)
         · exact hh1 d' hd' hbox hblk
 
-
-
-
 theorem floodAbsorb_spec (w : Wld) (blocked : Col → Bool) (c : Col)
     (R : Std.HashSet Col) (Q : Array Col) :
     ∃ t : List Col,
@@ -1068,23 +985,6 @@ theorem floodAbsorb_spec (w : Wld) (blocked : Col → Bool) (c : Col)
     exact ⟨p1, p2, ⟨d, hd, p3⟩, p4⟩
   · rintro n ⟨d, hd, rfl⟩ hbox hblk
     exact h5 d hd hbox hblk
-
-/-- The absorb step's membership characterisation, standalone: one call adds exactly the
-unblocked in-box cardinal neighbours of `c`. -/
-theorem floodAbsorb_contains_iff (w : Wld) (blocked : Col → Bool) (c : Col)
-    (R : Std.HashSet Col) (Q : Array Col) (n : Col) :
-    (Conformance.floodAbsorb w blocked c (R, Q)).1.contains n = true ↔
-      R.contains n = true ∨ (colAdj c n ∧ w.inBox n = true ∧ blocked n = false) := by
-  obtain ⟨t, -, hc1, hp1, -, hh1⟩ := floodAbsorb_spec w blocked c R Q
-  constructor
-  · intro h
-    rcases (hc1 n).mp h with h1 | h1
-    · exact Or.inl h1
-    · obtain ⟨p1, p2, p3, -⟩ := hp1 n h1
-      exact Or.inr ⟨p3, p1, p2⟩
-  · rintro (h | ⟨h1, h2, h3⟩)
-    · exact (hc1 n).mpr (Or.inl h)
-    · exact hh1 n h1 h2 h3
 
 /-- The scan's three-part invariant, over an abstract blocker, and what it yields at exit.
 
@@ -1203,21 +1103,12 @@ theorem floodScan_spec (w : Wld) (blocked : Col → Bool) {S : Finset Pos} {y : 
       · rw [hdrop] at h; exact absurd h (by simp)
       · exact h n hadj hbox' hblk'
 
-
 /-! ### The two floods
 
 Everything above is stated over an abstract checker-side `blocked : Col → Bool` matched
 to a model-side `bandBlocked S y E`, so `flood` and `liveReach` are two instantiations of
 one induction. `liveReach`'s blocker is literally `bandBlocked σ.built y ∅` — the built
 set in the schematic slot, nothing erased — so it needs no separate machinery. -/
-
-/-- Outside the box is `Ext`. This is why the model's flood may leave the box freely while
-the checker's may not, and hence why `hin` is not optional: off the box the two disagree
-trivially, and every consumer of `flood_iff` inherits the bound. -/
-theorem ext_of_not_inBox {w : Wld} {c : Col} (h : ¬ w.inBox c = true) : ExtOf w c := by
-  rw [inBox_iff] at h
-  intro hcon
-  exact h ⟨le_of_lt hcon.1, le_of_lt hcon.2.1, le_of_lt hcon.2.2.1, le_of_lt hcon.2.2.2⟩
 
 /-- A step from outside the box into it lands on the ring. This is the case of
 `FloodReach.step` the checker cannot follow — it never left — and it does not have to:
@@ -1609,35 +1500,6 @@ theorem leaveRankOf_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finse
     exact ⟨hbound, (hstep d).mpr h1, fun k hk => by
       by_contra hcon
       exact h2 k hk ((hstep k).mp (by simpa using hcon))⟩
-
-/-- And the `none` case: no round ever laps the footprint. -/
-theorem leaveRankOf_none_iff {w : Wld} {schematic : Finset Pos} {slices : List (Finset Pos)}
-    {y : ℤ} {b : Conformance.Band} {i : ℕ} {T : Finset Pos}
-    (hschem : ∀ q : C3, w.schem.contains q = true ↔ toPos q ∈ schematic)
-    (hEras : ∀ k : ℕ, ∀ q : C3, (b.eras[min k (b.eras.size - 1)]!).contains q = true ↔
-      toPos q ∈ erasedUpTo (ExtOf w) schematic slices y k)
-    (hpad : ∀ p ∈ schematic, w.x0 + 2 ≤ p.x ∧ p.x ≤ w.x1 - 2 ∧
-      w.z0 + 2 ≤ p.z ∧ p.z ≤ w.z1 - 2)
-    (hslice : ∀ c : C3, c ∈ w.slices[i]! ↔ toPos c ∈ T) (hsub : ∀ q ∈ T, q ∈ schematic) :
-    Conformance.leaveRankOf w b y i = none ↔
-      ∀ k : ℕ, ¬ LeaveTouched (ExtOf w) schematic y
-        (erasedUpTo (ExtOf w) schematic slices y k) T := by
-  have hstep : ∀ k : ℕ,
-      ((w.slices[i]!).any fun q => Conformance.dirs.any fun dd =>
-          (Conformance.flood w y (b.eras[min k (b.eras.size - 1)]!)).contains
-            (q.x + dd.1, q.z + dd.2)) = true ↔
-        LeaveTouched (ExtOf w) schematic y
-          (erasedUpTo (ExtOf w) schematic slices y k) T :=
-    fun k => leaveTouched_iff hschem (hEras k) hpad hslice hsub
-  rw [leaveRankOf_eq, List.find?_eq_none]
-  constructor
-  · intro h k hcon
-    rcases Nat.lt_or_ge k (b.eras.size + 1) with hk | hk
-    · exact h k (List.mem_range.mpr hk) ((hstep k).mpr hcon)
-    · refine h (b.eras.size - 1) (List.mem_range.mpr (by omega)) ((hstep _).mpr ?_)
-      exact erasedUpTo_sat hEras (by omega : b.eras.size - 1 ≤ k) ▸ hcon
-  · intro h k _
-    exact fun hcon => h k ((hstep k).mp hcon)
 
 /-! ### Towards the erasure face
 
@@ -2139,15 +2001,6 @@ theorem leaveRankOf_mkBand_iff {w : Wld} {schematic : Finset Pos} {slices : List
     Conformance.leaveRankOf w (Conformance.mkBand w y) y i = some d ↔
       HasLeaveRank (ExtOf w) schematic slices y (Tof i) d :=
   leaveRankOf_iff hc.schem (fun k q => eras_iff hc k q) hc.pad (hc.tof i) (hc.subT i)
-
-/-- And its `none` case. -/
-theorem leaveRankOf_mkBand_none_iff {w : Wld} {schematic : Finset Pos}
-    {slices : List (Finset Pos)} {Tof : ℕ → Finset Pos} {y : ℤ} {i : ℕ}
-    (hc : BandCorr w schematic slices Tof) :
-    Conformance.leaveRankOf w (Conformance.mkBand w y) y i = none ↔
-      ∀ k : ℕ, ¬ LeaveTouched (ExtOf w) schematic y
-        (erasedUpTo (ExtOf w) schematic slices y k) (Tof i) :=
-  leaveRankOf_none_iff hc.schem (fun k q => eras_iff hc k q) hc.pad (hc.tof i) (hc.subT i)
 
 /-- A slice carries a peel only in the two bands its own level meets. So
 `Data.eligible`'s restriction to `[lvl i, lvl i - 1]` is *not* a narrowing of
@@ -4156,19 +4009,6 @@ theorem hasPeel_iff_mkWld (cells : Array C3) {i : ℕ}
         y (TofOf (Conformance.mkWld cells) j) r :=
   hasPeel_iff (bandCorr_mkWld cells) (hbands_mkWld cells hi y hy) j r
 
-/-- **`chargeOf ↔ Charges` at the checker's own data.** -/
-theorem chargeOf_iff_mkWld (cells : Array C3) {i : ℕ}
-    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
-    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
-    (j d : ℕ) :
-    (∃ b, (Conformance.mkData (Conformance.mkWld cells)).chargeOf y j = some (d, b)) ↔
-      Charges (ExtOf (Conformance.mkWld cells)) (SchemOf cells)
-        ((List.range (Conformance.mkWld cells).slices.size).map
-          (TofOf (Conformance.mkWld cells)))
-        y (TofOf (Conformance.mkWld cells) j) d :=
-  chargeOf_iff (bandCorr_mkWld cells) (hbands_mkWld cells hi y hy)
-    (fun hk => hleaves_mkWld cells y j hk)
-
 /-- **`eligible ↔ PeelEligibleB` at the checker's own data** — the whole charge row with
 nothing assumed about the ingestion, only that the placed slice exists. -/
 theorem eligible_iff_mkWld (cells : Array C3) (i : ℕ) (pending : List ℕ)
@@ -4475,16 +4315,6 @@ theorem leaveRankOf_iff_end (cells : Array C3) (y : ℤ) (j d : ℕ) :
         (TofOf (Conformance.mkWld cells) j) d :=
   (leaveRankOf_mkBand_iff (bandCorr_mkWld cells)).trans
     (hasLeaveRank_congr (fun E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ d)
-
-theorem chargeOf_iff_end (cells : Array C3) {i : ℕ}
-    (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
-    (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
-    (j d : ℕ) :
-    (∃ b, (Conformance.mkData (Conformance.mkWld cells)).chargeOf y j = some (d, b)) ↔
-      Charges (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells)) y
-        (TofOf (Conformance.mkWld cells) j) d :=
-  (chargeOf_iff_mkWld cells hi y hy j d).trans
-    (charges_congr (fun E c => floodReach_ext_iff cells y E c) (slices_mem_iff cells) _ d)
 
 theorem eligible_iff_end (cells : Array C3) (i : ℕ) (pending : List ℕ)
     (hi : i < (Conformance.mkWld cells).slices.size) :
@@ -4840,19 +4670,6 @@ theorem frozen_complete (cells : Array C3) {built : Std.HashSet C3} {B : Finset 
     | false => rfl
     | true => exact absurd ((gapSeeded_iff_end cells hiRlt).mp hg) hgs
 
-/-- The form `PillarOperational.nf` consumes. -/
-theorem not_frozen_of_false (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
-    {i : ℕ} {pending : List ℕ}
-    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (h : (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending = false) :
-    ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) B
-      (TofOf (Conformance.mkWld cells) i) := by
-  intro hc
-  rw [frozen_complete cells hbuilt hpr hc] at h
-  exact absurd h (by decide)
-
 theorem reserveOk_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
     {i : ℕ} {pending : List ℕ}
@@ -4992,59 +4809,6 @@ theorem shape_supp_inBox (cells : Array C3) {b : C3} {s : Shp}
     rw [dirs_eq] at hd
     rcases hmem with rfl | rfl | rfl <;> exact inBox_plus cells hb (Or.inr ⟨d, hd, rfl⟩)
 
-theorem enterable_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
-    {b : C3} {s : Shp} {S : Shape} (hs : s ∈ Conformance.shapes b) (hcorr : ShpOf b s S)
-    (hb : toPos b ∈ SchemOf cells) {last : Option ℕ} {feetY : ℤ}
-    (h : (Conformance.mkData (Conformance.mkWld cells)).enterable built b s last feetY = true) :
-    (∃ l, last = some l ∧
-        (S.support (toPos b) ∈ TofOf (Conformance.mkWld cells) l ∨
-          ∃ x ∈ TofOf (Conformance.mkWld cells) l, ∃ d ∈ dirs,
-            S.support (toPos b) = x.side d)) ∨
-    (approachY S (toPos b) ≤ feetY ∧
-      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B (approachY S (toPos b)) ∅ ct ∧
-        colAdj (toPos b).col ct) ∨
-    (feetY = (toPos b).y - 1 ∧ 0 ≤ (toPos b).y - 1 ∧
-      ((∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅ ct ∧
-          colAdj (toPos b).col ct) ∨
-        FloodReach (ExtOf (Conformance.mkWld cells)) B ((toPos b).y - 1) ∅
-          (S.support (toPos b)).col)) := by
-  obtain ⟨-, hsupp, -, happ⟩ := hcorr
-  simp only [Conformance.Data.enterable, mkData_w, Bool.or_eq_true, Bool.and_eq_true,
-    List.any_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  have hreach : ∀ (y : ℤ) (d : ℤ × ℤ), d ∈ Builder.dirs →
-      (Conformance.liveReach (Conformance.mkWld cells) built y).contains
-          (b.x + d.1, b.z + d.2) = true →
-      ∃ ct, FloodReach (ExtOf (Conformance.mkWld cells)) B y ∅ ct ∧ colAdj (toPos b).col ct := by
-    intro y d hd hc
-    exact ⟨(b.x + d.1, b.z + d.2),
-      (liveReach_iff (w := Conformance.mkWld cells) (B := B) (y := y) _ hbuilt
-        (inBox_nbr (bandCorr_mkWld cells).pad hb hd)).mp hc, ⟨d, hd, rfl⟩⟩
-  rcases h with (h1 | h2) | h3
-  · left
-    split at h1
-    · rename_i _ l
-      refine ⟨l, rfl, ?_⟩
-      simp only [Bool.or_eq_true, Array.any_eq_true', List.any_eq_true, beq_iff_eq] at h1
-      rcases h1 with ⟨x, hx, hxe⟩ | ⟨x, hx, d, hd, hxd⟩
-      · exact Or.inl (by rw [← hsupp, ← hxe]; exact mem_TofOf.mpr hx)
-      · refine Or.inr ⟨toPos x, mem_TofOf.mpr hx, d, by rwa [dirs_eq] at hd, ?_⟩
-        rw [← hsupp, ← hxd]
-        simp
-    · simp at h1
-  · obtain ⟨hap, d, hd, hc⟩ := h2
-    exact Or.inr (Or.inl ⟨happ ▸ hap, happ ▸ hreach s.approach d (by rwa [dirs_eq] at hd) hc⟩)
-  · obtain ⟨⟨-, hfy⟩, hy0⟩ := h3.1
-    refine Or.inr (Or.inr ⟨hfy, hy0, ?_⟩)
-    have hc := h3.2
-    split at hc
-    · refine Or.inr ?_
-      rw [← hsupp]
-      exact (liveReach_iff (w := Conformance.mkWld cells) (B := B) (y := b.y - 1) _ hbuilt
-        (shape_supp_inBox cells hs hb)).mp hc
-    · obtain ⟨d, hd, hcc⟩ := List.any_eq_true.mp hc
-      exact Or.inl (hreach (b.y - 1) d (by rwa [dirs_eq] at hd) hcc)
-
 /-! ### The corridor, at the model's exterior
 
 `Escape` carries the same `Ext` parameter, so the same swap is owed there — and it comes
@@ -5178,7 +4942,7 @@ side conditions, cell for cell. The destination's own `canStand` floors it, so a
 air queries — the destination's cell and head, the two headroom cells at `+2` — sit inside
 `SolidCorr`'s equality band, and the source is at worst one below the destination.
 
-The converse is `canStand`'s converse and dies with it (`canStand_complete_refuted`): a
+The converse is `canStand`'s converse and dies with it: a
 model step onto the ground plane asks the checker to hold a ground cell it need not have.
 Nothing consumes it — `climbSet` and `walkConnected` are read only in the sound direction
 by every row downstream. -/
@@ -5330,14 +5094,7 @@ theorem climbAbsorb_hit {solid : Std.HashSet C3} {a b : C3} {st : Std.HashSet C3
 
 `ClimbFix` is `CompFix` with the connectivity carried by `Climb` instead of `sliceAdj`,
 and without an `old` parameter: there is no outer loop here, so `seen` is *exactly* the
-queue's content.
-
-`climbFix_queue_le` is the semantic bound the scouting note promised, and it is
-`array_size_le_card`'s argument with the injection made explicit: `stand` puts
-`MC3 q 0 (-1) 0` in `solid` for every queued `q`, that map is injective, and the queue is
-duplicate-free, so the queue injects into `solid`'s element list. `SolidOf` is the bridge
-— the checker's solid set as a `Finset Pos` — and it costs one `Std.HashSet.length_toList`
-to relate its cardinality back to `solid.size`. -/
+queue's content. -/
 
 structure ClimbFix (solid : Std.HashSet C3) (σ : State) (from_ : C3)
     (st : Std.HashSet C3 × Array C3) : Prop where
@@ -5442,54 +5199,6 @@ theorem climbAbsorb_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
 
 /-! ### The semantic fuel bound -/
 
-def SolidOf (solid : Std.HashSet C3) : Finset Pos := (solid.toList.map toPos).toFinset
-
-theorem mem_SolidOf {solid : Std.HashSet C3} {q : C3} :
-    toPos q ∈ SolidOf solid ↔ solid.contains q = true := by
-  simp only [SolidOf, List.mem_toFinset, List.mem_map]
-  constructor
-  · rintro ⟨c, hc, he⟩
-    rw [← toPos_injective he]
-    exact Std.HashSet.mem_iff_contains.mp (Std.HashSet.mem_toList.mp hc)
-  · intro h
-    exact ⟨q, Std.HashSet.mem_toList.mpr (Std.HashSet.mem_iff_contains.mpr h), rfl⟩
-
-theorem solidOf_card_le (solid : Std.HashSet C3) : (SolidOf solid).card ≤ solid.size := by
-  have h := List.toFinset_card_le (solid.toList.map toPos)
-  rw [List.length_map, Std.HashSet.length_toList] at h
-  exact h
-
-theorem array_size_le_card_inj {A : Array C3} {S : Finset Pos} {f : C3 → Pos}
-    (hf : Function.Injective f) (hnd : A.toList.Nodup) (hsub : ∀ q ∈ A, f q ∈ S) :
-    A.size ≤ S.card := by
-  have hnd' : (A.toList.map f).Nodup := hnd.map hf
-  have hsub' : (A.toList.map f).toFinset ⊆ S := by
-    intro x hx
-    simp only [List.mem_toFinset, List.mem_map, Array.mem_toList_iff] at hx
-    obtain ⟨c, hc, rfl⟩ := hx
-    exact hsub c hc
-  have hc := Finset.card_le_card hsub'
-  rw [List.toFinset_card_of_nodup hnd', List.length_map] at hc
-  simpa using hc
-
-theorem MC3_down_inj : Function.Injective (fun c : C3 => toPos (Conformance.MC3 c 0 (-1) 0)) := by
-  intro a b h
-  obtain ⟨ax, ay, az⟩ := a
-  obtain ⟨bx, byy, bz⟩ := b
-  simp only [toPos, Conformance.MC3, Pos.mk.injEq] at h
-  simp only [Conformance.C3.mk.injEq]
-  exact ⟨by omega, by omega, by omega⟩
-
-theorem climbFix_queue_le {solid : Std.HashSet C3} {σ : State} {from_ : C3}
-    {seen : Std.HashSet C3} {queue : Array C3} (h : ClimbFix solid σ from_ (seen, queue)) :
-    queue.size ≤ solid.size := by
-  refine le_trans (array_size_le_card_inj MC3_down_inj h.nd ?_) (solidOf_card_le solid)
-  intro q hq
-  refine mem_SolidOf.mpr ?_
-  have := h.stand q hq
-  simp only [Conformance.canStand, Bool.and_eq_true] at this
-  exact this.1.1
-
 /-! ### The scan and the headline
 
 The scan returns only its `seen` set, so the three conclusions are stated over the result
@@ -5497,72 +5206,6 @@ rather than over a final pair: soundness, monotonicity (the caller's seed surviv
 closure. Closure is where the fuel is spent, exactly as in `compScan_fix`: the
 processed-prefix invariant plus `queue.size ≤ solid.size ≤ i` at exit means every queued
 stance has had its twelve moves absorbed. -/
-
-theorem climbScan_spec {solid : Std.HashSet C3} {σ : State} {from_ : C3}
-    (hsolid : SolidCorr solid σ) :
-    ∀ (fuel : ℕ) (seen : Std.HashSet C3) (queue : Array C3) (i : ℕ),
-      ClimbFix solid σ from_ (seen, queue) →
-      (∀ (k : ℕ) (hk : k < queue.size), k < i → ∀ b, MoveOK solid (queue[k]'hk) b →
-        seen.contains b = true) →
-      solid.size ≤ i + fuel →
-      (∀ q, (Conformance.climbScan solid fuel seen queue i).contains q = true →
-          Climb σ (toPos from_) (toPos q)) ∧
-      (∀ q, seen.contains q = true →
-          (Conformance.climbScan solid fuel seen queue i).contains q = true) ∧
-      (∀ q, (Conformance.climbScan solid fuel seen queue i).contains q = true →
-          ∀ b, MoveOK solid q b →
-            (Conformance.climbScan solid fuel seen queue i).contains b = true) := by
-  intro fuel
-  induction fuel with
-  | zero =>
-    intro seen queue i hfix hproc hfuel
-    have hq := climbFix_queue_le hfix
-    refine ⟨fun q hqc => hfix.conn q ((hfix.seenEq q).mp hqc), fun q h => h, ?_⟩
-    intro q hqc b hmove
-    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ((hfix.seenEq q).mp hqc)
-    have hk2 : k < queue.size := hk
-    exact hproc k hk2 (by omega) b hmove
-  | succ f ih =>
-    intro seen queue i hfix hproc hfuel
-    rw [Conformance.climbScan]
-    by_cases hlt : i < queue.size
-    · rw [dif_pos hlt]
-      have hmem : queue[i]'hlt ∈ queue := Array.getElem_mem hlt
-      have hfix' := climbAbsorb_fix hsolid hmem hfix
-      obtain ⟨t, hpre0⟩ := foldl_climbIns_prefix (solid := solid) (a := queue[i]'hlt)
-        Conformance.walkMoves (seen, queue)
-      have hpre : (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).2.toList
-          = queue.toList ++ t := by rw [climbAbsorb_eq]; exact hpre0
-      have hmono : ∀ m : C3, seen.contains m = true →
-          (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1.contains m = true := by
-        intro m hm
-        rw [climbAbsorb_eq]
-        exact foldl_climbIns_mono _ (seen, queue) m hm
-      have hhit : ∀ b, MoveOK solid (queue[i]'hlt) b →
-          (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1.contains b = true :=
-        fun b hb => climbAbsorb_hit hb
-      rcases hab : Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue) with ⟨seen', queue'⟩
-      simp only [hab] at hfix' hpre hmono hhit
-      dsimp only
-      have hproc' : ∀ (k : ℕ) (hk : k < queue'.size), k < i + 1 → ∀ b,
-          MoveOK solid (queue'[k]'hk) b → seen'.contains b = true := by
-        intro k hk hki b hmove
-        have hkc : k < queue.size := by omega
-        have heq : queue'[k]'hk = queue[k]'hkc := prefix_getElem hpre k hkc hk
-        rw [heq] at hmove
-        by_cases hki2 : k < i
-        · exact hmono b (hproc k hkc hki2 b hmove)
-        · have hke : k = i := by omega
-          subst hke
-          exact hhit b hmove
-      obtain ⟨s1, s2, s3⟩ := ih seen' queue' (i + 1) hfix' hproc' (by omega)
-      exact ⟨s1, fun q hq => s2 q (hmono q hq), s3⟩
-    · rw [dif_neg hlt]
-      refine ⟨fun q hqc => hfix.conn q ((hfix.seenEq q).mp hqc), fun q h => h, ?_⟩
-      intro q hqc b hmove
-      obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ((hfix.seenEq q).mp hqc)
-      have hk2 : k < queue.size := hk
-      exact hproc k hk2 (by omega) b hmove
 
 /-- The seed state both scans start from — the queue is the seed alone, `seen` is exactly
 that queue, and the seed climbs to itself by `Climb.refl`. The only thing it wants is
@@ -5585,45 +5228,6 @@ theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
       exact hqf.symm
   · simp
 
-/-- **`climbSet ⊆ Climb`.** Everything the navmesh BFS enumerates is a model climb from
-its seed — the fourth BFS-computes-an-inductive-closure row, in the direction the repaired
-correspondence supports. The reverse inclusion is refuted along with `canStand`'s converse:
-the model's ground plane is infinite and standable everywhere the build does not cover it,
-so its climb component leaves any finite set. Nothing downstream reads the BFS negatively;
-every consumer is a `.mp`. -/
-theorem climbSet_sound {solid : Std.HashSet C3} {σ : State} {from_ : C3}
-    (hsolid : SolidCorr solid σ)
-    (hfrom : Conformance.canStand solid from_ = true) (c : C3)
-    (hc : (Conformance.climbSet solid from_).contains c = true) :
-    Climb σ (toPos from_) (toPos c) := by
-  have hinit : ClimbFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) :=
-    climbFix_seed hfrom
-  have hproc0 : ∀ (k : ℕ) (hk : k < (#[from_] : Array C3).size), k < 0 → ∀ b,
-      MoveOK solid ((#[from_] : Array C3)[k]'hk) b →
-      ((∅ : Std.HashSet C3).insert from_).contains b = true :=
-    fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)
-  have hf0 : solid.size ≤ 0 + (solid.size + 1) := by omega
-  obtain ⟨hsound, hmono, hclosed⟩ :=
-    climbScan_spec hsolid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
-      hinit hproc0 hf0
-  have hcs : Conformance.climbSet solid from_
-      = Conformance.climbScan solid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_)
-          #[from_] 0 := by
-    unfold Conformance.climbSet
-    have hne : ¬((!Conformance.canStand solid from_) = true) := by simp [hfrom]
-    rw [if_neg hne]
-  rw [hcs] at hc
-  exact hsound c hc
-
-/-- Out of stance the BFS is empty, and the model agrees for everything but the seed
-itself: `Climb.refl` holds at any position, standable or not. -/
-theorem climbSet_empty {solid : Std.HashSet C3} {from_ : C3}
-    (hfrom : Conformance.canStand solid from_ = false) :
-    Conformance.climbSet solid from_ = ∅ := by
-  unfold Conformance.climbSet
-  have hp : (!Conformance.canStand solid from_) = true := by simp [hfrom]
-  rw [if_pos hp]
-
 /-! ## `walkConnected` against `Climb`
 
 The same graph, hunted instead of enumerated. `walkAbsorb` is `climbAbsorb` with one
@@ -5642,8 +5246,8 @@ field because the structure is shared with the climb row: `to_ ∉ seen`. It is 
 `false` verdict mean something, and it survives every absorb for a reason the exit clause
 supplies for free — the push is unreachable for `to_`, since the exit fires first. At the
 scan's end `seen` is closed under one legal move, holds `from_` and does not hold `to_` —
-a closure fact `climbScan_spec` still returns. What it cannot be turned into is `¬ Climb`:
-that step needs `canStand`'s converse, which `canStand_complete_refuted` refutes over any
+a closure fact the scan still maintains. What it cannot be turned into is `¬ Climb`:
+that step needs `canStand`'s converse, which is false over any
 satisfiable correspondence, because the model's ground plane is infinite and standable
 wherever the build does not cover it. So the row is SOUND-ONLY, and the soundness half is
 one `climb_of_step` at the exiting move — which is the whole of what every consumer reads.
@@ -5651,9 +5255,7 @@ one `climb_of_step` at the exiting move — which is the whole of what every con
 One shape correction to record, since the branch order is easy to misread: the
 `from_ == to_` shortcut *is* `Climb.refl` and needs nothing of its own, but it sits after
 the standability test, so it is not free of `hfrom`. At a non-standable seed the checker
-answers `false` where the model answers `Climb.refl`, and the row carries `hfrom` for
-exactly the reason `climbSet_sound` does — `walkConnected_of_notStand` records the gap on
-the other side. -/
+answers `false` where the model answers `Climb.refl`, so the row carries `hfrom`. -/
 
 /-- One move of the walk BFS's fold: `climbIns` with the early exit spliced in after the
 four guards, and the `none` verdict propagated past every later move. -/
@@ -5834,7 +5436,7 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
 
 /-- **`walkConnected ⇒ Climb`.** The target-hunting BFS answers `true` only when the
 model's navmesh connects the two stances. Same graph as `climbSet`, same fuel, one extra
-branch — and, like `climbSet_sound`, sound-only: the converse is `canStand`'s converse. -/
+branch — and sound-only: the converse is `canStand`'s converse. -/
 theorem walkConnected_sound {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
     (hsolid : SolidCorr solid σ)
     (hfrom : Conformance.canStand solid from_ = true)
@@ -5850,15 +5452,6 @@ theorem walkConnected_sound {solid : Std.HashSet C3} {σ : State} {from_ to_ : C
       (fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)) (by omega) h
     simp only [Std.HashSet.contains_insert, Std.HashSet.contains_empty, Bool.or_false]
     exact bool_of_not (by simpa using heq)
-
-/-- Out of stance the hunt is `false`, and the model disagrees only at the seed itself:
-`Climb.refl` holds at any position, standable or not — the same seed-side gap
-`climbSet_empty` records. -/
-theorem walkConnected_of_notStand {solid : Std.HashSet C3} {from_ to_ : C3}
-    (hfrom : Conformance.canStand solid from_ = false) :
-    Conformance.walkConnected solid from_ to_ = false := by
-  unfold Conformance.walkConnected
-  rw [if_pos (show (!Conformance.canStand solid from_) = true by simp [hfrom])]
 
 /-! ## The corridor: `flatEscapes` against `Escape`
 
@@ -5877,7 +5470,7 @@ half reverses the same way — the induction on the `Escape` derivation carries
 
 **The exit test is `extOf`, spelled in extents.** `c.1 < minX || c.1 > maxX || ...` is
 `extOf`'s four-way disjunction whenever the four extents are attained by schematic cells,
-which is `extOf_iff_outOfBounds`. The row itself is stated over an abstract `Ext` with that
+which holds whenever the four extents are attained. The row itself is stated over an abstract `Ext` with that
 equivalence as a hypothesis, so a consumer may instantiate at `extOf (SchemOf cells)` or at
 the raw test, whichever it holds. No ray argument is needed here: unlike `floodBy`, this
 flood *does* leave the box, so the two exteriors coincide on the nose rather than up to
@@ -5906,31 +5499,6 @@ theorem out_test_iff {minX maxX minZ maxZ : ℤ} (c : Col) :
     ((decide (c.1 < minX) || decide (c.1 > maxX) || decide (c.2 < minZ) ||
         decide (c.2 > maxZ)) = true) ↔ OutOfBounds minX maxX minZ maxZ c := by
   simp only [Bool.or_eq_true, decide_eq_true_eq, gt_iff_lt, OutOfBounds, or_assoc]
-
-/-- The extents name `extOf`. Each of the four disjuncts of `extOf` is a `∀` over the
-schematic, and it collapses to a comparison against the extent exactly when that extent is
-attained — which is what `min`/`max` over a nonempty block list delivers. -/
-theorem extOf_iff_outOfBounds {S : Finset Pos} {minX maxX minZ maxZ : ℤ}
-    (hx0 : ∃ q ∈ S, q.x = minX) (hx1 : ∃ q ∈ S, q.x = maxX)
-    (hz0 : ∃ q ∈ S, q.z = minZ) (hz1 : ∃ q ∈ S, q.z = maxZ)
-    (hb : ∀ q ∈ S, minX ≤ q.x ∧ q.x ≤ maxX ∧ minZ ≤ q.z ∧ q.z ≤ maxZ) (c : Col) :
-    extOf S c ↔ OutOfBounds minX maxX minZ maxZ c := by
-  obtain ⟨q0, hq0, hq0e⟩ := hx0
-  obtain ⟨q1, hq1, hq1e⟩ := hx1
-  obtain ⟨q2, hq2, hq2e⟩ := hz0
-  obtain ⟨q3, hq3, hq3e⟩ := hz1
-  unfold extOf OutOfBounds
-  constructor
-  · rintro (h | h | h | h)
-    · exact Or.inl (by have := h q0 hq0; omega)
-    · exact Or.inr (Or.inl (by have := h q1 hq1; omega))
-    · exact Or.inr (Or.inr (Or.inl (by have := h q2 hq2; omega)))
-    · exact Or.inr (Or.inr (Or.inr (by have := h q3 hq3; omega)))
-  · rintro (h | h | h | h)
-    · exact Or.inl fun q hq => by have := (hb q hq).1; omega
-    · exact Or.inr (Or.inl fun q hq => by have := (hb q hq).2.1; omega)
-    · exact Or.inr (Or.inr (Or.inl fun q hq => by have := (hb q hq).2.2.1; omega))
-    · exact Or.inr (Or.inr (Or.inr fun q hq => by have := (hb q hq).2.2.2; omega))
 
 /-- The corridor blocker: `sealing`'s two body rows are the negation of `openCol`. -/
 theorem flat_sealed_iff {sealing : Std.HashSet C3} {σ : State} {y : ℤ} (hy : 0 ≤ y)
@@ -6256,8 +5824,7 @@ theorem flatScan_spec {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ 
 
 /-- **`flatEscapes ↔ Escape`.** The validator's two-row corridor flood answers `true`
 exactly when the model's player, feet at `feet.y`, can level-walk between `feet`'s column
-and the exterior. `Ext` is abstract and pinned by `hext`; instantiate it at
-`extOf (SchemOf cells)` through `extOf_iff_outOfBounds`. -/
+and the exterior. `Ext` is abstract and pinned by `hext`. -/
 theorem flatEscapes_iff {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ → Prop}
     {minX maxX minZ maxZ : ℤ} (feet : C3) (hy : 0 ≤ feet.y)
     (hseal : ∀ (c : Col) (yy : ℤ), (yy = feet.y ∨ yy = feet.y + 1) →
@@ -6300,8 +5867,7 @@ leaves the *unpadded* extents. So a column in `openRegion` carries an open chain
 is on or beyond the padded ring — and the padded ring is already outside the unpadded
 extents, so that chain is a fortiori an `Escape` at `flatEscapes`' own exterior.
 `escape_extMono` widens the exterior and `flatEscapes_iff` converts; the crossing argument
-the checker would make by hand happens inside the latter's completeness half. That is
-`openRegion_flatEscapes`, and it is unconditional.
+the checker would make by hand happens inside the latter's completeness half.
 
 The converse asks the annulus between the two boxes to be passable, and nothing makes it
 so. Seal every column at `x = minX - 2` (and the three mirrors) at rows `p` and `p + 1` —
@@ -6315,203 +5881,19 @@ checker does not check it and the doc comment does not say it.
 
 The direction that is a theorem is also the load-bearing one: `strandReason` uses `openAt`
 as a *positive* witness (`corridorOpen` and the exit-plane search both require it), so a
-`none` verdict is read through `openRegion → Escape`, which is what `openRegion_sound`
-supplies. The other direction would only ever make the guard *stricter* than the model.
+`none` verdict is read through `openRegion → Escape`. The other direction would only ever make the guard *stricter* than the model.
 
 Soundness needs neither the seeding-completeness pass nor the fuel bound — it holds at
 every fuel, including exhaustion — so what follows is the whole of the load-bearing half at
 a fraction of `floodBy`'s cost. The reversal is `flatEscapes`' again, in the same
 implication form. -/
 
-/-- On or beyond the padded box's boundary ring — the exterior `openRegion` floods from,
-`ExtOf`'s shape at an explicit box. -/
-def RingExt (lox hix loz hiz : ℤ) : ℤ × ℤ → Prop :=
-  fun c => ¬ (lox < c.1 ∧ c.1 < hix ∧ loz < c.2 ∧ c.2 < hiz)
-
-/-- A column the seeding pass walks: one of its coordinates is at a box edge. -/
-def OnRing (lox hix loz hiz : ℤ) (c : Col) : Prop :=
-  c.1 = lox ∨ c.1 = hix ∨ c.2 = loz ∨ c.2 = hiz
-
-theorem ringExt_of_onRing {lox hix loz hiz : ℤ} {c : Col} (h : OnRing lox hix loz hiz c) :
-    RingExt lox hix loz hiz c := by
-  rcases h with h | h | h | h <;> intro hcon <;> omega
-
-def openIns (lox hix loz hiz : ℤ) (c : Col) (s : Std.HashSet Col × Array Col) (d : ℤ × ℤ) :
-    Std.HashSet Col × Array Col :=
-  if (c.1 + d.1) ≥ lox && (c.1 + d.1) ≤ hix && (c.2 + d.2) ≥ loz && (c.2 + d.2) ≤ hiz &&
-      !s.1.contains (c.1 + d.1, c.2 + d.2) then
-    (s.1.insert (c.1 + d.1, c.2 + d.2), s.2.push (c.1 + d.1, c.2 + d.2))
-  else s
-
-theorem openAbsorb_eq (lox hix loz hiz : ℤ) (st : Std.HashSet Col × Array Col) (c : Col) :
-    Conformance.openAbsorb lox hix loz hiz st c
-      = Conformance.dirs.foldl (openIns lox hix loz hiz c) st := rfl
-
-theorem open_absorb_fold_prefix (lox hix loz hiz : ℤ) (c : Col) :
-    ∀ (ds : List (ℤ × ℤ)) (st : Std.HashSet Col × Array Col),
-      ∃ t : List Col,
-        (ds.foldl (openIns lox hix loz hiz c) st).2.toList = st.2.toList ++ t ∧
-        ∀ m ∈ t, ∃ d ∈ ds, m = (c.1 + d.1, c.2 + d.2) := by
-  intro ds
-  induction ds with
-  | nil => intro st; exact ⟨[], by simp, by simp⟩
-  | cons d ds ih =>
-    intro st
-    rw [List.foldl_cons]
-    obtain ⟨t, ht, hmem⟩ := ih (openIns lox hix loz hiz c st d)
-    have hstep : ∃ t0 : List Col,
-        (openIns lox hix loz hiz c st d).2.toList = st.2.toList ++ t0 ∧
-          ∀ m ∈ t0, m = (c.1 + d.1, c.2 + d.2) := by
-      unfold openIns
-      split
-      · exact ⟨[(c.1 + d.1, c.2 + d.2)], by simp, by simp⟩
-      · exact ⟨[], by simp, by simp⟩
-    obtain ⟨t0, ht0, hmem0⟩ := hstep
-    refine ⟨t0 ++ t, by rw [ht, ht0, List.append_assoc], ?_⟩
-    intro m hm
-    rcases List.mem_append.mp hm with hm | hm
-    · exact ⟨d, by simp, hmem0 m hm⟩
-    · obtain ⟨d', hd', he⟩ := hmem m hm
-      exact ⟨d', List.mem_cons_of_mem _ hd', he⟩
-
-theorem openAbsorb_prefix (lox hix loz hiz : ℤ) (c : Col) (st : Std.HashSet Col × Array Col) :
-    ∃ t : List Col,
-      (Conformance.openAbsorb lox hix loz hiz st c).2.toList = st.2.toList ++ t ∧
-      ∀ m ∈ t, colAdj c m := by
-  rw [openAbsorb_eq]
-  obtain ⟨t, ht, hmem⟩ := open_absorb_fold_prefix lox hix loz hiz c Conformance.dirs st
-  exact ⟨t, ht, fun m hm => hmem m hm⟩
-
 /-! ### The seeded ring, soundness only
 
 `openRegion` needs no completeness statement about its seeding — the load-bearing half only
 has to know that everything the two `while`s put on the queue really is on the ring. -/
 
-def ringIns (s : Std.HashSet Col × Array Col) (c : Col) : Std.HashSet Col × Array Col :=
-  if !s.1.contains c then (s.1.insert c, s.2.push c) else s
-
-theorem openSeed_eq (lox hix loz hiz : ℤ) :
-    Conformance.openSeed lox hix loz hiz =
-      (Conformance.intRange loz hiz).foldl
-        (fun s z => ringIns (ringIns s (lox, z)) (hix, z))
-        ((Conformance.intRange lox hix).foldl
-          (fun s x => ringIns (ringIns s (x, loz)) (x, hiz))
-          ((∅ : Std.HashSet Col), (#[] : Array Col))) := rfl
-
-theorem ringIns_all {P : Col → Prop} {s : Std.HashSet Col × Array Col} {c : Col} (hP : P c)
-    (h : ∀ m ∈ s.2.toList, P m) : ∀ m ∈ (ringIns s c).2.toList, P m := by
-  unfold ringIns
-  split
-  · intro m hm
-    rw [Array.toList_push, List.mem_append] at hm
-    rcases hm with hm | hm
-    · exact h m hm
-    · simp only [List.mem_singleton] at hm
-      exact hm ▸ hP
-  · exact h
-
-theorem foldl_ring_all {α : Type} {P : Col → Prop}
-    (f : Std.HashSet Col × Array Col → α → Std.HashSet Col × Array Col)
-    (hf : ∀ s a, (∀ m ∈ s.2.toList, P m) → ∀ m ∈ (f s a).2.toList, P m) :
-    ∀ (l : List α) (s : Std.HashSet Col × Array Col), (∀ m ∈ s.2.toList, P m) →
-      ∀ m ∈ (l.foldl f s).2.toList, P m := by
-  intro l
-  induction l with
-  | nil => intro s h; exact h
-  | cons a t ih => intro s h; exact ih _ (hf s a h)
-
-theorem openSeed_onRing (lox hix loz hiz : ℤ) :
-    ∀ m ∈ (Conformance.openSeed lox hix loz hiz).2.toList, OnRing lox hix loz hiz m := by
-  rw [openSeed_eq]
-  refine foldl_ring_all (P := OnRing lox hix loz hiz) _
-    (fun s z h => ringIns_all (Or.inr (Or.inl rfl)) (ringIns_all (Or.inl rfl) h)) _ _ ?_
-  refine foldl_ring_all (P := OnRing lox hix loz hiz) _
-    (fun s x h => ringIns_all (Or.inr (Or.inr (Or.inr rfl)))
-      (ringIns_all (Or.inr (Or.inr (Or.inl rfl))) h)) _ _ ?_
-  simp
-
 /-! ### The scan, soundness only -/
-
-theorem openScan_sound {sealing : Std.HashSet C3} {σ : State} {Ext : ℤ × ℤ → Prop}
-    {p : ℤ} {lox hix loz hiz : ℤ} (hp : 0 ≤ p)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = p ∨ yy = p + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built)) :
-    ∀ (fuel : ℕ) (seen : Std.HashSet Col) (queue : Array Col) (region : Std.HashSet Col)
-      (i : ℕ),
-      (∀ m ∈ queue.toList, openCol σ p m → Escape Ext σ p m) →
-      (∀ m, region.contains m = true → Escape Ext σ p m) →
-      ∀ m, (Conformance.openScan sealing p lox hix loz hiz fuel seen queue region i).contains m
-          = true → Escape Ext σ p m := by
-  intro fuel
-  induction fuel with
-  | zero => intro seen queue region i _ hreg m hm; exact hreg m hm
-  | succ fuel ih =>
-    intro seen queue region i hq hreg
-    rw [Conformance.openScan]
-    by_cases hlt : i < queue.size
-    · rw [dif_pos hlt]
-      dsimp only
-      have hbq : queue[i]'hlt ∈ queue.toList := by
-        rw [← Array.getElem_toList hlt]
-        exact List.getElem_mem _
-      by_cases hsealed : (sealing.contains ⟨(queue[i]'hlt).1, p, (queue[i]'hlt).2⟩ ||
-          sealing.contains ⟨(queue[i]'hlt).1, p + 1, (queue[i]'hlt).2⟩) = true
-      · rw [if_pos hsealed]
-        exact ih seen queue region (i + 1) hq hreg
-      · rw [if_neg hsealed]
-        have hopen : openCol σ p (queue[i]'hlt) :=
-          (flat_open_iff hp hseal _).mp (bool_of_not hsealed)
-        have hesc : Escape Ext σ p (queue[i]'hlt) := hq _ hbq hopen
-        obtain ⟨t, ht, hadj⟩ :=
-          openAbsorb_prefix lox hix loz hiz (queue[i]'hlt) (seen, queue)
-        rcases hab : Conformance.openAbsorb lox hix loz hiz (seen, queue) (queue[i]'hlt) with
-          ⟨seen', queue'⟩
-        simp only [hab] at ht
-        dsimp only
-        refine ih seen' queue' (region.insert (queue[i]'hlt)) (i + 1) ?_ ?_
-        · intro m hm hopm
-          rw [ht, List.mem_append] at hm
-          rcases hm with hm | hm
-          · exact hq m hm hopm
-          · exact hesc.step (hadj m hm) hopm
-        · intro m hm
-          simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq] at hm
-          rcases hm with rfl | hm
-          · exact hesc
-          · exact hreg m hm
-    · rw [dif_neg hlt]
-      exact hreg
-
-/-- **`openRegion` is sound for `Escape`.** Every column the ring flood collects at plane
-`p` really is level-walkable to the padded box's boundary. -/
-theorem openRegion_sound {sealing : Std.HashSet C3} {σ : State} {minX maxX minZ maxZ p : ℤ}
-    (hp : 0 ≤ p)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = p ∨ yy = p + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (c : Col) (h : (Conformance.openRegion sealing minX maxX minZ maxZ p).contains c = true) :
-    Escape (RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3)) σ p c := by
-  unfold Conformance.openRegion at h
-  dsimp only at h
-  refine openScan_sound (Ext := RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3)) hp hseal
-    _ _ _ ∅ 0 (fun m hm hop => ?_) (fun m hm => absurd hm (by simp)) c h
-  exact Escape.ext (ringExt_of_onRing (openSeed_onRing _ _ _ _ m hm)) hop
-
-/-- **Half the documented claim, and the half that is spent.** A column in `openRegion`
-does `flatEscapes`: its chain is rooted on or beyond the padded ring, which is already
-outside the unpadded extents. The converse is false — see the section note. -/
-theorem openRegion_flatEscapes {sealing : Std.HashSet C3} {σ : State}
-    {minX maxX minZ maxZ : ℤ} (feet : C3) (hp : 0 ≤ feet.y)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = feet.y ∨ yy = feet.y + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (h : (Conformance.openRegion sealing minX maxX minZ maxZ feet.y).contains
-        (feet.x, feet.z) = true) :
-    Conformance.flatEscapes sealing minX maxX minZ maxZ feet = true := by
-  refine (flatEscapes_iff (Ext := OutOfBounds minX maxX minZ maxZ) feet hp hseal
-    (fun _ => Iff.rfl)).mpr ?_
-  refine escape_extMono (fun c hc => ?_) (openRegion_sound hp hseal _ h)
-  unfold RingExt at hc
-  unfold OutOfBounds
-  omega
 
 /-! ## The movement pass's two invariants
 
@@ -6668,22 +6050,6 @@ theorem canStand_erase {solid : Std.HashSet C3} {c p : C3}
     rw [hhead] at hc
     exact absurd hc (by decide)
 
-/-- A distant stance survives an insert. -/
-theorem canStand_insert {solid : Std.HashSet C3} {b p : C3} (h1 : b ≠ p)
-    (h2 : b ≠ Conformance.MC3 p 0 1 0) (h : Conformance.canStand solid p = true) :
-    Conformance.canStand (solid.insert b) p = true := by
-  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h ⊢
-  obtain ⟨⟨hd, hcell⟩, hhead⟩ := h
-  refine ⟨⟨(contains_insert_iff b _).mpr (Or.inr hd), ?_⟩, ?_⟩
-  · rw [Bool.eq_false_iff, ne_eq, contains_insert_iff]
-    rintro (rfl | hc)
-    · exact h1 rfl
-    · rw [hcell] at hc; exact absurd hc (by decide)
-  · rw [Bool.eq_false_iff, ne_eq, contains_insert_iff]
-    rintro (rfl | hc)
-    · exact h2 rfl
-    · rw [hhead] at hc; exact absurd hc (by decide)
-
 /-- **What the post-placement `canStand` gives back about the pre-placement world.** The
 `.scaffold` arm never tests the two cells above the player's feet; its closing
 `canStand (solid.insert b) b.up` does, and the insert cannot reach them. -/
@@ -6829,21 +6195,6 @@ theorem solidCorr_place {solid : Std.HashSet C3} {σ : State} {b : C3}
     · omega
     · exact hsolid.floor q h
 
-theorem hseal_place {sealing : Std.HashSet C3} {σ : State} {b : C3} {y : ℤ}
-    (hseal : ∀ (col : Col) (yy : ℤ), (yy = y ∨ yy = y + 1) →
-      (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
-    (col : Col) (yy : ℤ) (h : yy = y ∨ yy = y + 1) :
-    (sealing.insert b).contains ⟨col.1, yy, col.2⟩ = true ↔
-      colPos col yy ∈ insert (toPos b) σ.built := by
-  rw [contains_insert_iff, hseal col yy h, Finset.mem_insert]
-  constructor
-  · rintro (rfl | h1)
-    · exact Or.inl rfl
-    · exact Or.inr h1
-  · rintro (h1 | h1)
-    · exact Or.inl (toPos_injective h1.symm)
-    · exact Or.inr h1
-
 theorem solidCorr_scaffold {solid : Std.HashSet C3} {σ : State} {b : C3}
     (hsolid : SolidCorr solid σ) (hby : 0 ≤ b.y) :
     SolidCorr (solid.insert b) ⟨σ.built, insert (toPos b) σ.scaf, (toPos b).up⟩ where
@@ -6920,37 +6271,17 @@ error; they are two different facts about the same instant.
 trivially: the `.place` arm's closing "ambiently stuck" test is `flatEscapes sealing …
 player` with `player` already advanced to `b.up`, i.e. the corridor at the *new feet's own
 column and plane*. Take `e := σ.feet` and all three conjuncts are immediate — `Climb.refl`,
-`le_refl`, and the corridor. That is `escapeCert_of_feetEscape`, and with the corridor row
-it is `escapeCert_of_flatEscapes`: **the invariant is established, by the one test that
+`le_refl`, and the corridor: **the invariant is established, by the one test that
 looked like a diagnostic.** It also explains why `EscapeCert` was narrowed to the flat form:
 the ambient assert *is* the invariant, at the feet plane, with no raised arm anywhere near
 it.
 
 One residue, recorded rather than chased. The `.scaffold` arm carries no ambient test, so
 no `EscapeCert` is available at a post-scaffold state — which is consistent, because
-`BlockSched.scafEmpty` says the states the schedule judges are scaffold-free and a
+the schedule judges only scaffold-free states and a
 mid-burst state is not one of them. And `.ret` with `descend` verifies its landing corridor
 at `c.up`'s plane rather than `c`'s, so it does not itself re-establish the flat form at the
 new feet; the next placement's ambient assert does. -/
-
-theorem escapeCert_of_feetEscape {Ext : ℤ × ℤ → Prop} {σ : State}
-    (h : Escape Ext σ σ.feet.y σ.feet.col) : EscapeCert Ext σ :=
-  ⟨σ.feet, Climb.refl, le_refl _, h⟩
-
-/-- **The ambient assert is the invariant.** The `.place` arm's closing `flatEscapes` at
-the post-placement player is exactly `EscapeCert` at the post-placement state. -/
-theorem escapeCert_of_flatEscapes {sealing : Std.HashSet C3} {σ : State}
-    {minX maxX minZ maxZ : ℤ} {player : C3} (hfeet : σ.feet = toPos player)
-    (hy : 0 ≤ player.y)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = player.y ∨ yy = player.y + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (h : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true) :
-    EscapeCert (OutOfBounds minX maxX minZ maxZ) σ := by
-  refine escapeCert_of_feetEscape ?_
-  have hesc := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
-    player hy hseal (fun _ => Iff.rfl)).mp h
-  rw [hfeet]
-  exact hesc
 
 /-! ## The fold: what the loop's invariant has to say
 
@@ -6968,7 +6299,7 @@ blocker: a corridor verified against the smaller `burstSealing` is a claim about
 permissive world and does not transfer forward. So a mid-burst certificate is not a fact
 about the live state at all — it is a fact about the state that *chose* the burst, exactly
 as `movementReplay`'s own comment says ("the claim taken THERE"), and exactly as the model
-arranges: `BlockSched.scafEmpty` means the schedule judges only scaffold-free states, and
+arranges: the schedule judges only scaffold-free states, and
 the no-strand guard is held across the burst and discharged at its closing state. The fold's
 induction therefore carries a **pair** of model states — the live `σ` and the burst-start
 `σb`, with `σb = σ` outside a burst — and every cert-derived fact is attached to `σb`.
@@ -6976,7 +6307,7 @@ induction therefore carries a **pair** of model states — the live `σ` and the
 **What does transfer is one conjunct.** `canStand` at the burst world gives three facts and
 only the footing one survives to the live world, because `burstSolid ⊆ solid` is a
 one-directional containment: `solid.contains p.down` follows, `¬ solid.contains p` and
-`¬ solid.contains p.up` do not. That is `burst_footing`, and it is precisely why
+`¬ solid.contains p.up` do not. That is precisely why
 `scaffold_step` asks for the bare footing rather than a whole `canStand` — the clearance
 conjuncts are re-tested by the arm itself. -/
 
@@ -6999,59 +6330,6 @@ structure ReplayInv (σ : State) (solid sealing scafStanding burstSolid : Std.Ha
   burstSub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true
   hfresh : ∀ q : C3, scafStanding.contains q = true → burstSolid.contains q = false
   scafPos : ∀ q : C3, scafStanding.contains q = true → 0 ≤ q.y
-
-/-- **The repaired correspondence has a model, and the live stance sits inside it.** One
-ground cell at `y = -1`, the sealing set that mirrors it, no scaffold, the empty state, and
-the player standing on top: every field of `ReplayInv` holds, and `canStand` answers `true`
-at the same state. This is the exhibit the total form provably lacked (`no_total_solid`),
-and it is what makes `replay_physics` and its two corollaries say something about a trace
-rather than nothing at all. -/
-theorem replayInv_model :
-    ReplayInv ⟨∅, ∅, toPos ⟨0, 0, 0⟩⟩
-        ((∅ : Std.HashSet C3).insert ⟨0, -1, 0⟩) ((∅ : Std.HashSet C3).insert ⟨0, -1, 0⟩)
-        ∅ ∅ ⟨0, 0, 0⟩ ∧
-      Conformance.canStand ((∅ : Std.HashSet C3).insert ⟨0, -1, 0⟩) ⟨0, 0, 0⟩ = true := by
-  have hmem : ∀ q : C3, ((∅ : Std.HashSet C3).insert ⟨0, -1, 0⟩).contains q = true ↔
-      q = ⟨0, -1, 0⟩ := by
-    intro q
-    rw [contains_insert_iff]
-    constructor
-    · rintro (rfl | hq)
-      · rfl
-      · simp at hq
-    · exact fun h => Or.inl h.symm
-  refine ⟨⟨⟨fun q hq => hq, fun q hq => by simp at hq, fun q hq => by simp at hq⟩,
-    solidCorr_ground _ (fun q hq => by rw [(hmem q).mp hq]) _,
-    fun q => ⟨fun hq => by simp at hq, fun hq => absurd hq (Finset.notMem_empty _)⟩,
-    fun col yy hy => ⟨fun hq => ?_, fun hq => absurd hq (Finset.notMem_empty _)⟩,
-    rfl, fun q hq => by simp at hq, fun q hq => by simp at hq,
-    fun q hq => by simp at hq⟩, ?_⟩
-  · have := (hmem _).mp hq
-    rw [Conformance.C3.mk.injEq] at this
-    omega
-  · simp only [Conformance.canStand, Conformance.MC3, Bool.and_eq_true, Bool.not_eq_true']
-    refine ⟨⟨(hmem _).mpr (by simp only [Conformance.C3.mk.injEq]; exact ⟨by omega, by omega,
-      by omega⟩), ?_⟩, ?_⟩
-    · rw [Bool.eq_false_iff, ne_eq, hmem]
-      simp only [Conformance.C3.mk.injEq, not_and]
-      omega
-    · rw [Bool.eq_false_iff, ne_eq, hmem]
-      simp only [Conformance.C3.mk.injEq, not_and]
-      omega
-
-/-- **The snapshot's one usable conjunct.** Whichever world the burst switch picks, a
-`canStand` there puts a solid cell under the stance in the LIVE world. -/
-theorem burst_footing {solid burstSolid scafStanding : Std.HashSet C3} {p : C3}
-    (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true)
-    (h : Conformance.canStand (if scafStanding.isEmpty then solid else burstSolid) p = true) :
-    solid.contains (Conformance.MC3 p 0 (-1) 0) = true := by
-  by_cases he : scafStanding.isEmpty = true
-  · rw [if_pos he] at h
-    simp only [Conformance.canStand, Bool.and_eq_true] at h
-    exact h.1.1
-  · rw [if_neg he] at h
-    simp only [Conformance.canStand, Bool.and_eq_true] at h
-    exact hsub _ h.1.1
 
 /-- The `hseal` the corridor rows want, from the uniform above-ground form the fold
 carries. Every row below takes the two-row shape; this is the one adapter. -/
@@ -7083,14 +6361,14 @@ shape. Either way the conclusion is the full `Maneuver Ext σ σ.feet (toPos c)`
 `Justified Ext σ (.returnManeuver (toPos c))`, with nothing deferred about the movement itself.
 What *is* deferred is downstream: at a `descend` arrival the row establishes no `EscapeCert`
 at the new feet, because the corridor verified sits one plane above them. The next
-placement's ambient assert re-establishes the flat form (`escapeCert_of_flatEscapes`), and
-an end theorem holding a `BlockSched` across a `.ret` must therefore either re-derive
+placement's ambient assert re-establishes the flat form, and
+an end theorem holding a schedule across a `.ret` must therefore either re-derive
 `escape` at the next placement or carry it as an obligation over the arrival.
 
 **Two checker tests are unmatched, and neither is a missing premise.** `!walkConnected solid
 player c` — the "this is a real return" test — has no model counterpart at all: nothing in
-`Justified` asks a returnManeuver to be genuine. And `scafStanding.isEmpty` is `BlockSched.scafEmpty`,
-a field of the schedule rather than a premise of `Step`. Both only narrow the checker. -/
+`Justified` asks a returnManeuver to be genuine. And `scafStanding.isEmpty` is a field of
+the schedule rather than a premise of `Step`. Both only narrow the checker. -/
 
 theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
     {minX maxX minZ maxZ : ℤ} {player c corridor : C3}
@@ -7279,15 +6557,15 @@ theorem SchemOf_map_shift (cells : Array C3) (k : ℤ) :
 The order pass's live-solid set is built in exactly three moves: a ground part written once
 at initialisation (the shifted terrain, or — when the trace has none — a synthesized slab at
 `y = -1` over the padded bounds), then `.place` and `.scaffold` inserts and `.unscaffold`
-erasures. So it decomposes as `ground ∪ built ∪ scaf`, which is `SolidLiveOf` below, and the
+erasures. So it decomposes as `ground ∪ built ∪ scaf`, and the
 model's `σ.solid p := p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf` differs from it in exactly one
 place: **the model is solid on the whole half-space and the checker only where its ground
 part is**. That single asymmetry decides every reader.
 
 * **At `0 ≤ y`: equality.** The model's `y < 0` disjunct is vacuous there and so is the
-  checker's ground part (`SolidLiveOf.low`), so both sides reduce to `built ∨ scaf` and agree
-  on the nose. `solidLive_iff_of_nonneg`.
-* **At `y < 0`: inclusion only, and it needs no hypothesis at all.** `solid_of_neg` is one
+  checker's ground part, so both sides reduce to `built ∨ scaf` and agree
+  on the nose.
+* **At `y < 0`: inclusion only, and it needs no hypothesis at all** — one
   `Or.inl`. The converse is false and not repairable: below ground the model is solid
   everywhere and the checker is solid only on the terrain it was given.
 
@@ -7304,8 +6582,8 @@ part is**. That single asymmetry decides every reader.
 The good news first: the reader this program most recently came to depend on — `:616`, the
 support test that supplies `Step.scaffold`'s `hstand` — wants only the **inclusion**
 direction, which holds at every `y` with no side condition whatsoever. The `hstand` route is
-therefore safe, and `stanceOK_of_canStand` packages the mixed case that `strandReason`'s
-stances want: footing by inclusion (the cell below a stance may legitimately be ground),
+therefore safe, and the mixed case `strandReason`'s
+stances want packages as: footing by inclusion (the cell below a stance may legitimately be ground),
 clearance by equality (the stance and its head are above ground).
 
 **And the finding, which is where the quiet risk actually lives.** `:618` and the `climbSet`
@@ -7328,7 +6606,7 @@ theorem about the checker. The corpus's traces are flat-ground worlds, which sat
 statement should say so rather than leave the `y < 0` disjunct looking discharged.
 
 One part of the assumption *is* provable and is proved here: the ground part really does sit
-below zero. `shift_terrain_neg` is the fold-max argument — `shift = tmax + 1` and every
+below zero. The fold-max argument: `shift = tmax + 1` and every
 terrain cell is at or below `tmax`, so every shifted terrain cell is at `y ≤ -1`
 unconditionally, with no help from the SKIP filter. -/
 
@@ -7338,94 +6616,6 @@ theorem foldl_maxY_eq : ∀ (l : List C3) (init : ℤ),
   induction l with
   | nil => intro init; rfl
   | cons b t ih => intro init; simp only [List.foldl_cons, List.map_cons]; exact ih _
-
-/-- Every shifted terrain cell is below the model's ground plane, with no appeal to the
-SKIP filter: the shift is one above the terrain's own maximum. -/
-theorem shift_terrain_neg {terrain : List C3} {c : C3} (hc : c ∈ terrain) :
-    c.y - (terrain.foldl (fun a q => max a q.y) (-1000000) + 1) < 0 := by
-  rw [foldl_maxY_eq]
-  have := le_foldl_max_of_mem (terrain.map Conformance.C3.y) (-1000000) c.y
-    (List.mem_map.mpr ⟨c, hc, rfl⟩)
-  omega
-
-/-- The order pass's live-solid set, decomposed the way its loop builds it: a ground part
-written once at initialisation, plus exactly the model's built and live-scaffold cells. -/
-structure SolidLiveOf (solidLive ground : Std.HashSet C3) (σ : State) : Prop where
-  split : ∀ q : C3, solidLive.contains q = true ↔
-    ground.contains q = true ∨ toPos q ∈ σ.built ∨ toPos q ∈ σ.scaf
-  low : ∀ q : C3, ground.contains q = true → q.y < 0
-
-/-- Below the ground plane the model is solid outright. No hypothesis, no ingestion. -/
-theorem solid_of_neg {σ : State} {c : C3} (h : c.y < 0) : σ.solid (toPos c) := Or.inl h
-
-/-- **The inclusion direction, valid at every `y`.** This is the one `:616` needs. -/
-theorem solidLive_sound {solidLive ground : Std.HashSet C3} {σ : State}
-    (h : SolidLiveOf solidLive ground σ) {q : C3} (hq : solidLive.contains q = true) :
-    σ.solid (toPos q) := by
-  rcases (h.split q).mp hq with hg | hb | hs
-  · exact Or.inl (h.low q hg)
-  · exact Or.inr (Or.inl hb)
-  · exact Or.inr (Or.inr hs)
-
-/-- **Above the ground plane the two agree exactly.** -/
-theorem solidLive_iff_of_nonneg {solidLive ground : Std.HashSet C3} {σ : State}
-    (h : SolidLiveOf solidLive ground σ) {q : C3} (hy : 0 ≤ q.y) :
-    solidLive.contains q = true ↔ σ.solid (toPos q) := by
-  rw [h.split q]
-  constructor
-  · rintro (hg | hrest)
-    · exact absurd (h.low q hg) (by omega)
-    · exact Or.inr hrest
-  · rintro (hlow | hrest)
-    · exact absurd (by simpa using hlow : q.y < 0) (by omega)
-    · exact Or.inr hrest
-
-/-- The air half of the same equality — what `:618` would need, and cannot have below zero. -/
-theorem solidLive_air_of_nonneg {solidLive ground : Std.HashSet C3} {σ : State}
-    (h : SolidLiveOf solidLive ground σ) {q : C3} (hy : 0 ≤ q.y)
-    (hq : solidLive.contains q = false) : ¬ σ.solid (toPos q) := by
-  intro hcon
-  rw [(solidLive_iff_of_nonneg h hy).mpr hcon] at hq
-  exact absurd hq (by decide)
-
-/-- The order pass's sealing set, decomposed the way its loop builds it: a ground part
-written once at initialisation, plus exactly the model's built cells — `.place` inserts
-into it and nothing else touches it (a scaffold enters `oSolid`, never `oSealing`, and
-`.unscaffold` erases only `oSolid` and `oScaf`). The flat floods it feeds are
-scaffold-blind, exactly as the model's `openCol` reads `σ.built` alone. -/
-structure SealingLiveOf (sealing ground : Std.HashSet C3) (σ : State) : Prop where
-  split : ∀ q : C3, sealing.contains q = true ↔
-    ground.contains q = true ∨ toPos q ∈ σ.built
-  low : ∀ q : C3, ground.contains q = true → q.y < 0
-
-/-- **Above the ground plane the sealing set is the built set exactly** — `hseal`'s
-shape at the planes the flat floods run: `openRegion_sound` guards every query by a
-plane at or above zero, so this is the whole of what `strandReason_sound` consumes. -/
-theorem sealingLive_iff_of_nonneg {sealing ground : Std.HashSet C3} {σ : State}
-    (h : SealingLiveOf sealing ground σ) {q : C3} (hy : 0 ≤ q.y) :
-    sealing.contains q = true ↔ toPos q ∈ σ.built := by
-  rw [h.split q]
-  constructor
-  · rintro (hg | hb)
-    · exact absurd (h.low q hg) (by omega)
-    · exact hb
-  · exact Or.inr
-
-/-- **The mixed reading a stance wants.** A `canStand` over a set that is only *included* in
-the model below ground still gives the model's full `stanceOK`, because the one conjunct
-that reads below the stance is the one that needs mere inclusion. One-directional by
-design: the converse would ask the checker to be solid on the whole half-space. -/
-theorem stanceOK_of_canStand {solidSet : Std.HashSet C3} {σ : State} {s : C3} (hy : 0 ≤ s.y)
-    (hsound : ∀ q : C3, solidSet.contains q = true → σ.solid (toPos q))
-    (hair : ∀ q : C3, 0 ≤ q.y → solidSet.contains q = false → ¬ σ.solid (toPos q))
-    (h : Conformance.canStand solidSet s = true) : stanceOK σ (toPos s) := by
-  simp only [Conformance.canStand, Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨hd, hcell⟩, hhead⟩ := h
-  refine ⟨?_, ?_, ?_⟩
-  · rw [← toPos_MC3_down]; exact hsound _ hd
-  · exact hair s hy hcell
-  · rw [← toPos_MC3_up]
-    exact hair _ (by simp only [Conformance.MC3]; omega) hhead
 
 /-! ## The loop helper the fold needs
 
@@ -7484,9 +6674,9 @@ theorem forIn_id_step {α β : Type} (g : α → β → ForInStep β) (f : α �
 /-! ## The per-arm assembly, and what `.unscaffold` still needed
 
 `ReplayInv` has six fields and the arms preserve them from pieces already proved — with
-three exceptions, which are what this section adds. Two are shape mismatches: `hseal_place`
-was stated in the two-row form the corridor rows consume, while `ReplayInv.hseal` carries
-the uniform `0 ≤ yy` form, and `hscaf` had an erase companion but no insert one. The third
+three exceptions, which are what this section adds. Two are shape mismatches: the placement
+seal fact arrives in the two-row form the corridor rows consume, while `ReplayInv.hseal`
+carries the uniform `0 ≤ yy` form, and `hscaf` had an erase companion but no insert one. The third
 is not a mismatch but a genuinely new invariant.
 
 **`burstSub` is not preserved by `.unscaffold` for free.** Every other arm either grows
@@ -8030,19 +7220,18 @@ the same induction.
 **What makes "accepted" a usable hypothesis.** `movementReplay` answers `none` only through
 `mtail`, and `mtail` reads the early-return slot. Every `ForInStep.done` an arm emits
 carries `some (some msg)` — that is `mbody_done_msg`, and it is the fact that turns a `none`
-verdict into "no arm exited", i.e. into a chain of yields covering the whole step list.
-`stepRun_accept` is that argument with the arm content abstracted: an accepting final state
+verdict into "no arm exited", i.e. into a chain of yields covering the whole step list:
+an accepting final state
 forces every step to have yielded, so a predicate closed under the yields rides the run.
 
-**Where the `Step` sequence is not.** `movementReplay_replayInv` carries the state
+**Where the `Step` sequence is not.** The invariant fold carries the state
 correspondence and nothing else, and that is deliberate. Producing the `Step` events needs
 the order pass's half of each constructor's premises (`hb`/`hgate` for a placement,
 `hschem`/`hgate` for a scaffold) *and* one fact the movement arms do not test locally:
 `place_step`'s `hstand`, whose provenance is the certificate. Mid-burst the certificate is
 checked against `burstSolid`, of which only the footing conjunct transfers
-(`burst_footing`), so a mid-burst `.place` does not yet have a whole `canStand` at the live
-world. That is the next round's first obstacle, and it is a real one rather than plumbing:
-`checkCert`'s own reflection row does not exist yet. -/
+— so a mid-burst `.place` does not yet have a whole `canStand` at the live
+world. -/
 
 /-- **Every `.done` an arm emits carries a message.** The slot discipline that makes
 "the pass answered `none`" the same statement as "no arm exited". -/
@@ -8053,50 +7242,6 @@ theorem mbody_done_msg {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r
       | (injection h with h; subst h; exact ⟨_, rfl⟩)
       | simp at h
 
-/-- And every yield leaves the slot empty, so the accept condition is the loop's own. -/
-theorem mbody_yield_slot {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ step r = .yield r') : r'.fst = none := by
-  cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
-    first
-      | (injection h with h; subst h; rfl)
-      | simp at h
-
-/-- **The accepted-run recursion.** If no `.done` result can satisfy the acceptance
-predicate, then an accepting run yielded at every step, and any `P` closed under the yields
-holds at the end. -/
-theorem stepRun_accept {α β : Type} {g : α → β → ForInStep β} {P Q : β → Prop}
-    (hdone : ∀ a s r, g a s = .done r → ¬ Q r)
-    (hyield : ∀ a s r, P s → g a s = .yield r → P r) :
-    ∀ (l : List α) (s : β), P s → Q (stepRun g l s) → P (stepRun g l s) := by
-  intro l
-  induction l with
-  | nil => intro s hp _; exact hp
-  | cons a t ih =>
-    intro s hp hq
-    simp only [stepRun] at hq ⊢
-    cases hg : g a s with
-    | done r =>
-      simp only [hg] at hq
-      exact absurd hq (hdone a s r hg)
-    | yield r =>
-      simp only [hg] at hq ⊢
-      exact ih r (hyield a s r hp hg) hq
-
-/-- **The movement pass's induction principle.** An accepting `movementReplay` is a chain
-of yields over the whole step list, so any predicate the arms preserve holds at the end.
-This is the general form; `movementReplay_replayInv` is the instance this round can fill,
-and a successor that has the `Step` rows instantiates the same `P` with a `WalkRun`. -/
-theorem movementReplay_induct {P : MSt → Prop} {t : Conformance.Trace}
-    (hyield : ∀ (step : Conformance.TStep) (r r' : MSt), P r →
-      mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) step r = .yield r' → P r')
-    (hstart : P (minit t)) (h : Conformance.movementReplay t = none) :
-    P (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
-      (minit t)) := by
-  rw [movementReplay_eq] at h
-  refine stepRun_accept (Q := fun r => mtail r = none) (fun a s r hd => ?_) hyield _ _ hstart h
-  obtain ⟨m, hm⟩ := mbody_done_msg hd
-  simp [mtail, hm]
-
 /-! ## The certificate, and the standing fact it hands over
 
 `movementReplay`'s `.place` and `.scaffold` arms never test that the player is standing; the
@@ -8104,11 +7249,10 @@ premise split above says the certificate does it for them, and this section make
 theorem rather than a reading. Both `Cert` arms open by walking *from the player* —
 `.direct` to the claimed stance, `.maneuver` to the exit stance — and `walkConnected`'s own
 first act is `canStand solid from_`. So a certificate that returns `none` cannot have been
-checked at a floorless player: that is `checkCert_stance`, through `checkCert_walk` and the
-contrapositive of `walkConnected_of_notStand`.
+checked at a floorless player.
 
 The rest is the certificate's content, read out arm by arm. `.direct` is the feet-hint claim
-in its simplest form, and `checkCert_direct_climb` states it in the model's own words: the
+in its simplest form, stated in the model's own words: the
 claimed stance is `stanceOK`, it is `Climb`-reachable from the feet, and the hinted plane is
 that stance's own level plus the one-block jump bonus. That is the superposition plane the
 menu row will eventually be read against.
@@ -8123,97 +7267,6 @@ and `simp at h` reports no progress. `id_pure_eq` is the missing companion. And 
 clears the variable the surrounding `exact` term still names — so the bonus components are
 discharged by `simp_all` inside the branch instead. -/
 
-theorem checkCert_walk {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
-    {player : C3} {feet : Int} {cert : Conformance.Cert}
-    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet cert = none) :
-    ∃ w : C3, Conformance.walkConnected solid player w = true := by
-  cases cert with
-  | direct w j =>
-    refine ⟨w, ?_⟩
-    simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
-    (repeat' split at h) <;>
-      first
-        | (have hx : ¬ ((!Conformance.walkConnected solid player w) = true) := by assumption
-           simpa using hx)
-        | simp at h
-  | maneuver b bj c cf w j =>
-    refine ⟨b, ?_⟩
-    simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
-    (repeat' split at h) <;>
-      first
-        | (have hx : ¬ ((!Conformance.walkConnected solid player b) = true) := by assumption
-           simpa using hx)
-        | simp at h
-
-theorem checkCert_stance {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
-    {player : C3} {feet : Int} {cert : Conformance.Cert}
-    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet cert = none) :
-    Conformance.canStand solid player = true := by
-  by_contra hcon
-  obtain ⟨w, hw⟩ := checkCert_walk h
-  rw [walkConnected_of_notStand (bool_of_not hcon)] at hw
-  exact absurd hw (by decide)
-
-theorem checkCert_direct {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
-    {player w : C3} {feet : Int} {j : Bool}
-    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
-      (.direct w j) = none) :
-    Conformance.canStand solid w = true ∧
-      Conformance.walkConnected solid player w = true ∧
-      feet = w.y + (if j then 1 else 0) := by
-  simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
-  (repeat' split at h) <;>
-    first
-      | exact ⟨by simpa using (by assumption : ¬ ((!Conformance.canStand solid w) = true)),
-          by simpa using
-            (by assumption : ¬ ((!Conformance.walkConnected solid player w) = true)),
-          by simp_all⟩
-      | simp at h
-
-theorem checkCert_maneuver {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
-    {player b c w : C3} {feet : Int} {bj cf j : Bool}
-    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
-      (.maneuver b bj c cf w j) = none) :
-    Conformance.canStand solid b = true ∧
-      Conformance.walkConnected solid player b = true ∧
-      Conformance.flatEscapes sealing minX maxX minZ maxZ
-        (if bj then Conformance.MC3 b 0 1 0 else b) = true ∧
-      Conformance.canStand solid c = true ∧
-      (if cf then Conformance.MC3 c 0 1 0 else c).y ≤
-        (if bj then Conformance.MC3 b 0 1 0 else b).y ∧
-      Conformance.flatEscapes sealing minX maxX minZ maxZ
-        (if cf then Conformance.MC3 c 0 1 0 else c) = true ∧
-      Conformance.walkConnected solid c w = true ∧
-      feet = w.y + (if j then 1 else 0) := by
-  simp only [Conformance.checkCert, Id.run, id_bind_eq, id_pure_eq] at h
-  (repeat' split at h) <;>
-    first
-      | exact ⟨by simpa using (by assumption : ¬ ((!Conformance.canStand solid b) = true)),
-          by simpa using
-            (by assumption : ¬ ((!Conformance.walkConnected solid player b) = true)),
-          by simp_all,
-          by simpa using (by assumption : ¬ ((!Conformance.canStand solid c) = true)),
-          by simp_all, by simp_all,
-          by simpa using
-            (by assumption : ¬ ((!Conformance.walkConnected solid c w) = true)),
-          by simp_all⟩
-      | simp at h
-
-/-- **The `.direct` certificate in the model's words.** The claimed stance is standable and
-navmesh-reachable from the feet, and the hinted plane is that stance's own level plus the
-one-block jump bonus — the superposition claim, verified rather than declared. -/
-theorem checkCert_direct_climb {solid sealing : Std.HashSet C3} {σ : State}
-    {minX maxX minZ maxZ : Int} {player w : C3} {feet : Int} {j : Bool}
-    (hsolid : SolidCorr solid σ)
-    (hfeet : σ.feet = toPos player)
-    (h : Conformance.checkCert solid sealing minX maxX minZ maxZ player feet
-      (.direct w j) = none) :
-    stanceOK σ (toPos w) ∧ Climb σ σ.feet (toPos w) ∧ feet = w.y + (if j then 1 else 0) := by
-  obtain ⟨hst, hwc, hf⟩ := checkCert_direct h
-  refine ⟨canStand_sound w hsolid hst, ?_, hf⟩
-  rw [hfeet]
-  exact walkConnected_sound hsolid (checkCert_stance h) hwc
-
 /-! ## Standability at the live feet: the movement pass's one unmaintained fact
 
 **The verdict on the mid-burst `.place`, and it corrects this file's own prose.** The
@@ -8222,9 +7275,9 @@ certificate, and names `.place` and `.scaffold` for it. That holds only at a sca
 state. Mid-burst the `.place` arm checks its certificate against `vPlayer = burstPlayer` —
 the player as the state that *chose* the burst had them, at the pillar's base — while the
 stance test, the writes and `Step.placeBlock`'s premises are all about the *live* player,
-atop the pillar. `checkCert_stance` therefore delivers `canStand burstSolid burstPlayer`,
-which says nothing about the live feet, and `burst_footing` transfers one conjunct and only
-under `burstPlayer`.
+atop the pillar. The stance test therefore delivers `canStand burstSolid burstPlayer`,
+which says nothing about the live feet, and only the footing conjunct transfers to the
+live world.
 
 **The arm's own tests do not close it either.** `place_step` consumes exactly two of the
 three `canStand` conjuncts: `σ.solid σ.feet.down` and `¬ σ.solid σ.feet.up`. At a jump
@@ -8334,45 +7387,12 @@ theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r
              (by assumption : ¬ ((!Conformance.canStand (mSolid r) c) = true)))
         | simp at h
 
-/-- The one-cell world above, packaged as a trace. -/
-def modelTrace : Conformance.Trace :=
-  ⟨"solidCorr-model", ⟨0, 0, 0⟩, #[⟨0, -1, 0⟩], #[], #[]⟩
-
-/-- **…and it is a model of the end theorems' own ingestion hypothesis.** `MReplay` holds
-at `minit`, `MStand` holds beside it, the terrain is nonempty and the start is empty — so
-`replay_physics` and its two corollaries are conditionals whose hypotheses are jointly
-satisfiable, which is exactly the check the form they replace could not pass. -/
-theorem mreplay_model :
-    ∃ (t : Conformance.Trace) (σ₀ : State),
-      t.terrain.isEmpty = false ∧ σ₀.built = ∅ ∧
-        MReplay σ₀ (minit t) ∧ MStand (minit t) := by
-  refine ⟨modelTrace, ⟨∅, ∅, toPos ⟨0, 0, 0⟩⟩, rfl, rfl, ?_, ?_⟩
-  · exact replayInv_model.1
-  · exact replayInv_model.2
-
-/-- **The correspondence survives the whole accepted run.** The movement half of the
-end theorem's run-level composition: from a correspondence at the start, an accepting pass
-leaves one at the end — `Live` maintained, the feet tracked, the burst snapshot still a
-subset and still fresh. The stance rides along, because `replayInv_yield` reads the placed
-cell's floor off it and `mstand_yield` re-establishes it at every arm. -/
-theorem movementReplay_replayInv {t : Conformance.Trace} {σ₀ : State}
-    (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-    (h : Conformance.movementReplay t = none) :
-    ∃ σ : State, MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
-      t.steps.toList (minit t)) := by
-  have key := movementReplay_induct (P := fun r => (∃ σ : State, MReplay σ r) ∧ MStand r)
-    ?_ ⟨⟨σ₀, h0⟩, hs0⟩ h
-  · exact key.1
-  · rintro step r r' ⟨⟨σ, hσ⟩, hms⟩ hy
-    exact ⟨⟨mstep σ step, replayInv_yield hσ hms hy⟩,
-      mstand_yield hms (mbody_noSelfFloor hy) hy⟩
-
 /-! ## Carrying a side condition along the run, and climbs under an abstract invariant
 
 `Along S g l s` is `S` holding at every state the run actually visits — the shape a
 hypothesis like `NoSelfFloor` has to take, since quantifying it over all states asserts
 something false and quantifying it over the list alone cannot see the states.
-`stepRun_accept'` is `stepRun_accept` with that side condition threaded.
+`stepRun_accept'` is the accepting-fold argument with that side condition threaded.
 
 `climb_run_gen` is `Progress.climb_run` with the run invariant abstracted. The original is
 stated at `Inv schematic`, which the composition cannot yet supply (`Inv.gateSound` is the
@@ -8716,14 +7736,14 @@ extra conclusions that sandwich `σ.built` between `SchemOf t.blocks` and
 
 **★ The ingestion hypothesis, in the form its two readers consume.** The model's ground is
 the whole half-space `p.y < 0`; the checker's is whatever `solidLive`'s ground part holds.
-`solidLive_sound` needs nothing, but `solidLive_air_of_nonneg` and the `climbSet` BFS need
+soundness needs nothing, but the air readings and the `climbSet` BFS need
 the converse, which is false unless the ground part is total below zero. So the hypothesis
-is exactly `SolidLiveOf`'s ground part being *complete*:
+is exactly the ground part being *complete*:
 
     hfill : ∀ q : C3, q.y < 0 → ground.contains q = true
 
-stated post-shift, over the same `ground` `SolidLiveOf` names. That is the cleaner global
-form and it does state well: with it, `solidLive_iff_of_nonneg` extends to all `y` and both
+stated post-shift, over the ingested ground set. That is the cleaner global
+form and it does state well: with it, the equality band extends to all `y` and both
 exposed readers close. It is false for a trace whose terrain has caves and true by
 construction for the superflat worlds the corpus and the owner's scope use — which is why it
 belongs in the statement rather than in a checker guard.
@@ -8900,7 +7920,7 @@ two erase correspondences. `.ret` → `ret_step` and `ret_justified`.
 it says the trace is a legal walk-justified run that finishes the schematic, and it needs
 no menu row at all. That is worth being explicit about, because it is the half a
 conformance sweep most directly evidences. The menu half — every step the trace took was
-on the proven menu, which is what makes the corpus evidence about `BlockSched`/`BraidSched`
+on the proven menu, which is what makes the corpus evidence about the scheduler
 rather than about physics — is a *separate* end theorem over the order pass, and it is
 where `BraidSched.step` and `complete_flat` enter. Do not fuse them: the physics theorem is
 reachable now and the menu theorem is not.
@@ -9071,8 +8091,8 @@ checker ingests sits below `y = -1`, and `SolidCorr.sound` with an empty start s
 ingested cell is model-ground, i.e. `y < 0`. One nonempty terrain then forces every terrain
 cell to `y = -1`, hence `oTop t = -1` and `oShift t = 0` — the shift is the identity and the
 two frames are the SAME frame. The hypotheses are exactly `replay_physics_exact`'s
-(`hterr`, `σ₀.built = ∅`, the ingestion), and `replayInv_model` exhibits a world satisfying
-them, so this is not a vacuous collapse.
+(`hterr`, `σ₀.built = ∅`, the ingestion), each satisfiable at the ingested ground row,
+so this is not a vacuous collapse.
 
 The total correspondence could not have done this: it forced no floor at all (it was
 unsatisfiable, so it forced everything and nothing). The floor field, introduced to make the
@@ -9488,141 +8508,11 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
 
 The sweep is two nested always-`yield` folds: over `pending`, and over an admitted
 slice's cells. Soundness — everything in the result is an unbuilt cell of an admitted
-pending slice — feeds `strandReason_sound`'s `howed`. INCLUSION — every unbuilt cell of
+pending slice — feeds the guard row's `howed`. INCLUSION — every unbuilt cell of
 every admitted slice is in the result — is the polarity the `AccessAll` threading
 consumes: `owedReady` decides which slices are covered, so its completeness over the
-model guard's domain (`owedReady_complete`, in the adjudication section, where its
-`not_sealedOn_iff_checker` input lives) makes P3's verdict speak for every unbuilt
-block of every domain slice (`owedSweep_covers`). -/
-
-/-- The inner fold only ever grows the accumulator. -/
-theorem stepRun_owedCells_acc (built : Std.HashSet C3) :
-    ∀ (l : List C3) (owed : List C3) {x : C3}, x ∈ owed →
-      x ∈ stepRun (fun q owed =>
-        if !built.contains q then .yield (q :: owed) else .yield owed) l owed := by
-  intro l
-  induction l with
-  | nil => intro owed x hx; exact hx
-  | cons a tl ih =>
-    intro owed x hx
-    by_cases hb : built.contains a
-    · simpa [stepRun, hb] using ih owed hx
-    · simpa [stepRun, hb] using ih (a :: owed) (List.mem_cons_of_mem _ hx)
-
-/-- The inner fold visits every unbuilt cell of its list. -/
-theorem stepRun_owedCells_mem (built : Std.HashSet C3) :
-    ∀ (l : List C3) (owed : List C3) {q : C3}, q ∈ l → built.contains q = false →
-      q ∈ stepRun (fun q owed =>
-        if !built.contains q then .yield (q :: owed) else .yield owed) l owed := by
-  intro l
-  induction l with
-  | nil => intro owed q hq _; exact absurd hq List.not_mem_nil
-  | cons a tl ih =>
-    intro owed q hq hnb
-    rcases List.mem_cons.mp hq with rfl | hqt
-    · simpa [stepRun, hnb]
-        using stepRun_owedCells_acc built tl (q :: owed) List.mem_cons_self
-    · by_cases hb : built.contains a
-      · simpa [stepRun, hb] using ih owed hqt hnb
-      · simpa [stepRun, hb] using ih (a :: owed) hqt hnb
-
-/-- What the inner fold adds: unbuilt cells of its list, and nothing else. -/
-theorem stepRun_owedCells_sound (built : Std.HashSet C3) :
-    ∀ (l : List C3) (owed : List C3) {x : C3},
-      x ∈ stepRun (fun q owed =>
-        if !built.contains q then .yield (q :: owed) else .yield owed) l owed →
-      x ∈ owed ∨ (x ∈ l ∧ built.contains x = false) := by
-  intro l
-  induction l with
-  | nil => intro owed x hx; exact Or.inl hx
-  | cons a tl ih =>
-    intro owed x hx
-    by_cases hb : built.contains a
-    · rcases ih owed (by simpa [stepRun, hb] using hx) with h | ⟨h1, h2⟩
-      · exact Or.inl h
-      · exact Or.inr ⟨List.mem_cons_of_mem _ h1, h2⟩
-    · rcases ih (a :: owed) (by simpa [stepRun, hb] using hx) with h | ⟨h1, h2⟩
-      · rcases List.mem_cons.mp h with rfl | h
-        · exact Or.inr ⟨List.mem_cons_self, Bool.eq_false_iff.mpr hb⟩
-        · exact Or.inl h
-      · exact Or.inr ⟨List.mem_cons_of_mem _ h1, h2⟩
-
-/-- The outer fold only ever grows the accumulator. -/
-theorem stepRun_owedSweep_acc (ready : Nat → Bool) (cellsOf : Nat → List C3)
-    (built : Std.HashSet C3) :
-    ∀ (pending : List Nat) (owed : List C3) {x : C3}, x ∈ owed →
-      x ∈ stepRun (fun j owed =>
-        if ready j then
-          .yield (stepRun (fun q owed =>
-            if !built.contains q then .yield (q :: owed) else .yield owed)
-            (cellsOf j) owed)
-        else .yield owed) pending owed := by
-  intro pending
-  induction pending with
-  | nil => intro owed x hx; exact hx
-  | cons a tl ih =>
-    intro owed x hx
-    by_cases hr : ready a
-    · simpa [stepRun, hr]
-        using ih _ (stepRun_owedCells_acc built (cellsOf a) owed hx)
-    · simpa [stepRun, hr] using ih owed hx
-
-/-- **P2's owed sweep, read inclusively.** Every unbuilt cell of every admitted pending
-slice is in the sweep's result. -/
-theorem stepRun_owedSweep_mem (ready : Nat → Bool) (cellsOf : Nat → List C3)
-    (built : Std.HashSet C3) :
-    ∀ (pending : List Nat) (owed : List C3) {j : Nat} {q : C3}, j ∈ pending →
-      ready j = true → q ∈ cellsOf j → built.contains q = false →
-      q ∈ stepRun (fun j owed =>
-        if ready j then
-          .yield (stepRun (fun q owed =>
-            if !built.contains q then .yield (q :: owed) else .yield owed)
-            (cellsOf j) owed)
-        else .yield owed) pending owed := by
-  intro pending
-  induction pending with
-  | nil => intro owed j q hj _ _ _; exact absurd hj List.not_mem_nil
-  | cons a tl ih =>
-    intro owed j q hj hr hq hnb
-    rcases List.mem_cons.mp hj with rfl | hjt
-    · simpa [stepRun, hr]
-        using stepRun_owedSweep_acc ready cellsOf built tl _
-          (stepRun_owedCells_mem built (cellsOf j) owed hq hnb)
-    · by_cases hra : ready a
-      · simpa [stepRun, hra] using ih _ hjt hr hq hnb
-      · simpa [stepRun, hra] using ih owed hjt hr hq hnb
-
-/-- **P2's owed sweep, read soundly.** Everything in the result is an unbuilt cell of an
-admitted pending slice — `strandReason_sound`'s `howed`, once slice membership is sent
-to the schematic. -/
-theorem stepRun_owedSweep_sound (ready : Nat → Bool) (cellsOf : Nat → List C3)
-    (built : Std.HashSet C3) :
-    ∀ (pending : List Nat) (owed : List C3) {x : C3},
-      x ∈ stepRun (fun j owed =>
-        if ready j then
-          .yield (stepRun (fun q owed =>
-            if !built.contains q then .yield (q :: owed) else .yield owed)
-            (cellsOf j) owed)
-        else .yield owed) pending owed →
-      x ∈ owed ∨ ∃ j ∈ pending, ready j = true ∧ x ∈ cellsOf j ∧
-        built.contains x = false := by
-  intro pending
-  induction pending with
-  | nil => intro owed x hx; exact Or.inl hx
-  | cons a tl ih =>
-    intro owed x hx
-    by_cases hr : ready a
-    · rcases ih (stepRun (fun q owed =>
-          if !built.contains q then .yield (q :: owed) else .yield owed)
-          (cellsOf a) owed) (by simpa [stepRun, hr] using hx) with
-        h | ⟨j, hj, h1, h2, h3⟩
-      · rcases stepRun_owedCells_sound built (cellsOf a) owed h with h' | ⟨h1, h2⟩
-        · exact Or.inl h'
-        · exact Or.inr ⟨a, List.mem_cons_self, hr, h1, h2⟩
-      · exact Or.inr ⟨j, List.mem_cons_of_mem _ hj, h1, h2, h3⟩
-    · rcases ih owed (by simpa [stepRun, hr] using hx) with h | ⟨j, hj, h1, h2, h3⟩
-      · exact Or.inl h
-      · exact Or.inr ⟨j, List.mem_cons_of_mem _ hj, h1, h2, h3⟩
+model guard's domain makes P3's verdict speak for every unbuilt
+block of every domain slice. -/
 
 /-- The prologue's second discharge — the delivery-window tests. G members are tested
 outright; a W member only if its eligible/frozen pair is released at THIS state; a U
@@ -9858,7 +8748,7 @@ commitment, against the pre-burst world. Menu fact.
 * **S1** `w.schem.contains (sh b)` — supplies **`hschem`**. `mkWld_schem` renders it and
   `schem_transport` carries it to the raw frame (`obody_scaffold_hschem`).
 * **S2** `(sh b).gateCells.all (¬schem ∨ built)` — supplies **`hgate`**.
-  `mem_gateCells_iff` renders it, `gate_transport` carries it (`obody_scaffold_hgate`).
+  `mem_gateCells_iff` renders it, `gate_transport` carries it.
 * **S3** `pillarChoices.find? (pillarNext · == some (sh b))` — the cell is some live
   column's next residual.
 * **S4** `checkPillarChoice … (!stagedDirty)` at the staged shape. Menu fact, and also the
@@ -9881,7 +8771,7 @@ conjunct), and the no-strand guard is held with `gslice = none`.
 * **L4** (`oPlaceServe`) `checkStep built pending last feetY i`, ONLY at
   `¬begun.contains i`. Menu fact — the positional serve check.
 * **L5** (`oPlaceLedger`) `gatesOk w built i` — supplies **`hgate`**, through `gatesOk_iff`
-  at `TofOf w i` and `gate_transport` (`obody_place_hgate`).
+  at `TofOf w i` and `gate_transport`.
 * **L5** (`oPlaceLedger`) `eligible i pending` — menu fact, the peel charge row
   (`eligible_iff_end`).
 * **L5** (`oPlaceLedger`) `reserveOk built i pending` — menu fact, the direct-support
@@ -10269,18 +9159,6 @@ theorem obody_place_hb {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   obtain ⟨i, hi, -⟩ := obody_place_tests h
   exact (mkWld_schem _ _).mp (mkWld_slices_sub _ i _ (mkWld_sliceOf_mem _ hi))
 
-/-- **`hgate` for `.place`.** Every schematic cell of the placement's gate box is built. -/
-theorem obody_place_hgate {t : Conformance.Trace} {p pes : C3} {f pey : Int}
-    {cert : Conformance.Cert} {r r' : OSt} {σ : State}
-    (hbuilt : ∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built)
-    (h : obody t (.place p f pes pey cert) r = .yield r') :
-    ∀ q ∈ SchemOf (t.blocks.map (oSh t)), gateBox (toPos (oSh t p)) q → q ∈ σ.built := by
-  obtain ⟨i, hi, hg⟩ := obody_place_tests h
-  have hrow := (gatesOk_iff (w := oW t) (built := oBuilt r) (σ := σ)
-    (schematic := SchemOf (t.blocks.map (oSh t))) (i := i) (T := TofOf (oW t) i)
-    (fun c => mkWld_schem _ c) hbuilt (fun c => mem_TofOf.symm)).mp hg
-  exact hrow _ (mem_TofOf.mpr (mkWld_sliceOf_mem _ hi))
-
 /-- **`hschem`.** An accepted `.scaffold` never lands in the schematic. -/
 theorem obody_scaffold_hschem {t : Conformance.Trace} {b pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
@@ -10291,29 +9169,6 @@ theorem obody_scaffold_hschem {t : Conformance.Trace} {b pes : C3} {f pey : Int}
   have hyes : (oW t).schem.contains (oSh t b) = true := (mkWld_schem _ _).mpr hmem
   rw [hyes] at hs
   exact absurd hs (by decide)
-
-/-- **`hgate` for `.scaffold`** — the `addScaffold` gate, read cell by cell rather than
-slice by slice, since a scaffold cell belongs to no slice. -/
-theorem obody_scaffold_hgate {t : Conformance.Trace} {b pes : C3} {f pey : Int}
-    {cert : Conformance.Cert} {r r' : OSt} {σ : State}
-    (hbuilt : ∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built)
-    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
-    ∀ q ∈ SchemOf (t.blocks.map (oSh t)), gateBox (toPos (oSh t b)) q → q ∈ σ.built := by
-  obtain ⟨-, hall⟩ := obody_scaffold_tests h
-  intro q hq hgb
-  have hmem : ofPos q ∈ (oSh t b).gateCells :=
-    (mem_gateCells_iff (oSh t b) (ofPos q)).mpr (by simpa using hgb)
-  have hx := List.all_eq_true.mp hall _ hmem
-  rcases Bool.or_eq_true .. |>.mp hx with hn | hy
-  · have hno : (oW t).schem.contains (ofPos q) = false := by
-      cases hc : (oW t).schem.contains (ofPos q)
-      · rfl
-      · rw [hc] at hn; exact absurd hn (by decide)
-    have hyes : (oW t).schem.contains (ofPos q) = true :=
-      (mkWld_schem _ (ofPos q)).mpr (by simpa using hq)
-    rw [hyes] at hno
-    exact absurd hno (by decide)
-  · simpa using (hbuilt (ofPos q)).mp hy
 
 /-! ## The two-pass synchronization, and the physics end theorem
 
@@ -11480,8 +10335,6 @@ theorem checkStep_eq (D : Data) (built : Std.HashSet C3) (pending : List Nat)
   simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_step', id_pure_eq]
   rfl
 
-
-
 /-- The five filters one accepted (block, shape) pair clears. -/
 def CsTests (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
     (feetY : Int) (i : Nat) (b : C3) (sh : Shp) : Prop :=
@@ -11665,8 +10518,6 @@ theorem checkStep_none (D : Data) (built : Std.HashSet C3) (pending : List Nat)
   · rw [hl] at h; exact absurd h (by simp)
   · exact hr
 
-
-
 /-! ### The model side: `Conforming`, and the two reunions the feet hint owes
 
 Eight of `Conforming`'s nine fields come straight off the rows already banked:
@@ -11792,8 +10643,6 @@ theorem conforming_of_csTests (cells : Array C3) {built : Std.HashSet C3} {σ : 
     · exact Or.inr (hacc _ hT' hne)
   · exact reserveOk_reserveFor cells hbuilt hpr hres
 
-
-
 /-! ## The pillar choice: `checkPillarChoice` against `PillarOperational`
 
 The `.pillarChoice` arm's only test and the `.scaffold` arm's S4. Structurally easier than
@@ -11819,8 +10668,8 @@ rule out the accepting `some none` that a `checkStep`-shaped loop would emit.
 
 **And what the tests actually give.** Ten of `PillarOperational`'s sixteen fields, no more:
 `mem`/`block`/`unbuilt`/`unbeg`/`gates`/`elig`/`noseal`/`fit`/`cellMem`/`cellLow`, with
-`clean` conditional on the caller's `requireClean`. Four are NOT delivered and are named as
-hypotheses of `PillarChoiceSide.toOperational`:
+`clean` conditional on the caller's `requireClean`. Four are NOT delivered and stay named
+hypotheses:
 
 * `nf` — the checker tests `frozen = false` and the model wants `¬ Frozen`, which is the
   COMPLETENESS half of the `frozen` row. Tranche 1 proved soundness only and
@@ -12339,7 +11188,6 @@ theorem checkPillarChoice_side (cells : Array C3) {built solidLive : Std.HashSet
       · exact Or.inl (bool_of_not hsq)
     exact (cleanSh_iff hcorr hschem hbuilt).mp hcs
 
-
 /-! ### Reading the two menu tests off an accepted step
 
 The `_gates` template, three more times: kill the `.done` exits by `injection`, read the
@@ -12473,35 +11321,6 @@ theorem obody_pillarChoice_menu {t : Conformance.Trace} {target : C3} {name : St
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_pillarChoice_menu h; exact hh)
 
-/-- **The assembly, with the residue named.** `clean` is the caller's `requireClean` half;
-`nf` is `frozen`'s unspent completeness; `braid` is the level order; `route`, `guard` and
-`esc` are the movement and no-strand passes' business. -/
-theorem PillarChoiceSide.toOperational {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {owed : Finset Pos → Finset Pos}
-    {W : Finset Pos} {σ : State} {T : Finset Pos} {b c : Pos} {S : Shape}
-    (hs : PillarChoiceSide Ext schematic slices remaining σ T b c S)
-    (hclean : ∀ cc ∈ S.cells b, ∀ q ∈ schematic, gateBox cc q → q ∈ σ.built)
-    (hnf : ¬ Frozen Ext schematic slices remaining σ.built T)
-    (hbraid : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C ≤ b.y)
-    (hroute : PlacedPillarRun Ext schematic σ c)
-    (hguard : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' (owed T') σ.scaf →
-      ¬ Waiting schematic σ (T' \ σ.built) →
-      ¬ SealedOn σ remaining T' →
-      ¬ Held Ext schematic slices remaining T' →
-      ¬ Frozen Ext schematic slices remaining σ.built T' →
-      ¬ ((⟨σ.built, insert c σ.scaf, c.up⟩ : State).scaf.Nonempty ∧
-        ∃ h, StandingDep schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (T' \ σ.built) h) →
-      DeliveredB Ext schematic ⟨σ.built, insert c σ.scaf, c.up⟩ (b.y + 1)
-        (W.filter (fun q => q.y = b.y)) (T' \ σ.built))
-    (hesc : ResidentCert Ext schematic slices remaining (W.filter (fun q => q.y = b.y))
-      (b.y + 1) (c.y + 2) ⟨σ.built, insert c σ.scaf, c.up⟩) :
-    PillarOperational Ext schematic slices remaining owed W (b.y + 1) σ T b c S :=
-  { mem := hs.mem, block := hs.block, unbuilt := hs.unbuilt, unbeg := hs.unbeg,
-    gates := hs.gates, elig := hs.elig, nf := hnf, noseal := hs.noseal,
-    fit := hs.fit, clean := hclean, cellMem := hs.cellMem, cellLow := hs.cellLow,
-    certLe := le_refl _,
-    braid := hbraid, route := hroute, guard := hguard, esc := hesc }
-
 /-! ## `MenuSide`: the menu theorem's per-step payload
 
 The second end theorem's payload, and the frame is the opposite choice from
@@ -12530,13 +11349,12 @@ Everything else is proved: the ledger half of the menu at EVERY block of the sli
 positional half at the slice's first block, along the whole accepted run. `.scaffold` carries
 nothing HERE — its S4 is a fact about a target read out of `oChoices r` rather than out of the
 step, and it belongs to the burst payload, where the choice `find?` names is also the column
-the burst runs (`BurstSide`, `scaffold_opens_burst_item`). -/
+the burst runs (`BurstSide`). -/
 
 /-- The order state, read as a model state — plus the one structural fact about the state
 that is not about `σ` at all: every pending index names a real slice. The sealing
 conjunct is guarded at the ground plane: below it the set holds the ingested terrain,
-which no model built set contains, and no flat flood ever queries there
-(`sealingLive_iff_of_nonneg`). -/
+which no model built set contains, and no flat flood ever queries there. -/
 def ORender (t : Conformance.Trace) (r : OSt) (σ : State) : Prop :=
   (∀ c : C3, (oBuilt r).contains c = true ↔ toPos c ∈ σ.built) ∧
     (∀ c : C3, (oScaf r).contains c = true ↔ toPos c ∈ σ.scaf) ∧
@@ -12544,21 +11362,6 @@ def ORender (t : Conformance.Trace) (r : OSt) (σ : State) : Prop :=
     (∀ j : ℕ, (oBegun r).contains j = true ↔ Begun σ (TofOf (oW t) j)) ∧
     (∀ j ∈ oPending r, j < (oW t).slices.size) ∧
     (∀ c : C3, 0 ≤ c.y → ((oSealing r).contains c = true ↔ toPos c ∈ σ.built))
-
-/-- `strandReason_sound`'s `hseal`, read off the render: at a plane at or above zero the
-sealing set answers the model's built set, column by column. -/
-theorem render_hseal {t : Conformance.Trace} {r : OSt} {σ : State}
-    (h : ORender t r σ) :
-    ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
-      ((oSealing r).contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built) :=
-  fun c yy hy => h.2.2.2.2.2 ⟨c.1, yy, c.2⟩ hy
-
-/-- `strandReason_sound`'s `hsolid`, read off the render — sound everywhere, complete
-above the ground plane, floored. `solidCorr_of_solidLiveOf` is what an ingestion step has
-to establish, and `solidCorr_ground` exhibits a world where it does. -/
-theorem render_hsolid {t : Conformance.Trace} {r : OSt} {σ : State}
-    (h : ORender t r σ) : SolidCorr (oSolid r) σ :=
-  h.2.2.1
 
 theorem scaf_empty_of_render {t : Conformance.Trace} {r : OSt} {σ : State}
     (h : ORender t r σ) (he : (oScaf r).isEmpty = true) : σ.scaf = ∅ := by
@@ -13056,15 +11859,14 @@ theorem scaffold_opens_burst_item {t : Conformance.Trace} {b pes : C3} {f pey : 
 /-! ## The lock-discharge invariant: every live lock's target stays eligible
 
 An owed-form reading of `BraidConforming.wake`/`unseals` excuses exactly the live-locked
-slices, and this section builds what such a reading needs, per live lock: (i) the
-model-side refutation of the owed-form `Gates` at the discharge state — the geometry
-bridge `lock_refutes_owed_gates` — and (ii) the death of the `Held` disjunct at the
+slices, and this section builds what such a reading needs, per live lock: the death of
+the `Held` disjunct at the
 lock's target, which is not geometric: it is `checkPillarChoice`'s `eligible` test at
 commitment (`Conformance.lean:713`), preserved along the run because `pending` only
 shrinks and `eligible` is a `pending.all` over static charge data
 (`Conformance.lean:391-395`). `OLockInv` is that preservation, `OBurstInv`-patterned:
 the def, its `init`, per-arm `yield` preservation, and an `Along` reading off an
-accepted replay; `olockInv_not_held` is the payload — `eligible_iff_end` +
+accepted replay; `eligible_iff_end` +
 `not_held_iff_elig` + `Held.mono` read the carried Boolean as the model's `¬ Held` at
 every sub-menu of the pending list.
 
@@ -13385,68 +12187,6 @@ theorem lockInvAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : ℕ}
 
 /-! ### The payload and the geometry bridge -/
 
-/-- **The payload: a live lock's target is never `Held`.** Eligibility was tested at
-commitment (`checkPillarChoice`, Conformance.lean:713), rides the run because `pending`
-only shrinks, and `eligible_iff_end` + `not_held_iff_elig` read the carried Boolean as
-the model's `¬ Held` — at the current pending menu and, through `Held.mono`, at every
-sub-menu the assembly serves. This is the wake trigger's Held disjunct dying by pure
-proof at a live lock's target. -/
-theorem olockInv_not_held {t : Conformance.Trace} {r : OSt}
-    {cp : Conformance.RecordedPillarChoice × Nat}
-    (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
-    (hlive : (Conformance.pillarNext cp).isSome = true)
-    {i : ℕ} (hi : (oW t).sliceOf.get? cp.1.target = some i)
-    {sub : List ℕ} (hsub : ∀ j ∈ sub, j ∈ oPending r) :
-    ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
-      (theSlices (SchemOf (t.blocks.map (oSh t)))) (sub.map (TofOf (oW t)))
-      (TofOf (oW t) i) := by
-  obtain ⟨-, i', hi', helig⟩ := hinv cp hcp hlive
-  have hii : i' = i := by
-    rw [hi] at hi'
-    exact (Option.some.inj hi').symm
-  subst hii
-  have hilt : i' < (oW t).slices.size := mkWld_sliceOf_lt _ hi
-  have hnh : ¬ Held (extOf (SchemOf (t.blocks.map (oSh t))))
-      (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
-      ((oPending r).map (TofOf (oW t))) (TofOf (oW t) i') := by
-    rw [not_held_iff_elig]
-    exact (eligible_iff_end (t.blocks.map (oSh t)) i' (oPending r) hilt).mp helig
-  intro hheld
-  refine hnh (hheld.mono fun U hU => ?_)
-  rw [List.mem_map] at hU ⊢
-  obtain ⟨j, hj, rfl⟩ := hU
-  exact ⟨j, hsub j hj, rfl⟩
-
-/-- **The geometry bridge** — a live lock's rendered next cell refutes the owed-form
-`Gates` of its target slice: the recorded commitment names one of the five shapes at
-the target (validated at commitment, carried by `OLockInv`), every shape cell lies in
-the target's own pillar box (`cells_mem_pillarBox`), and the target is a block of the
-slice. So any `owed` instantiation containing the cell fails the pillar conjunct
-wherever the cell is not standing — at `σ.scaf = ∅` in particular, which is every
-state the block tier judges. It is the geometry behind any owed-form reading of the
-`wake`/`unseals` fields; the serve-item assembly does not spend it, since it takes
-`owed := ∅` and the checker's families contain the locked slices outright. -/
-theorem lock_refutes_owed_gates {t : Conformance.Trace} {r : OSt}
-    {cp : Conformance.RecordedPillarChoice × Nat}
-    (hinv : OLockInv t r) (hcp : cp ∈ oChoices r ++ oAband r)
-    {c : C3} (hnext : Conformance.pillarNext cp = some c)
-    {i : ℕ} (hi : (oW t).sliceOf.get? cp.1.target = some i)
-    {owedT : Finset Pos} (howed : toPos c ∈ owedT)
-    {built scaf : Finset Pos} (hns : toPos c ∉ scaf) :
-    ¬ Gates (SchemOf (t.blocks.map (oSh t))) built (TofOf (oW t) i) owedT scaf := by
-  obtain ⟨⟨s, hts⟩, -⟩ := hinv cp hcp (by rw [hnext]; rfl)
-  obtain ⟨hsm, hcells⟩ := traceShape_sound hts
-  obtain ⟨S, hdir, -, hSc, -⟩ := shapes_sound cp.1.target hsm
-  have hcmem : c ∈ cp.1.cells :=
-    List.drop_subset _ _
-      (List.mem_of_mem_head? (show (cp.1.cells.drop cp.2).head? = some c from hnext))
-  have hcS : toPos c ∈ S.cells (toPos cp.1.target) := by
-    rw [← hSc, hcells]
-    exact List.mem_map.mpr ⟨c, hcmem, rfl⟩
-  have hbT : toPos cp.1.target ∈ TofOf (oW t) i :=
-    mem_TofOf.mpr (mkWld_sliceOf_mem _ hi)
-  exact Gates.not_of_owed hbT howed (cells_mem_pillarBox hdir hcS) hns
-
 /-! ## The no-strand guard: `strandReason` against `AccessibleFrom`
 
 The order pass's P3: its output is exactly the second disjunct of both positional fields
@@ -13454,11 +12194,10 @@ of `Conforming`, so it is what `MenuReunion` was named for.
 
 **The domain is Java's.** `strandReason` filters the sweep's list to IMPRINTABLE blocks
 (`Conformance.imprintable` — a face-adjacent solid neighbor, `Planner.supportable`)
-before judging anything, so the sweep's inclusion lemmas stay wide (`owedSweep_covers`
-covers every unbuilt block) while the guard judges Java's registrable set;
-`imprintable_sound` reads the filter into the model's `Imprintable`, and every conclusion
-of this row is gated on it. The reflection is `AccessibleFrom` per accepted block — or
-`FlatLeapAccess` for the acceptance the flat leap carries (`Navmesh.java:914`,
+before judging anything, so the sweep's inclusion lemmas stay wide
+while the guard judges Java's registrable set, and every conclusion
+of this row is gated on that filter. The reflection is `AccessibleFrom` per accepted block — or
+the flat-leap form for the acceptance the flat leap carries (`Navmesh.java:914`,
 `claimNow`'s `c = w, cf = 0` certificate): landing ON a standable jump stance through
 the corridor at the block's OWN plane is not an `AccessibleFrom` maneuver (its landing
 sits one below the entry band), so the row concludes the disjunction.
@@ -13472,20 +12211,19 @@ one call with all four lemmas renders the folds as scans and the `rfl` bridge di
 domain filter is a pure `List.filter`, not a loop; it rides the bridge as a `let`.
 
 **Nothing is reflected that is not read.** The `planes` list never appears in a conclusion:
-`srRegions_get` says every value the map holds is the `openRegion` of its own key
-regardless of which keys were inserted, so `srOpenAt`'s soundness is independent of the
+every value the map holds is the `openRegion` of its own key
+regardless of which keys were inserted, so the open-plane reading is independent of the
 plane list. The other accumulators get one soundness lemma each, all of the same
 shape — the fold either left the initial value alone or produced a witness.
 
 **The four loosenesses, closed.** The landing column and the flood plane's sign close as
-before (`escape_at_work` through the plus constraint and `Inv.openSky`; `hopen` at
+before (through the plus constraint and `Inv.openSky`; `hopen` at
 `0 ≤ p`, every judged plane bounded by `habove`). The two that were named residues are
 now tests the checker itself runs, per the imprintable-domain ruling (91,004 traces,
 buckets unchanged, verdict lines byte-identical):
 
 * **The exit scan is FLAT-ONLY** (`[s.y]`). A nontrivial scan exit is a climb-reachable
-  stance whose own row floods to the exterior — realizable outright, nothing to assume
-  (`srExit_climb`). What survives of the old `hexit` is one point-fact about the
+  stance whose own row floods to the exterior — realizable outright, nothing to assume. What survives of the old `hexit` is one point-fact about the
   RETAINED guarantee arm alone: `ey` may sit one above its stance `es` (`checkCert`'s
   at-feet exit, the certificate's `bj` flag), which the guard cannot see — `hey` states
   it, per guard, with the raised form carrying `AccessibleFrom`'s three executability
@@ -13493,709 +12231,14 @@ buckets unchanged, verdict lines byte-identical):
 * **The corridor acceptance is STANCE-BACKED** (`corridorOpen`'s third conjunct), so the
   landing footing is the checker's own witness. Nothing of `hstand` survives.
 
-The exit is threaded as an abstract plane `ep` with an abstract `openAt`, so `srTail_sound`
+The exit is threaded as an abstract plane `ep` with an abstract `openAt`, so the tail row
 is stated once and instantiated twice — at the escape guarantee's plane `ey` and at the
 scan's own maximum — and `hexit` is consulted only under a fired corridor or leap, which
 is what bounds the plane. -/
 
-abbrev SSt := MProd (Option (Option C3)) PUnit
-
-/-- One `planes` insertion. -/
-def srAddPlane (planes : List Int) (p : Int) : List Int :=
-  if !planes.contains p then p :: planes else planes
-
-/-- The guard's domain: the sweep's list filtered to imprintable blocks — Java's
-registrable set. -/
-def srDom (solid : Std.HashSet C3) (owed : List C3) : List C3 :=
-  owed.filter (Conformance.imprintable solid)
-
-/-- Every plane the guard floods at: the escape guarantee's, the FLAT row of every
-climb-reachable stance, and every domain block's stance row and approach band (the
-leap lands at `w.y`, the corridor enters at `w.y + 1`). -/
-def srPlanes (R owed : List C3) (ey : Int) : List Int :=
-  owed.foldl (fun planes w => [w.y, w.y + 1].foldl srAddPlane planes)
-    (R.foldl (fun planes s => srAddPlane planes s.y) [ey])
-
-/-- The plane → open-region map, as the fold of inserts that builds it. -/
-def srRegions (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) (planes : List Int) :
-    Std.HashMap Int (Std.HashSet Col) :=
-  planes.foldl
-    (fun regions p => regions.insert p (Conformance.openRegion sealing minX maxX minZ maxZ p)) ∅
-
-/-- The guard's column test, with the missing-plane default. -/
-def srOpenAt (regions : Std.HashMap Int (Std.HashSet Col)) (p : Int) (c : Col) : Bool :=
-  ((regions.get? p).map (·.contains c)).getD false
-
-/-- One stance's contribution to the exit plane: its own FLAT row. -/
-def srExitStep (openAt : Int → Col → Bool) (exitPlane : Int) (s : C3) : Int :=
-  if exitPlane < s.y && openAt s.y (s.x, s.z) then s.y else exitPlane
-
-def srExit (openAt : Int → Col → Bool) (R : List C3) : Int :=
-  R.foldl (srExitStep openAt) (-1000000)
-
-/-- A work's approach corridor: its band at or below the exit plane, open at one of its
-stance columns, and STANCE-BACKED — a standable stance to land for (the checker-side
-conjunct that retired `hstand`). -/
-def srCorridorOpen (solid : Std.HashSet C3) (openAt : Int → Col → Bool)
-    (exitPlane : Int) (w : C3) : Bool :=
-  w.y + 1 ≤ exitPlane &&
-    ((w.x, w.z) :: Conformance.dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1)) &&
-    (Conformance.stancesOf w).any (Conformance.canStand solid)
-
-/-- The flat leap (`Navmesh.java:914`): the block's own jump stance is standable and the
-corridor at the STANCE plane, in the block's own column, reaches the exterior at or
-below the exit. -/
-def srLeapOk (solid : Std.HashSet C3) (openAt : Int → Col → Bool)
-    (exitPlane : Int) (w : C3) : Bool :=
-  Conformance.canStand solid w && w.y ≤ exitPlane && openAt w.y (w.x, w.z)
-
-/-- The reunion landings: everything climb-reachable from a standable stance of a domain
-block with a stance-backed corridor, or from a flat-leap landing's own jump stance. -/
-def srL (solid : Std.HashSet C3) (co lp : C3 → Bool) (owed : List C3) : Std.HashSet C3 :=
-  owed.foldl (fun L l =>
-    if co l then
-      (Conformance.stancesOf l).foldl (fun L sl =>
-        if Conformance.canStand solid sl && !L.contains sl then
-          (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
-        else L) L
-    else if lp l then
-      if !L.contains l then
-        (Conformance.climbSet solid l).toList.foldl (fun L r => L.insert r) L
-      else L
-    else L) ∅
-
-/-- The guard's verdict at a fixed exit plane — the shared join point of the escape
-guarantee's two branches. -/
-def srTail (solid : Std.HashSet C3) (R : Std.HashSet C3) (owed : List C3)
-    (openAt : Int → Col → Bool) (exitPlane : Int) : Option C3 :=
-  let co := srCorridorOpen solid openAt exitPlane
-  let lp := srLeapOk solid openAt exitPlane
-  let L := srL solid co lp owed
-  match (stepRun (fun w (_ : SSt) =>
-      if (!(Conformance.stancesOf w).any fun s => R.contains s || L.contains s) && !co w
-          && !lp w then
-        (.done ⟨some (some w), PUnit.unit⟩ : ForInStep SSt)
-      else .yield ⟨none, PUnit.unit⟩) owed ⟨none, PUnit.unit⟩).fst with
-  | none => none
-  | some a => a
-
-def srOpen (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) (perch : C3)
-    (owed : List C3) (ey : Int) : Int → Col → Bool :=
-  srOpenAt (srRegions sealing minX maxX minZ maxZ
-    (srPlanes (Conformance.climbSet solid perch).toList owed ey))
-
-/-- The exit plane the guard actually judges at: the scan's maximum, or the retained
-escape guarantee when that is higher and its stance is still climb-reachable. -/
-def srEP (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch es : C3) (ey : Int) (owed : List C3) : Int :=
-  if srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
-        (Conformance.climbSet solid perch).toList < ey &&
-      (Conformance.climbSet solid perch).contains es &&
-      srOpen solid sealing minX maxX minZ maxZ perch owed ey ey (es.x, es.z) then ey
-  else srExit (srOpen solid sealing minX maxX minZ maxZ perch owed ey)
-    (Conformance.climbSet solid perch).toList
-
-/-- **`strandReason` as a structural recursion.** The domain filter runs first; every
-downstream structure sees only the filtered list. -/
-def srRun (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch es : C3) (ey : Int) (owedAll : List C3) : Option C3 :=
-  if (srDom solid owedAll).isEmpty then none
-  else if srExit (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-        (Conformance.climbSet solid perch).toList < ey &&
-      (Conformance.climbSet solid perch).contains es &&
-      srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey ey
-        (es.x, es.z) then
-    srTail solid (Conformance.climbSet solid perch) (srDom solid owedAll)
-      (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey) ey
-  else
-    srTail solid (Conformance.climbSet solid perch) (srDom solid owedAll)
-      (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-      (srExit (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-        (Conformance.climbSet solid perch).toList)
-
-/-- The rendering is the checker. The three `simp only` calls are ordered on purpose; see
-the section header. -/
-theorem srRun_eq (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch es : C3) (ey : Int) (owed : List C3) :
-    Conformance.strandReason solid sealing schem minX maxX minZ maxZ perch es ey owed
-      = srRun solid sealing minX maxX minZ maxZ perch es ey owed := by
-  unfold Conformance.strandReason srRun srDom srOpen srTail srL srExit srExitStep
-    srRegions srPlanes srOpenAt srCorridorOpen srLeapOk
-  simp only [Id.run, id_bind_eq]
-  simp only [ite_pure_yield]
-  simp only [forIn_id_foldl]
-  simp only [forIn_id_step', id_pure_eq]
-  rfl
-
-/-- The final scan's body: the one loop here that returns early. -/
-def srScanBody (R L : Std.HashSet C3) (co lp : C3 → Bool) (w : C3) : ForInStep SSt :=
-  if (!(Conformance.stancesOf w).any fun s => R.contains s || L.contains s) && !co w
-      && !lp w then
-    .done ⟨some (some w), PUnit.unit⟩
-  else .yield ⟨none, PUnit.unit⟩
-
-theorem srTail_eq (solid : Std.HashSet C3) (R : Std.HashSet C3) (owed : List C3)
-    (openAt : Int → Col → Bool) (exitPlane : Int) :
-    srTail solid R owed openAt exitPlane =
-      (match (stepRun (fun w (_ : SSt) =>
-          srScanBody R
-            (srL solid (srCorridorOpen solid openAt exitPlane)
-              (srLeapOk solid openAt exitPlane) owed)
-            (srCorridorOpen solid openAt exitPlane)
-            (srLeapOk solid openAt exitPlane) w) owed ⟨none, PUnit.unit⟩).fst with
-       | none => none
-       | some a => a) := rfl
-
-theorem srScan_res (R L : Std.HashSet C3) (co lp : C3 → Bool) :
-    ∀ (l : List C3) (s : SSt), s.fst = none →
-      (stepRun (fun w (_ : SSt) => srScanBody R L co lp w) l s).fst = none ∨
-        ∃ w, (stepRun (fun w (_ : SSt) => srScanBody R L co lp w) l s).fst = some (some w) := by
-  intro l
-  induction l with
-  | nil => intro s hs; exact Or.inl hs
-  | cons a t ih =>
-    intro s hs
-    rw [stepRun]
-    by_cases hc : (((!(Conformance.stancesOf a).any fun s' => R.contains s' || L.contains s') &&
-        !co a) && !lp a) = true
-    · simp only [srScanBody, if_pos hc]
-      exact Or.inr ⟨a, rfl⟩
-    · simp only [srScanBody, if_neg hc]
-      exact ih ⟨none, PUnit.unit⟩ rfl
-
-theorem srScan_pass (R L : Std.HashSet C3) (co lp : C3 → Bool) :
-    ∀ (l : List C3) (s : SSt), s.fst = none →
-      (stepRun (fun w (_ : SSt) => srScanBody R L co lp w) l s).fst = none →
-      ∀ w ∈ l, ((Conformance.stancesOf w).any fun s' => R.contains s' || L.contains s') = true ∨
-        co w = true ∨ lp w = true := by
-  intro l
-  induction l with
-  | nil => intro s _ _ w hw; exact absurd hw List.not_mem_nil
-  | cons a t ih =>
-    intro s hs hrun w hw
-    rw [stepRun] at hrun
-    by_cases hc : (((!(Conformance.stancesOf a).any fun s' => R.contains s' || L.contains s') &&
-        !co a) && !lp a) = true
-    · rw [show srScanBody R L co lp a = .done ⟨some (some a), PUnit.unit⟩ from
-        by simp only [srScanBody, if_pos hc]] at hrun
-      exact absurd hrun (by simp)
-    · rw [show srScanBody R L co lp a = .yield (⟨none, PUnit.unit⟩ : SSt) from
-        by simp only [srScanBody, if_neg hc]] at hrun
-      rcases List.mem_cons.mp hw with rfl | hw'
-      · by_cases hA : ((Conformance.stancesOf w).any fun s' =>
-            R.contains s' || L.contains s') = true
-        · exact Or.inl hA
-        · by_cases hB : co w = true
-          · exact Or.inr (Or.inl hB)
-          · by_cases hC : lp w = true
-            · exact Or.inr (Or.inr hC)
-            · exfalso
-              apply hc
-              rw [Bool.not_eq_true] at hA hB hC
-              rw [hA, hB, hC]
-              rfl
-      · exact ih ⟨none, PUnit.unit⟩ rfl hrun w hw'
-
 /-! ### The four accumulators, read for soundness -/
 
-theorem srRegions_get (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int) :
-    ∀ (planes : List Int) (m : Std.HashMap Int (Std.HashSet Col)),
-      (∀ p X, m.get? p = some X → X = Conformance.openRegion sealing minX maxX minZ maxZ p) →
-      ∀ p X, (planes.foldl (fun regions p =>
-          regions.insert p (Conformance.openRegion sealing minX maxX minZ maxZ p)) m).get? p
-        = some X → X = Conformance.openRegion sealing minX maxX minZ maxZ p := by
-  intro planes
-  induction planes with
-  | nil => intro m hm p X h; exact hm p X h
-  | cons a t ih =>
-    intro m hm p X h
-    refine ih _ (fun p' X' h' => ?_) p X h
-    rw [Std.HashMap.get?_insert] at h'
-    split at h'
-    · have hpa : a = p' := by simpa using (by assumption : (a == p') = true)
-      subst hpa
-      injection h' with h'
-      exact h'.symm
-    · exact hm p' X' h'
-
-/-- Whatever plane list was built, a positive column test is a column of that plane's own
-open region. -/
-theorem srOpenAt_sound (sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (planes : List Int) (p : Int) (c : Col)
-    (h : srOpenAt (srRegions sealing minX maxX minZ maxZ planes) p c = true) :
-    (Conformance.openRegion sealing minX maxX minZ maxZ p).contains c = true := by
-  simp only [srOpenAt, Option.getD_eq_iff, Option.map_eq_some_iff] at h
-  rcases h with ⟨X, hX, hc⟩ | ⟨-, hbad⟩
-  · rw [srRegions_get sealing minX maxX minZ maxZ planes ∅ (fun p X h => by simp at h) p X hX]
-      at hc
-    exact hc
-  · exact absurd hbad (by simp)
-
-theorem srInsertFold_sound : ∀ (l : List C3) (L : Std.HashSet C3) (s : C3),
-    (l.foldl (fun L r => L.insert r) L).contains s = true → L.contains s = true ∨ s ∈ l := by
-  intro l
-  induction l with
-  | nil => intro L s h; exact Or.inl h
-  | cons a t ih =>
-    intro L s h
-    rcases ih (L.insert a) s h with h1 | h1
-    · rw [Std.HashSet.contains_insert] at h1
-      rcases Bool.or_eq_true .. |>.mp h1 with h2 | h2
-      · exact Or.inr (List.mem_cons.mpr (Or.inl (show a = s by simpa using h2).symm))
-      · exact Or.inl h2
-    · exact Or.inr (List.mem_cons_of_mem _ h1)
-
-theorem srStanceFold_sound (solid : Std.HashSet C3) : ∀ (sts : List C3)
-    (L : Std.HashSet C3) (s : C3),
-    (sts.foldl (fun L sl =>
-      if Conformance.canStand solid sl && !L.contains sl then
-        (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
-      else L) L).contains s = true →
-    L.contains s = true ∨ ∃ sl ∈ sts, Conformance.canStand solid sl = true ∧
-      (Conformance.climbSet solid sl).contains s = true := by
-  intro sts
-  induction sts with
-  | nil => intro L s h; exact Or.inl h
-  | cons a t ih =>
-    intro L s h
-    by_cases hc : (Conformance.canStand solid a && !L.contains a) = true
-    · rw [List.foldl_cons, if_pos hc] at h
-      rcases ih _ s h with h1 | ⟨sl, hsl, hst, hcl⟩
-      · rcases srInsertFold_sound _ L s h1 with h2 | h2
-        · exact Or.inl h2
-        · exact Or.inr ⟨a, List.mem_cons_self, (Bool.and_eq_true .. |>.mp hc).1,
-            by simpa using h2⟩
-      · exact Or.inr ⟨sl, List.mem_cons_of_mem _ hsl, hst, hcl⟩
-    · rw [List.foldl_cons, if_neg hc] at h
-      rcases ih L s h with h1 | ⟨sl, hsl, hst, hcl⟩
-      · exact Or.inl h1
-      · exact Or.inr ⟨sl, List.mem_cons_of_mem _ hsl, hst, hcl⟩
-
-theorem srL_fold_sound (solid : Std.HashSet C3) (co lp : C3 → Bool) : ∀ (owed : List C3)
-    (L : Std.HashSet C3) (s : C3),
-    (owed.foldl (fun L l =>
-      if co l then
-        (Conformance.stancesOf l).foldl (fun L sl =>
-          if Conformance.canStand solid sl && !L.contains sl then
-            (Conformance.climbSet solid sl).toList.foldl (fun L r => L.insert r) L
-          else L) L
-      else if lp l then
-        if !L.contains l then
-          (Conformance.climbSet solid l).toList.foldl (fun L r => L.insert r) L
-        else L
-      else L) L).contains s = true →
-    L.contains s = true ∨
-      (∃ l ∈ owed, co l = true ∧ ∃ sl ∈ Conformance.stancesOf l,
-        Conformance.canStand solid sl = true ∧
-        (Conformance.climbSet solid sl).contains s = true) ∨
-      ∃ l ∈ owed, lp l = true ∧ (Conformance.climbSet solid l).contains s = true := by
-  intro owed
-  induction owed with
-  | nil => intro L s h; exact Or.inl h
-  | cons a t ih =>
-    intro L s h
-    by_cases hc : co a = true
-    · rw [List.foldl_cons, if_pos hc] at h
-      rcases ih _ s h with h1 | ⟨l, hl, hco, hrest⟩ | ⟨l, hl, hlp, hcl⟩
-      · rcases srStanceFold_sound solid _ L s h1 with h2 | ⟨sl, hsl, hst, hcl⟩
-        · exact Or.inl h2
-        · exact Or.inr (Or.inl ⟨a, List.mem_cons_self, hc, sl, hsl, hst, hcl⟩)
-      · exact Or.inr (Or.inl ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩)
-      · exact Or.inr (Or.inr ⟨l, List.mem_cons_of_mem _ hl, hlp, hcl⟩)
-    · by_cases hl2 : lp a = true
-      · rw [List.foldl_cons, if_neg hc, if_pos hl2] at h
-        by_cases hm : (!L.contains a) = true
-        · rw [if_pos hm] at h
-          rcases ih _ s h with h1 | ⟨l, hl, hco, hrest⟩ | ⟨l, hl, hlp, hcl⟩
-          · rcases srInsertFold_sound _ L s h1 with h2 | h2
-            · exact Or.inl h2
-            · exact Or.inr (Or.inr ⟨a, List.mem_cons_self, hl2, by simpa using h2⟩)
-          · exact Or.inr (Or.inl ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩)
-          · exact Or.inr (Or.inr ⟨l, List.mem_cons_of_mem _ hl, hlp, hcl⟩)
-        · rw [if_neg hm] at h
-          rcases ih L s h with h1 | ⟨l, hl, hco, hrest⟩ | ⟨l, hl, hlp, hcl⟩
-          · exact Or.inl h1
-          · exact Or.inr (Or.inl ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩)
-          · exact Or.inr (Or.inr ⟨l, List.mem_cons_of_mem _ hl, hlp, hcl⟩)
-      · rw [List.foldl_cons, if_neg hc, if_neg hl2] at h
-        rcases ih L s h with h1 | ⟨l, hl, hco, hrest⟩ | ⟨l, hl, hlp, hcl⟩
-        · exact Or.inl h1
-        · exact Or.inr (Or.inl ⟨l, List.mem_cons_of_mem _ hl, hco, hrest⟩)
-        · exact Or.inr (Or.inr ⟨l, List.mem_cons_of_mem _ hl, hlp, hcl⟩)
-
-/-- A reunion landing came from a domain block with a stance-backed corridor and a
-standable stance, or from a flat-leap landing's own standable jump stance. -/
-theorem srL_sound (solid : Std.HashSet C3) (co lp : C3 → Bool) (owed : List C3) (s : C3)
-    (h : (srL solid co lp owed).contains s = true) :
-    (∃ l ∈ owed, co l = true ∧ ∃ sl ∈ Conformance.stancesOf l,
-      Conformance.canStand solid sl = true ∧
-      (Conformance.climbSet solid sl).contains s = true) ∨
-    ∃ l ∈ owed, lp l = true ∧ (Conformance.climbSet solid l).contains s = true := by
-  rcases srL_fold_sound solid co lp owed ∅ s h with h1 | h1 | h1
-  · exact absurd h1 (by simp)
-  · exact Or.inl h1
-  · exact Or.inr h1
-
-theorem srExitStep_sound (openAt : Int → Col → Bool) (e : Int) (s : C3) :
-    srExitStep openAt e s = e ∨
-      (srExitStep openAt e s = s.y ∧ openAt s.y (s.x, s.z) = true) := by
-  simp only [srExitStep]
-  by_cases h1 : (decide (e < s.y) && openAt s.y (s.x, s.z)) = true
-  · rw [if_pos h1]; exact Or.inr ⟨rfl, (Bool.and_eq_true .. |>.mp h1).2⟩
-  · rw [if_neg h1]; exact Or.inl rfl
-
-theorem srExit_fold_sound (openAt : Int → Col → Bool) : ∀ (R : List C3) (e0 : Int),
-    R.foldl (srExitStep openAt) e0 = e0 ∨
-      ∃ s ∈ R, R.foldl (srExitStep openAt) e0 = s.y ∧
-        openAt (R.foldl (srExitStep openAt) e0) (s.x, s.z) = true := by
-  intro R
-  induction R with
-  | nil => intro e0; exact Or.inl rfl
-  | cons a t ih =>
-    intro e0
-    rw [List.foldl_cons]
-    rcases ih (srExitStep openAt e0 a) with h1 | ⟨s, hs, hpl, hop⟩
-    · rw [h1]
-      rcases srExitStep_sound openAt e0 a with h2 | ⟨hpl, hop⟩
-      · exact Or.inl h2
-      · exact Or.inr ⟨a, List.mem_cons_self, hpl, by rw [hpl]; exact hop⟩
-    · exact Or.inr ⟨s, List.mem_cons_of_mem _ hs, hpl, hop⟩
-
-/-- A nontrivial exit plane is some climb-reachable stance's own FLAT row, open to the
-exterior there. -/
-theorem srExit_sound (openAt : Int → Col → Bool) (R : List C3)
-    (hne : (-1000000 : Int) < srExit openAt R) :
-    ∃ s ∈ R, srExit openAt R = s.y ∧
-      openAt (srExit openAt R) (s.x, s.z) = true := by
-  rcases srExit_fold_sound openAt R (-1000000) with h1 | h1
-  · rw [srExit] at hne; omega
-  · exact h1
-
 /-! ### The model side -/
-
-/-- `stancesOf` is `workStance`: the jump stance and the four cardinal perches. -/
-theorem workStance_of_mem {w s : C3} (h : s ∈ Conformance.stancesOf w) :
-    workStance (toPos w) (toPos s) := by
-  simp only [Conformance.stancesOf, List.mem_cons, List.mem_map] at h
-  rcases h with rfl | ⟨d, hd, rfl⟩
-  · exact Or.inl rfl
-  · refine Or.inr ⟨d, by rwa [dirs_eq] at hd, ?_⟩
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.side, Pos.up]
-
-/-- The ground plane, materialised under the schematic. One cell per schematic column, so
-FINITE — unlike the total correspondence this has models, and
-`solidCorr_groundUnder_model` exhibits one. It is the filled-half-space ingestion
-assumption, named: below the build the terrain is there, so a schematic cell resting on the
-ground plane has the checker's own support under it. -/
-def GroundUnder (solid : Std.HashSet C3) (schematic : Finset Pos) : Prop :=
-  ∀ q : C3, toPos q ∈ schematic → q.y = 0 →
-    solid.contains (Conformance.MC3 q 0 (-1) 0) = true
-
-/-- **A joint model of both ingestion premises, and neither vacuously.** One schematic cell
-resting on the ground plane, the ground cell under it, and the empty state. -/
-theorem solidCorr_groundUnder_model (p : C3) (hp : p.y = 0) (feet : Pos) :
-    SolidCorr ((∅ : Std.HashSet C3).insert (Conformance.MC3 p 0 (-1) 0)) ⟨∅, ∅, feet⟩ ∧
-      GroundUnder ((∅ : Std.HashSet C3).insert (Conformance.MC3 p 0 (-1) 0))
-        {toPos p} := by
-  refine ⟨solidCorr_ground _ (fun q hq => ?_) feet, fun q hq hqy => ?_⟩
-  · rcases (contains_insert_iff _ q).mp hq with rfl | hq'
-    · simp only [Conformance.MC3]; omega
-    · simp at hq'
-  · have : q = p := by
-      have := Finset.mem_singleton.mp hq
-      exact toPos_injective this
-    subst this
-    exact (contains_insert_iff _ _).mpr (Or.inl rfl)
-
-/-- The executable domain filter implies the model's `Imprintable`. -/
-theorem imprintable_sound {solid : Std.HashSet C3} {σ : State}
-    (hsolid : SolidCorr solid σ) (w : C3)
-    (h : Conformance.imprintable solid w = true) : Imprintable σ (toPos w) := by
-  have hup : toPos (Conformance.MC3 w 0 1 0) = (toPos w).up := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
-  have hdown : toPos (Conformance.MC3 w 0 (-1) 0) = (toPos w).down := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.down] <;> omega
-  have hside : ∀ dx dz : Int, toPos (Conformance.MC3 w dx 0 dz) = (toPos w).side (dx, dz) := by
-    intro dx dz
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.side]
-  simp only [Conformance.imprintable, List.any_eq_true] at h
-  obtain ⟨c, hc, hcs⟩ := h
-  have hsol := hsolid.sound c hcs
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
-  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Or.inr (Or.inr ⟨(1, 0), by simp [dirs], by rwa [hside 1 0] at hsol⟩)
-  · exact Or.inr (Or.inr ⟨(-1, 0), by simp [dirs], by rwa [hside (-1) 0] at hsol⟩)
-  · exact Or.inr (Or.inr ⟨(0, 1), by simp [dirs], by rwa [hside 0 1] at hsol⟩)
-  · exact Or.inr (Or.inr ⟨(0, -1), by simp [dirs], by rwa [hside 0 (-1)] at hsol⟩)
-  · exact Or.inr (Or.inl (by rwa [hup] at hsol))
-  · exact Or.inl (by rwa [hdown] at hsol)
-
-/-- **The completeness half, at its exhibited premises.** Above the ground plane the
-correspondence is an equality, so the head disjunct and the four side disjuncts transfer
-outright. The FOOT disjunct is the one that reaches below `w`, and at `w.y = 0` it reaches
-the ground plane, where the correspondence stops — that is exactly what `GroundUnder`
-supplies, for the schematic cell `w` is. -/
-theorem imprintable_complete {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
-    (hsolid : SolidCorr solid σ) (hgnd : GroundUnder solid schematic) (w : C3)
-    (hw : toPos w ∈ schematic) (hwy : 0 ≤ w.y) (h : Imprintable σ (toPos w)) :
-    Conformance.imprintable solid w = true := by
-  have hup : toPos (Conformance.MC3 w 0 1 0) = (toPos w).up := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.up]
-  have hdown : toPos (Conformance.MC3 w 0 (-1) 0) = (toPos w).down := by
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.down] <;> omega
-  have hside : ∀ dx dz : Int, toPos (Conformance.MC3 w dx 0 dz) = (toPos w).side (dx, dz) := by
-    intro dx dz
-    apply Pos.ext <;> simp [toPos, Conformance.MC3, Pos.side]
-  simp only [Conformance.imprintable, List.any_eq_true]
-  rcases h with h | h | ⟨d, hd, h⟩
-  · refine ⟨Conformance.MC3 w 0 (-1) 0, by simp, ?_⟩
-    rcases eq_or_lt_of_le hwy with hz | hz
-    · exact hgnd w hw hz.symm
-    · exact hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hdown])
-  · exact ⟨Conformance.MC3 w 0 1 0, by simp,
-      hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hup])⟩
-  · simp only [dirs, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    · exact ⟨Conformance.MC3 w 1 0 0, by simp,
-        hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hside 1 0])⟩
-    · exact ⟨Conformance.MC3 w (-1) 0 0, by simp,
-        hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hside (-1) 0])⟩
-    · exact ⟨Conformance.MC3 w 0 0 1, by simp,
-        hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hside 0 1])⟩
-    · exact ⟨Conformance.MC3 w 0 0 (-1), by simp,
-        hsolid.complete _ (by simp only [Conformance.MC3]; omega) (by rwa [hside 0 (-1)])⟩
-
-/-- **The landing column, closed.** An escape at a cardinal neighbour of an unbuilt
-schematic block's column is an escape at the block's own column — `Escape.step` plus
-`Inv.openSky` at the two cells over the block. -/
-theorem escape_at_work {Ext : ℤ × ℤ → Prop} {cells : Array C3} {σ : State}
-    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
-    {l : C3} (hlm : toPos l ∈ SchemOf cells) (hlu : toPos l ∉ σ.built)
-    {c : Col} (hc : Escape Ext σ (l.y + 1) c) (hadj : c = (l.x, l.z) ∨ colAdj c (l.x, l.z)) :
-    Escape Ext σ (l.y + 1) (l.x, l.z) := by
-  rcases hadj with rfl | hadj
-  · exact hc
-  have hsky := hI.openSky habove (toPos l) hlm hlu
-  have h1 : ¬ σ.solid (toPos l).up := hsky _ ⟨toPos l, Or.inl rfl, Or.inl rfl⟩
-  have h2 : ¬ σ.solid (toPos l).up.up := hsky _ ⟨toPos l, Or.inl rfl, Or.inr rfl⟩
-  have hy : 0 ≤ l.y := habove _ hlm
-  refine hc.step hadj ⟨by omega, ?_, ?_⟩
-  · intro hb
-    exact h1 (Or.inr (Or.inl (by simpa [colPos, toPos, Pos.up] using hb)))
-  · intro hb
-    exact h2 (Or.inr (Or.inl (by
-      simpa [colPos, toPos, Pos.up, show l.y + 1 + 1 = l.y + 1 + 1 from rfl] using hb)))
-
-/-- **The guard's verdict at a fixed exit plane, per domain block:** `AccessibleFrom`, or
-the flat leap's maneuver shape (`FlatLeapAccess`). `hexit` is consulted only under a
-fired corridor or leap, which is what bounds the plane; the corridor's landing footing
-is the checker's own stance conjunct. -/
-theorem srTail_sound {Ext : ℤ × ℤ → Prop} (cells : Array C3) {solid : Std.HashSet C3}
-    {σ : State} {perch : C3} {owed : List C3} {openAt : Int → Col → Bool} {ep : Int}
-    (hsolid : SolidCorr solid σ)
-    (hperch : Conformance.canStand solid perch = true)
-    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
-    (howed : ∀ w ∈ owed, toPos w ∈ SchemOf cells ∧ toPos w ∉ σ.built)
-    (hopen : ∀ (p : Int) (c : Col), 0 ≤ p → openAt p c = true → Escape Ext σ p c)
-    (hexit : (∃ l ∈ owed, srCorridorOpen solid openAt ep l = true ∨
-        srLeapOk solid openAt ep l = true) →
-      ∃ e, Climb σ (toPos perch) e ∧
-        (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ SchemOf cells ∧ ¬ σ.solid e.up.up ∧
-          ∀ q ∈ SchemOf cells, gateBox e q → q ∈ σ.built)) ∧
-        Escape Ext σ ep e.col)
-    (h : srTail solid (Conformance.climbSet solid perch) owed openAt ep = none) :
-    ∀ w ∈ owed, AccessibleFrom Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) ∨
-      FlatLeapAccess Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) := by
-  rw [srTail_eq] at h
-  have hrun : (stepRun (fun w (_ : SSt) =>
-      srScanBody (Conformance.climbSet solid perch)
-        (srL solid (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) owed)
-        (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) w) owed
-      ⟨none, PUnit.unit⟩).fst = none := by
-    rcases srScan_res (Conformance.climbSet solid perch)
-      (srL solid (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) owed)
-      (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) owed
-      ⟨none, PUnit.unit⟩ rfl with h1 | ⟨w, hw⟩
-    · exact h1
-    · rw [hw] at h; exact absurd h (by simp)
-  have hdisj := srScan_pass (Conformance.climbSet solid perch)
-    (srL solid (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) owed)
-    (srCorridorOpen solid openAt ep) (srLeapOk solid openAt ep) owed
-    ⟨none, PUnit.unit⟩ rfl hrun
-  -- corridor facts: band at or below the exit, escape at the block's own column, and
-  -- the checker's own standable stance
-  have hcorr : ∀ l ∈ owed, srCorridorOpen solid openAt ep l = true →
-      (l.y + 1 ≤ ep ∧ Escape Ext σ (l.y + 1) (l.x, l.z)) ∧
-        ∃ sl ∈ Conformance.stancesOf l, Conformance.canStand solid sl = true := by
-    intro l hl hco
-    obtain ⟨h12, hstance⟩ := Bool.and_eq_true .. |>.mp hco
-    obtain ⟨hle, hany⟩ := Bool.and_eq_true .. |>.mp h12
-    refine ⟨⟨by simpa using hle, ?_⟩, List.any_eq_true.mp hstance⟩
-    obtain ⟨c, hcm, hcop⟩ := List.any_eq_true.mp hany
-    refine escape_at_work habove hI (howed l hl).1 (howed l hl).2
-      (hopen _ _ (by have hy : (0 : Int) ≤ l.y := habove _ (howed l hl).1; omega) hcop) ?_
-    rcases List.mem_cons.mp hcm with rfl | hcm
-    · exact Or.inl rfl
-    · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hcm
-      exact Or.inr (colAdj_symm ⟨d, by rwa [dirs_eq] at hd, rfl⟩)
-  -- leap facts: stance plane at or below the exit, escape at the stance plane in the
-  -- block's own column, the jump stance standable
-  have hleap : ∀ l ∈ owed, srLeapOk solid openAt ep l = true →
-      l.y ≤ ep ∧ Escape Ext σ l.y (l.x, l.z) ∧
-        Conformance.canStand solid l = true := by
-    intro l hl hlp
-    obtain ⟨h12, hop⟩ := Bool.and_eq_true .. |>.mp hlp
-    obtain ⟨hst, hle⟩ := Bool.and_eq_true .. |>.mp h12
-    exact ⟨by simpa using hle, hopen _ _ (habove _ (howed l hl).1) hop, hst⟩
-  intro w hw
-  rcases hdisj w hw with hA | hC | hLp
-  · obtain ⟨s, hs, hsRL⟩ := List.any_eq_true.mp hA
-    rcases Bool.or_eq_true .. |>.mp hsRL with hR | hL
-    · exact Or.inl (Or.inl ⟨toPos s, workStance_of_mem hs,
-        climbSet_sound hsolid hperch s hR⟩)
-    · rcases srL_sound solid _ _ owed s hL with
-        ⟨l, hl, hco, sl, hsl, hst, hcl⟩ | ⟨l, hl, hlp, hcl⟩
-      · obtain ⟨e, hce, hpl, hesc⟩ := hexit ⟨l, hl, Or.inl hco⟩
-        obtain ⟨⟨hle, hescl⟩, -⟩ := hcorr l hl hco
-        exact Or.inl (Or.inr ⟨e, ep, hce, hpl, hesc, toPos l,
-          ⟨(howed l hl).1, (howed l hl).2⟩,
-          by simpa using hle, hescl, toPos sl, toPos s, workStance_of_mem hsl,
-          canStand_sound sl hsolid hst, workStance_of_mem hs,
-          climbSet_sound hsolid hst s hcl⟩)
-      · obtain ⟨e, hce, hpl, hesc⟩ := hexit ⟨l, hl, Or.inr hlp⟩
-        obtain ⟨hle, hescl, hstl⟩ := hleap l hl hlp
-        exact Or.inr ⟨e, ep, hce, hpl, hesc, toPos l,
-          ⟨(howed l hl).1, (howed l hl).2⟩,
-          by simpa using hle, hescl, canStand_sound l hsolid hstl,
-          toPos s, workStance_of_mem hs, climbSet_sound hsolid hstl s hcl⟩
-  · obtain ⟨e, hce, hpl, hesc⟩ := hexit ⟨w, hw, Or.inl hC⟩
-    obtain ⟨⟨hle, hescw⟩, sl, hsl, hst⟩ := hcorr w hw hC
-    exact Or.inl (Or.inr ⟨e, ep, hce, hpl, hesc, toPos w,
-      ⟨(howed w hw).1, (howed w hw).2⟩,
-      by simpa using hle, hescw, toPos sl, toPos sl, workStance_of_mem hsl,
-      canStand_sound sl hsolid hst, workStance_of_mem hsl, .refl⟩)
-  · obtain ⟨e, hce, hpl, hesc⟩ := hexit ⟨w, hw, Or.inr hLp⟩
-    obtain ⟨hle, hescw, hstw⟩ := hleap w hw hLp
-    exact Or.inr ⟨e, ep, hce, hpl, hesc, toPos w,
-      ⟨(howed w hw).1, (howed w hw).2⟩,
-      by simpa using hle, hescw, canStand_sound w hsolid hstw,
-      toPos w, Or.inl rfl, .refl⟩
-
-/-- A nontrivial FLAT scan exit is realizable outright: the stance is climb-reachable and
-its own row floods to the exterior — nothing is left to assume. -/
-theorem srExit_climb {Ext : ℤ × ℤ → Prop} {solid : Std.HashSet C3} {σ : State} {perch : C3}
-    {openAt : Int → Col → Bool}
-    (hsolid : SolidCorr solid σ)
-    (hperch : Conformance.canStand solid perch = true)
-    (hopen : ∀ (p : Int) (c : Col), 0 ≤ p → openAt p c = true → Escape Ext σ p c)
-    (hep : 0 ≤ srExit openAt (Conformance.climbSet solid perch).toList)
-    (hne : (-1000000 : Int) < srExit openAt (Conformance.climbSet solid perch).toList) :
-    ∃ e, Climb σ (toPos perch) e ∧
-      srExit openAt (Conformance.climbSet solid perch).toList = e.y ∧
-      Escape Ext σ (srExit openAt (Conformance.climbSet solid perch).toList) e.col := by
-  obtain ⟨s, hs, hpl, hop⟩ := srExit_sound openAt _ hne
-  refine ⟨toPos s, climbSet_sound hsolid hperch s (by simpa using hs), hpl, ?_⟩
-  exact hopen _ _ hep hop
-
-/-- **The no-strand guard is the model's anchored accessibility over Java's domain.**
-The verdict covers exactly the imprintable owed blocks, and each accepted block is
-`AccessibleFrom` the perch or reachable by the flat leap's maneuver (`FlatLeapAccess`).
-One hypothesis survives of the retired residue pair: `hey`, the retained escape
-guarantee's plane fact — `ey` is its stance's own row, or one above with the at-feet
-jump's three executability conditions — which `checkCert` verifies and the guard cannot
-see. The scan's own exit needs nothing (`srExit_climb`), and the corridor's landing
-footing is the checker's own stance conjunct. -/
-theorem strandReason_sound {Ext : ℤ × ℤ → Prop} (cells : Array C3)
-    {solid sealing schem : Std.HashSet C3} {σ : State} {minX maxX minZ maxZ : ℤ}
-    {perch es : C3} {ey : ℤ} {owedAll : List C3}
-    (hsolid : SolidCorr solid σ)
-    (hseal : ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (hring : ∀ c : Col, RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3) c → Ext c)
-    (hperch : Conformance.canStand solid perch = true)
-    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
-    (howed : ∀ w ∈ owedAll, toPos w ∈ SchemOf cells ∧ toPos w ∉ σ.built)
-    (hey : (Conformance.climbSet solid perch).contains es = true →
-      ey = es.y ∨ (ey = es.y + 1 ∧ toPos es ∉ SchemOf cells ∧
-        ¬ σ.solid (toPos es).up.up ∧
-        ∀ q ∈ SchemOf cells, gateBox (toPos es) q → q ∈ σ.built))
-    (h : Conformance.strandReason solid sealing schem minX maxX minZ maxZ perch es ey
-      owedAll = none) :
-    ∀ w ∈ owedAll, Conformance.imprintable solid w = true →
-      AccessibleFrom Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) ∨
-      FlatLeapAccess Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) := by
-  have hdom : ∀ w ∈ srDom solid owedAll, toPos w ∈ SchemOf cells ∧ toPos w ∉ σ.built :=
-    fun w hw => howed w (List.mem_filter.mp hw).1
-  have hopen : ∀ (p : Int) (c : Col), 0 ≤ p →
-      srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey p c = true →
-      Escape Ext σ p c := by
-    intro p c hp hc
-    exact escape_extMono hring (openRegion_sound hp
-      (fun c yy hg => hseal c yy (by rcases hg with rfl | rfl <;> omega)) c
-      (srOpenAt_sound sealing minX maxX minZ maxZ _ p c hc))
-  rw [srRun_eq] at h
-  unfold srRun at h
-  suffices hsuff : ∀ w ∈ srDom solid owedAll,
-      AccessibleFrom Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) ∨
-      FlatLeapAccess Ext (SchemOf cells) σ
-        {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) (toPos w) by
-    intro w hw himp
-    exact hsuff w (List.mem_filter.mpr ⟨hw, himp⟩)
-  by_cases he : (srDom solid owedAll).isEmpty = true
-  · intro w hw
-    rw [List.isEmpty_iff.mp he] at hw
-    exact absurd hw List.not_mem_nil
-  rw [if_neg he] at h
-  by_cases hc : (decide (srExit
-        (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-        (Conformance.climbSet solid perch).toList < ey) &&
-      (Conformance.climbSet solid perch).contains es &&
-      srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey ey
-        (es.x, es.z)) = true
-  · rw [if_pos hc] at h
-    refine srTail_sound cells hsolid hperch habove hI hdom hopen ?_ h
-    rintro ⟨l, hl, hfired⟩
-    have h1 := Bool.and_eq_true .. |>.mp hc
-    have h2 := Bool.and_eq_true .. |>.mp h1.1
-    have hclimb : Climb σ (toPos perch) (toPos es) :=
-      climbSet_sound hsolid hperch es h2.2
-    have hly : (0 : Int) ≤ l.y := habove _ (hdom l hl).1
-    have hy0 : (0 : Int) ≤ ey := by
-      rcases hfired with hco | hlp
-      · have hb := (Bool.and_eq_true .. |>.mp ((Bool.and_eq_true .. |>.mp hco).1)).1
-        have := of_decide_eq_true hb
-        omega
-      · have hb := (Bool.and_eq_true .. |>.mp ((Bool.and_eq_true .. |>.mp hlp).1)).2
-        have := of_decide_eq_true hb
-        omega
-    refine ⟨toPos es, hclimb, ?_, hopen _ _ hy0 h1.2⟩
-    rcases hey h2.2 with hflat | ⟨hpl, hns, hh, hg⟩
-    · exact Or.inl hflat
-    · exact Or.inr ⟨hpl, hns, hh, hg⟩
-  · rw [if_neg hc] at h
-    refine srTail_sound cells hsolid hperch habove hI hdom hopen ?_ h
-    rintro ⟨l, hl, hfired⟩
-    have hly : (0 : Int) ≤ l.y := habove _ (hdom l hl).1
-    have hy0 : (0 : Int) ≤ srExit
-        (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-        (Conformance.climbSet solid perch).toList := by
-      rcases hfired with hco | hlp
-      · have hb := (Bool.and_eq_true .. |>.mp ((Bool.and_eq_true .. |>.mp hco).1)).1
-        have := of_decide_eq_true hb
-        omega
-      · have hb := (Bool.and_eq_true .. |>.mp ((Bool.and_eq_true .. |>.mp hlp).1)).2
-        have := of_decide_eq_true hb
-        omega
-    have hne : (-1000000 : Int) < srExit
-        (srOpen solid sealing minX maxX minZ maxZ perch (srDom solid owedAll) ey)
-        (Conformance.climbSet solid perch).toList := by omega
-    obtain ⟨e, hce, hpl, hesc⟩ := srExit_climb hsolid hperch hopen hy0 hne
-    exact ⟨e, hce, Or.inl hpl, hesc⟩
 
 /-! ## Adjudication: `javaGatesOk`, landed — the guard's domain is Java's
 
@@ -14211,14 +12254,13 @@ exactly at a `gatesOk`-true slice (`not_sealedOn_iff_checker` below).
 of some block `b ∈ T'`'s gate box is owned by a pending slice `g ≠ T'`.
 
 * Under `gatesOk` — the guard domain's own first conjunct — that cell is BUILT, so its
-  owner is `Begun`: a `SealedOn` witness (`sealedOn_of_gate_owner`; the own-column
-  instance is `sealedOn_of_own_column_gate`).
+  owner is `Begun`: a `SealedOn` witness (`sealedOn_of_gate_owner`).
 * Conversely a `SealedOn` witness's cell is schematic and pending-owned, so `javaGatesOk`
   is false at `T'` — the registry names the owner (`mkWld_sliceOf_complete`; the slicer's
   components are disjoint, so a cell's writer is unique).
 * The checker's `sealed` conjunct is the own-column arm (`sealed_iff` at `SealedOnCol`),
-  subsumed by the wide form (`SealedOnCol.toSealedOn`); `plus_side_gate_forces_own` pins
-  where the plus-side arm genuinely exceeds it: only where the block overhangs
+  subsumed by the wide form (`SealedOnCol.toSealedOn`); the plus-side arm genuinely exceeds
+  it only where the block overhangs
   (the own-column cell at that depth is not schematic).
 
 **What this settles.** `owedReady`'s gate conjuncts are the model guard's domain in BOTH
@@ -14241,17 +12283,6 @@ theorem sealedOn_of_gate_owner {σ : State} {remaining : List (Finset Pos)}
     {b : Pos} (hb : b ∈ T') {q : Pos} (hgq : gateBox b q)
     (hqg : q ∈ g) (hqb : q ∈ σ.built) : SealedOn σ remaining T' :=
   ⟨g, hg, hne, ⟨q, hqg, hqb⟩, b, hb, q, hqg, hgq⟩
-
-/-- The own-column instance: a built schematic cell one or two directly beneath a block
-of `T'`, owned by another pending slice — the checker's `sealed` witness, read into the
-wide seal. -/
-theorem sealedOn_of_own_column_gate {σ : State} {remaining : List (Finset Pos)}
-    {T' g : Finset Pos} (hg : g ∈ remaining) (hne : g ≠ T')
-    {b : Pos} (hb : b ∈ T') {q : Pos} (hq : q = b.down ∨ q = b.down.down)
-    (hqg : q ∈ g) (hqb : q ∈ σ.built) : SealedOn σ remaining T' := by
-  rcases hq with rfl | rfl
-  · exact sealedOn_of_gate_owner hg hne hb (gateBox_down b) hqg hqb
-  · exact sealedOn_of_gate_owner hg hne hb (gateBox_downDown b) hqg hqb
 
 /-- **The domain equivalence.** At a `gatesOk`-true slice, the checker's pair
 `!sealed && javaGatesOk` is exactly the model's `¬ SealedOn` — Java's
@@ -14335,220 +12366,6 @@ theorem not_sealedOn_iff_checker {cells : Array C3} {D : Data} {σ : State}
               (hinj g hgp hgi) ((hslice i b).mp hb) ((mem_gateCells_iff b q).mp hq)
               ((hslice g q).mp hqmem) hbq)
 
-/-- **`owedReady`, complete over the model guard's domain.** A pending slice with the
-model's domain facts — per-cell gates, not wide-sealed, not waiting, peel-eligible, not
-frozen — passes every semantic conjunct of `owedReady`. The two history conjuncts
-(`bornAbove`, `pillarLocked`) are the checker's parking/commitment renderings and enter
-as boolean facts of the replay state. This is the polarity the owed sweep reads
-(inclusion), assembled from `gatesOk_iff`, `not_sealedOn_iff_checker`, `waiting_iff`,
-`eligible_iff_end`, and `frozen_sound`. -/
-theorem owedReady_complete (cells : Array C3) {σ : State}
-    {built : Std.HashSet C3} {begun bornAbove : Std.HashSet Nat}
-    {pillarLocked : Nat → Bool} {i : Nat} {pending : List Nat}
-    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
-    (hbegun : ∀ j : Nat, begun.contains j = true ↔
-      Begun σ (TofOf (Conformance.mkWld cells) j))
-    (hpend : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (hi : i < (Conformance.mkWld cells).slices.size)
-    (hscaf : σ.scaf = ∅)
-    (hgates : ∀ b ∈ TofOf (Conformance.mkWld cells) i, ∀ q ∈ SchemOf cells,
-      gateBox b q → q ∈ σ.built)
-    (hnsl : ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i))
-    (hnw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) i \ σ.built))
-    (helig : PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells)
-      (theSlices (SchemOf cells)) (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i))
-    (hnf : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-      (TofOf (Conformance.mkWld cells) i))
-    (hborn : bornAbove.contains i = false) (hpl : pillarLocked i = false) :
-    (Conformance.mkData (Conformance.mkWld cells)).owedReady built pending begun
-      bornAbove pillarLocked i = true := by
-  have hw : (Conformance.mkData (Conformance.mkWld cells)).w = Conformance.mkWld cells :=
-    mkData_w _
-  -- every `D.w`-typed correspondence is routed through `mkData_w` propositionally:
-  -- `mkData` is an `Id.run do`, so definitional `.w` extraction is a whnf blowup
-  have hschemD : ∀ c : C3,
-      (Conformance.mkData (Conformance.mkWld cells)).w.schem.contains c = true ↔
-        toPos c ∈ SchemOf cells := by
-    rw [hw]
-    exact fun c => mkWld_schem cells c
-  have hsliceD : ∀ j : Nat, ∀ c : C3,
-      c ∈ (Conformance.mkData (Conformance.mkWld cells)).w.slices[j]! ↔
-        toPos c ∈ TofOf (Conformance.mkWld cells) j := by
-    rw [hw]
-    exact fun j c => mem_TofOf.symm
-  have hpendD : ∀ j ∈ pending,
-      j < (Conformance.mkData (Conformance.mkWld cells)).w.slices.size := by
-    rw [hw]
-    exact hpend
-  have h1 : Conformance.gatesOk (Conformance.mkData (Conformance.mkWld cells)).w
-      built i = true := by
-    rw [hw]
-    exact (gatesOk_iff (fun c => mkWld_schem cells c) hbuilt
-      (fun c => mem_TofOf.symm)).mpr hgates
-  have h24 := (not_sealedOn_iff_checker (cells := cells)
-    (D := Conformance.mkData (Conformance.mkWld cells)) hw
-    hschemD hbuilt hsliceD
-    (fun j hj hne => TofOf_ne cells hne (hpend j hj)) hbegun hpendD h1).mpr hnsl
-  rw [Bool.and_eq_true] at h24
-  have h3 : (Conformance.mkData (Conformance.mkWld cells)).waiting built i = false :=
-    Bool.eq_false_iff.mpr (fun hw' => hnw ((waiting_iff hschemD
-      hbuilt (hsliceD i) hscaf).mp hw'))
-  have h5 := (eligible_iff_end cells i pending hi).mpr helig
-  have h6 : (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending
-      = false :=
-    Bool.eq_false_iff.mpr (fun hf => hnf (frozen_sound cells hbuilt hpend hf))
-  simp only [Conformance.Data.owedReady, Bool.and_eq_true, Bool.not_eq_true']
-  exact ⟨⟨⟨⟨⟨⟨⟨h1, h24.2⟩, h3⟩, by simpa using h24.1⟩, h5⟩, h6⟩, hborn⟩, hpl⟩
-
-/-- **The owed sweep covers the model guard's domain.** At a scaffold-free state whose
-correspondences hold, a pending slice with the model's domain facts — and off the
-checker's two history sets — has EVERY unbuilt block in P2's owed list, so
-`strandReason_sound`'s per-owed-block conclusion is `AccessAll`'s quantifier, met
-inclusively. -/
-theorem owedSweep_covers (cells : Array C3) {σ : State}
-    {built : Std.HashSet C3} {begun bornAbove : Std.HashSet Nat}
-    {pillarLocked : Nat → Bool} {i : Nat} {pending : List Nat}
-    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
-    (hbegun : ∀ j : Nat, begun.contains j = true ↔
-      Begun σ (TofOf (Conformance.mkWld cells) j))
-    (hpend : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (hi : i < (Conformance.mkWld cells).slices.size) (him : i ∈ pending)
-    (hscaf : σ.scaf = ∅)
-    (hgates : ∀ b ∈ TofOf (Conformance.mkWld cells) i, ∀ q ∈ SchemOf cells,
-      gateBox b q → q ∈ σ.built)
-    (hnsl : ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i))
-    (hnw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) i \ σ.built))
-    (helig : PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells)
-      (theSlices (SchemOf cells)) (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i))
-    (hnf : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-      (TofOf (Conformance.mkWld cells) i))
-    (hborn : bornAbove.contains i = false) (hpl : pillarLocked i = false)
-    {w : Pos} (hw : w ∈ TofOf (Conformance.mkWld cells) i) (hwnb : w ∉ σ.built)
-    (owed0 : List C3) :
-    ofPos w ∈ stepRun (fun j owed =>
-      if (Conformance.mkData (Conformance.mkWld cells)).owedReady built pending begun
-          bornAbove pillarLocked j then
-        .yield (stepRun (fun q owed =>
-          if !built.contains q then .yield (q :: owed) else .yield owed)
-          (((Conformance.mkWld cells).slices[j]!).toList) owed)
-      else .yield owed) pending owed0 :=
-  stepRun_owedSweep_mem _ _ _ pending owed0 him
-    (owedReady_complete cells hbuilt hbegun hpend hi hscaf hgates hnsl hnw helig hnf
-      hborn hpl)
-    (Array.mem_toList_iff.mpr (mem_TofOf.mp (by simpa using hw)))
-    (Bool.eq_false_iff.mpr (fun hc => hwnb (by simpa using (hbuilt (ofPos w)).mp hc)))
-
-/-- **The discharged guard, read at the model guard's domain** — the braid lift's
-`WorkAccess`-shaped contact point, judged per the owner's burst ruling at the DISCHARGE
-instant's world and perch (for an ordinary placement that instant's state is the
-placement's own post-state; for a burst it is the closing world with the closing
-perch, which is what the held tuple records). A `none` verdict from P3's
-`strandReason`, over P2's owed sweep, makes every IMPRINTABLE unbuilt block of every
-model-guard-domain slice `AccessibleFrom` the discharged perch or flat-leap reachable:
-`owedSweep_covers` puts the block in the sweep, the domain filter keeps it
-(`imprintable_complete`), and `strandReason_sound` walks it. The one hypothesis is `hey` —
-the retained escape guarantee's plane fact, per guard, the certificate row's fact to
-supply. -/
-theorem owedGuard_accessAll {Ext : ℤ × ℤ → Prop} (cells : Array C3) {σ : State}
-    {solid sealing built : Std.HashSet C3}
-    {begun bornAbove : Std.HashSet Nat} {pillarLocked : Nat → Bool}
-    {pending : List Nat} {minX maxX minZ maxZ : ℤ} {perch es : C3} {ey : ℤ}
-    {owed : List C3}
-    (howedEq : owed = stepRun (fun j owed =>
-      if (Conformance.mkData (Conformance.mkWld cells)).owedReady built pending begun
-          bornAbove pillarLocked j then
-        .yield (stepRun (fun q owed =>
-          if !built.contains q then .yield (q :: owed) else .yield owed)
-          (((Conformance.mkWld cells).slices[j]!).toList) owed)
-      else .yield owed) pending [])
-    (hsolid : SolidCorr solid σ)
-    (hseal : ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
-    (hbegun : ∀ j : Nat, begun.contains j = true ↔
-      Begun σ (TofOf (Conformance.mkWld cells) j))
-    (hpend : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (hscaf : σ.scaf = ∅)
-    (hring : ∀ c : Col, RingExt (minX - 3) (maxX + 3) (minZ - 3) (maxZ + 3) c → Ext c)
-    (hperch : Conformance.canStand solid perch = true)
-    (habove : ∀ p ∈ SchemOf cells, 0 ≤ p.y) (hI : Inv (SchemOf cells) σ)
-    (hgnd : GroundUnder solid (SchemOf cells))
-    (hey : (Conformance.climbSet solid perch).contains es = true →
-      ey = es.y ∨ (ey = es.y + 1 ∧ toPos es ∉ SchemOf cells ∧
-        ¬ σ.solid (toPos es).up.up ∧
-        ∀ q ∈ SchemOf cells, gateBox (toPos es) q → q ∈ σ.built))
-    (hnone : Conformance.strandReason solid sealing (Conformance.mkWld cells).schem
-      minX maxX minZ maxZ perch es ey owed = none) :
-    ∀ i ∈ pending,
-      (∀ b ∈ TofOf (Conformance.mkWld cells) i, ∀ q ∈ SchemOf cells,
-        gateBox b q → q ∈ σ.built) →
-      ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
-        (TofOf (Conformance.mkWld cells) i) →
-      ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) i \ σ.built) →
-      PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-        (pending.map (TofOf (Conformance.mkWld cells)))
-        (TofOf (Conformance.mkWld cells) i) →
-      ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-        (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-        (TofOf (Conformance.mkWld cells) i) →
-      bornAbove.contains i = false → pillarLocked i = false →
-      ∀ w ∈ TofOf (Conformance.mkWld cells) i, w ∉ σ.built → Imprintable σ w →
-        AccessibleFrom Ext (SchemOf cells) σ
-          {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) w ∨
-        FlatLeapAccess Ext (SchemOf cells) σ
-          {q | q ∈ SchemOf cells ∧ q ∉ σ.built} (toPos perch) w := by
-  intro i hip hgates hnsl hnw helig hnf hborn hpl w hw hwnb himp
-  have howed : ∀ x ∈ owed, toPos x ∈ SchemOf cells ∧ toPos x ∉ σ.built := by
-    intro x hx
-    rw [howedEq] at hx
-    rcases stepRun_owedSweep_sound _ _ _ pending [] hx with h | ⟨j, hj, -, hcell, hnb⟩
-    · exact absurd h List.not_mem_nil
-    · have hxs : x ∈ (Conformance.mkWld cells).slices[j]! :=
-        Array.mem_toList_iff.mp hcell
-      refine ⟨(mkWld_schem cells x).mp (mkWld_slices_sub cells j x hxs), ?_⟩
-      intro hb
-      rw [(hbuilt x).mpr hb] at hnb
-      exact absurd hnb (by decide)
-  have hmem : ofPos w ∈ owed := by
-    rw [howedEq]
-    exact owedSweep_covers cells hbuilt hbegun hpend (hpend i hip) hip hscaf hgates
-      hnsl hnw helig hnf hborn hpl hw hwnb []
-  have hwsch : toPos (ofPos w) ∈ SchemOf cells := by
-    simpa using (howed (ofPos w) hmem).1
-  have himp' : Conformance.imprintable solid (ofPos w) = true :=
-    imprintable_complete hsolid hgnd (ofPos w) hwsch
-      (show (0 : ℤ) ≤ (ofPos w).y from habove _ hwsch) (by simpa using himp)
-  have haccess := strandReason_sound cells hsolid hseal hring hperch habove hI
-    howed hey hnone (ofPos w) hmem himp'
-  rcases haccess with hacc | hacc
-  · exact Or.inl (by simpa using hacc)
-  · exact Or.inr (by simpa using hacc)
-
-/-- **…and the plus-side half is a cantilever condition.** The slicer closes a slice under
-cardinal adjacency (`mkWld_slices_closed`), so a plus-side gate cell and the own-column cell
-at the SAME depth are in the same slice whenever both are schematic. Hence the only
-configurations `javaGatesOk` rules out that `!sealed` does not are those where the
-own-column cell is not schematic at all — the block overhangs. -/
-theorem plus_side_gate_forces_own (cells : Array C3) {g : ℕ} {b : C3} {d : Int × Int}
-    (hd : d ∈ Conformance.dirs) (k : Int)
-    (hq : ((b.side d).down k) ∈ (Conformance.mkWld cells).slices[g]!)
-    (hown : (Conformance.mkWld cells).schem.contains (b.down k) = true) :
-    (b.down k) ∈ (Conformance.mkWld cells).slices[g]! := by
-  have hneg : (-d.1, -d.2) ∈ Conformance.dirs := by
-    simp only [Conformance.dirs, List.mem_cons, List.not_mem_nil, or_false] at hd ⊢
-    rcases hd with rfl | rfl | rfl | rfl <;> simp
-  have he : ((b.side d).down k).side (-d.1, -d.2) = b.down k := by
-    simp only [Conformance.C3.side, Conformance.C3.down, Conformance.C3.mk.injEq]
-    refine ⟨by ring, trivial, by ring⟩
-  rw [← he]
-  exact mkWld_slices_closed cells g _ hq _ hneg (by rw [he]; exact hown)
-
 /-! ## The `ResidentCert` row: the movement pass's certificates against `esc`
 
 `BraidConforming.esc` asks for `ResidentCert` at the placement's post-state — an exit
@@ -14596,35 +12413,6 @@ theorem mbody_place_ambient {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es :
            ¬ ((!Conformance.flatEscapes ((mSealing r).insert b) minX maxX minZ maxZ
              (Conformance.MC3 b 0 1 0)) = true))⟩)
       | simp at h
-
-/-- **The residency certificate, from the ambient assert** — `esc`'s shape at the
-discharge instant. The exit is the perch itself (`Climb.refl` plus the assert's corridor);
-S1 is void at the scaffold-free discharge state; M1/M2 consume the mint discharge `hpm`.
-`Ext` is abstract above `OutOfBounds`, so the caller instantiates it at
-`extOf (SchemOf cells)` through `extOf_iff_outOfBounds`'s ingestion bounds — the same
-entry `strandReason_sound`'s corridor facts take. -/
-theorem residentCert_of_flatEscapes {Ext : ℤ × ℤ → Prop} {sealing : Std.HashSet C3}
-    {σ : State} {minX maxX minZ maxZ : ℤ} {player : C3} {atop delY : ℤ}
-    {schematic : Finset Pos} {slices remaining : List (Finset Pos)} {W : Finset Pos}
-    (hscaf : σ.scaf = ∅) (hfeet : σ.feet = toPos player) (hy : 0 ≤ player.y)
-    (hay : atop ≤ (toPos player).y)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = player.y ∨ yy = player.y + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (hext : ∀ c : Col, OutOfBounds minX maxX minZ maxZ c → Ext c)
-    (hflat : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
-    (hpm : ∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
-      ¬ Waiting schematic σ (T \ σ.built) →
-      ¬ Held Ext schematic slices remaining T →
-      ¬ Frozen Ext schematic slices remaining σ.built T →
-      PillaredMint schematic σ (T \ σ.built) →
-      DeliveredB Ext schematic σ delY W (T \ σ.built) ∨ lvl T ≤ atop + 1) :
-    ResidentCert Ext schematic slices remaining W atop atop σ delY := by
-  refine EscapeCert.resident_of_noscaf hscaf (by rw [hfeet]; omega) hpm
-    (escapeCert_of_feetEscape ?_)
-  have hesc := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
-    player hy hseal (fun _ => Iff.rfl)).mp hflat
-  rw [hfeet]
-  exact escape_extMono hext hesc
 
 /-- **The scaffold-free dispatch at a caller-supplied exit** — `resident_of_noscaf`'s
 body with the exit witness handed in rather than pinned to the feet: whatever position
@@ -14707,78 +12495,6 @@ construction. Measured over every scaffold-free serve of both corpora (91,004 OL
 `Data.delivered` at `deliveryPlane` by the `walkReach` arm — while NONE is delivered at the
 bare anchor, which is the (e1) plane split measured a second time from the other side. -/
 
-/-- **A pillared mint at or below the plane is delivered outright.** `PillaredMint`'s
-non-empty pillar list rules out exactly `.direct` and `.lateral` (`Shape.cells`), and
-`approachY` differs from the block's own row only at `.lateral`, so the mint's fit is a
-`WalkReach` witness at any plane the remainder sits at or below. Corpus-free. -/
-theorem deliveredB_of_pillaredMint {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {σ : State} {h : ℤ} {P R : Finset Pos}
-    (hlev : ∀ q ∈ R, q.y ≤ h) (hpm : PillaredMint schematic σ R) :
-    DeliveredB Ext schematic σ h P R := by
-  obtain ⟨b, hb, sh, hfit, hclean, hne⟩ := hpm
-  refine Or.inl ⟨b, hb, sh, hfit, hclean, ?_⟩
-  have happ : approachY sh b = b.y := by
-    cases sh with
-    | direct => rfl
-    | gap => rfl
-    | lateral d => exact absurd rfl hne
-    | diag1 d => rfl
-    | diag2 d => rfl
-  rw [happ]
-  exact hlev b hb
-
-/-- **The scaffold-free residency dispatch, at an altitude obligation.**
-`resident_of_exit` with its `DeliveredB` disjunct replaced by the altitude bound that
-implies it (`deliveredB_of_pillaredMint`): the certificate now costs one inequality per
-owed mint slice, judged at the population plane `delY`, with no delivery vocabulary and —
-crucially — no pre/post premise transport, since the bound is read at the very state the
-arms hand over. For a rendered slice the hypothesis is `lvl T ≤ delY` (`mkWld_lvl_of`
-levels the slice); it is stated on the remainder because that is all the fit needs. -/
-theorem resident_of_altitude {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY delY : ℤ}
-    {σ : State}
-    (hs : σ.scaf = ∅) {e : Pos} (hclm : Climb σ σ.feet e) (hfe : σ.feet.y ≤ e.y)
-    (hce : certY ≤ e.y + 1) (hEe : Escape Ext σ e.y e.col)
-    (halt : ∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
-      ¬ Waiting schematic σ (T \ σ.built) →
-      ¬ Held Ext schematic slices remaining T →
-      ¬ Frozen Ext schematic slices remaining σ.built T →
-      PillaredMint schematic σ (T \ σ.built) →
-      (∀ q ∈ T \ σ.built, q.y ≤ delY) ∨ lvl T ≤ atop + 1) :
-    ResidentCert Ext schematic slices remaining W atop certY σ delY :=
-  resident_of_exit hs hclm hfe hce hEe
-    (fun T hT hg hnsl hnw hnh hnf hpil =>
-      (halt T hT hg hnsl hnw hnh hnf hpil).imp
-        (fun hlev => deliveredB_of_pillaredMint hlev hpil) id)
-
-/-- **`esc`, from the perch and one inequality per owed mint.** The exit half is the
-`.place` arm's closing ambient assert exactly as in `residentCert_of_flatEscapes_covered`
-— under the (e1) plane split the exit conjunct is the item's literal `b.y + 2`, which the
-perch covers unconditionally — and the population half is the altitude obligation. This is
-the shape the serve-item assembly consumes for both block tiers: `esc` costs a `Climb`-free
-corridor fact plus `lvl T ≤ certY` for the owed mints at `lvl T ≥ atop + 2`. -/
-theorem residentCert_of_flatEscapes_altitude {Ext : ℤ × ℤ → Prop}
-    {sealing : Std.HashSet C3} {σ : State} {minX maxX minZ maxZ : ℤ} {player : C3}
-    {atop certY delY : ℤ} {schematic : Finset Pos}
-    {slices remaining : List (Finset Pos)} {W : Finset Pos}
-    (hscaf : σ.scaf = ∅) (hfeet : σ.feet = toPos player) (hy : 0 ≤ player.y)
-    (hcy : certY ≤ (toPos player).y + 1)
-    (hseal : ∀ (c : Col) (yy : ℤ), (yy = player.y ∨ yy = player.y + 1) →
-      (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
-    (hext : ∀ c : Col, OutOfBounds minX maxX minZ maxZ c → Ext c)
-    (hflat : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
-    (halt : ∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
-      ¬ Waiting schematic σ (T \ σ.built) →
-      ¬ Held Ext schematic slices remaining T →
-      ¬ Frozen Ext schematic slices remaining σ.built T →
-      PillaredMint schematic σ (T \ σ.built) →
-      (∀ q ∈ T \ σ.built, q.y ≤ delY) ∨ lvl T ≤ atop + 1) :
-    ResidentCert Ext schematic slices remaining W atop certY σ delY := by
-  refine residentCert_of_flatEscapes_covered hscaf hfeet hy hcy hseal hext hflat ?_
-  intro T hT hg hnsl hnw hnh hnf hpil
-  exact (halt T hT hg hnsl hnw hnh hnf hpil).imp
-    (fun hlev => deliveredB_of_pillaredMint hlev hpil) id
-
 /-! ## The `DeliveredB` reconciliation: the braid guard against the checker's planes
 
 The braid analogue of `MenuReunion`, for `BraidConforming.guard`'s judgment —
@@ -14787,198 +12503,35 @@ window (`windowStep W b`). The checker's two delivery sources sit at DIFFERENT p
 and states, and each lands on a specific arm.
 
 * `preemptOk` judges `walkReach` at the SUPERPOSITION plane (`feetY + 1`) at the
-  pre-placement world. `preemptOk_post` transports its `WalkReach` across the placement
+  pre-placement world, and its `WalkReach` transports across the placement
   verbatim: the inserted cell is schematic and a fit's cells are not, so
   `WalkReach.mono`'s shape promotions never fire and the plane carries unchanged. The
   guard is read at the CERTIFIED plane `certY` — the checker's discharge plane is
   `Conformance.deliveryPlane`, the tracked anchor raised to the held hint — and when
   that plane clears the superposition (`feetY + 1 ≤ certY`) the transported fact IS
-  the guard's `WalkReach` arm, `WalkReach.le` direct (`braidGuard_of_preemptOk`; at an
+  the guard's `WalkReach` arm, `WalkReach.le` direct (at an
   ordinary serve's `certY = max (b.y + 1) feetY` this is exactly the reconciled
   `feetY ≤ b.y` case); otherwise the guard is carried by the reunion's second
-  disjunct — `BraidReunion` names it, exactly as `MenuReunion` names the span form's.
-  UNLIKE `MenuReunion`'s, this residue has no P3-shaped discharge:
-  `owedGuard_accessAll` concludes `AccessibleFrom`, and `DeliveredB` — a clean fitting
+  disjunct. That residue has no P3-shaped discharge:
+  the guard row concludes `AccessibleFrom`, and `DeliveredB` — a clean fitting
   shape with an anchored corridor — is not derivable from reachability alone. What
   discharges it on the model side is the class invariant (`BraidSched.deliv`
   transported through the step); the trace-side analogue is a run-level delivery
   invariant along the accepted run, and whether to build that induction is the
   assembly's remaining decision. Recorded, not improvised around.
 * `enterable` judges the SERVED slice's entry at the serve, and its three arms are
-  `DeliveredB`'s three disjuncts at their own planes (`enterable_delivered`): the
+  `DeliveredB`'s three disjuncts at their own planes: the
   approach arm is already `WalkReach` at the hint's plane — no corridor needed — and
   the wake arm's two corridors upgrade from `FloodReach` to the model's `Escape` at
-  `extOf` (`escape_extOf_of_floodReach`, the padding argument). The two shape-sensitive
+  `extOf` (the padding argument). The two shape-sensitive
   landings are packaged by `mintTouch_of_corridor` (any-neighbour, the `gap` form —
-  first pillar cell in the block's own column) and `contB_of_supportCorridor`
-  (support-column, the `diag2` form — the plane-equality anchor, window-free, so the
+  first pillar cell in the block's own column) and the support-column `diag2` form
+  (the plane-equality anchor, window-free, so the
   stepped window types but never binds).
 * The served slice's REST after the placement needs no checker fact at all:
   `frontier_reach` at the post-state — the slice is begun there by the fresh block —
   is `cont`'s `WalkReach` arm, plane `lvl T + 1 = b.y + 1`. Recorded here so the
   assembly does not re-derive it. -/
-
-/-- **`preemptOk`'s `WalkReach`, carried across the placement.** The insert is a
-schematic cell and a fit's pillar cells are non-schematic, so no `WalkReach.mono`
-promotion fires: the fit, its cleanliness and its plane transport verbatim to the
-post-state. Stated at the checker's own plane, like `preemptOk_sound` — the post-plane
-reconciliation is the reunion's, below. -/
-theorem preemptOk_post (cells : Array C3) {built : Std.HashSet C3} {σ : State}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
-    (hscaf : σ.scaf = ∅) (hbsub : σ.built ⊆ SchemOf cells)
-    {i : ℕ} {pending : List ℕ} {feetY : ℤ}
-    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY = true)
-    {b : Pos} (hbs : b ∈ SchemOf cells)
-    {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
-    (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
-    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
-    (hel : PeelEligibleB (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) (TofOf (Conformance.mkWld cells) j))
-    (hfz : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-      (TofOf (Conformance.mkWld cells) j)) :
-    WalkReach (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      (TofOf (Conformance.mkWld cells) j \ σ.built) (feetY + 1) :=
-  WalkReach.mono (σ := σ) (σ' := ⟨insert b σ.built, σ.scaf, b.up⟩) (L := feetY)
-    (Finset.subset_insert _ _) Finset.Subset.rfl
-    (Finset.insert_subset_iff.mpr ⟨hbs, hbsub⟩)
-    (fun _ hp hnp => absurd hp hnp) (le_refl _) (le_refl _)
-    (preemptOk_sound cells hbuilt hscaf hpr h hj hji hg hw hel hfz)
-
-/-- The reconciliation the braid guard owes the checker's superposition plane, named
-once — `MenuReunion`'s braid twin, read at the certified plane. Either the certified
-plane clears the superposition, or every other unlocked, unsuspended pending slice is
-delivered at that plane by some other fact. -/
-def BraidReunion (cells : Array C3) (σ : State) (remaining : List (Finset Pos))
-    (T : Finset Pos) (b : Pos) (W : Finset Pos) (feetY certY : ℤ) : Prop :=
-  feetY + 1 ≤ certY ∨ ∀ T' ∈ remaining, T' ≠ T →
-    Gates (SchemOf cells) σ.built T' →
-    ¬ Waiting (SchemOf cells) σ (T' \ σ.built) →
-    ¬ SealedOn σ remaining T' →
-    ¬ Held (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      remaining T' →
-    ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      remaining σ.built T' →
-    DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      certY (windowStep W b) (T' \ σ.built)
-
-/-- **The braid guard's field, from `preemptOk` under the reunion.** The reconciled arm
-is `preemptOk_post` weakened along the plane — `WalkReach.le` direct, the disjunct
-carrying exactly the bound the certified plane owes; the other arm is the reunion's
-own payload. The `¬ Held`/`PeelEligibleB` polarity swap is `not_held_iff_elig`. -/
-theorem braidGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {σ : State}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
-    (hscaf : σ.scaf = ∅) (hbsub : σ.built ⊆ SchemOf cells)
-    {i : ℕ} {pending : List ℕ} {feetY certY : ℤ}
-    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY = true)
-    {b : Pos} (hbs : b ∈ SchemOf cells) {W : Finset Pos}
-    (hre : BraidReunion cells σ (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) i) b W feetY certY)
-    {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
-    (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
-    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
-    (hnsl : ¬ SealedOn σ (pending.map (TofOf (Conformance.mkWld cells)))
-      (TofOf (Conformance.mkWld cells) j))
-    (hnh : ¬ Held (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) (TofOf (Conformance.mkWld cells) j))
-    (hfz : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-      (TofOf (Conformance.mkWld cells) j)) :
-    DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      certY (windowStep W b) (TofOf (Conformance.mkWld cells) j \ σ.built) := by
-  rcases hre with hfy | hguard
-  · exact Or.inl (WalkReach.le hfy
-      (preemptOk_post cells hbuilt hscaf hbsub hpr h hbs hj hji hg hw
-        (not_held_iff_elig.mp hnh) hfz))
-  · exact hguard _ (List.mem_map.mpr ⟨j, hj, rfl⟩)
-      (TofOf_ne cells hji (hpr j hj)) hg hw hnsl hnh hfz
-
-/-- **The retained guard's reconciled arm** — the retained twin of
-`braidGuard_of_preemptOk`'s first case, read at the certified plane: when the
-certified plane clears the checker's superposition hint (`feetY + 1 ≤ certY`),
-`preemptOk`'s `WalkReach` carries across the placement (`preemptOk_post`) and weakens
-into it — `WalkReach.le` direct — for any window. At the checker's discharge plane
-(`Conformance.deliveryPlane`, `max atop feetY` with the retained anchor) the bound
-holds exactly when the anchor already cleared the hint, so the anchor-vs-feetHint
-census (2026-08-03, both corpora) still measures this arm's reach honestly: the
-retained hint sits AT the anchor at ~97% of retained instants — where the max is the
-hint itself and this arm cannot fire — and strictly under it at 8 instants
-corpus-wide. The arm is sound and nearly always silent; the retained row's guard
-obligations are therefore the run-level delivery vocabulary's business (the G/W/U
-tests at the tracked window and the resolved plane), not `preemptOk`
-reconciliation. -/
-theorem retainedGuard_of_preemptOk (cells : Array C3) {built : Std.HashSet C3} {σ : State}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
-    (hscaf : σ.scaf = ∅) (hbsub : σ.built ⊆ SchemOf cells)
-    {i : ℕ} {pending : List ℕ} {feetY certY : ℤ}
-    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (h : (Conformance.mkData (Conformance.mkWld cells)).preemptOk built i pending feetY
-      = true)
-    {b : Pos} (hbs : b ∈ SchemOf cells) {W : Finset Pos}
-    (hfy : feetY + 1 ≤ certY)
-    {j : ℕ} (hj : j ∈ pending) (hji : j ≠ i)
-    (hg : Gates (SchemOf cells) σ.built (TofOf (Conformance.mkWld cells) j))
-    (hw : ¬ Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built))
-    (hnh : ¬ Held (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) (TofOf (Conformance.mkWld cells) j))
-    (hfz : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) σ.built
-      (TofOf (Conformance.mkWld cells) j)) :
-    DeliveredB (extOf (SchemOf cells)) (SchemOf cells) ⟨insert b σ.built, σ.scaf, b.up⟩
-      certY W (TofOf (Conformance.mkWld cells) j \ σ.built) :=
-  Or.inl (WalkReach.le hfy
-    (preemptOk_post cells hbuilt hscaf hbsub hpr h hbs hj hji hg hw
-      (not_held_iff_elig.mp hnh) hfz))
-
-/-- A `FloodReach` over the built set, above ground, is the model's corridor at the
-model's own exterior — `escape_of_floodReach` under `mkWld`'s padding, then the
-exterior swap. The one-call form every wake-corridor upgrade uses. -/
-theorem escape_extOf_of_floodReach (cells : Array C3) {σ : State} {y : ℤ} {c : Col}
-    (hy : 0 ≤ y) (hbs : ∀ p ∈ σ.built, p ∈ SchemOf cells)
-    (h : FloodReach (ExtOf (Conformance.mkWld cells)) σ.built y ∅ c) :
-    Escape (extOf (SchemOf cells)) σ y c :=
-  escape_extMono (fun _ h' => extOf_of_ExtOf cells h')
-    (escape_of_floodReach hy
-      (fun _ he => ⟨ext_not_built (mkWld_pad cells) hbs he y,
-        ext_not_built (mkWld_pad cells) hbs he (y + 1)⟩) h)
-
-/-- **The entry corridor, as delivery.** `enterable_sound`'s three arms at the served
-slice, with the wake arm's corridors upgraded to the model's `Escape`: the `last` arm
-is `Cont`'s anchor (corridor deliberately NOT conjured — it comes from the placement's
-own certificate where a consumer wants `ContB`), the approach arm is already
-`WalkReach` at the hint's plane, and the wake arm carries the two corridor forms the
-shape dispatch below packages. -/
-theorem enterable_delivered (cells : Array C3) {built : Std.HashSet C3} {σ : State}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
-    (hbsub : ∀ p ∈ σ.built, p ∈ SchemOf cells)
-    {b : C3} {s : Shp} {S : Shape} (hs : s ∈ Conformance.shapes b) (hcorr : ShpOf b s S)
-    (hb : toPos b ∈ SchemOf cells)
-    {i : ℕ} (hbT : toPos b ∈ TofOf (Conformance.mkWld cells) i) (hbnb : toPos b ∉ σ.built)
-    (hfit : ShapeFits (SchemOf cells) σ (toPos b) S)
-    (hclean : ∀ c ∈ S.cells (toPos b), ∀ q ∈ SchemOf cells, gateBox c q → q ∈ σ.built)
-    {last : Option ℕ} {feetY : ℤ}
-    (h : (Conformance.mkData (Conformance.mkWld cells)).enterable built b s last feetY
-      = true) :
-    (∃ l, last = some l ∧
-        (S.support (toPos b) ∈ TofOf (Conformance.mkWld cells) l ∨
-          ∃ x ∈ TofOf (Conformance.mkWld cells) l, ∃ d ∈ dirs,
-            S.support (toPos b) = x.side d)) ∨
-    WalkReach (SchemOf cells) σ (TofOf (Conformance.mkWld cells) i \ σ.built) feetY ∨
-    (feetY = (toPos b).y - 1 ∧ 0 ≤ (toPos b).y - 1 ∧
-      ((∃ ct, Escape (extOf (SchemOf cells)) σ ((toPos b).y - 1) ct ∧
-          colAdj (toPos b).col ct) ∨
-        Escape (extOf (SchemOf cells)) σ ((toPos b).y - 1)
-          (S.support (toPos b)).col)) := by
-  rcases enterable_sound cells hbuilt hs hcorr hb h with h1 | ⟨hap, ct, hfl, hadj⟩ | h3
-  · exact Or.inl h1
-  · exact Or.inr (Or.inl ⟨toPos b, Finset.mem_sdiff.mpr ⟨hbT, hbnb⟩, S, hfit, hclean, hap⟩)
-  · obtain ⟨hfy, hy0, harm⟩ := h3
-    refine Or.inr (Or.inr ⟨hfy, hy0, ?_⟩)
-    rcases harm with ⟨ct, hfl, hadj⟩ | hfl
-    · exact Or.inl ⟨ct, escape_extOf_of_floodReach cells hy0 hbsub hfl, hadj⟩
-    · exact Or.inr (escape_extOf_of_floodReach cells hy0 hbsub hfl)
 
 /-- The any-neighbour wake corridor, packaged: a fit whose FIRST pillar cell sits in the
 block's own column at the corridor plane is the mint-touch delivery — the `gap` form. -/
@@ -14996,19 +12549,6 @@ theorem mintTouch_of_corridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     ct, hesc, ?_⟩
   rw [hc₀col]
   exact colAdj_symm hadj
-
-/-- The support-column wake corridor, packaged: the plane-equality rider — the `diag2`
-form, window-free (`ContB`'s third anchor), so any window argument types. -/
-theorem contB_of_supportCorridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {σ : State} {T : Finset Pos} {b : Pos} {S : Shape} {h : ℤ} {P : Finset Pos}
-    (hbT : b ∈ T) (hbnb : b ∉ σ.built)
-    (hfit : ShapeFits schematic σ b S)
-    (hclean : ∀ c ∈ S.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
-    (hsp : (S.support b).y + 1 = h)
-    (hesc : Escape Ext σ h (S.support b).col) :
-    ContB Ext schematic σ h P (T \ σ.built) :=
-  ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbnb⟩, S, hfit, hclean,
-    Or.inr (Or.inr (Or.inl hsp)), hesc⟩
 
 /-! ## The three serve conjuncts, reflected
 
@@ -15490,83 +13030,6 @@ theorem uPost_of_hyps (cells : Array C3) {built : Std.HashSet C3} {σ : State}
       (fun c => mem_TofOf.symm) hscaf).mp hw'))
   · exact Bool.eq_false_iff.mpr (fun hs' => hns ((sealedWide_iff cells hbegun hpr).mp hs'))
 
-/-- **The death certificate for the parked-fresh class** — a slice the delivery
-domains admit is `Serviceable` at the discharge state, and at every later state the
-same facts re-admit it (gates are monotone under placements, and the domain's own
-tests are re-judged per discharge), so the class of in-domain slices with no fit at
-any plane is EMPTY by theorem. Gates⇒fit, by case analysis over the shape menu: a
-BEGUN slice is 4-connected, so a built cell reaches the unbuilt remainder and the
-built/unbuilt boundary serves a `lateral` fit — no pillar cells, clean for free, no
-`waiting` fact consumed at all; a FRESH slice runs `shape_exists` off its good-slice
-seed (a schematic gate is built by `gatesOk`, hence solid; the gateless floor slice is
-seeded by the ground), and the domain's own `!waiting` upgrades the fit to clean
-(`Waiting` is exactly "some fit is dirty"). This is why `Data.deliveryDomains`
-carries no serviceability filter — the 2026-08-06 re-census's B/A "no fit" modes were
-a classifier artifact, and the residue was pure plane. -/
-theorem serviceable_of_domain (cells : Array C3) {built : Std.HashSet C3} {σ : State}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
-    (hscaf : σ.scaf = ∅)
-    {j : ℕ} (hj : j < (Conformance.mkWld cells).slices.size)
-    (hgood : GoodSlice (SchemOf cells) (TofOf (Conformance.mkWld cells) j))
-    (hg : Conformance.gatesOk (Conformance.mkWld cells) built j = true)
-    (hw : (Conformance.mkData (Conformance.mkWld cells)).waiting built j = false)
-    {b₀ : Pos} (hb₀ : b₀ ∈ TofOf (Conformance.mkWld cells) j) (hb₀n : b₀ ∉ σ.built) :
-    Serviceable (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built) := by
-  have hgate : ∀ b ∈ TofOf (Conformance.mkWld cells) j, ∀ q ∈ SchemOf cells,
-      gateBox b q → q ∈ σ.built :=
-    (gatesOk_iff (fun c => mkWld_schem cells c) hbuilt (fun c => mem_TofOf.symm)).mp hg
-  by_cases hbeg : ∃ p ∈ TofOf (Conformance.mkWld cells) j, p ∈ σ.built
-  · -- begun: the built/unbuilt boundary serves a `lateral` — clean for free
-    obtain ⟨p, hpT, hpB⟩ := hbeg
-    have key : ∀ c : Pos, Relation.ReflTransGen
-        (sliceAdj (TofOf (Conformance.mkWld cells) j)) p c → c ∉ σ.built →
-        ∃ x ∈ TofOf (Conformance.mkWld cells) j, x ∉ σ.built ∧
-          ∃ s ∈ σ.built, ∃ d ∈ dirs, x = s.side d := by
-      intro c hchain
-      induction hchain with
-      | refl => exact fun hc => absurd hpB hc
-      | tail _hab hstep ih =>
-        rename_i b' c'
-        intro hc
-        obtain ⟨hcT, d, hd, hEq⟩ := hstep
-        subst hEq
-        by_cases hb : b' ∈ σ.built
-        · exact ⟨b'.side d, hcT, hc, b', hb, d, hd, rfl⟩
-        · exact ih hb
-    obtain ⟨x, hxT, hxn, s, hsB, d, hd, hxs⟩ :=
-      key b₀ (mkWld_sliceConn cells hj p hpT b₀ hb₀) hb₀n
-    subst hxs
-    obtain ⟨d', hd', hrev⟩ := dirs_neg hd
-    refine ⟨s.side d, Finset.mem_sdiff.mpr ⟨hxT, hxn⟩, .lateral d', ⟨hd', ?_, ?_⟩, ?_⟩
-    · show σ.solid ((s.side d).side d')
-      rw [hrev s]
-      exact Or.inr (Or.inl hsB)
-    · intro c hc
-      simp [Shape.cells] at hc
-    · intro c hc
-      simp [Shape.cells] at hc
-  · -- fresh: `shape_exists` off the good-slice seed; `!waiting` upgrades to clean
-    push_neg at hbeg
-    have hseed : ∃ b ∈ TofOf (Conformance.mkWld cells) j, ∃ q, gateBox b q ∧ σ.solid q := by
-      obtain ⟨b, hb, q, hgq, hor⟩ := hgood.seeded
-      exact ⟨b, hb, q, hgq,
-        hor.elim (fun h => Or.inl h) (fun h => Or.inr (Or.inl (hgate b hb q h hgq)))⟩
-    obtain ⟨b, hbT, sh, hfit⟩ :=
-      shape_exists (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j)
-        hgate hgood.closed hseed
-    have hclean : ∀ c ∈ sh.cells b, ∀ q ∈ SchemOf cells, gateBox c q → q ∈ σ.built := by
-      by_contra hnc
-      push_neg at hnc
-      obtain ⟨c, hc, q, hq, hgb, hnq⟩ := hnc
-      have hwait : Waiting (SchemOf cells) σ (TofOf (Conformance.mkWld cells) j \ σ.built) :=
-        ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbeg b hbT⟩, sh, hfit, c, hc, q, hq, hgb, hnq⟩
-      have hw' := (waiting_iff (D := Conformance.mkData (Conformance.mkWld cells))
-        (i := j) (T := TofOf (Conformance.mkWld cells) j)
-        (fun c => mkWld_schem cells c) hbuilt (fun c => mem_TofOf.symm) hscaf).mpr hwait
-      rw [hw] at hw'
-      exact absurd hw' (by decide)
-    exact ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbeg b hbT⟩, sh, hfit, hclean⟩
-
 /-! ### The discharge, read off an accepted step
 
 The loop-level threading that hands the tests above to the `replay_menu` assembly: a
@@ -16009,31 +13472,8 @@ window (`obody_deliv_accept`); `deliv_discharged` composes them along the run �
 steps that can stand between a scaffold-free write and its discharge are the two pillar
 bookkeeping arms, which preserve every field the discharge reads, so the verdict is
 `deliveryViolation = none` at the WRITING state's own fields, which ARE the discharge
-instant's. `along_decompose` and `accepted_at` are the prefix bridges that put a consumer
+instant's. `along_decompose'` and `accepted_at` are the prefix bridges that put a consumer
 at an arbitrary decomposition point of an accepted run. -/
-
-/-- **Consuming an `Along` at one decomposition point of an accepted run**: the payload
-holds at the state the prefix computes, because acceptance forces every prefix step to
-yield. -/
-theorem along_decompose {α β : Type} {S : α → β → Prop} {g : α → β → ForInStep β}
-    {Q : β → Prop} (hdone : ∀ a c c', g a c = .done c' → ¬ Q c') :
-    ∀ (pre : List α) {a : α} {post : List α} (s : β),
-      Along S g (pre ++ a :: post) s → Q (stepRun g (pre ++ a :: post) s) →
-      S a (stepRun g pre s) := by
-  intro pre
-  induction pre with
-  | nil => intro a post s hal _; exact hal.1
-  | cons b pre' ih =>
-    intro a post s hal hQ
-    simp only [List.cons_append] at hal
-    simp only [List.cons_append, stepRun] at hQ
-    cases hg : g b s with
-    | done c' => rw [hg] at hQ; exact absurd hQ (hdone b s c' hg)
-    | yield c' =>
-      rw [hg] at hQ
-      have h2 := hal.2
-      rw [hg] at h2
-      simpa [stepRun, hg] using ih c' h2 hQ
 
 /-- **The decomposition of an accepted order run at one step**: the step at the prefix's
 state yields, and the run stays accepted from its post-state. -/
@@ -16569,68 +14009,20 @@ theorem obody_place_scaf {t : Conformance.Trace} {p pes : C3} {f pey : Int}
 
 `ReplayInv.hsolid` and `ORender`'s third conjunct both ask a `Std.HashSet C3` to answer
 the model's `State.solid`, which is TRUE on the whole half-space `y < 0` by definition
-(`Definitions.lean`: `p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf`). A hash set is finite. So
-neither correspondence has a model, and the two theorems below say so — the counting is
-`SolidOf`/`solidOf_card_le`'s, run against `s.size + 1` distinct ground cells at
+(`Definitions.lean`: `p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf`). A hash set is finite, so
+neither correspondence has a model — count `s.size + 1` distinct ground cells at
 `y = -1`. -/
-
-/-- **No finite set answers the model's ground.** The model is solid on the whole
-half-space below zero; a `Std.HashSet` holds `size` cells. -/
-theorem no_total_solid (s : Std.HashSet C3) (σ : State) :
-    ¬ (∀ q : C3, s.contains q = true ↔ σ.solid (toPos q)) := by
-  intro h
-  have hinj : Function.Injective (fun i : ℕ => toPos (⟨(i : ℤ), -1, 0⟩ : C3)) := by
-    intro a b hab
-    have hx : (a : ℤ) = (b : ℤ) := congrArg Pos.x hab
-    exact_mod_cast hx
-  have hsub : (Finset.range (s.size + 1)).image
-      (fun i : ℕ => toPos (⟨(i : ℤ), -1, 0⟩ : C3)) ⊆ SolidOf s := by
-    intro p hp
-    obtain ⟨i, -, rfl⟩ := Finset.mem_image.mp hp
-    refine mem_SolidOf.mpr ((h ⟨(i : ℤ), -1, 0⟩).mpr (Or.inl ?_))
-    show ((-1 : ℤ) < 0)
-    decide
-  have hcard := Finset.card_le_card hsub
-  rw [Finset.card_image_of_injective _ hinj, Finset.card_range] at hcard
-  have hle := solidOf_card_le s
-  omega
 
 /-! ### The satisfiable replacement, and its linchpin
 
 The repair is not to weaken the readers but to state the correspondence the loop actually
 maintains — `SolidCorr`, at the head of this file: SOUND everywhere (a checker-solid cell
-is model-solid — free), COMPLETE above the ground plane (where `SolidLiveOf` already gives
-equality), and FLOORED. The floor is what buys back the direction the total form was
+is model-solid — free), COMPLETE above the ground plane, and FLOORED. The floor is what buys back the direction the total form was
 invented for: `canStand` demands a solid cell one below, so under it every stance the
 checker admits sits at `0 ≤ y`, and every air test the readers run — the stance's own cell,
 its head, a pillar cell over its own support — is inside the band where `SolidCorr` IS an
 equality. `solidCorr_ground` exhibits a model, so unlike the form it replaces this target
 was known to be reachable before a round was spent on it. -/
-
-/-- **It is what the loop maintains.** `SolidLiveOf`'s own decomposition — the ground part
-plus the model's built and live-scaffold cells — is a `SolidCorr` as soon as the ground
-part is floored and the two model sets sit above the ground plane. -/
-theorem solidCorr_of_solidLiveOf {solidLive ground : Std.HashSet C3} {σ : State}
-    (h : SolidLiveOf solidLive ground σ)
-    (hfl : ∀ q : C3, ground.contains q = true → -1 ≤ q.y)
-    (hbn : ∀ p ∈ σ.built, 0 ≤ p.y) (hsn : ∀ p ∈ σ.scaf, 0 ≤ p.y) :
-    SolidCorr solidLive σ where
-  sound := fun q hq => by
-    rcases (h.split q).mp hq with hg | hb | hs
-    · exact Or.inl (by rw [toPos_y]; exact h.low q hg)
-    · exact Or.inr (Or.inl hb)
-    · exact Or.inr (Or.inr hs)
-  complete := fun q hy hs => by
-    refine (h.split q).mpr ?_
-    rcases hs with hg | hb | hsc
-    · rw [toPos_y] at hg; omega
-    · exact Or.inr (Or.inl hb)
-    · exact Or.inr (Or.inr hsc)
-  floor := fun q hq => by
-    rcases (h.split q).mp hq with hg | hb | hs
-    · exact hfl q hg
-    · have := hbn _ hb; rw [toPos_y] at this; omega
-    · have := hsn _ hs; rw [toPos_y] at this; omega
 
 /-! ## The post-state render: an accepted `.place` carries `ORender` to its successor
 
@@ -17424,93 +14816,11 @@ is legal because the checker judges the live-locked population in all three deli
 families, so no field has a locked class to excuse — the empty instantiation costs
 nothing anywhere and leaves every `Gates` premise the plain gate.
 
-`oOwed` renders Java's live-lock population off `oChoices r ++ oAband r` and
-`lock_refutes_owed_gates` refutes an owed-form `Gates` at a live lock's target. Neither
-is spent on this path; they are the machinery an owed-form reading of the fields would
-need, kept because the geometry they record is independently true.
-
 `WinOf` renders the tracked window list. `windowStep_of_oWindow` is the one step of
 correspondence `oPlaceCommit_braid`'s TRUE arm needs: the re-based window the checker
 writes renders INSIDE the model's `windowStep` of the rendered pre-window at the placed
 block, which is the containment `delivered_sound` consumes. The FALSE (retained) arm keeps
 the window, so there the rendered window rides unchanged. -/
-
-/-- The rendered pillar-gate population of a slice, excluding the served one: the next
-cell of every live commitment whose target is registered to that slice. -/
-def oOwed (t : Conformance.Trace)
-    (locks : List (Conformance.RecordedPillarChoice × Nat)) (i : ℕ)
-    (T' : Finset Pos) : Finset Pos :=
-  (locks.filterMap (fun cp =>
-    match Conformance.pillarNext cp with
-    | none => none
-    | some c =>
-      match (oW t).sliceOf.get? cp.1.target with
-      | none => none
-      | some k => if k ≠ i ∧ toPos cp.1.target ∈ T' then some (toPos c) else none)).toFinset
-
-theorem oOwed_mem {t : Conformance.Trace}
-    {locks : List (Conformance.RecordedPillarChoice × Nat)} {i k : ℕ} {T' : Finset Pos}
-    {cp : Conformance.RecordedPillarChoice × Nat} {c : C3}
-    (hcp : cp ∈ locks) (hnext : Conformance.pillarNext cp = some c)
-    (hk : (oW t).sliceOf.get? cp.1.target = some k) (hne : k ≠ i)
-    (hT : toPos cp.1.target ∈ T') : toPos c ∈ oOwed t locks i T' := by
-  refine List.mem_toFinset.mpr (List.mem_filterMap.mpr ⟨cp, hcp, ?_⟩)
-  simp only [hnext, hk]
-  rw [if_pos ⟨hne, hT⟩]
-
-theorem oOwed_elim {t : Conformance.Trace}
-    {locks : List (Conformance.RecordedPillarChoice × Nat)} {i : ℕ} {T' : Finset Pos}
-    {q : Pos} (hq : q ∈ oOwed t locks i T') :
-    ∃ cp ∈ locks, ∃ k, (oW t).sliceOf.get? cp.1.target = some k ∧ k ≠ i ∧
-      toPos cp.1.target ∈ T' := by
-  obtain ⟨cp, hcp, hres⟩ := List.mem_filterMap.mp (List.mem_toFinset.mp hq)
-  refine ⟨cp, hcp, ?_⟩
-  split at hres
-  · exact absurd hres (by simp)
-  · split at hres
-    · exact absurd hres (by simp)
-    · rename_i k hk
-      split at hres
-      · rename_i hcond
-        exact ⟨k, hk, hcond.1, hcond.2⟩
-      · exact absurd hres (by simp)
-
-/-- **At the served slice the rendered population is empty.** A commitment registered to
-a different slice cannot have its target inside this one — the slice family is disjoint —
-so the served slice's `gates` field carries no pillar obligation at all. -/
-theorem oOwed_served (t : Conformance.Trace)
-    (locks : List (Conformance.RecordedPillarChoice × Nat)) (i : ℕ) :
-    oOwed t locks i (TofOf (oW t) i) = ∅ := by
-  refine Finset.eq_empty_iff_forall_notMem.mpr fun q hq => ?_
-  obtain ⟨cp, -, k, hk, hne, hT⟩ := oOwed_elim hq
-  exact mkWld_slices_disj (t.blocks.map (oSh t)) hne _
-    (mkWld_sliceOf_mem _ hk) (mem_TofOf.mp hT)
-
-/-- **At a U-excluded slice the rendered population holds a pillar-box cell.** This is
-the membership `lock_refutes_owed_gates` consumes to void an owed-form `unseals`
-obligation. -/
-theorem oOwed_locked {t : Conformance.Trace}
-    {locks : List (Conformance.RecordedPillarChoice × Nat)} {i j : ℕ}
-    (hji : j ≠ i)
-    (hany : (locks.any fun active =>
-        match (oW t).sliceOf.get? active.1.target with
-        | none => false
-        | some k => k == j && (Conformance.pillarNext active).isSome) = true) :
-    ∃ cp ∈ locks, ∃ c, Conformance.pillarNext cp = some c ∧
-      (oW t).sliceOf.get? cp.1.target = some j ∧
-      toPos c ∈ oOwed t locks i (TofOf (oW t) j) := by
-  obtain ⟨cp, hcp, htest⟩ := List.any_eq_true.mp hany
-  refine ⟨cp, hcp, ?_⟩
-  cases hk : (oW t).sliceOf.get? cp.1.target with
-  | none => rw [hk] at htest; simp at htest
-  | some k =>
-    rw [hk] at htest
-    simp only [Bool.and_eq_true, beq_iff_eq] at htest
-    obtain ⟨hkj, hlive⟩ := htest
-    obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hlive
-    rw [hkj] at hk
-    exact ⟨c, hc, by rw [hkj], oOwed_mem hcp hc hk hji
-      (mem_TofOf.mpr (mkWld_sliceOf_mem _ hk))⟩
 
 /-- The rendered delivery window. -/
 def WinOf (win : List C3) : Finset Pos := (win.map toPos).toFinset
@@ -17534,7 +14844,7 @@ theorem windowStep_of_oWindow {win : List C3} {p : C3} :
 
 /-! ### Three small bridges the serve item needs
 
-`along_decompose'` is `along_decompose` with the acceptance witness allowed to live PAST
+`along_decompose'` allows the acceptance witness to live PAST
 the end of the `Along`'s own list, which is the shape every payload in this file is in:
 the `Along`s run over `t.steps.toList` and the acceptance is at the sentinel-extended
 run. `outOfBounds_extOf` retires the `route` field's ingestion bounds — the extents are
@@ -18116,9 +15426,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
 `Inv` at an empty start is free: `GateSound` quantifies over placed cells and `scafFree`
 over standing scaffolds, and at `σ₀.built = ∅` — which `MReplay σ₀ (minit t)` already
 forces `σ₀.scaf = ∅` beside — both are vacuous. So the menu theorem does not carry the
-physics theorems' `hI0`; it derives it. `menu_ingestion_model` is the standing rule's
-check for what remains: the ingestion premises are jointly satisfiable, at the same
-`modelTrace` the physics end theorems' model uses. -/
+physics theorems' `hI0`; it derives it. -/
 
 theorem mreplay_scaf_empty {t : Conformance.Trace} {σ₀ : State}
     (h0 : MReplay σ₀ (minit t)) : σ₀.scaf = ∅ := by
@@ -18135,20 +15443,6 @@ theorem inv_of_empty_start {schematic : Finset Pos} {σ₀ : State}
     · rw [hb] at hq; exact absurd hq (Finset.notMem_empty _)
     · rw [hs] at hq; exact absurd hq (Finset.notMem_empty _)
   · rw [hs] at hq; exact absurd hq (Finset.notMem_empty _)
-
-/-- **The menu theorem's ingestion set, satisfied.** The same `modelTrace` that
-`mreplay_model` exhibits, with the block-array hypothesis beside it — so `replay_menu`'s
-non-acceptance premises are jointly satisfiable rather than vacuously unsatisfiable. The
-acceptance premise is the one whose witness is evidence (the corpus) rather than a term;
-that stance is the file's, and this round does not change it. -/
-theorem menu_ingestion_model :
-    ∃ (t : Conformance.Trace) (σ₀ : State),
-      t.terrain.isEmpty = false ∧ (∀ p ∈ t.blocks, 0 ≤ p.y) ∧ σ₀.built = ∅ ∧
-        MReplay σ₀ (minit t) ∧ MStand (minit t) := by
-  refine ⟨modelTrace, ⟨∅, ∅, toPos ⟨0, 0, 0⟩⟩, rfl, ?_, rfl, replayInv_model.1,
-    replayInv_model.2⟩
-  intro q hq
-  simp [modelTrace] at hq
 
 /-! ### `replay_menu`: the schedule an accepted trace encodes is on the model's menu
 
@@ -18234,10 +15528,9 @@ theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : Stat
 /-! ### `replay_flat`: an accepted run is scaffold-free at every scheduler instant
 
 The tier question, as a theorem rather than as prose. The model's schedule classes come in
-two tiers: the scaffold-free driver (`BraidSched.complete_flat`, whose `σ.scaf = ∅` premise
-refutes `progress`'s pillar disjunct on the spot) and the scaffold-bearing one
-(`BraidSched.complete`, which needs `CornerServed` and a base-case supply nobody has
-discharged). `replay_flat` says which tier a real trace lives in: the model state an
+the scaffold-free driver `BraidSched.complete_flat`, whose `σ.scaf = ∅` premise
+refutes `progress`'s pillar disjunct on the spot.
+`replay_flat` says a real trace lives in that driver's tier: the model state an
 accepted trace visits carries `σ.scaf = ∅` at EVERY instant the checker's scaffold set is
 empty, and the run's first and last instants are two of those.
 
@@ -18342,14 +15635,14 @@ and `replay_span_run` gives the blocky `WalkRun` that joins the span's two model
 because `jren_prefix`'s induction already visits every one of them and only had to keep the
 events it was discarding. Those four facts ARE `PlacedRun` at the burst's opening state.
 
-**What is still not here, and how the three gated obligations split.** The payoff
+**The three gated obligations, and how they split.** The payoff
 `PlacedRun` was for — folding `replay_menu`'s burst arm away, so that EVERY schematic
 placement is a block-tier menu item — needs more than `route`. Three `BraidConforming`
 obligations have suppliers the checker gates on `scafLive.isEmpty`, so none of them fires at
 a mid-burst `.place`: the window/anchor pair that `guard`/`wake`/`unseals`/`esc` are judged
 against, `sep` (`reserveUntouchedOk`) and `entrySeal` (`entrySealOk`). The next section
 settles all three, and they do not settle the same way. The window/anchor pair IS a
-re-derivation, and it lands (`replay_burst_window`): the burst's anchor rule runs at the
+re-derivation, and it lands (`burst_window_of_span`): the burst's anchor rule runs at the
 CLOSING vanish and its delivery obligations discharge there, against `windowStep` at the
 served block computed from the window the burst OPENED with. The other two are not
 re-derivations at all — the checker never asks them for a burst target, at any state, and
@@ -18408,8 +15701,6 @@ the owner's ruling that a burst is ONE act: after the served block the act may o
 own column, and every cell it raises belongs to that column. Both are pure functions of the
 burst record, so reading them off an accepted arm is a `split`. -/
 
-theorem burstServed_true {bt : C3} : Conformance.burstServed (some (bt, true)) = some bt := rfl
-
 /-- The one-column test, as an identity: a scaffold taken inside a burst advances a record
 whose target IS the burst's own target. -/
 theorem burstOffColumn_eq {burst : Option (C3 × Bool)} {target bt : C3} {bs : Bool}
@@ -18457,17 +15748,6 @@ theorem oarms_scaffold_column {t : Conformance.Trace} {b pes : C3} {f pey : Int}
         · injection h
         · exact ⟨pair, hfind, by assumption⟩
       · injection h
-
-theorem obody_scaffold_column {t : Conformance.Trace} {b pes : C3} {f pey : Int}
-    {cert : Conformance.Cert} {r r' : OSt}
-    (h : obody t (.scaffold b f pes pey cert) r = .yield r') :
-    ∃ pair : Conformance.RecordedPillarChoice × Nat,
-      (oChoices r).find? (fun choice => Conformance.pillarNext choice == some (oSh t b))
-          = some pair ∧
-        Conformance.burstOffColumn (oBurst r) pair.1.target = none := by
-  simp only [obody, obodyDeliv, oFail] at h
-  repeat' split at h
-  all_goals first | injection h | (have hh := oarms_scaffold_column h; exact hh)
 
 theorem oPlaceBurst_burst {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
     (h : oPlaceBurst t p pes f pey r = .yield r') :
@@ -18855,7 +16135,6 @@ theorem list_ne_nil_concat {α : Type} : ∀ (l : List α), l ≠ [] → ∃ L b
       obtain ⟨L, c, hL⟩ := ih (by simp)
       exact ⟨a :: L, c, by rw [hL]; rfl⟩
 
-
 /-! #### The span run
 
 `movementReplay_walkRun` runs the physics induction from the trace's start over the WHOLE
@@ -19219,12 +16498,11 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
       walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hrun,
       hbuiltRun, hfeetRun, hscafRun, hbl⟩
 
-/-! ### `replay_burst_window`: the burst's tracked pair, and where its obligations discharge
+/-! ### The burst window: the burst's tracked pair, and where its obligations discharge
 
 `replay_burst_atom` says the span is ONE act; this says where the checker judges that act's
-delivery obligations, and against which window and anchor. It is the third of the three
-fields the previous round named as the distance between the atom and folding
-`replay_menu`'s burst arm away, and it is the only one of the three that is a
+delivery obligations, and against which window and anchor. It is the only one of the
+three burst obligations that is a
 RE-DERIVATION rather than a missing test — see the boundary note at the end of the section
 for the other two.
 
@@ -19678,7 +16956,6 @@ theorem obody_place_entrySeal {t : Conformance.Trace} {p pes : C3} {f pey : Int}
   repeat' split at h
   all_goals first | injection h | (have hh := oarms_place_entrySeal h hi hb; exact hh)
 
-
 /-- **The router's verdict does not see the served slice leave.** `braidOk` exempts the
 slice being served by its own `j == i` clause, so dropping `i` from the pending list — the
 one thing a completing placement does to it — cannot change the verdict. This is what lets
@@ -19702,15 +16979,13 @@ theorem braidOk_pending_self (D : Conformance.Data) (begun : Std.HashSet Nat) (i
 The theorem below derives the burst's span itself, which makes it self-contained but also
 makes its span opaque to any other theorem about the same burst. `burst_window_of_span` is
 the same content with the span handed IN, so a caller holding `replay_burst_atom`'s span can
-ask for the window's facts about the very act the atom speaks of; `replay_burst_window` is
-then its corollary at `oburst_span`'s own least span. -/
+ask for the window's facts about the very act the atom speaks of. -/
 set_option maxHeartbeats 1000000 in
--- The same budget and the same reason as `replay_burst_window`, whose body this is: the
--- assembly threads a dozen list identities through two nested `stepRun` splits and the
--- elaborator's defeq work on the order loop's `.place` chain runs past the default.
-/-- **The burst window, at a GIVEN span.** `replay_burst_window`'s content with the span
-handed in rather than derived, so that a caller holding `replay_burst_atom`'s span can ask
-for the window's facts about the very same act. Beside the four conjuncts the corollary
+-- The assembly threads a dozen list identities through two nested `stepRun` splits and
+-- the elaborator's defeq work on the order loop's `.place` chain runs past the default.
+/-- **The burst window, at a GIVEN span.** The burst's tracked window/anchor pair with the
+span handed in rather than derived, so that a caller holding `replay_burst_atom`'s span can
+ask for the window's facts about the very same act. Beside the four conjuncts the corollary
 exports it hands back the serve's own arm (`obody … = .yield rP'`), the post-serve state
 and the two frames the closing vanish carries onto it — the pending list and the `begun`
 stamp — which is what an assembly needs to speak of one post-state throughout. -/
@@ -20048,7 +17323,6 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [htgt, ← hpendRel]
     exact hwin
 
-
 /-! #### The theorem
 
 The premise set is `hterr` and acceptance and nothing else: this is a statement about the
@@ -20066,48 +17340,6 @@ set_option maxHeartbeats 1000000 in
 -- assumed, so the assembly threads a dozen list identities through two nested `stepRun`
 -- splits and the elaborator's defeq work on the order loop's `.place` chain runs past the
 -- default.
-theorem replay_burst_window {t : Conformance.Trace} {x : Bool} {k n : Nat}
-    (hterr : t.terrain.isEmpty = false) (h : Conformance.replay t = .pass x k n) :
-    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
-      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
-      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
-      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
-        (cert : Conformance.Cert) (i : Nat) (begun' : Std.HashSet Nat) (rO rP rC : OSt),
-        rest = mid ++ post ∧
-        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
-        stepRun (obody t) pre (oinit t) = rO ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) (oinit t) = rP ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t) = rC ∧
-        (oW t).sliceOf.get? (oSh t b) = some i ∧
-        -- (A) the serve is judged on the burst's OPENING data
-        (oBuilt rP = oBuilt rO ∧ oBegun rP = oBegun rO ∧ oPending rP = oPending rO ∧
-          oWindow rP = oWindow rO ∧ oAnchor rP = oAnchor rO) ∧
-        -- (B) the closing state's ledger is the serve's own post-state
-        oBuilt rC = (oBuilt rO).insert (oSh t b) ∧ oBegun rC = begun' ∧
-        (((oBegun rO).contains i = false ∧ begun' = (oBegun rO).insert i) ∨
-          ((oBegun rO).contains i = true ∧ begun' = oBegun rO)) ∧
-        -- (C) the anchor rule at the close IS `windowStep` at the served block
-        (((oD t).braidOk begun' i (oPending rO) (oSh t b).y = true ∧
-            oAnchor rC = (oSh t b).y + 1 ∧
-            oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
-          ((oD t).braidOk begun' i (oPending rO) (oSh t b).y = false ∧
-            oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)) ∧
-        -- (D) the two discharges, at the closing state's own fields
-        (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
-            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i) = none ∧
-        (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
-            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
-  intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
-  obtain ⟨mid, post, hrest, hclose, hlive⟩ := oburst_span hterr h hsplit
-  obtain ⟨mid₀, mid₁, b, pes, f, pey, cert, i, begun', rO, rP, rP', rC,
-    hmideq, hrO, hrP, -, hrC, -, -, hi, hA, hbuiltC, hbegunC, -, -, hbcase, hCwin,
-    hviol, hescv⟩ :=
-    burst_window_of_span hterr h pre c₀ pes₀ f₀ pey₀ cert₀ rest mid post hsplit hemp hrest
-      hclose hlive
-  exact ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, begun', rO, rP, rC,
-    hrest, hmideq, hrO, hrP, hrC, hi, hA, hbuiltC, hbegunC, hbcase, hCwin, hviol, hescv⟩
 
 /-! #### Field by field: what supplies a burst serve's block item
 
@@ -20123,7 +17355,7 @@ consumes all of them is `burst_serve_item`, below. Field by field:
   invariance (`oburst_frozen`). Nothing new is needed.
 * `route` — `replay_burst_atom`'s `PlacedRun`, which is literally this disjunct.
 * `braid`, `certLe`, `guard`, `wake`, `unseals`, `cont`, `esc` — the closing state's anchor
-  rule and the two discharges, i.e. `replay_burst_window`. What is left for them is
+  rule and the two discharges, i.e. `burst_window_of_span`. What is left for them is
   `serve_item`'s own conversion chain (`deliveryViolation_none_guard`/`_unseal`,
   `delivered_sound`, `escViolation_none_delivered`, the family filters) run at the closing
   state's fields; that chain is already stated for ANY window the tracked list renders into
@@ -20161,15 +17393,15 @@ a way to speak of ONE span in the atom's language and the window's at the same t
 `place_decomp_unique` identifying the two splits.
 -/
 
-/-! ### `replay_burst_sep_entry`: the two fields, at the burst's opening state
+/-! ### The burst's `sep`/`entrySeal`: the two fields, at the burst's opening state
 
-The two `BraidConforming` obligations the previous round recorded as ABSENT for a burst's
+The two `BraidConforming` obligations that have no live test at a burst's
 served block. They are model-side statements now, at the burst's OPENING state — the state
 the owner's ruling says the whole act is judged at.
 
 Both come from the arm's own newly-ungated tests. `obody_place_untouched` reads
 `reserveUntouchedOk` off the mid-burst serve at its post state, and `obody_place_entrySeal`
-reads `entrySealOk` off it at its pre state; `replay_burst_window`'s conjunct (A) — the
+reads `entrySealOk` off it at its pre state; the burst window's conjunct (A) — the
 interior freeze — moves both to the burst's opening ledger; and `replay_render` renders
 that ledger at the model state the run visits. The two `_sound` rows do the rest.
 
@@ -20184,125 +17416,8 @@ This is NOT the fold: `route`, the ledger half and the discharge half all have t
 assembled beside these two before a burst serve is a `BlockItem`. It is the part of the
 fold this round's checker change actually bought. -/
 set_option maxHeartbeats 1000000 in
--- Same budget and reason as `replay_burst_window`, whose span this consumes: the assembly
+-- Same budget and reason as the burst window, whose span this consumes: the assembly
 -- threads the arm's two verdicts through two nested `stepRun` splits and three renders.
-theorem replay_burst_sep_entry {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
-    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
-    (hempty : σ₀.built = ∅) (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-    (h : Conformance.replay t = .pass x k n) :
-    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
-      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
-      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
-      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
-        (cert : Conformance.Cert) (i : Nat) (r' : OSt),
-        rest = mid ++ post ∧
-        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
-        (oW t).sliceOf.get? (oSh t b) = some i ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
-          (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' ∧
-        -- (sep) `ReserveUntouched` at the opening state plus the ONE block the act serves
-        ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
-          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
-          ((oPending r').map (TofOf (oW t)))
-          (⟨insert (toPos (oSh t b)) (mrun σ₀ pre).built, (mrun σ₀ pre).scaf,
-            (toPos (oSh t b)).up⟩ : State) ∧
-        -- (entrySeal) both directions, at the opening state's pending menu
-        (¬ Begun (mrun σ₀ pre) (TofOf (oW t) i) →
-          ∀ C ∈ (oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)),
-            C ≠ TofOf (oW t) i → Begun (mrun σ₀ pre) C →
-            (∀ p ∈ TofOf (oW t) i, ∀ q ∈ C, ¬ gateBox p q) ∧
-            (∀ q ∈ C, q.down ∉ TofOf (oW t) i ∧ q.down.down ∉ TofOf (oW t) i)) := by
-  intro pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
-  have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
-  obtain ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, begun', rO, rP, rC,
-    hrest, hmideq, hrO, hrP, -, hi, hA, -, -, hbcase, -, -, -⟩ :=
-    replay_burst_window hterr h pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
-  have hglob : ∃ y kk mm, otail t (stepRun (obody t)
-      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
-    ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr h).2⟩
-  -- the whole list, split at the mid-burst serve
-  have eL : (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) ++
-      Conformance.TStep.place b f pes pey cert ::
-        (mid₁ ++ post ++ [Conformance.TStep.walk t.start])
-      = t.steps.toList ++ [Conformance.TStep.walk t.start] := by
-    rw [hsplit, hrest, hmideq]; simp
-  obtain ⟨r', hy', -⟩ := accepted_at (t := t)
-    (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-    (a := Conformance.TStep.place b f pes pey cert)
-    (post := mid₁ ++ post ++ [Conformance.TStep.walk t.start]) (s := oinit t)
-    (by rw [eL]; exact hglob)
-  rw [hrP] at hy'
-  have hr' : stepRun (obody t) ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-      ++ [Conformance.TStep.place b f pes pey cert]) (oinit t) = r' := by
-    rw [stepRun_split_of_accept' (obody_done_not_pass t)
-      (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-      [Conformance.TStep.place b f pes pey cert]
-      (mid₁ ++ post ++ [Conformance.TStep.walk t.start])
-      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
-      (by rw [← eL]; simp) hglob, hrP]
-    simp only [stepRun, hy']
-  -- the three renders
-  obtain ⟨-, -, hrenO, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h pre
-    (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest) hsplit
-  obtain ⟨-, -, hrenP, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
-    (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-    (Conformance.TStep.place b f pes pey cert :: (mid₁ ++ post))
-    (by rw [hsplit, hrest, hmideq]; simp)
-  obtain ⟨-, -, hren1, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
-    ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-      ++ [Conformance.TStep.place b f pes pey cert]) (mid₁ ++ post)
-    (by rw [hsplit, hrest, hmideq]; simp)
-  rw [hrO] at hrenO
-  rw [hrP] at hrenP
-  rw [hr'] at hren1
-  -- the opening MODEL built set IS the mid-burst one, read back through the two renders
-  have hbuiltL0 : (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).built
-      = (mrun σ₀ pre).built := by
-    ext p
-    have hp1 := hrenP.1 (ofPos p)
-    have hp2 := hrenO.1 (ofPos p)
-    simp only [toPos_ofPos] at hp1 hp2
-    rw [← hp1, ← hp2, hA.1]
-  have hstep : mstep (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀))
-      (Conformance.TStep.place b f pes pey cert)
-      = (⟨insert (toPos (oSh t b))
-          (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).built,
-        (mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)).scaf,
-        (toPos (oSh t b)).up⟩ : State) := by
-    rw [oSh_id (oShift_eq_zero hterr hempty h0) b]; rfl
-  have hbuiltL1 : (mrun σ₀ ((pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-      ++ [Conformance.TStep.place b f pes pey cert])).built
-      = insert (toPos (oSh t b)) (mrun σ₀ pre).built := by
-    rw [mrun_append, mrun_cons, mrun_nil, hstep, hbuiltL0]
-  have hr'2 : stepRun (obody t) (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
-      (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' := by
-    rw [show pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
-        (mid₀ ++ [Conformance.TStep.place b f pes pey cert])
-        = (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
-          ++ [Conformance.TStep.place b f pes pey cert] by simp]
-    exact hr'
-  refine ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, r', hrest, hmideq, hi, hr'2, ?_, ?_⟩
-  · -- `sep`
-    have hresu := obody_place_untouched hy'
-    rw [← obody_built_place hy'] at hresu
-    refine reserveUntouchedOk_sound (t.blocks.map (oSh t)) ?_ ?_
-      (hren1.2.2.2.2.1) hresu
-    · intro q
-      rw [hren1.1 q, hbuiltL1]
-    · intro j
-      rw [hren1.2.2.2.1 j]
-      simp only [Begun, hbuiltL1]
-      exact Iff.rfl
-  · -- `entrySeal`
-    intro hnb
-    rcases hbcase with ⟨hb0, -⟩ | ⟨hb0, -⟩
-    · have hbi : (oBegun rP).contains i = false := by rw [hA.2.1]; exact hb0
-      have hes := obody_place_entrySeal hy' hi hbi
-      rw [hA.2.1, hA.2.2.1] at hes
-      rw [hrO]
-      exact entrySealOk_sound (t.blocks.map (oSh t)) hrenO.2.2.2.1 hes
-    · exact absurd ((hrenO.2.2.2.1 i).mp hb0) hnb
 /-! ### The fold: every schematic placement is a block-tier menu item
 
 `replay_menu`'s first leg splits at a scaffold-free instant and hands a mid-burst placement
@@ -21096,7 +18211,6 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         rw [hmideq]; simp
       rw [hcat]; exact hrC
 
-
 /-! ## The ingestion premises, discharged by the verdict
 
 The three end theorems name five premises besides acceptance — `hterr`, `hpos`, `hempty`,
@@ -21120,9 +18234,8 @@ acceptance, and the fifth is not a fact about `t` at all:
   supplies `SolidCorr` against the empty state, the terrain fold's own membership
   (`minit_solid_iff`, `minit_sealing_iff`) closes the `hseal` band and the `Live` discipline,
   the remaining five fields are about sets that start empty, and the stance is the contract's
-  last two conjuncts read through `canStand`. This is `replayInv_model` generalized from one
-  ground cell to a whole ground row: `terrain_ground_row` proves the row NECESSARY, this
-  proves it SUFFICIENT.
+  last two conjuncts read through `canStand`, at a whole ground row:
+  `terrain_ground_row` proves the row NECESSARY, this proves it SUFFICIENT.
 * `hpos` is the terrain-below-schematic skip filter read through the contract
   (`hpos_of_pass`): the plate is at `y = -1`, so `oShift_eq_zero` makes the filter's
   `oTop t < oBot t` into `0 ≤ oBot t`, and `oBot` is a fold that sits below every block's
@@ -21218,8 +18331,7 @@ theorem ingest_parts {t : Conformance.Trace} (h : Conformance.ingestOk t = true)
   obtain ⟨i, hi, rfl⟩ := Array.mem_iff_getElem.mp hc
   exact h2 i hi
 
-/-- **The correspondence, from the contract alone.** `replayInv_model` at one ground cell,
-generalized to a whole ground row: every field of `ReplayInv` at the movement pass's initial
+/-- **The correspondence, from the contract alone.** Every field of `ReplayInv` at the movement pass's initial
 state against the empty state, and the live stance beside it. `hscaf`, `burstSub`, `hfresh`
 and `scafPos` are about sets the loop starts empty and `hfeet` is `rfl`; `hsolid` is
 `solidCorr_ground` at the row; `hseal` is the row again, read as "nothing the checker
@@ -21314,10 +18426,20 @@ theorem ingest_model :
     (mreplay_of_ingest (by simp [Conformance.ingestOk, ingestTrace])).1,
     (mreplay_of_ingest (by simp [Conformance.ingestOk, ingestTrace])).2⟩
 
+/-- **The frame shift is zero, on acceptance alone.** The terrain plate's top row lands on
+the model's ground row, so the checker's vertical shift is the identity. -/
+theorem oShift_zero_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) : oShift t = 0 := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  obtain ⟨hmr, -⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  exact oShift_eq_zero hterr rfl hmr
+
 /-- **The physics end theorem, on acceptance alone.** `replay_physics_exact` with every
 ingestion premise discharged and `σ₀` instantiated at the empty state over the trace's own
 start: an accepted trace is a legal, walk-justified, blocky run that builds EXACTLY the
-schematic, and the only thing asked of the trace is that the checker accepted it. -/
+schematic — and leaves nothing standing, the final state's scaffold set read off the
+checker's own end-of-trace emptiness through the correspondence. The only thing asked of
+the trace is that the checker accepted it. -/
 theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
@@ -21326,10 +18448,22 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
-      σ.built = SchemOf t.blocks := by
+      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
-  exact replay_physics_exact hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0 hs0 h
+  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hbuilt⟩ :=
+    replay_physics_exact hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0 hs0 h
+  have hflat := replay_flat hterr (hpos_of_pass h) rfl h0 hs0 h
+  have hmrun : (mrun (⟨∅, ∅, toPos t.start⟩ : State) t.steps.toList).scaf = ∅ :=
+    hflat.1 t.steps.toList [] (by simp) hflat.2.2
+  have hmr' := (replay_render hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0
+    hs0 h t.steps.toList [] (by simp)).1
+  refine ⟨es, σ, hrun, hbl, hIσ, hmr, hbuilt, ?_⟩
+  refine Finset.eq_empty_iff_forall_notMem.mpr fun p hp => ?_
+  have hc := (hmr.hscaf (ofPos p)).mpr (by simpa using hp)
+  have hm := (hmr'.hscaf (ofPos p)).mp hc
+  rw [hmrun] at hm
+  simp at hm
 
 /-- **The menu end theorem, on acceptance alone.** `replay_menu` with the same discharge:
 for a trace the checker accepts, every schematic placement is a block-tier menu item at the
@@ -21374,8 +18508,7 @@ theorem replay_menu_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
 state the run visits has an EMPTY scaffold set at every instant the checker's is empty, and
 the run opens and closes at two such instants. This is the citable form: the scaffold-free
 schedule class is the one real traces live in, so a successor writes against
-`BraidSched.complete_flat` and owes neither `CornerServed` nor the scaffold-bearing base
-case. -/
+`BraidSched.complete_flat`. -/
 theorem replay_flat_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     (∀ pre post : List Conformance.TStep, t.steps.toList = pre ++ post →
@@ -21428,114 +18561,6 @@ theorem replay_burst_atom_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   exact replay_burst_atom hterr (hpos_of_pass h) rfl h0 hs0 h
 
-/-- **The burst's tracked pair and its discharge, on acceptance alone.** Where a burst's
-delivery obligations are judged: at the act's CLOSING state, against the window
-`windowStep` builds at the served block from the window the burst OPENED with, and against
-the ledger the burst opened with plus the one cell it served. -/
-theorem replay_burst_window_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
-    (h : Conformance.replay t = .pass x k n) :
-    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
-      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
-      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
-      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
-        (cert : Conformance.Cert) (i : Nat) (begun' : Std.HashSet Nat) (rO rP rC : OSt),
-        rest = mid ++ post ∧
-        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
-        stepRun (obody t) pre (oinit t) = rO ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) (oinit t) = rP ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t) = rC ∧
-        (oW t).sliceOf.get? (oSh t b) = some i ∧
-        -- (A) the serve is judged on the burst's OPENING data
-        (oBuilt rP = oBuilt rO ∧ oBegun rP = oBegun rO ∧ oPending rP = oPending rO ∧
-          oWindow rP = oWindow rO ∧ oAnchor rP = oAnchor rO) ∧
-        -- (B) the closing state's ledger is the serve's own post-state
-        oBuilt rC = (oBuilt rO).insert (oSh t b) ∧ oBegun rC = begun' ∧
-        (((oBegun rO).contains i = false ∧ begun' = (oBegun rO).insert i) ∨
-          ((oBegun rO).contains i = true ∧ begun' = oBegun rO)) ∧
-        -- (C) the anchor rule at the close IS `windowStep` at the served block
-        (((oD t).braidOk begun' i (oPending rO) (oSh t b).y = true ∧
-            oAnchor rC = (oSh t b).y + 1 ∧
-            oWindow rC = oSh t b :: (oWindow rO).filter (fun q => q.y == (oSh t b).y)) ∨
-          ((oD t).braidOk begun' i (oPending rO) (oSh t b).y = false ∧
-            oAnchor rC = oAnchor rO ∧ oWindow rC = oWindow rO)) ∧
-        -- (D) the two discharges, at the closing state's own fields
-        (oD t).deliveryViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC)
-            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-            ((oD t).deliveryDomains (oBuilt rO) begun' (oPending rO) i) = none ∧
-        (oD t).escViolation (oBuilt rC) (oBegun rC) (oPending rC) (oWindow rC) (oAnchor rC)
-            (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) = none := by
-  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
-  exact replay_burst_window hterr h
-
-/-- `replay_burst_sep_entry` at `σ₀ = ⟨∅, ∅, toPos t.start⟩`, with acceptance as the only
-hypothesis — the `_of_pass` form the rest of the burst section carries. -/
-theorem replay_burst_sep_entry_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
-    (h : Conformance.replay t = .pass x k n) :
-    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
-      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
-      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
-      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
-        (cert : Conformance.Cert) (i : Nat) (r' : OSt),
-        rest = mid ++ post ∧
-        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
-        (oW t).sliceOf.get? (oSh t b) = some i ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
-          (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = r' ∧
-        ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
-          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
-          ((oPending r').map (TofOf (oW t)))
-          (⟨insert (toPos (oSh t b))
-              (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built,
-            (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf,
-            (toPos (oSh t b)).up⟩ : State) ∧
-        (¬ Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) →
-          ∀ C ∈ (oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)),
-            C ≠ TofOf (oW t) i → Begun (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) C →
-            (∀ p ∈ TofOf (oW t) i, ∀ q ∈ C, ¬ gateBox p q) ∧
-            (∀ q ∈ C, q.down ∉ TofOf (oW t) i ∧ q.down.down ∉ TofOf (oW t) i)) := by
-  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
-  obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
-  exact replay_burst_sep_entry hterr (hpos_of_pass h) rfl hmr hms h
-
-/-- `burst_serve_item` at `σ₀ = ⟨∅, ∅, toPos t.start⟩`, with acceptance as the only
-hypothesis — the `_of_pass` form the rest of the burst section carries. -/
-theorem burst_serve_item_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
-    (h : Conformance.replay t = .pass x k n) :
-    ∀ (pre : List Conformance.TStep) (c₀ pes₀ : C3) (f₀ pey₀ : Int)
-      (cert₀ : Conformance.Cert) (rest : List Conformance.TStep),
-      t.steps.toList = pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest →
-      (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-      ∃ (mid mid₀ mid₁ post : List Conformance.TStep) (b pes : C3) (f pey : Int)
-        (cert : Conformance.Cert) (i : Nat) (rO rP rP' rC : OSt),
-        rest = mid ++ post ∧
-        mid = mid₀ ++ .place b f pes pey cert :: mid₁ ∧
-        stepRun (obody t) pre (oinit t) = rO ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀) (oinit t) = rP ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ ::
-          (mid₀ ++ [Conformance.TStep.place b f pes pey cert])) (oinit t) = rP' ∧
-        stepRun (obody t) (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) (oinit t) = rC ∧
-        (oW t).sliceOf.get? (oSh t b) = some i ∧
-        (oScaf rO).isEmpty = true ∧
-        (oScaf rC).isEmpty = true ∧
-        (∀ q u : List Conformance.TStep, mid = q ++ u → u ≠ [] →
-          (oScaf (stepRun (obody t)
-            (pre ++ .scaffold c₀ f₀ pes₀ pey₀ cert₀ :: q) (oinit t))).isEmpty = false) ∧
-        (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
-          s ≠ Conformance.TStep.place p' f' pes' pey' cert') ∧
-        (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf = ∅ ∧
-        BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
-          (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
-          ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
-          (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) (TofOf (oW t) i) (toPos (oSh t b)) ∧
-        OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) b i rO rC := by
-  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
-  obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
-  exact burst_serve_item hterr (hpos_of_pass h) rfl hmr hms h
-
 /-- `replay_menu_folded` at `σ₀ = ⟨∅, ∅, toPos t.start⟩`, with acceptance as the only
 hypothesis — the end-theorem form, beside `replay_menu_of_pass`. -/
 theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
@@ -21566,2983 +18591,5 @@ theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   exact replay_menu_folded hterr (hpos_of_pass h) rfl hmr hms h
-
-/-! ## Handoff: the remaining track
-
-One track is left. It is written here at the level of detail that made the last five rounds
-cheap: the statement, the order, and the traps already found.
-
-**A standing gate for any round that touches `Conformance.lean`.** `Conformance` is only a
-`lean_exe` root, not in `defaultTargets`, and **`Reflect`'s module trace does not record it
-as a dependency at all**. So `lake build` leaves `Reflect`'s olean cached against a
-`Conformance` that no longer exists, and `lake build conformance` first is NOT enough —
-that rebuilds the exe and silently widens the inconsistency. `touch` does not help either
-(lake hashes content, not mtime). The only way to recompile `Reflect` against a changed
-`Conformance` is to delete `.lake/build/lib/lean/Reflect.olean` (and its `.trace`), or to
-edit `Reflect.lean` in the same round. A round that changes only `Conformance.lean` and
-reports a green `lake build` has verified nothing.
-
-**The pin.** The current provisional pin and verdict-lines bar are recorded in the
-closing round section of this handoff. A pure-proof round must leave `Conformance.lean`
-untouched; an executable round replaces the pin and re-runs the whole Track-A protocol
-(unit, the tamper suite, the 91,004-trace sweep against the standing bar) before
-recording a new one.
-
-**All six rows are landed, and S4's target is named.** What is left is not a row but an
-ASSEMBLY, and it is blocked on two things that are decisions rather than proofs — see "The
-three obligations" below and "What blocks `replay_menu`" at the end. The burst ruling
-(`BurstSide` and its two corollaries) is the ASSEMBLY's other half and is landed: it says what
-a burst contributes as a menu item, which is the one thing the item-by-item reading of a run
-was previously silent about.
-
-### The menu theorem
-
-**The statement, landed, and the end theorem with it.** `MenuSide` and `menuAlong_of_pass`
-are above; `serve_item` and `replay_menu` are at the end of the file. All three obligations
-`MenuSide` names are discharged at the consumption site (`i ∈ oPending r` by the two-pass
-threading, the scaffold-free gate by the router's own case split, and `MenuReunion` not at
-all — the block tiers take their delivery from the discharge, not from the strand guard), so
-the headline carries no scope caveat.
-
-The physics theorem is about `Step`; this one is about the SCHEDULE, and it is what makes
-the corpus evidence about `BlockSched`/`BraidSched` rather than about physics. Do not fuse
-them.
-
-**What it needs, in dependency order.** Only the SOUND direction of each row is needed
-(checker accepts ⇒ model proposition); a checker stricter than the model costs nothing —
-except where a row is consumed NEGATED, and then the biconditional is compulsory.
-
-1. **LANDED.** `drains ↔ Drains` and `gapSeeded ↔ GapSeeded` (biconditionals, because
-   `frozen` and `reserveOk` read them negated), `frozen → Frozen`, and
-   `reserveOk → Reserved` at the post-slice state. See "The reservation cluster" above.
-2. **LANDED (`enterable_sound`), and one gap sharpened.** The three arms are not a field of
-   `Conforming` at all — they are `DeliveredB`'s three disjuncts (`Braid.lean:424`). The row
-   states what each arm actually gives, at the given block and shape, with the corridors
-   stopping at `FloodReach`; see "The positional cluster" above. Two things a successor
-   must not re-derive and one that is still open.
-   (a) The `last` arm lands on `Cont` (`Strategy.lean:518`), NOT `ContB` (`Braid.lean:329`):
-   `ContB` demands `Escape Ext σ h (sh.support b).col` and the checker's arm does not test
-   it. Take that corridor from the placement's `escapeCert` in the movement pass; do not
-   conjure it.
-   (b) **RESOLVED, by narrowing the checker.** The wake arm's two shapes deliver against
-   different model disjuncts — `gap` against `MintTouch` (its first pillar cell is
-   `b.down`, so the any-neighbour test is exactly the model's `colAdj`), `diag2` against
-   `ContB` (first cell one step over; the four block-adjacent columns are *disjoint* from
-   `MintTouch`'s targets, while `ContB` wants the corridor AT `(sh.support b).col`, which
-   is one of them). `Data.enterable` now pins that column for `diag2` and keeps
-   any-neighbour for `gap`. Corpus-free, and verified as such: 91,004 traces, 0 skip,
-   0 fail, verdict-lines md5 `618ba31591fc44e71dc2c5f647304ebc` — the standing bar,
-   byte-for-byte. Every real `diag2` wake corridor was already at the support column.
-   (c) `MintTouch`'s opening `∀ q ∈ R, q.y = h + 1` still closes on `mkWld_lvl_of` /
-   `level_iff` — that part of the first scout stands.
-3. **LANDED (`preemptOk_sound`).** Stated at the checker's own plane, unconditional. Note
-   for whoever spends the completeness half of `frozen`: `preemptOk` does NOT need it —
-   `¬ Frozen` is consumed by contradiction against the checker's positive disjunct, so
-   `frozen_sound` suffices.
-4. **LANDED (`checkStep_eq`, `checkStep_none`, `conforming_of_csTests`).** The five-layer
-   decomposition is as drafted, and the drafting was right down to the `MProd` order; the
-   only surprise was pleasant, that the elaborated body is a chain of nine real join points
-   (`have __do_jp := fun best bestRank y => …`) and duplicates nothing, so the layers close
-   the `rfl` bridge on the first attempt. What the row does NOT give is the two positional
-   fields unconditionally: `below` and `preempt` are stated under `MenuReunion`, and the
-   section header above records why the feet hint cannot be made to reconcile from
-   `checkStep`'s own tests. `preemptOk_sound`'s plane note was exactly right — the residue
-   is `AccessAll`, i.e. row (5).
-5. **LANDED (`srRun_eq`, `srTail_sound`, `strandReason_sound`), re-landed at the
-   imprintable domain.** The conclusion is per-domain-block `AccessibleFrom` at the perch
-   — or `FlatLeapAccess` for the flat-leap arms — gated on `Conformance.imprintable`
-   (`imprintable_sound` reads it into the model's `Imprintable`), so it meets
-   `MenuReunion`'s reunion shape with the domain gate carried. The row originally
-   uncovered FOUR places where the checker was looser than the model, all permissive.
-   Two closed on the spot (the landing column, through `Inv.openSky`; the flood plane's
-   sign). The other two are now CHECKER TESTS, per the imprintable-domain ruling: the
-   exit scan is flat-only (`srExit_climb` needs nothing) and the corridor arm is
-   stance-backed. What survives is `hey` — the retained guarantee's plane may sit one
-   above its stance (`checkCert`'s `bj` exit), one point-fact per guard, the
-   `ResidentCert` row's fact to supply.
-6. **LANDED (`checkPillarChoice_none`, `checkPillarChoice_side`), and one obligation
-   uncovered.** Ten of `PillarOperational`'s sixteen fields, with `clean` conditional on
-   `requireClean`; `PillarChoiceSide.toOperational` names the residue. The one that is not
-   simply deferred to another pass is **`nf`**: the checker tests `frozen = false` and the
-   model wants `¬ Frozen`, so this reader needs the COMPLETENESS half of the `frozen` row,
-   which tranche 1 did not prove and `preemptOk_sound` was careful not to need. Whoever
-   takes it should note that `frozen`'s completeness needs `gapSeeded`'s soundness and
-   `drains`' — both biconditional already — plus the `unbuiltDirectGates` row read the other
-   way, so it is a contained job. The `.scaffold` arm's S4 was the same row at a target read
-   out of `oChoices r`; **that bookkeeping is done** — `oarms_scaffold_choice` names the
-   target with `find?` and `scaffold_opens_burst_item` runs the row at it.
-
-**The statement, as it landed.** Both drafted caveats held: the frame is SHIFTED and the
-state enters under `ORender`, universally quantified, exactly mirroring `OrderAlong`'s
-`∀ σ, MReplay σ b → …`. `along_of_sync` turned out to serve the single-loop reading too —
-instantiate its relation at equality and `f = g = obody t`, and the two-loop skeleton
-degenerates to the one-loop one with no new induction.
-
-**Its three named obligations, and where each one lives.** None of them is a fact of the
-tests `checkStep` runs, which is why none of them could be discharged in this row.
-
-* `i ∈ oPending r` at the served slice — LANDED, by the two-pass threading
-  (`PendingSide`/`pendingAlong_of_pass`, the reversed `along_of_sync` exactly as drafted
-  below), and `place_menu_item` is the per-item reading with the pendency unconditional.
-  `MenuSide` keeps the hypothesis (the payload stays order-pass-only); the threading
-  discharges it at every consumption site.
-* `(oScaf r).isEmpty` — **answered, and the answer is no.** `obody`'s prologue gates only
-  the no-strand guard's DISCHARGE on a scaffold-free state; `oarms` runs the `.place` arm
-  unconditionally, and `oScaf` is non-empty for exactly the span of a delivery burst — which
-  is when Java places the blocks a pillar was built to serve. So a `.place` mid-burst is
-  normal and `MenuSide`'s scaffold-free gate genuinely excludes it. It is not repairable
-  inside `Conforming`: the checker's `solid built p` has no scaffold disjunct, and
-  `Strategy.lean`'s menu has no `scaf` field to put one in. The lift is the larger row —
-  the payload restated at `BraidConforming` (owed gates, the window, `DeliveredB`,
-  `ResidentCert`) — and that is what `serve_item` is; a mid-burst `.place` is adjudicated
-  by the burst arm instead (`place_burst_item`), which is the owner's ruling.
-* `MenuReunion` — row (5)'s output, and the two now meet: `strandReason_sound` concludes
-  `AccessibleFrom … σ.feet w` for every owed `w`, which is `AccessAll` verbatim. The
-  threading is still not done, and `serve_item` does not need it: the block tiers' `route`
-  is the movement pass's own run (`placedRun_of_mbody`, the `PlacedRun` disjunct) and their
-  delivery is the discharge's, so nothing on the serve path reaches `AccessAll` — which is
-  also why `GroundUnder` never reaches the menu headline.
-
-`.scaffold`'s S4 is **no longer at `True`.** It calls `checkPillarChoice` at a target found
-by `pillarNext` in `oChoices r`, not at the step's own cell; `oarms_scaffold_choice` names
-that record with `find?`, and `scaffold_opens_burst_item` points `checkPillarChoice_side` at
-it. The same record is the one the burst writes as its target, which is why the row landed as
-part of the burst payload rather than as a fifth clause of `MenuSide`.
-
-### The owner's burst ruling, and what it did and did not settle
-
-The executable half is L1/U1 and is corpus-free (91,004 traces, verdict lines byte-identical
-to the standing bar — Java asserts exactly these facts, so a divergence would have been a
-finding about Java, not about the checker). The proof half is `BurstSide` /
-`burstAlong_of_pass` / `menuOrBurstAlong_of_pass`, and the two corollaries that read it:
-`scaffold_opens_burst_item` at the opening scaffold, `place_burst_item` at the served block.
-
-**What is NOT proved, and why it is not a gap in the ruling.** The ruling's "k ∈ {1,2}
-scaffolds that are exactly the checked choice's cells" is not a separate check, and adding
-one was deliberately declined. `k` is bounded by the shape menu, which `checkPillarChoice`
-already tests at every cell (S3/S4), and "the burst's cells are the choice's cells" is what
-`advancePillar` walking one record's residual MEANS — a mid-burst scaffold that belonged to
-another column would have to be that column's next residual, and its target would then be a
-different `pair.1.target` at a later `find?`. A checker that additionally demanded SAME-record
-for every cell of a burst is strictly stronger than Java's own assert, and a stronger checker
-is only free where the corpus says it is; that experiment was not run and should be run before
-any successor adds it. What IS closed is exactly what Java asserts and what the model needs:
-one act, one served block, that block the committed target, and no scaffolding left over.
-
-**The order the executable asks its questions in is load-bearing.** L1 runs BEFORE the
-`sliceOf` lookup and before every menu test, because a two-block burst is a question about
-the shape of the act rather than about the menu; putting it later would report the second
-block's menu verdict instead, which is a verdict about a state the model does not have. The
-`twoplace` tamper case is the regression for that ordering: with a control that truncates at
-the same point WITHOUT the injection, the two verdicts differ, so the message is caused by
-the second placement and not by the truncation.
-
-### What blocks `replay_menu`, precisely
-
-`replay_menu` is NOT one `Along`-consumption away any more; that estimate was made before
-row (5) exposed what P3 actually needs. Four things stand between `strandReason_sound` and
-an unconditional `MenuSide`, and they are listed in the order they must be done.
-
-1. **The owed sweep — LANDED, both halves.** The predicate half: the model's guard domain
-   carries Java's slice-granular unlock (`SealedOn` over the whole gate box), and
-   `not_sealedOn_iff_checker` reads the sweep's gate conjuncts (`gatesOk`, `!sealed`,
-   `javaGatesOk`) as exactly the model's `Gates` + `¬ SealedOn`, in BOTH polarities. The
-   fold half: P2's nested folds are read soundly (`stepRun_owedSweep_sound` — everything
-   in the result is an unbuilt cell of an admitted pending slice, `strandReason_sound`'s
-   `howed` once slice membership is sent through `mkWld_slices_sub`) and INCLUSIVELY
-   (`stepRun_owedSweep_mem`). `owedReady_complete` assembles the admission from the model
-   guard's domain facts — per-cell gates, `¬ SealedOn`, `¬ Waiting`, `PeelEligibleB`,
-   `¬ Frozen`, plus the two history booleans (`bornAbove`, `pillarLocked`, the checker's
-   parking/commitment renderings) — and `owedSweep_covers` composes the two: every unbuilt
-   block of every domain slice is in P2's list, so `strandReason_sound`'s per-owed-block
-   conclusion is `AccessAll`'s quantifier, met inclusively.
-2. **`oSolid`/`oSealing` as model state — LANDED.** `ORender` carries the sealing
-   conjunct, guarded at the ground plane (below it the set holds the ingested terrain,
-   which no model built set contains, and no flat flood ever queries there —
-   `SealingLiveOf`/`sealingLive_iff_of_nonneg` are the decomposition the loop's writes
-   satisfy: `.place` inserts, nothing else touches it). `render_hsolid`/`render_hseal`
-   read `strandReason_sound`'s two state hypotheses straight off the render, and `hseal`
-   itself is guarded at `0 ≤ yy` (`openRegion_sound`'s own plane bound supplies it at
-   every use). CONSTRUCTING a render remains the assembly's ingestion step: the `oSolid`
-   full equality is where the filled-half-space corpus assumption enters, exactly as the
-   `solidLive` section records.
-3. **The perch — a DECISION, not a proof, beyond the ordinary case.** `AccessAll`'s
-   judgment is at `σ.feet` for `below` and at the post-placement perch
-   `⟨σ.built ∪ T, σ.scaf, b.up⟩` for `preempt`, while P3 judges at the HELD record's
-   perch at the DISCHARGE instant — the first later non-pillar-recording scaffold-free
-   step. The split: with no burst attached, the discharge instant's state IS the
-   placement's post-state and `gperch` its perch (walks and rets write nothing — pure
-   bookkeeping). With a burst attached, every held-tuple write between hold and
-   discharge is the burst's own (each scaffold cell, then the served block's `.place`
-   overwrites), so the discharged record is the burst's CLOSING perch judged at the
-   burst's CLOSING world — exactly the owner's burst ruling ("the guard is held across
-   the burst and discharged at the instant the scaffold set empties, judged against THAT
-   world"). The model-side contact for that case is `BraidConforming`'s deferred guard,
-   not `Conforming.preempt` at the serve state: relating them without the
-   MenuSide→`BraidConforming` lift would re-litigate the ruling. The owner's two
-   standing rulings answer the lift's instant question — the Goodhart directive pins
-   the end theorem to the stack-braid menu itself, and the burst ruling pins the
-   deferred guard's payload to the burst's CLOSING world and perch, which is exactly
-   what the held tuple records. `owedGuard_accessAll` is the lift's landed contact
-   point at that instant: a discharged `strandReason` verdict makes every IMPRINTABLE
-   unbuilt block of every model-guard-domain slice `AccessibleFrom` the discharged
-   perch or flat-leap reachable — the `WorkAccess`/`postHighAccess` shape the
-   `Reachable*` braid records consume (both restated over `Imprintable`),
-   with `hey` the one riding fact. The three items measured
-   beyond it are now LANDED in their honest forms — the `ResidentCert` row
-   (`mbody_place_ambient`, `residentCert_of_flatEscapes`: the exit is the perch and
-   nothing else, S1 void at the scaffold-free discharge, M1/M2 riding the one mint
-   discharge `hpm`), the `DeliveredB` reconciliation (`preemptOk_post`,
-   `BraidReunion`, `braidGuard_of_preemptOk`, `escape_extOf_of_floodReach`,
-   `enterable_delivered`, `mintTouch_of_corridor`, `contB_of_supportCorridor` —
-   the reconciled arms plus the named residue), and the two-pass threading
-   (`PendingSide`, `pendingAlong_of_pass`, `menuBurstPendingAlong_of_pass`,
-   `place_menu_item`). Landing them MEASURED the assembly, and the result is
-   recorded in the closing section below: the recorded target statement is not
-   reachable from the pinned checker by pure proof, for reasons that are
-   adjudication points rather than proof gaps.
-4. **The residue of (5), resolved by the imprintable ruling.** The escape-plane grant
-   landed as the DOMAIN ruling: the raised row is deleted, the corridor arm is
-   stance-backed, and `hexit`/`hstand` are dead — `hey` (the retained guarantee's
-   plane, one fact per guard, `ResidentCert`-suppliable) is all that threads to
-   `replay_menu`.
-
-The honest stop is the `hey`-form. A successor should still NOT write `replay_menu`
-with open payload implications as hypotheses — a headline theorem with scope caveats is
-worse than no headline. (1), (2) and (3)'s three measured items are landed; (4) is
-resolved; the closing section holds the measurement.
-
-**Where each one is read off the loop.** The arm inventory names them: L4 (`checkStep`), L5
-(`eligible`, `reserveOk`), S4 and `.pillarChoice` (`checkPillarChoice`), P3
-(`strandReason`). Each is one `_gates`-shaped layer chain away from an accepted `.yield`,
-and `oPlaceLedger_gates`/`oPlaceServe_gates`/`oPlaceLock_gates` are the template: kill the
-`.done` exits by `injection`, read the survivor's Boolean by `bool_of_not_not`, chain
-upward. Put the CLOSING alternative first in every `first` — on a `.yield X = .yield r'`
-leaf a bare `injection h` succeeds without closing the goal, and the round-24 spelling of
-that trap cost a build.
-
-### The assembly, measured: why `replay_menu` at `BraidConforming` is not written
-
-The three measured items are landed, and landing them settled what the assembly would
-have to carry. The recorded target — accepted trace ⇒ at every serve/burst item,
-`∃ remaining' b, BraidConforming` at the discharge instant, hypotheses ingestion +
-`hey` only — is not reachable from the PINNED checker by pure proof, and
-the reasons are precise enough to adjudicate.
-
-1. **The burst half is refuted by the retained-altitude corpus.**
-   `mutualFortressSealsWaitForBothBuriedSnakes` runs its low-gap bursts below an
-   already-begun higher pending slice; `BraidConforming.braid` (`lvl C ≤ b.y` for every
-   begun pending `C ≠ T`) is false at those discharge instants — exactly the mismatch
-   the model side resolved by `stepPillarRetained`/`RetainedPillarOperational`, not by
-   the block menu. A burst's item IS the pillar item, and that half is already landed:
-   `scaffold_opens_burst_item` (the opening scaffold's `PillarChoiceSide` at the burst's
-   own target) with `place_burst_item` (the served block is that target). The end
-   theorem's burst arm belongs there; asking `BraidConforming` of it asks for a theorem
-   that is false of an accepted trace.
-2. **For scaffold-free serve items, acceptance does not test three structural fields.**
-   The `.place` arm runs: burst shape (L1), `sliceOf`, `pillarLocked`, `checkStep` at a
-   first block, the per-block ledger (`gatesOk`/`eligible`/`reserveOk`), the write
-   table, and the deferred guard. NOTHING in that list tests `braid` (no begun-slice
-   altitude comparison anywhere in the order pass's schematic path), `entrySeal` (the
-   gate-box and own-column seal tests exist only in `checkPillarChoice`'s loop and in
-   `owedReady`'s sweep domain — never at a schematic serve), or `sep`'s untouched
-   strengthening (`reserveOk_sound` lands on `Reserved`, the span form; the reserve
-   slice's `¬ Begun` is not tested). Java's own chooser may never emit a violation, but
-   the theorem quantifies over ACCEPTED traces, so each of these is an EXECUTABLE round
-   (add the test to the `.place` arm, re-run the 91,004 against the standing bar) or an
-   owner ruling narrowing the target — adjudication, not proof.
-3. **The guard family's vocabulary wall, measured exactly.** `guard`/`wake`/`unseals`
-   and `esc`'s M1/M2 demand `DeliveredB` — a clean fitting shape with an anchored
-   corridor — for every domain slice at the post-plane with the stepped window. The
-   reconciled arms are landed: `braidGuard_of_preemptOk` is the guard's `WalkReach` arm
-   whenever the hint reconciles (`feetY ≤ b.y`), `enterable_delivered` plus the two
-   packagers are the served slice's wake forms, and `frontier_reach` (`Braid.lean`,
-   model-side, no checker fact) is `cont` outright. What remains has NO local checker
-   source: when the hint sits above the placement, and for `wake`/`unseals`' freshly
-   lifted suspensions (whose `Gates` may complete only AT this placement, so even
-   `preemptOk`'s domain misses them), the only post-state fact acceptance supplies is
-   `owedGuard_accessAll`'s `AccessibleFrom` — and `DeliveredB` is not derivable from
-   reachability: no fit, no cleanliness, no anchor. On the model side these obligations
-   are carried by `BraidSched.deliv` and transported; a trace-side twin would be a
-   run-level delivery invariant re-established at every accepted step, and its
-   re-establishment hits the same plane gap plus the window's trace-side bookkeeping
-   (no order-state field tracks the rider prefix). `BraidReunion` names the residue in
-   `MenuReunion`'s exact mold; carrying it as a payload implication is the scope-caveat
-   headline the round-32 stop forbids, so `replay_menu` stays unwritten.
-
-What IS honestly assembled: `place_menu_item` (a scaffold-free serve is a `Conforming`
-span item, pendency unconditional, `MenuReunion` the one named reunion, `hey` the one
-upstream fact of the guard row) and the burst pair above. A successor should spend the
-adjudications in order — the burst arm's restatement at the pillar item costs nothing and
-unblocks the statement's shape; (2) is one executable round; (3) is the owner's call
-between the run-level delivery invariant and a narrowed guard vocabulary.
-
-### The executable round (owner-sanctioned), and what its discovery sweep found
-
-The owner ruled on the measurement above: full verification, more checker tests, the
-corrected statement (serve → `BraidConforming`, burst → the pillar item). The serve
-conjuncts landed as three `Data` methods, each a single-`if` at the `.place` arm,
-all gated on `scafLive.isEmpty` (a burst's placement is the pillar item's service):
-
-* `Data.braidOk` (`Conformance.lean:503`, call site `:1598`, pre-write state) — the
-  `braid` field: every begun pending slice `j ≠ i` has `lvl[j] ≤ c.y`. Reflected by
-  `braidOk_sound`.
-* `Data.entrySealOk` (`:513`, call site `:1575`, at a first serve after `checkStep`,
-  before `begun.insert`) — `entrySeal`'s inner conjunction, both directions (gate-box
-  ownership and the own-column mirror at depth 1 and 2). Reflected by
-  `entrySealOk_sound`.
-* `Data.reserveUntouchedOk` (`:528`, call site `:1618`, POST-write state: `built`
-  inserted, `pending` filtered, `begun` stamped) — `sep`/`ReserveUntouched`: every
-  drained pending ring is gap-seeded or keeps an unbuilt direct support in an unbegun
-  pending slice. Reflected by `reserveUntouchedOk_sound`.
-
-The `obody` layer chain mirrors all three verbatim (`oPlaceServe`'s post-`checkStep`
-ite, `oPlaceLedger`'s fourth ite, `oPlaceCommit`'s pre-yield ite inside `k3`), and the
-`rfl` bridge survived; the downstream layer proofs needed only the `oFail`-unfolding +
-two-alternative `injection` spelling at `oPlaceCommit`'s three readers.
-
-**Discovery sweep (91,004 traces, shards `/var/tmp/sweep4/b1..b8`, outputs persisted at
-`/var/tmp/sweep-new-2026-08-03/`):** `entrySealOk` and `reserveUntouchedOk` are
-CORPUS-FREE. `braidOk` fails **9,387** traces — every one out of the old
-pass-interleaved bucket (65,159 plain passes byte-identical; 25,845 = 16,458 still
-passing + 9,387 failing), i.e. 36% of interleaved traces place a schematic block
-scaffold-free BELOW a begun pending slice. Geometry (e.g.
-`b1/trace-8100869920922288-48840`, block at lvl 1 of a gates-complete slice served
-while lvl-2+ slices are begun-pending): Java serves below still-begun siblings —
-charges drain at slice COMPLETION (`SliceManager.drainCharges`, `blockPlaced`'s
-completion branch, `SliceManager.java:794-814`), but co-open slices complete while
-their begun siblings still pend, the first-block reserve re-lock sheds floors per
-block (`:757-793`), and the chooser also simply returns to an already-open lower
-slice's tail with no release anywhere near (`Planner.nearestWork` has no altitude
-ordering, `Planner.java:293-308`). The model's braid class had no arm for this (`braidLe`
-is a class invariant; thaw re-entries land in the SPAN tower's territory, where one
-open span means the holder completed first). THE ADJUDICATION: either the braid class
-gains a parked/retained BLOCK arm (the block twin of `stepPillarRetained` — a
-`Braid.lean` change, the escape hatch), or the wake-below-begun serves belong to a
-different proven tier. The test's rendering is faithful (`braidOk_sound`); do NOT
-weaken it silently, and do NOT read the 9,387 as regressions.
-
-**PROVISIONAL BAR (not final — batches with the in-flight Java burst fix's possible
-corpus re-dump and the raised-exit ruling):** `Conformance.lean` md5
-`2abe11cbfd2f1852c4d468c8f3bdff10` (the 84511698… pin is dead with this round);
-verdict-lines md5 `d3286f3b2819ee7dc0e8d45a883eef83` (recipe: cat the eight shard
-outputs, drop the `==` summary lines, sort, md5sum); the 9,387 braid failures listed at
-`/var/tmp/sweep4/braid-fails-provisional.lst`. Old tamper suite: baseline passes, all
-seven mutations still fail with their original messages.
-
-**What this round did not do:** (i) tamper causation controls for the two corpus-free
-tests (`entrySealOk`/`reserveUntouchedOk`) — each needs a hand-crafted mutation only
-that test catches; the existing seven cases live one-per-directory under
-`/var/tmp/baritone-traces/tamper/`; (ii) the delivery-window bookkeeping (finding (3)'s
-strong route) — the design is recorded in the measurement section above (three
-per-field tests G/W/U keyed on pre/post domain facts, `delivered` = executable
-`WalkReach`/`ContB`/`MintTouch` over the post state with the trace-derived window
-`W := insert c (W.filter (·.y = c.y))` per placement, held across bursts exactly as
-`heldGuard` is; derivable from the existing trace format, no re-dump needed); (iii) the
-assembly at the corrected statement — blocked anyway on the braid adjudication, since
-`BraidConforming.braid` is exactly the field the corpus refutes.
-
-### The retained block tier, landed (2026-08-03)
-
-The braid adjudication is resolved: the class gained the parked/retained BLOCK arm, the
-block twin of `stepPillarRetained`, geometry-keyed (never wake-keyed — the corpus's
-first violations are 84% fresh entries and in-flow tail returns with no lock release
-anywhere near; see the measurement below).
-
-`Braid.lean` (additive; every prior statement byte-identical): `RetainedBlockConforming`
-— ledger/entry fields verbatim from `BraidConforming`, the `heldAbove` trigger (a begun
-pending `C ≠ T` with `b.y < lvl C`, exactly `braidOk`'s negation), and
-`guard`/`wake`/`unseals`/`esc` concluding at the RETAINED `(atop, W)` with the wake
-exemption keyed on `atop` (the key tracks the plane the obligation delivers at); no
-`cont` field (`frontier_reach` + `WalkReach.le` deliver the begun remainder at the
-retained plane). `BraidSched.stepBlockRetained` preserves every scheduler field at the
-same `(W, atop)`: `braidLe` survives verbatim, the trigger plus `braidLe` pin the
-landing at `b.y + 2 ≤ atop`, and the retained-plane delivery dispatch is CORRIDOR-FREE —
-everything the placement produces (waiting-evolve continuations, fresh-gate seed fits,
-drain wakes) lands within two planes of it, hence at or below the anchor, so the
-`WalkReach` arm absorbs what the stepped-plane dispatch needed `ContB`/`MintTouch` for
-(`Cont.walkReach`, `approachY_le_support`), and `owedLive`'s own `atop < lvl` component
-decides the pillar-name split outright. `OperationalWorkMenu` gained the
-`blockRetained` arm and `executeOperationalWork` its case (block-half
-`RetainedWorkDelta`, same measure). `complete_flat`, `progress`, and
-`braid_buildable_on_foot` are untouched; the flat driver never dispatches the arm,
-exactly as with `stepPillarRetained`.
-
-`Conformance.lean`: the order pass carries NO braid test — `Data.braidOk` is the ROUTER
-between the two proven block tiers (its docstring is the semantics), and a routed
-serve's obligations are exactly the `.place` arm's other checks, judged at the retained
-superposition plane as ever (`preemptOk`, the escape certificates — the plane the
-checker always used). `retainedInstants` enumerates the routed instants standalone,
-mirroring exactly the `pending`/`begun`/`scafLive` bookkeeping `braidOk` reads; `main`
-buckets `PASS-RETAINED {name} [{file}] (slices, below-begun serves)`. The enumerator is
-a deliberate stopgap: folding the mark into the order loop costs an 18th `OSt` slot
-(every literal in the obody chain re-spelled for a Bool only the summary consumes),
-while the anchor-bookkeeping round adds state slots regardless — the routing slot,
-the braidOk-keyed window/anchor update (true ⇒ `W := insert c (W.filter (·.y = c.y))`,
-`anchor := c.y + 1`; false ⇒ both unchanged), and the loop-side enumeration land there
-together.
-
-`Reflect.lean`: `oPlaceLedger` carries the three remaining ledger ites (its readers
-survived untouched — the `repeat' split` pattern is count-insensitive);
-`braidOk_sound` unchanged, now the router's TRUE side (the ordinary row's `braid`
-field); `braidOk_false_heldAbove` is the FALSE side, concluding the retained row's
-`heldAbove` trigger via `TofOf_ne`/`lvl_TofOf`. The retained twin of
-`braidGuard_of_preemptOk` is deliberately NOT stated: there is no trace-side anchor to
-state it against until the anchor bookkeeping lands, and its reconciled arm needs
-`feetY + 1 ≤ atop` where the retained hint sits at or above the anchor — it is that
-round's first theorem, not this one's.
-
-**SWEEP (91,004, shards `/var/tmp/sweep4/b1..b8`, outputs
-`/var/tmp/sweep-retained-2026-08-03/`): 65,159 pass, 16,458 pass-interleaved, 9,387
-pass-retained, 0 skip, 0 fail.** The retained traces are SET-EQUAL to the provisional
-fail list (`braid-fails-provisional.lst`, by file name), and the pass-interleaved line
-set is byte-identical to the previous round's. Tamper suite: baseline passes, all seven
-mutations fail with their original messages. `AxiomCheck` clean over 970 declarations
-(`stepBlockRetained`: propext, Classical.choice, Quot.sound).
-
-**PROVISIONAL BAR (still batches with the in-flight Java burst fix's possible corpus
-re-dump):** `Conformance.lean` md5 `45138165e8ea0d274b38d653187fa4ed` (the
-2abe11cb… pin is dead with this round); verdict-lines md5
-`ddf17373c5dd1868751027f692ffd319` (same recipe: cat the eight shard outputs, drop the
-`==` summary lines, sort, md5sum).
-
-**Measurement (the owner's flag on fresh entries below the anchor):** among the 9,387
-first violations, **7,883 are fresh entries** (the below-begun serve is the served
-slice's FIRST block) and **1,504 are continuations** of an already-begun lower slice;
-23,753 retained instants corpus-wide (an independent Python replay,
-`/var/tmp/sweep-retained-2026-08-03/risk3.py`, zero drift against `retainedInstants`).
-So the dominant shape is a fresh slice ENTERED below still-begun work — the
-`entrySeal`-carrying arm of the retained record, not merely tail returns.
-
-**The `replay_menu` blocker list, updated:** (i) the imprintable ship stage (the
-checker-bridge sidecar restatement, separate investigation); (ii) the anchor/window
-bookkeeping + G/W/U delivery-tests round, which now also owns the routing slot, the
-loop-side retained enumeration, and the retained `braidGuard_of_preemptOk` twin;
-(iii) the corpus re-dump; (iv) the assembly, its serve arm the braidOk-keyed
-disjunction — `BraidConforming` (true, via `braidOk_sound`) ∨ `RetainedBlockConforming`
-(false, via `braidOk_false_heldAbove`) — and its burst arm at the pillar item as
-already ruled.
-
-### The imprintable domain, landed (2026-08-03) — the raised exit row and both guard residues die
-
-Stage 2 of the batched program (blocker (i) above), as ruled by the owner off the
-owed-domain investigation (probe corpus evidence: 0 strands in all four arms —
-imprintable × flat/raised exit, strict-cardinal × flat/raised — plus FLATLEAP
-load-bearing at 53 instants in 51 traces and HSTAND, the stanceless-corridor
-acceptance under the new domain, ZERO corpus-wide).
-
-`Conformance.lean`: `imprintable` (a face-adjacent solid neighbor —
-`Planner.supportable`, terrain counts) filters `strandReason`'s owed list before
-anything is judged; the exit scan is FLAT-ONLY (the raised `s.y + 1` row is deleted;
-the retained `es`/`ey` guarantee arm stays); the corridor acceptance arm is
-STANCE-BACKED; and the flat-leap arm lands (`leapOk` — `Navmesh.java:914`,
-`claimNow`'s `c = w, cf = 0` certificate: the block's own standable jump stance, its
-own column's corridor at the STANCE plane, at or below the exit; a leap landing
-contributes its jump stance alone to the reunion set — the arm can only fire at
-`w.y = exitPlane` exactly, Java's `escapeY == blockPos.y` seam). The sweep's slice
-admission (`owedReady`) is untouched: the block-granular domain lives in
-`strandReason`, so `owedSweep_covers` stays wide and needed no restatement.
-`javaGatesOk` STAYS — `not_sealedOn_iff_checker` makes the pair
-`!sealed && javaGatesOk` exactly the model's `¬ SealedOn` in both polarities, so
-dropping it would break the domain reading's soundness half, not merely widen the
-sweep; the optional drop is DECLINED and recorded here.
-
-`Braid.lean` (sidecar only; the headline statements — `complete_flat`,
-`braid_buildable_on_foot`, `BraidSched`, `BraidConforming`, the retained tier — are
-byte-identical): `Imprintable` (the model's reading of the filter) and
-`FlatLeapAccess` (the leap's maneuver-certificate shape) are new; `ApproachCorridor`
-loses its raised disjunct and its `schematic` parameter; `WorkAccess` /
-`ImprintAccessRefinement` / `HighUnbegunWorkAccess` quantify per-block over
-`Imprintable` blocks only, threaded through `WorkAccess.of_topmost_imprint` /
-`_after_rebase` / `of_heightGuardSafe`, `WorkPost.of_topmost_imprint`,
-`ReachableBraidSched` (+ `.workPost` / `.step`), `ReachableBraidConforming`
-(`postHighAccess` / `postAccess` / `workPost`), `BraidConforming.toReachable`;
-`firstLanding_access`'s upper-boundary case collapses to the landing's own jump cell
-(the sole imprintable block up there), retiring its raised-corridor construction. The
-census's stronger recommendation — delete `WorkReach`'s second arm outright — is NOT
-soundly reachable and is hereby measured: `workReach_of_topped` discharges begun and
-lower slices structurally for blocks that may be momentarily stanceless mid-fill,
-imprintable does not imply a standable stance (a lateral block beside a two-tall built
-wall is the counterexample), and `AccessibleFrom` is false for stanceless blocks — so
-the structural corridor arm stays, flat-only, with the checker strictly stronger than
-it (stance-backed), and checker acceptance never lands on it.
-
-`Reflect.lean`: the guard row re-landed (`srDom`/`srLeapOk` new; `srPlanes` and
-`srExitStep` flat; `srCorridorOpen` stance-backed; `srL`/`srTail`/`srScanBody` with
-the leap branch; the `srRun_eq` rfl-bridge intact, the filter riding as a `let`).
-**`hexit` and `hstand` are DEAD.** The death certificates: `srExit_climb` — a flat
-scan exit is realizable outright, so the hypothesis that reduced to the raised arm's
-three conditions no longer exists — and `srCorridorOpen`'s stance conjunct read by
-`srTail_sound`'s `hcorr` — the landing footing is the checker's own witness. What
-survives, per guard, is **`hey`**: the retained guarantee's plane is its stance's row
-or one above with `AccessibleFrom`'s three executability conditions (`checkCert`'s
-`bj` exit); `strandReason_sound` and `owedGuard_accessAll` carry it as their one
-non-ingestion hypothesis, and the `ResidentCert` row is its supplier.
-`strandReason_sound` concludes per-domain-block `AccessibleFrom ∨ FlatLeapAccess`,
-gated on `imprintable` (`imprintable_sound`); `owedGuard_accessAll` concludes the same
-under the model's `Imprintable`.
-
-**SWEEP (91,004, shards `/var/tmp/sweep4/b1..b8`, outputs
-`/var/tmp/owed-domain/ship-sweep/`): 65,159 pass, 16,458 pass-interleaved, 9,387
-pass-retained, 0 skip, 0 fail — verdict lines BYTE-IDENTICAL to the standing bar.**
-Tamper suite: baseline passes, all seven mutations fail with their original messages.
-Guard liveness under the new domain, on record: the blackbox-six live-strand instant
-(broadblobs-65750, `--menu` at instant 44) still strands `place (4,2,7)`, the owed
-witness now the imprintable `(6,4,5)`, and the stance-backed arm catches two further
-off-menu items at the same instant. `AxiomCheck` clean over 971 declarations.
-
-**PROVISIONAL BAR (still batches with the corpus re-dump; the FINAL pin waits for
-it):** `Conformance.lean` md5 `d85d364e145682847c6a3a21a8c0b8ef` (the 45138165… pin is
-dead with this round); verdict-lines md5 `ddf17373c5dd1868751027f692ffd319`, CARRIED
-OVER byte-identically — the domain ruling is verdict-neutral on the corpus by
-construction and now by measurement twice.
-
-**What the narrowing costs, on record:** the guard deliberately drops strand-power
-over FLOATING cells — a tampered trace that strands only a stanceless, faceless cell
-of an admitted slice now passes the guard. Such a cell is not Java's to keep reachable
-(no work is minted for it); its slice's serviceability is `deliv`/`DeliveredB`'s
-story, not the descent audit's. The replay-level causation control for the one
-STRENGTHENED axis (a mutation only the stance-backed corridor catches: an imprintable
-block beside a two-tall wall, corridor open, all five stances blocked) needs the
-cantilever-beside-wall geometry hand-built with valid certificates — not cheap; it
-batches with the re-dump round's tamper additions alongside the
-`entrySealOk`/`reserveUntouchedOk` controls still owed from the serve-conjunct round.
-
-**The `replay_menu` blocker list, updated:** (i) DONE (this round); (ii) the
-anchor/window bookkeeping + G/W/U delivery-tests round, unchanged, still owning the
-routing slot, the loop-side retained enumeration, and the retained
-`braidGuard_of_preemptOk` twin; (iii) the corpus re-dump; (iv) the assembly as already
-ruled — with `hey` now the guard row's only threading fact.
-
-### The anchor/window routing slot, landed (2026-08-03) — and the census
-
-Stage 4, part 1 of blocker (ii). The order loop carries the tracked `(anchor, W)` pair
-and the retained count as its own state (`windowAnchor`/`windowCells`/`wokenServes`;
-mirror accessors `oAnchor`/`oWindow`/`oWoken`), braidOk-keyed exactly as the retained
-round recorded: an ordinary scaffold-free serve re-bases the pair to its own landing
-(`W := c :: W.filter (·.y = c.y)`, `anchor := c.y + 1` — the executable `windowStep`),
-a retained serve leaves both untouched and increments the count, and a burst's served
-target applies the same rule at the burst's closing vanish (`stepPillar` re-bases,
-`stepPillarRetained` retains; the bucket counts only scaffold-free serves, keeping it
-the pinned 9,387). The pair is seeded at the walk-in (`t.start.y - shift`, Java's
-initial escape guarantee, `Planner.java:233-234`). `Verdict.pass` carries the count
-(`retained : Nat`), the standalone enumerator is gone (single source), and `main`'s
-buckets are unchanged. The mirror re-spell: three tail slots on `OSt`, the
-braidOk-keyed CPS join in `oPlaceCommit` (`k0`), the burst-close arms in `oarms`'
-unscaffold, `.pass` arity threaded through the completeness tail and the physics end
-theorems — the `orderReplay_eq` rfl bridge survived unchanged, and the count-sensitive
-readers needed only `oPlaceCommit_step` (the two extra routing splits) and
-`oarms_burstInv`'s unscaffold case (uniform payload over the new closing arms).
-
-**THE CENSUS (the owner's empirical input; script and outputs persisted at
-`/var/tmp/sweep-anchor-2026-08-03/census*.{py,txt}`).** Tracked anchor vs the trace's
-published `feetHint`, at every scaffold-free schematic placement, BOTH corpora (old
-91,004 / regen 91,010): **exact agreement at 97.1%** (3,555,191 of 3,660,559 old;
-3,554,415 of 3,660,847 regen). **Hint ABOVE the tracked anchor at 2.61%** (old: +1 =
-83,970, +2 = 13,890, +3 = 1,695, +4 = 163, +5 = 6; regen within 1% of each) — Java's
-escape-guarantee RATCHET made visible: where an at-or-above serve re-bases the tracked
-pair DOWN, Java's `escapeStance`/`escapeY` stays high (`Planner.java:493-497`), so the
-published plane exceeds the serve-derived anchor. This is exactly where "the plane you
-certify from" and "the plane you're building at" separate, per the owner's directive;
-the tracked anchor is the model's `atop` — the plane `deliv` OBLIGATES delivery at —
-and it is a lower bound of Java's certified plane at 99.85% of instants. **Hint BELOW
-at 0.15%** (−1 = 5,641 old / 5,633 regen; −2 = 3) — the pre-placement claim vs
-post-placement anchor skew at level-ups, not a semantic disagreement. Retained
-instants: 23,753 old / 23,758 regen, hint AT the anchor at ~97% of them.
-
-`retainedGuard_of_preemptOk` — this round's recorded first theorem — is landed: the
-reconciled arm (`feetY + 1 ≤ atop`, `preemptOk_post` weakened into the retained plane,
-any window), and the census prices it at 8 firing instants corpus-wide. The guard
-vocabulary for both rows at their real planes is therefore the G/W/U delivery tests',
-not `preemptOk` reconciliation's.
-
-**SWEEPS (outputs `/var/tmp/sweep-anchor-2026-08-03/`):** OLD corpus 65,159 pass /
-16,458 pass-interleaved / 9,387 pass-retained / 0 skip / 0 fail — verdict-lines md5
-`ddf17373c5dd1868751027f692ffd319`, **carried over byte-identically for the third
-consecutive round** (the loop-slot refactor is verdict-neutral at the bar level, and
-the retained set stays the pinned list). REGEN corpus (burst-fixed tree, 91,010):
-**65,162 / 16,459 / 9,389 / 0 skip / 0 fail — CLEAN**; regen verdict-lines md5
-`6d2894f69324179ff8b4a894a6a06edf` (the regen corpus's own first bar). Tamper suite:
-baseline passes, all seven mutations fail with their original messages. PROVISIONAL
-PIN: `Conformance.lean` md5 `d2f34fd9bc3b6efc0d867e7979b0a92a` (the d85d364e… pin is
-dead with this round); the FINAL pin waits on the G/W/U part and the owner.
-
-**DEFERRED to this round's part 2, with succession notes (capacity boundary-stop):**
-the G/W/U delivery-window tests themselves. The design stands as recorded, sharpened
-by this round: (a) the tracked `(anchor, W)` now EXISTS in the loop state, so the
-tests are one executable `delivered` predicate + three call sites + soundness lemmas;
-(b) assemble `delivered` from existing pieces — `Conformance.shapes`/`ShpOf` for fits,
-`gateCells` for cleanliness, the `walkReach` flood at the ANCHOR plane for corridors,
-`windowCells` membership and side-adjacency for the `ContB` anchors (the `ScafPin` arm
-is dead at scaffold-free instants), and the `lvl = anchor + 1` `MintTouch` form for
-wakes; (c) judge at scaffold-free instants only, holding across bursts exactly as
-`heldGuard` is; (d) EXPECT the census's 2.61% hint-above instants to be where a test
-can fail — a pending slice whose only fit approaches at Java's higher entitled plane
-is finding (3)'s residue surfacing as a concrete divergence, to be reported
-cantilever-style with examples, NOT absorbed, and it is the empirical decision point
-between testing at the tracked anchor (the model's obligation) and widening the model
-toward the ratcheted guarantee (the owner's escape-machinery reading). Tamper
-causation controls for the three tests batch with the same part, alongside the
-`entrySealOk`/`reserveUntouchedOk` controls still owed.
-
-**The `replay_menu` blocker list, updated:** (i) DONE; (ii) part 1 (routing slot, loop
-enumeration, twin, census) DONE — part 2 is the G/W/U tests as above; (iii) the corpus
-re-dump is STAGED AND VALIDATED (the regen sweep above is clean; the re-dump round
-reduces to re-pinning the bars once G/W/U lands); (iv) the assembly as already ruled —
-serve arm the braidOk-keyed disjunction, now with the checker's own tracked
-`(anchor, W)` to state the retained row against, and `hey` the guard row's only
-threading fact.
-
-### The G/W/U delivery tests, landed (2026-08-06) — and the tracked-anchor FINDING
-
-Stage 4, part 2 — the last unchecked menu vocabulary — plus its discovery sweep, which
-CONFIRMED THE REGISTERED PREDICTION. The sweeps are NOT clean; per the prediction's own
-protocol this round characterizes, stops at the green boundary, and mints NO pin — the
-verdict collapse (the staged stage C) stays blocked on the owner's adjudication below.
-
-**THE VOCABULARY.** `Data.sealedWide` is the wide `SealedOn`, exact in both polarities
-(`sealedWide_iff`) — the unseal family's trigger. `Data.delivered` is `DeliveredB`'s
-three arms at the tracked `(anchor, W)`: `walkReach` at the anchor; the `ContB` arm — a
-clean fit whose support is a window cell, cardinally beside one, or at the
-plane-equality anchor `support.y + 1 = anchor`, with the `liveReach` corridor at the
-anchor plane at the support's own column (`ScafPin` dead at the scaffold-free judging
-instants); and the `lvl = anchor + 1` `MintTouch` wake — the explicit `gap` record with
-the any-neighbour corridor (a `diag2` wake lands on the plane-equality arm, exactly as
-in `enterable`). The corridor arms carry `0 ≤ anchor` (`openCol`'s ground clause).
-
-**THE CALL SITES.** `Data.deliveryDomains`, computed at the PRE-placement state inside
-the `.place` arm's writes (`oPlaceCommit`): `begunPre := begun.erase i` at a first serve
-(no cell of the served slice is built yet, so the stamp — and only the stamp — is
-erased; the recovery is exact) and `begun` otherwise; G = gated (schematic AND Java
-slice-granular), unwaiting, unsealed, eligible, unfrozen — marked true; W = the same
-gates/waiting/seal pre-facts marked false (the wake fires only if the eligible/frozen
-pair is released at the discharge state); U = the `sealedWide` slices. Live pillar
-commitments' targets are excluded from all three (the `owedReady` caveat: `Gates`'s
-owed conjunct on the model side; their delivery is their column's continuation).
-`Data.deliveryViolation` is the discharge: G outright, W on post-release, U post-
-filtered on `gatesOk && !waiting && !sealedWide` — first violation wins, tagged
-GUARD/WAKE/UNSEAL. The obligations ride a new `windowDeliv` loop slot (mirror `oDeliv`,
-OSt slot 20, between the window and the retained count), written by `.place` alongside
-`heldGuard` and discharged in the prologue right after the strand guard (`obodyDeliv`)
-— held across bursts exactly as `heldGuard` is, so a burst's obligations conclude at
-its closing scaffold-free state AFTER the closing vanish's anchor rule. A held slot is
-never silently dropped: only `.place` writes it, always writing `heldGuard` in the same
-breath, so the tail's undischarged-guard check covers both.
-
-**THE MIRROR LESSON, on record.** The first rendering inlined the domain filters and
-the discharge's `find?` lambdas into the loop term. That broke `orderReplay_eq` — first
-as a heartbeat-fragile `simp` (the initial defeq work grew past the default budget,
-nondeterministically across builds: shared whnf caches make the budget's reach depend
-on elaboration order), then, at a 1M budget, as genuine `rfl` failures on exactly the
-five prologue-live arms. Factoring the two computations into named `Data` functions
-(`deliveryDomains`/`deliveryViolation`) shrank the defeq surface back to plumbing and
-the bridge closed unchanged. The executable is BEHAVIOR-IDENTICAL across the factoring:
-shard b1 byte-compared, then both corpora re-swept byte-identically. "Factor first,
-split second" applies to the SOURCE side too, not only to proofs.
-
-**REFLECT.** `sealedWide_iff` (both polarities), `delivered_sound` (an accepted test is
-`DeliveredB` at the tracked pair, any state the built set renders, any window the cell
-list maps into — the three arms land on `walkReach_iff`, a hand-built `ContB` through
-`liveReach_iff_escape_end`/`shape_supp_inBox`, and `mintTouch_of_corridor` at the
-explicit gap record), and the domain lemmas the assembly consumes: `gwFilter_of_hyps`
-(the shared G/W pre-triple from `Gates`'s schematic conjunct, `¬ Waiting`, and
-`¬ SealedOn` through `not_sealedOn_iff_checker`), `eligPair_of_hyps` (the G mark at pre
-and the wake release at post are one reading: `not_held_iff_elig`/`eligible_iff_end`
-and `frozen_sound`'s refutation), `uPost_of_hyps`. The mirror re-spell: `oDeliv`, the
-literal sites, `obodyDeliv` + `obody` rewiring (readers took `obodyDeliv` into their
-`simp only` sets — count-insensitive as always), `oPlaceCommit`'s one new `let`,
-`oPlaceCommit_step`'s positional `rename_i` replaced by a `simp_all` recovery (the
-`begunPre` ite adds a split axis), `orderReplay_eq` under `maxHeartbeats 1000000`.
-Full build green, 0 sorries; `AxiomCheck` clean over 980 declarations (the six new
-entries on the standard three axioms; `obodyDeliv_slot` on propext + Quot.sound).
-
-**TAMPER.** Old suite: baseline passes, all seven mutations fail with their original
-messages. NEW causation controls (hand-built worlds, one per directory under
-`/var/tmp/baritone-traces/tamper/`): `entryseal` (a slice served while its gate-owning
-slice is begun-pending — caught by exactly ENTRY-SEALED; its U-family instants fire and
-pass en route), `braidok` + `braidokbase` (the router's control is the BUCKET FLIP: the
-same world passes plain in the natural order and PASS-RETAINED with 2 below-begun
-serves when a lvl-2 begin precedes the lvl-1 tail — the router is a dispatcher, not a
-failure condition, so the flip IS its causation signal), `deliveryguard` (a stepped
-tower with a stair, A3 deferred past a far low slice served at the ratcheted hint 4:
-the anchor re-bases to 2 and unlocked A3 at lvl 3 loses every arm — caught by exactly
-DELIVERY-GUARD; this is the residue geometry below, minimally reproduced, and doubles
-as the finding's repro). RECORDED AS GENUINELY TOO EXPENSIVE: failing-instant controls
-for DELIVERY-WAKE, DELIVERY-UNSEAL, and `reserveUntouchedOk`. The wake and reserve
-controls need a genuine `Held`-release/dangered-ring — the band/charge machinery's
-tower geometry with a full valid movement script; the unseal control is blocked by
-the model's own theorems: an unseal's last owner completes at `lvl T' - 1` or
-`lvl T' - 2`, so `braidLe` pins the unseal anchor at `lvl T'` or `lvl T' - 1`, where
-`walkReach`/`MintTouch`/the plane arm deliver every gate-legal geometry we could
-construct (each attempt was delivered by exactly the arm the model's wake theorems
-predict); a failing unseal needs the retained low-anchor path composed with corridor
-blockade — the same residue territory as the finding, i.e. adjudication-gated. The
-mitigation on record: both tests demonstrably FIRE and pass on the corpora and on the
-hand-built worlds (the `deliveryguard` world's A2/F unseals, `entryseal`'s U instants),
-and the sweep proves them failure-free corpus-wide.
-
-**STAGE B — THE FINDING (the registered prediction, confirmed).** Sweeps with the full
-checker (movement + order + G/W/U), outputs `/var/tmp/sweep-gwu-2026-08-04/` and the
-byte-identical confirmation `/var/tmp/sweep-gwu-final/`:
-
-* OLD corpus (91,004): **64,975 pass / 16,204 pass-interleaved / 9,345 pass-retained /
-  0 skip / 480 FAIL** (diagnostic verdict bar `12154eb018676cf005b439557b73241a` — a
-  bar, not a pin).
-* REGEN corpus (91,010): **64,978 / 16,205 / 9,347 / 0 / 480 FAIL** (bar
-  `d7750ae76b8f8979a40fcf92fd0771cc`).
-* Every one of the 960 failures is **DELIVERY-GUARD**. DELIVERY-WAKE and
-  DELIVERY-UNSEAL are failure-free on both corpora. The bucket deltas are IDENTICAL
-  across corpora (pass −184, interleaved −254, retained −42), as are the geometry
-  histograms — the residue is a deterministic rate of the planner, not seed noise.
-  The corpora share no filenames (different seeds), so the match is distributional.
-
-**THE CHARACTERIZATION** (scripts: `conjunct*.py`, `probe.py`, the batch drivers —
-persisted beside the sweeps):
-
-1. **Where.** At ALL 480 old-corpus failing instants the published, movement-VERIFIED
-   `feetHint` sits strictly above the tracked anchor: hint − anchor ∈ {+2: 208,
-   +3: 231, +4: 38, +5: 3}, none at or below. The failures live exclusively in the
-   census's hint-above band — Java's escape-guarantee ratchet, made concrete. The
-   failing slice sits lvl − anchor ∈ {+1: 221, +2: 224, +3: 32, +4: 3}; all 480 are
-   FRESH (unbegun) slices; 42 failures come from previously PASS-RETAINED traces,
-   254 from PASS-INTERLEAVED, 184 from plain passes.
-2. **Which conjunct.** Corridors are essentially NEVER the failing conjunct (exactly 1
-   instant had a ContB anchor-form fit whose corridor failed). The modes: **D (171)**
-   clean fits exist but every approach is 1–4 above the anchor and no ContB/MintTouch
-   form applies — a pure PLANE failure; **C (147)** same, at `lvl = anchor + 1`, where
-   `MintTouch` dies for want of a `gap` fit (own-column support absent or the gap cell
-   built); **B (136)** NO fitting shape at all at the discharge state (side-gated
-   overhangs whose approaches run through their own slice's unbuilt cells or
-   not-yet-built neighbor towers); **A (26)** fits exist but none clean — the
-   discharging placement itself birthed a dirty fit (waiting-at-post, unwaiting at the
-   pre-keyed domain).
-3. **The counterfactual.** Re-judging `delivered` at Java's certified plane instead of
-   the tracked anchor: **318/480 pass outright** (`walkReach` alone — same fit, same
-   cleanliness, only the plane differs); the remaining 162 (B + A) are not
-   `Serviceable` at ANY plane at that instant, so no plane choice fixes them — they are
-   a VOCABULARY gap, not a plane gap.
-4. **The cantilever (what Java actually does).** The failing slices are all served
-   later in their traces — 443 by PLAIN serves once neighbor growth opens an approach
-   (at the ratcheted plane, `enterable`'s ordinary arms), 37 by pillar BURSTS (the
-   mint machinery, `scaffoldOnto`). Java's maintained invariant is visibly "every
-   unlocked slice is serviceable at the RATCHETED guarantee plane, or becomes
-   serviceable by neighbor growth/mint by the time its serve arrives" — never "every
-   unlocked slice is `DeliveredB` at the serve-derived tracked anchor at every
-   placement". Worked examples (old corpus): `b1/trace-8100830853762549-13144`
-   (block (5,4,4): braidOk re-base 6→4 while the hint stays 7; slice 12 at lvl 6,
-   mode D), `b6/trace-8100806849252426-269` (block (6,4,5), previously PASS-RETAINED:
-   anchor 4, hint 6, five pending slices above the anchor, mode C),
-   `b1/trace-8100845824120888-27256` (block (6,4,4): a BURST-served target whose
-   closing vanish re-based the anchor to 4 while the burst's published hint was 7 —
-   the burst variant).
-5. **The read, for the adjudication.** Two distinguishable residues, NOT one: (i) the
-   318 are finding (3)'s recorded residue exactly — the model's `deliv`/guard-family
-   obligation is stated at the tracked `atop` while Java's entitlement is the
-   ratcheted guarantee; the fits are right, the plane is not. (ii) the 162 are a
-   missing-arm observation ON TOP of the plane: fresh, unlocked, unsuspended slices
-   that are momentarily UNSERVICEABLE (no fit at any plane) — Java parks them
-   implicitly (they are neither `Waiting` nor `SealedOn` nor `Held`/`Frozen`) and
-   delivers them later by growth or mint; the model's parking vocabulary (born-above
-   `SealedOn` suspension, `Waiting`, the pillar locks) does not cover the side-gated
-   overhang shape at scaffold-free instants. The checker rendering was audited against
-   both readings (conjunct autopsy above, `delivered_sound`'s exactness, the
-   byte-identical refactor) — this is not a rendering bug. The tests are NOT weakened;
-   the adjudication is the owner's: widen the tracked pair toward the ratcheted
-   guarantee (e.g. carry Java's `escapeY` ratchet as the test plane — the census
-   machinery already computes it), add the missing parked-fresh arm (the B/A modes'
-   twin of the retained block tier), or keep the strict vocabulary and record the 480
-   as the measured residue. Stage C (the verdict collapse and the FINAL pin) stays
-   blocked until then.
-
-**PROVISIONAL PIN (continuity only — the d2f34fd9… pin is dead with this round; the
-FINAL pin remains unminted per the finding protocol):** `Conformance.lean` md5
-`8d318d9296036bd1d4aabbeb2b3c3c2b`.
-
-**The `replay_menu` blocker list, updated:** (i) DONE; (ii) DONE — the routing slot
-AND the G/W/U tests are landed and reflected; what remains of (ii) is consuming them:
-the loop-level threading that hands `deliveryViolation = none` per accepted step to
-the assembly (the `find?`-acceptance reading of `obodyDeliv`, the analogue of
-`obody_place_menu`), unwritten; (iii) the corpus re-dump stays staged (re-pinning
-blocked on the adjudication); (iv) the assembly as ruled — serve arm the braidOk-keyed
-disjunction, retained row against the checker's tracked `(anchor, W)`, burst arm at
-the pillar item, `hey` the guard row's only threading fact — with the guard-family
-fields now supplied by `delivered_sound` + the domain lemmas at the instants the
-adjudication legitimizes.
-
-### The certified-plane round CLOSED — sweeps, tamper, VERDICT COLLAPSE, FINAL PIN (2026-08-07)
-
-The remainder of the delivery-plane round, executed stage-by-stage with a green
-boundary after each. Stages A (Braid's `certY` tracked plane) and B (the checker's
-`deliveryPlane` discharge + `serviceable_of_domain`) were inherited in-tree from the
-interrupted predecessors and are VERIFIED here, not re-derived.
-
-**STAGE 1 — VERIFICATION (green).** Fresh full Docker build from the tree with
-`Reflect.olean`/`.trace` deleted first (the olean trap), `lake build conformance` and
-`lake build` as SEPARATE invocations, then `AxiomCheck`: all exit 0, 0 sorries, clean
-over 985 axiom-dependent declarations (+23 axiom-free) on exactly
-{propext, Classical.choice, Quot.sound} — `serviceable_of_domain` the one new entry,
-Stage B's death certificate for the parked-fresh class, landed and audited. Evidence:
-`/var/tmp/final-pin-2026-08-07/` (build logs, axiom outputs, sweeps, audits).
-
-**STAGE 2 — SWEEPS (clean; the finding's 960 failures die at the resolved plane).**
-Both corpora with the verified binary: OLD (91,004): 65,159 pass / 16,458
-pass-interleaved / 9,387 pass-retained / 0 skip / **0 fail** — verdict-lines md5
-`ddf17373c5dd1868751027f692ffd319`, byte-stable for the fourth consecutive round
-(line-SET equality against the 2026-08-03 outputs checked directly, not only the
-hash). REGEN (91,010): 65,162 / 16,459 / 9,389 / 0 / **0 fail** —
-`6d2894f69324179ff8b4a894a6a06edf`, byte-stable. DELIVERY-GUARD/WAKE/UNSEAL all
-failure-free at `deliveryPlane = max(anchor, heldFeetY)`. RECIPE TRAP, recorded: the
-bar recipe's `sort` is the DEFAULT-locale sort (en_US.UTF-8); `LC_ALL=C sort` yields
-a different md5 over the same byte-identical line set.
-
-**STAGE 3 — TAMPER (clean, one expectation-note).** Old suite: baseline passes, all
-seven mutations fail with their original messages, byte-identical before and after
-the collapse. Controls re-verified: `entryseal` (ENTRY-SEALED), `braidok`/
-`braidokbase` (the bucket flip; post-collapse the signal reads from the summary
-counts, 1 retained vs 0). EXPECTATION-NOTE: the old `deliveryguard` world does NOT
-pass under the new plane (the prior round predicted it would) — it still fails with
-exactly DELIVERY-GUARD, because its tail serve `(9,2,2)` publishes a NON-ratcheted
-hint equal to the re-based anchor (internal 2), so the max is trivial at that
-instant; the world is a ratchet-tamper and stays a live control. The REBUILT control
-per the recorded recipe is `tamper/deliveryguardraised`: violator slice `{(2,6,2)}`
-(internal lvl 5) atop a two-cell tower, far low serve published at the JUMP-form
-ratcheted hint (`f = w.y + 1`, held feet 4) — preempt clears at `feetY + 1`
-(approach 5 ≤ 5; note `preemptOk` has NO bornAbove exemption, so the published hint
-must cover the violator), the discharge plane is GENUINELY RAISED (anchor 2 < held
-feet 4 < lvl 5), `walkReach` dies above the plane, `MintTouch` fires
-(`lvl = plane + 1`) but its `gap` fit dies on the BUILT pillar cell, and no
-window/plane-equality `ContB` form exists — caught by exactly DELIVERY-GUARD at the
-raised plane. Causation pair: the identical world minus the one violator cell passes
-plain (`/var/tmp/final-pin-2026-08-07/dgr-control/`). Design lesson for successors:
-a violator beside the stair gets DELIVERED by the `diag2` plane-equality `ContB` arm
-(support = the stair step, corridor open at the plane) — the violator column must be
-clear of ALL side/diag supports at its plane, or the corridor genuinely shafted; and
-the player leaves a tower top only by `R` (one terminal drop), never by walking.
-The predecessor's staged `tamper-staging/deliveryguard2` is superseded
-(input-invalid: two gateless slices).
-
-**STAGE 4 — THE VERDICT COLLAPSE (owner-ruled) AND THE FINAL PIN.** `main`'s three
-pass buckets collapse to ONE: every passing trace prints `PASS {name} [{file}]
-({n} slices)`; interleaved/retained are dispatch bookkeeping of proven tiers, not
-verdict grades, and live on the summary line only (`== conformance: N pass
-(I interleaved, R retained), S skip, F fail (T traces)`). `replay` and the whole
-proof surface are untouched — the collapse is `main`-only, and `orderReplay_eq`
-survives byte-identical. Green boundary re-run in full (olean deletion, two build
-invocations, AxiomCheck: same 985 + 23 on the standard three). FINAL sweeps: OLD
-**91,004 pass (16,458 interleaved, 9,387 retained), 0 skip, 0 fail**; REGEN
-**91,010 pass (16,459 interleaved, 9,389 retained), 0 skip, 0 fail**.
-
-**THE SET-EQUALITY AUDIT (verified, exit 0).** The new pass-line set, normalized by
-stripping the bucket label and payload down to the file key: exactly equal to the
-union of the clean sweep's three buckets — which in a clean sweep is the full corpus
-listing (91,004 / 91,010 files, since skip = fail = 0) — with zero duplicates; and
-per-shard the demoted (interleaved, retained) counts equal the stage-2 bucket counts
-exactly while the new pass count equals their three-bucket sum. Script + outputs:
-`/var/tmp/final-pin-2026-08-07/audit-collapse.sh`, `audit-*.txt`.
-
-**FINAL PIN (the provisional-pin era ENDS here):** `Conformance.lean` md5
-`d49cf3b6239cd46636d17fd5c14ad85b` (the 8d318d92… provisional pin is dead with this
-round, as is the 1c9fd086… Stage-B intermediate). FINAL verdict bars (same recipe:
-cat the eight shard outputs, drop the `==` summary lines, default-locale sort,
-md5sum — PASS lines now included):
-
-* OLD corpus (91,004): **`722eea3320d7f158fcc6af5d569ab362`**
-* REGEN corpus (91,010): **`3c192ea1c72bc071b149cb75b09d4491`**
-
-**The `replay_menu` blocker list, updated:** (i) DONE; (ii) landed and reflected —
-what remains is ONE lemma: the `find?`-acceptance reading of `obodyDeliv` (the
-analogue of `obody_place_menu`): from an accepted step with
-`oDeliv r = some (dd, dfeet, _)`, conclude `deliveryViolation … = none` and hence,
-via the `find?`-none reading, per-member executable delivery at
-`deliveryPlane (oAnchor r) dfeet` with the tracked `oWindow r` — G members outright,
-W members under the released eligible/frozen pair, U members under the unsealed
-post-filter — each then lands on `delivered_sound` + `gwFilter_of_hyps` /
-`eligPair_of_hyps` / `uPost_of_hyps`; (iii) the corpus re-dump reduces to re-pinning
-against THIS final pin; (iv) the assembly as ruled. Field-by-field supplier map for
-the serve arm's `BraidConforming`, so the assembly is threading rather than
-discovery: `mem`/`block`/`unbuilt`/`gates`/`elig` and the routed `post` from
-`obody_place_menu`/`place_menu_item`; `sep` = `reserveUntouchedOk_sound`; `braid` =
-`braidOk_sound` (TRUE side of the router); `entrySeal` = `entrySealOk_sound`; `nf` =
-`frozen_sound`'s refutation; `route` = the movement pass's access facts; `certLe` =
-definitional on `deliveryPlane` at the re-based landing (`b.y + 1 ≤ certY` is
-`le_max_left`-shaped there); `guard`/`wake`/`unseals` = the (ii) lemma above at the
-discharge instant; `cont` = `frontier_reach` + `WalkReach.le` (recorded, do not
-re-derive); `esc` = `residentCert_of_flatEscapes` with `hey` — and the recorded
-observation stands: `hey` and the `certY ≤ e.y + 1` conjunct are essentially the
-same fact, so the exit threading should be stated once, not twice. The retained row
-(`RetainedBlockConforming`, the router's FALSE side) reuses the same suppliers with
-`braidOk_false_heldAbove` for the trigger at the RETAINED `(atop, W)`; the burst arm
-is `place_burst_item`/`scaffold_opens_burst_item` at the pillar item.
-
-ADDENDUM (same round): blocker (ii) is CLOSED — `obodyDeliv_accept` +
-`deliveryViolation_none_guard`/`deliveryViolation_none_unseal` hand
-`deliveryViolation = none` per accepted step to the assembly; axiom-checked on the
-standard three.
-
-### `replay_menu`: the threading landed, the assembly BOUNDARY-STOPPED (2026-08-07)
-
-The assembly round, run against the final pin (`Conformance.lean` md5
-`d49cf3b6239cd46636d17fd5c14ad85b`, byte-frozen and verified unchanged). What follows is
-the whole of what landed, the consumption template it establishes, and the exact walls
-the headline is stopped on. The headline is NOT stated: two of the recorded open
-questions resolve AGAINST a pure-proof assembly this round, and a weakened statement —
-an extra hypothesis excluding pillar locks, or a narrowed `esc` — is the scope-caveat
-headline the round-32 stop forbids.
-
-**Landed (0 sorries, axiom-checked on the standard three).** The discharge threading:
-`deliv_discharged` walks a held delivery window along an accepted run to its discharge
-instant — the only steps that can stand between a scaffold-free write and the next
-non-pillar step are the two pillar bookkeeping arms (`obody_pillar_fields`: they write
-`oChoices`/`oAband` and nothing else), so the verdict is `deliveryViolation = none` at
-the WRITING state's own built/begun/pending/window/anchor, which ARE the discharge
-instant's arguments; `obody_deliv_accept` reads the prologue's acceptance (the P1-cleared
-state differs from `r` only in the held slot, transported by defeq at the explicit
-tuple), and the slot/guard pairing rides as a hypothesis re-established through the
-pillar arms (`.place` writes both slots in one breath — `oPlaceCommit_deliv`;
-`r.fst = none` is `obody_yield_slot`). The prefix bridges: `along_decompose` (an `Along`
-consumed at one decomposition point) and `accepted_at` (the step at the prefix's state
-yields, and the run stays accepted from its post-state) on top of the in-tree
-`stepRun_append_of_accept`. The `.place` write dossier, threaded to the obody level
-(`obody_place_dossier` at `OPlaceDossier`): the served slice, the stamped `begun` with
-the first-serve discriminator and the entry seal (`oPlaceServe_entrySeal`), the
-delivery-window write keyed at the PRE state, the held guard, the post-state untouched
-reserve (`oPlaceCommit_reserve`), the braidOk routing of the tracked pair
-(`oPlaceCommit_braid`), and the scaffold frame (`obody_place_scaf`). The domain rows:
-`deliveryDomains_mem_gw`/`deliveryDomains_mem_u` (membership with the definition's
-filters verbatim, through `mem_filterMap_of_ite`), the `begunPre` recovery exact in both
-serve cases (`begunPre_first` POINTWISE — hash sets are not extensional and the seal
-tests consume `contains` only; `begunPre_begun`), and `reserveOk_not_frozen` — the
-item's `nf` field read off the ledger's L5 row. Deviations from the work order, with
-reasons: `reserveOk_not_frozen` routes through `frozen_complete` (already in-tree) as a
-purely Boolean contradiction instead of the prescribed model-side destructuring —
-strictly simpler, same statement; `deliv_discharged` carries `r.fst = none` and the
-`oDeliv`-`oHeld` pairing as hypotheses (the work order's own "simplest" option); the
-`begunPre` recovery is pointwise rather than a set equality, as above.
-
-**The consumption template** (the successor starts here): decompose the accepted run at
-a scaffold-free `.place` with `orderReplay_pass` + `accepted_at` (the list is
-`(t.steps.push (.walk t.start)).toList`); read the dossier with `obody_place_dossier`;
-the discharge verdict is `deliv_discharged` at the post-state `r'` — `hacc` from
-`accepted_at`'s second component, the slot from `obody_yield_slot`, the pairing from the
-dossier's `oHeld`/`oDeliv` rows, `(oScaf r').isEmpty` from `obody_place_scaf` —
-instantiated at the dossier's `dd` and `dfeet = f - oShift t`, judged at the POST
-anchor/window, and the braidOk routing row says which pair that is (re-based landing or
-retained). Then per member: `deliveryViolation_none_guard`/`_unseal` → `delivered_sound`
-with the membership rows, `gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps`, and the
-`begunPre` recovery at the dossier's first-serve discriminator. The `Along` payloads
-(`MenuSide`/`BurstSide`/`PendingSide`, hence `place_menu_item`/`place_burst_item`/
-`scaffold_opens_burst_item` for the burst arms) reach the same decomposition point
-through `along_decompose` on `menuBurstPendingAlong_of_pass`; the two-loop facts
-(`oplace_fresh`, `oplace_pending`) through `OFull` exactly as `pendingAlong_of_pass`
-runs it.
-
-**The walls, measured exactly (why the headline stops here).**
-
-* **OQ2 — the lock exclusion of the wake/unseal families.** `deliveryDomains` excludes
-  pillar-locked slices (`pillarHeldPre`) from all three families. The `guard` field
-  excludes them model-side through its `owed` instantiation (`Gates … (owed T') σ.scaf`
-  fails for a locked slice at `σ.scaf = ∅` once `owed T'` is the rendered committed
-  cells whose choice targets `T'`), but `wake` and `unseals` take the BARE `Gates` and
-  carry no lock hypothesis, so a locked slice released at this placement owes a
-  `DeliveredB` the checker never judged. Findings: (i) `checkPillarChoice` tests
-  `eligible` AND `!frozen` at commitment (`Conformance.lean:713,715` — the work order
-  recorded only `eligible`), and `Held` is anti-monotone in `remaining` (its `U` rides
-  `remaining`; `HasPeel`/`Charges` are state-free), so the Held disjunct of a locked
-  slice's wake trigger is refutable GIVEN a new run invariant — every live lock's target
-  eligible at commitment, preserved because `pending` only shrinks and `eligible` is a
-  `pending.all`; an `OBurstInv`-style relation over `oChoices ++ oAband`, unwritten.
-  (ii) `Frozen` is PRESERVED by a mid-slice placement — the freeze's witness reserve
-  cell lies in `T''` and the placed block does not (slice disjointness), and
-  `unbuiltDirectGates R ⊆ T''` only shrinks — so a Frozen-release wake forces a
-  COMPLETING serve, `remaining' = remaining.filter (· ≠ T)`, where `frozen_thaw_sharp`
-  (Braid.lean:3457) pins `lvl T'' = lvl T + 1 = b.y + 1` EXACTLY (the `R = T` case dies
-  on the completing slice's own `Gates`; the preservation lemma itself is also
-  unwritten). (iii) THE WALL: delivering the released slice at the post state needs a
-  CLEAN fit THERE, and no `¬ Waiting`-at-post exists for a `pillarHeldPre`-excluded
-  slice; a fresh non-lateral fit's approach `= lvl T'' = b.y + 1 ≤ certY` would close if
-  post-cleanliness were available — this is the mode-A dirty-fit residue geometry of the
-  2026-08-06 census, now pinned to the single level `b.y + 1`. The lateral `+1` case is
-  vacuous — locked slices are unbegun (the commitment tests `!begun`, and L3 bars every
-  block of a locked slice thereafter). `unseals` hits the same wall, and a locked slice
-  CAN be wide-sealed (the commitment's seal loop, `Conformance.lean:732`, is own-column
-  only). Candidate next moves, in order: the lock-eligibility run invariant (mechanical);
-  a post-state cleanliness source for released locked slices — a new checker test at the
-  discharge (an executable round against the standing bars) or a model-side dirty-fit
-  analysis at the exact `b.y + 1` pin; or the owner narrows the two fields' lock scope
-  the way `guard`'s `owed` already does — adjudication, not proof.
-* **OQ3 — `esc`'s certY against the ratcheted hint.** `residentCert_of_flatEscapes`
-  yields the record at `certY = atop = b.y + 1`; the item wants
-  `certY = Conformance.deliveryPlane anchor' dfeet`, which exceeds the perch plane
-  whenever the hint ratchets (`hint − anchor` up to `+5` in the census). The populations
-  are NOT the obstacle — `hpm` is caller-supplied and the guard-family machinery already
-  concludes at the discharge plane — the residue is the EXIT conjunct `certY ≤ e.y + 1`.
-  The movement pass verifies the held hint as `feet = w.y + (bj ? 1 : 0)` at a stance `w`
-  standable and walk-reachable, with the exit plane flat-open (`checkCert`,
-  `Conformance.lean:1188–1217`), so `hey` IS an acceptance fact; the remaining work is
-  transporting that exit witness across the insert to the post world (standability can
-  break at the head space; `escape_mono_built_below` survives growth strictly below the
-  plane; the placement lands at `b.y < dfeet` in the ratcheted band — measure the
-  equality seam). The recorded observation stands: `hey` and the `certY ≤ e.y + 1`
-  conjunct are one fact and should be stated once.
-* **OQ1 — the `post` field's count sync,** measured, not landed: `OCnt` is an
-  INEQUALITY (`countP ≤ rem[i]!`; the slice cell arrays carry no proved `Nodup`), so
-  `rem[i]! − 1 = 0` yields the completion arm (`T \ insert b σ.built = ∅`, exactly as
-  `ofull_yield` reads it), but the continuation arm's `(T \ insert b σ.built).Nonempty`
-  from `rem[i]! − 1 ≠ 0` needs count EXACTNESS — a slicer `Nodup` lemma, or a different
-  witness for the remainder.
-
-**What remains beyond the walls:** the serve-item master lemma (braid row at the
-re-based pair, retained row at the kept pair — `braidOk_sound`/`braidOk_false_heldAbove`
-route them off the dossier's braid row), the headline statement with the burst arms
-routed through `place_burst_item`/`scaffold_opens_burst_item`, and — after the headline
-— the acceptance-completeness direction, the owner's next candidate target (recorded
-here; deliberately not started). -/
-
-/- ### The OQ round: OQ1 LANDED, OQ2 and OQ3 resolved to priced adjudications (2026-08-07)
-
-Run against the FINAL pin (`Conformance.lean` md5 `d49cf3b6239cd46636d17fd5c14ad85b`,
-verified unchanged at every boundary). `replay_menu` is deliberately NOT stated: one wall
-fell to proof, and the other two resolved AGAINST pure-proof assembly — each is now a
-measured, priced adjudication, and this section is the decision brief the owner rules
-from.
-
-**OQ1 — LANDED (count exactness).** The slicer never pushes a cell twice — the scan's
-`seen` guard IS the dedup — proved as `compIns_nodup`/`foldl_compIns_nodup`/
-`compAbsorb_nodup`/`compScan_nodup`/`compStep_nodup`/`foldl_compStep_nodup`/
-`components_nodup`/`mkWld_slices_nodup`; `countP_pred_of_nodup` is the one-flip counting
-step. `OCntE` states `countP = rem[i]!` (the exactness `OCnt` deliberately avoided),
-`ocntE_init`/`ocntE_yield` thread it alongside `OFull` untouched, and the payload is
-`oplace_count_arms` + `CountSide`/`countAlong_of_pass`: at every accepted `.place`, a
-zeroed `rem[i]!` builds the whole slice and a nonzero one NAMES a still-unbuilt cell —
-the `post` field's continuation witness in checker terms. The Finset bridge to
-`(T \ insert b σ.built).Nonempty` is assembly work, one membership send away.
-
-**OQ2 — the lock exclusion: adjudication, recommendation (c).** One framing correction,
-load-bearing: the pillar lock NEVER changes across a `.place` (`advancePillar` runs at
-`.scaffold`, Conformance.lean:1737-1738; `dropPillar` at `.pillarAbandon`;
-`abandonedLocks` clears at the first vanish, :1667), so a `pillarHeldPre` slice's
-wake/unseal trigger always fires with the lock LIVE on both sides of the placement.
-Findings: (i) the Held disjunct dies in full by pure proof — `eligible` is a
-`pending.all` over static charge data (Conformance.lean:391-395), tested at commitment
-(:713), preserved because `pending` only shrinks (:1843), and `not_held_iff_elig`
-(Progress.lean:4809) + `Held.mono` (:4800) + `eligible_iff_end` (Reflect) carry it to
-every later state (~150-300 lines, `OBurstInv`-pattern). (ii) A locked slice CAN freeze
-mid-run: `unbuiltDirectGates` is `Frozen`'s only run-varying ingredient, later
-placements can push a ring's reserve entirely into the locked unbegun target, and
-`reserveUntouchedOk` legally hosts it there; Java documents the case
-(SliceManager.java:608-609, `settle`'s `reserveFrozen` re-ask :861) — so (a) alone
-CANNOT dissolve the wall. (iii) New: the wake's own pre-state hypotheses close the
-non-lateral sub-case without post-cleanliness (`shape_exists` at pre + pre-`¬ Waiting`
-+ a sharp one-insert fit transport + `certLe` arithmetic at the thaw's pinned
-`lvl T' = b.y + 1`); the surviving residues are the lateral-only-at-pre geometry (wake)
-and the `lvl T' = b.y + 2` seal-owner arm (unseals), plus a checker under-rendering:
-Java forbids a locked slice being wide-sealed (`dependSliceOnScaffold` throws unless
-`gatesRemaining == 0`, SliceManager.java:1420-1428) but `checkPillarChoice` tests only
-cell-granular gates (:711). Options priced: (a) ~400-700 lines and `replay_menu` stays
-blocked; (b) no pin-breaking checker variant is both corpus-safe and sufficient ((b′) =
-render `javaGatesOk` in `checkPillarChoice` — safe by construction, kills only the
-unseal residue); (c) narrow `wake`/`unseals` to the owed `Gates` form `guard` already
-carries (Braid.lean:4827, :4848 vs :4816) — a 2-line model diff + ~150-300 Reflect
-lines, Java-FAITHFUL: `settle` structurally cannot wake a live-locked slice
-(SliceManager.java:861-863), the release IS the throw-enforced column continuation
-(Planner.java:652-658, 1080-1130), and every path that hands a target back to generic
-machinery operates on a dead lock, which the checker mirrors (`pillarHeldPre` false
-from the first vanish). Both residues vanish and (a)'s invariant becomes unnecessary.
-ADJUDICATION FLAGS: (1) the completeness-side consumers must not need the two fields
-for locked slices — precedent: `progress_topped` paying for the `gates` narrowing;
-(2) a JAVA-THROW world — a lock target whose freeze is still live when its column lands
-makes Java throw (Planner.java:653-657); the narrowing makes the model silent about a
-state Java crashes on — PAUSE-grade, the owner must rule, never a recorded caveat;
-(3) confirm live sibling columns sharing a next cell cannot coexist with a running
-burst (`advancePillar` advances the first only, Conformance.lean:1299-1303).
-
-**OQ3 — the esc plane: adjudication, recommendation (c3); band-A fragment LANDED.** The
-prescribed seam measurement ran on BOTH corpora (3,873,438 / 3,873,797 discharge
-instants; recomputed anchors validated 960/960 against the 2026-08-04 sweep's own fail
-output; scripts + per-instant dumps at `/var/tmp/oq3-seam-2026-08-07/`). The bands:
-the perch covers `deliveryPlane ≤ b.y + 2` at 99.41% of instants (band A, both
-corpora); the guarantee-stance exit covers almost all of the rest; the TRUE seam —
-family-nonempty instants with NO acceptance-fact exit — is 383 OLD / 6 REGEN, and the
-approach-dominated hint band (`dfeet > ey + 1`) is EXTINCT in REGEN: current Java never
-publishes a hint more than one above the guarantee plane. The bj = 1 corridor-row seam
-is 2-3 instants per corpus. The decisive negative: pricing the candidate executable
-exit-coverage test (`deliveryPlane ≤ exitCover + 1` in `strandReason`'s own post-world
-semantics) found it NOT corpus-clean — 102 OLD / 111 REGEN failures (~100 traces each),
-where the corridor at `ey` is open but the escape stance is NOT climb-reachable from
-the discharge perch (shortfall one level in ~85%). So the missing es-climb fact is not
-merely unverified — it is FALSE at real accepted instants: no transport lemma can be
-sound, no test of this form can be clean, and the boundary-stop's `hey`-transport
-reading is corrected by measurement. Structural conclusion: with ONE `certY` serving
-`guard` (which must sit at the checker's `deliveryPlane` — `delivered`'s plane enters
-as equalities, `delivered_sound` is exact there) and `esc` (whose exit must cover
-`certY`), the item over-promises relative to what Java maintains at the forced perch.
-LANDED (the pure-proof fragment): `resident_of_exit` (the scaffold-free residency
-dispatch at a caller-supplied exit) and `residentCert_of_flatEscapes_covered` (the
-perch witness carries every certified plane up to `feet.y + 1` — band A closed).
-OPTIONS: (c3) decouple the esc plane model-side — `esc` judged at a covered plane (the
-perch-covered `b.y + 2`, or a carried guarantee plane) while the delivery families stay
-at `deliveryPlane`; a Braid.lean change, owner-adjudicated; the ~100 unreachable-stance
-instants and the bj = 1 pairs are exactly why nothing weaker suffices. (b3) the
-executable test: DEAD as formulated (corpus cost above; family-gating still fails
-81/89). Datum for the design: es IS climb-reachable at 99.4% of raised bj = 0 instants,
-and REGEN's band-D extinction bounds the decoupled plane's shortfall vs `deliveryPlane`
-by one except at retained anchors (4 anchor-dominated instants per corpus).
-
-**Distance to `replay_menu` after the two rulings:** if OQ2 rules (c) and OQ3 rules
-(c3), no wall is known to remain — the execution is the 2-line + esc-field model diffs,
-their ~150-300-line lock-discharge invariant, the esc field's covered witness (already
-landed), the OQ1 payload's Finset bridge, then the serve-item master lemma and the
-headline exactly per the standing consumption template. No corpus re-pin is required by
-either recommendation (both are model-side; the pin survives). The alternates that
-touch the checker ((b′), (b3)) are priced above and not recommended. -/
-
-/- ### OQ1's Finset bridge, and the census that forced the PLANE SPLIT (2026-08-07)
-
-Run against the FINAL pin (`Conformance.lean` md5 `d49cf3b6239cd46636d17fd5c14ad85b`,
-verified unchanged at every boundary). Two deliveries: OQ1's bridge, and the population
-census that decides WHERE `ResidentCert`'s three population arms are judged. The census
-is this section's load-bearing content — it is the evidence base of the plane split
-(owner ruled (e1), same day), and `ResidentCert`'s trailing `delY` is where it went.
-
-**LANDED — OQ1's Finset bridge (the `post` field, both tiers).** `sdiff_eq_empty_of_all_built`
-and `sdiff_nonempty_of_unbuilt` are the two membership sends (`mem_TofOf` outward, the
-built-set rendering inward); `pendingMap_filter` is the pending list's send — filtering the
-INDEX list by `≠ i` is filtering the SLICE list by `≠ TofOf i`, because `TofOf` separates
-in-range indices (`TofOf_ne`); `oplace_post_arms` assembles the three at one accepted
-`.place` and IS the `post` field verbatim, at the served slice and the placed cell, off
-`CountSide` and the loop's own pending write. One in-tree statement was SHARPENED to make
-the arms line up: `OStep`'s pending disjunct reads
-`((oRem r')[i]! = 0 ∧ pending' = pending.filter (· != i)) ∨`
-`((oRem r')[i]! ≠ 0 ∧ pending' = pending)` — the second arm carries a count fact, so a
-zeroed count excludes the non-filtering branch and the completion arm's
-`remaining' = remaining.filter (· ≠ T)` is reachable. The two consumers (`ofull_yield`,
-`oarms_lockInv`) take the extra component by one `rcases` pattern each;
-`oPlaceCommit_step`'s leaf discharges it from the split's own negated `if` condition.
-Axiom-checked on the standard three.
-
-**THE CENSUS — `esc`'s M1/M2 populations at `atop`, refuted on both corpora.**
-
-*The statement.* The census judges the (c3) spelling of `ResidentCert`, in which the three
-population arms conclude at `atop` and `certY` keys only the exit conjunct
-`certY ≤ e.y + 1`. `BraidConforming.esc` is
-`ResidentCert … remaining' (windowStep W b) (b.y + 1) (b.y + 2)`
-`⟨insert b σ.built, σ.scaf, b.up⟩`,
-so its `atop` is the LANDING `b.y + 1`; `RetainedBlockConforming.esc` keeps the retained
-`atop`. Both landed suppliers (`resident_of_exit`, `residentCert_of_flatEscapes_covered`)
-witness the exit with the perch, `e = σ'.feet`, `e.y = b.y + 1`, and both route S1/M1/M2
-through the single obligation
-
-    hpm : ∀ T ∈ remaining', Gates schematic σ'.built T → ¬ SealedOn σ' remaining' T →
-      ¬ Waiting schematic σ' (T \ σ'.built) → ¬ Held … remaining' T →
-      ¬ Frozen … remaining' σ'.built T → PillaredMint schematic σ' (T \ σ'.built) →
-      DeliveredB … σ' atop (windowStep W b) (T \ σ'.built) ∨ lvl T ≤ atop + 1
-
-(M1's own `lvl T ≤ e.y` escape is `lvl T ≤ b.y + 1`, weaker than the `atop + 1` disjunct
-at the ordinary row and unavailable at the retained one; M2 has no exit escape at all).
-
-*Why `DeliveredB … atop` is unsatisfiable above `atop + 1`.* For `lvl T ≥ atop + 2`:
-`WalkReach` needs `approachY sh b' ≤ atop` and `approachY` is `b'.y` (`b'.y + 1` for
-`lateral`), so it is `≥ atop + 2`; `ContB`'s every anchor form pins `support.y = atop - 1`
-(the window's cells sit at `atop - 1` by `windowStep_lev`, side-adjacency preserves the row,
-and the plane-equality anchor is `support.y + 1 = atop`) while a fit's support is at most two
-under its block, hence `≥ atop`; `ScafPin` is dead at a scaffold-free state; `MintTouch` wants
-`lvl T = atop + 1` exactly. So `hpm` reduces to a POPULATION claim: **no post-state pending
-slice at `lvl ≥ atop + 2` is simultaneously gated, unsealed, unwaiting, unfrozen and
-pillared-mint.**
-
-*The measurement.* That claim is FALSE at accepted instants. Probe + outputs persisted at
-`/var/tmp/esc-pop-2026-08-07/` (`esc_pop*.py`; the replay is `conjunct3.py`'s, verbatim,
-with the predicate above evaluated over every pending slice of the POST state). Domain:
-the 480 instants per corpus that the 2026-08-04 anchor-plane sweep named — the richest
-known source, and a LOWER BOUND, since `hpm` quantifies over every scaffold-free serve.
-Result, OLD (91,004) and REGEN (91,010) alike: **213 of 480 instants carry a violating
-slice — 190 of them the checker's OWN reported G-family member** (so `eligible ∧ ¬frozen ∧
-¬pillarHeldPre ∧ gatesOk ∧ ¬waiting ∧ ¬sealed` are the checker's admission facts at PRE,
-and `¬ Held` at POST is free by `Held.mono` since `pending` only shrinks), 23 a different
-post-state slice. `lvl − atop` among the violations: `+2` 176, `+3` 33, `+4` 4. The 267
-CLEAR instants are those whose failing slice sits at `lvl = atop + 1`, where the `lvl T ≤
-atop + 1` disjunct pays. The probe excludes any slice for which a freezing ring could
-exist (`Data.frozen`'s necessary condition: some other pending ring's unbuilt direct
-supports nonempty and wholly inside the slice), so the exclusion is conservative in the
-refutation's favour.
-
-*The exhibit.* `/var/tmp/sweep4/b3/trace-8100814368895050-4146.txt`, shifted frame: the
-scaffold-free serve of `b = (3,2,3)` re-bases the pair to `atop = 3`, window `{(3,2,3)}`.
-Pending slice 16 sits at `lvl 5 = atop + 2`, FRESH, remainder `{(7,5,5)}`, gates complete,
-unsealed, unwaiting, unfreezable, and carries the clean `diag2` fit with support `(7,3,4)`
-and pillar cells `[(7,4,4),(7,5,4)]` — `PillaredMint` outright. `lvl T = 5 > atop + 1 = 4`
-and every delivery arm at plane 3 is dead by the paragraph above. The trace PASSES the
-pinned checker.
-
-*What this is and is not.* It is not a rendering bug and not a missing supplier: the
-checker verifies delivery at `deliveryPlane = max(anchor, heldFeetY)` — the certified-plane
-round's own resolution of the 2026-08-06 finding, which measured anchor-plane delivery
-false at exactly these instants — while (c3) moved `esc`'s populations DOWN to the anchor.
-The two axes trade off and the trade is now priced on both sides: the PRE-(c3) form
-(populations at `certY`) is supplied by the G family verbatim at `certY := deliveryPlane`,
-and its cost is the exit conjunct — OQ3's own census put the true exit seam at 383 OLD /
-**6 REGEN** instants (band A, the perch cover, carries 99.41%). The POST-(c3) form pays 213
-OLD / 213 REGEN on the population axis. On the corpus that reflects current Java the
-pre-(c3) form is two orders of magnitude cheaper.
-
-*Options, priced, for the owner.* (e1) SPLIT THE PLANES INSIDE `ResidentCert`: keep the
-exit conjunct at the perch-covered `certY` (what (c3) bought) and put the population arms
-back at a THIRD parameter instantiated at `deliveryPlane` — a `Braid.lean` change adding
-one plane argument, whose supply side is then `delivered_sound` + the G/W/U domain lemmas
-exactly as for `guard`, and whose consumption side must be re-checked at
-`BraidSched.escape`, `stepBlock`, `stepPillar*`, `stepBlockRetained` and the flat driver's
-`esc` constructions. This is the only option that pays neither seam. (e2) Keep (c3) and
-add a checker test that the population claim holds at the anchor — REFUTED by the
-measurement above (it would fail ≥213 instants per corpus; it is Java's behaviour, not a
-tampering signal). (e3) Keep (c3) and supply M1 with a RAISED exit witness — dead on
-OQ3's own measurement: the escape stance is not climb-reachable from the discharge perch
-at real accepted instants (102 OLD / 111 REGEN), and M2 has no exit escape at all. (e4)
-Narrow the population arms' premises so the violating slices are excluded — this is a
-model-side narrowing of the born-above parking vocabulary (the violators are FRESH,
-unbegun, un-suspended slices two-plus planes above the landing whose only fits are pillar
-fits), i.e. the same "parked-fresh" class `serviceable_of_domain` retired on the
-serviceability axis; it would have to be re-opened on the mint axis, and every consumer of
-M1/M2 in `stepBlock`/`stepPillar`/the flat driver re-audited.
-
-**THE RULING (owner, same day): (e1), landed.** `ResidentCert` carries a TRAILING OPTIONAL
-plane `delY` defaulting to `atop`: the exit conjunct stays at the perch-covered `certY`,
-the population arms are judged at `delY`, and every `esc`/`escape`/`residency`/`post` field
-passes its own certified plane. The flat driver, where `certY = atop`, reads exactly as the
-single-plane spelling did. Neither seam is paid — the exit stays inside band A's cover and
-the populations sit where `delivered_sound` supplies them. -/
-
-/- ### The serve-item assembly: BOUNDARY-STOPPED on the lock exclusion in `esc`
-     (2026-08-08)
-
-Run against the FINAL pin (`Conformance.lean` md5 `d49cf3b6239cd46636d17fd5c14ad85b`,
-verified unchanged at entry and exit; `Conformance`/`Rules`/`Strategy`/`Progress`/
-`Interleave`/`Braid` byte-untouched this round). `replay_menu` is NOT written and the
-serve-item master lemma is NOT written, because one of the seventeen fields has no
-supplier and cannot get one from acceptance: `esc`. This section is the stop record.
-The stop is on a `Braid.lean` STATEMENT, so it is an adjudication, not proof work.
-
-**Boundary verified before and after.** `lake build conformance` exit 0 (after deleting
-`Reflect.olean`/`.hash`/`.trace`), `lake build` exit 0, `AxiomCheck` exit 0 over 1050
-axiom-dependent declarations (+24 axiom-free) on exactly
-{`propext`, `Classical.choice`, `Quot.sound`}, 0 sorries.
-
-**THE WALL — `esc` obligates delivery for PILLAR-LOCKED slices; the checker excludes them
-from all three delivery families.** This is OQ2's lock exclusion, in the one field the
-owner's OQ2 ruling (c) did not reach.
-
-*The asymmetry, exactly.* `guard`, `wake` and `unseals` each take the OWED-form gate
-premise `Gates schematic σ.built T' (owed T') σ.scaf`, so `lock_refutes_owed_gates` makes
-them VACUOUS at a slice a live pillar commitment still owes cells to — mirroring
-`deliveryDomains`'s `pillarHeldPre` filter, which drops such a slice from the G, the W and
-the U family alike. `ResidentCert`'s three population arms (S1/M1/M2, and hence
-`resident_of_exit`'s single obligation `hpm`, and hence `esc` in BOTH block tiers) take the
-PLAIN `Gates schematic σ.built T`. A locked slice satisfies it — the lock lives in the
-pillar population, not the schematic one — so `esc` demands
-`DeliveredB … σ' certY W' (T \ σ'.built) ∨ lvl T ≤ atop + 1` for a slice the checker never
-judged. The obligation is not vacuous: `olockInv_not_held` proves precisely that a live
-lock's target is NOT `Held` (eligibility is tested at commitment and `pending` only
-shrinks), which is the one premise that might otherwise have excused it.
-
-*Why no other acceptance fact reaches it.* Three exits, all closed. (1) The U family
-carries the same `!pillarHeldPre` filter, so the seal dispatch does not help. (2)
-`DeliveredB` is NOT monotone in its plane — `ContB` pins `support.y = atop - 1` and
-`MintTouch` wants `lvl T = plane + 1`, both equalities — so no delivery verdict at another
-plane transports to `certY = deliveryPlane (oAnchor r') dfeet`. (3) `preemptOk` is the one
-checker test with NO lock exclusion, and its `walkReach` sits at `feetY + 1` with
-`feetY = dfeet`; `WalkReach.le` only goes UP, so it reaches `certY = max(atop, dfeet)` only
-when `dfeet < atop`. Measured: that never happens at a residual instant (0 of 3,995 on each
-corpus) — the hint is at or above the anchor at every one of them, which is exactly what
-the escape-guarantee ratchet maintains.
-
-*The measurement (both corpora, every scaffold-free serve).* Probe and per-trace outputs at
-`/var/tmp/esc-lock-2026-08-08/` (`esc_prem.py`, `prem2-old.txt`, `prem2-regen.txt`,
-`prem3-old.txt`). Domain: EVERY scaffold-free `.place` of every trace — 3,660,559 serves in
-91,004 OLD traces, 3,660,847 in 91,010 REGEN — with the POST-state premises of `hpm`
-evaluated over every POST-pending slice at `lvl ≥ atop + 2` (where the `lvl T ≤ atop + 1`
-disjunct cannot pay), then each such residual obligation classified by whether the PRE state
-admits it into a checker family. Result, IDENTICAL on both corpora:
-
-* residual obligations **4,435**; of these **3,995 are `pillarHeldPre` at the serve**, in
-  **1,226 traces**, and 440 are ordinary G-family members (dischargeable).
-* over the 3,322 locked residuals the probe emits detail lines for (it prints at most six
-  per trace), `lvl − atop` is `+2` 2,874, `+3` 420, `+4` 28, and both rows are hit: 3,306
-  at a re-based pair (`BraidConforming`), 16 at a retained one
-  (`RetainedBlockConforming`).
-* `preemptOk`-dischargeable locked residuals: **0**.
-* The probe excludes any slice for which a freezing ring could exist (`Data.frozen`'s
-  necessary condition), so the count is conservative in the refutation's favour, and it does
-  not model `Held` — which costs nothing here, since `olockInv_not_held` proves `¬ Held` for
-  exactly the locked class.
-
-*The exhibit.* `/var/tmp/sweep4/b4/trace-8100829771977445-12315.txt`, world frame, file
-lines 308-312: `K 9 5 4 gap 1 1 9 4 4` commits a pillar column for target `(9,5,4)` with the
-single cell `(9,4,4)`; the next two steps are the SCAFFOLD-FREE serves `P 11 2 8 …` and
-`P 12 2 8 …`, with no `C 9 4 4` between them, so the lock is live on both sides of each
-placement (`advancePillar` runs at `.scaffold` only). At each, the target's slice sits at
-`lvl = atop + 2` with complete gates, unsealed, unwaiting, unfreezable and carrying its
-clean `gap` fit — `PillaredMint` outright — while `deliveryDomains` drops it from G, W and
-U. The trace PASSES the pinned checker.
-
-**The second premise transport, unproved but unrefuted: `¬ Waiting`.** `hpm`'s premises are
-at the POST state; the G/W filter's `!waiting` is at the PRE state, and `Waiting` transports
-in NEITHER direction for free (a placement both creates fits and cleans pillar gates). The
-counterexample geometry is pinned and narrow: a fit's pillar cells sit at `≥ lvl T − 1`, a
-gate box reaches exactly two below, so the placed cell `b` can be the sole dirty gate only
-at `lvl T = b.y + 3`, i.e. exactly `atop + 2` at a re-based pair. Measured over 81,996 of
-the 91,004 OLD traces (3,950 of the 4,435 residual obligations): **0 residual slices are
-PRE-waiting, and 0 are PRE-sealed** — so the U route is never needed and the `Waiting`
-transport is never exercised, but neither fact is proved. The same sweep confirms the
-`Gates` transport IS free on the residual population: 0 residuals fail PRE-gates, which is
-the "gate box reaches exactly two below" argument, and that argument is the one to write
-first in any future assembly.
-
-**What IS threading, so the ruling round is short.** Every other field of both block tiers
-has a landed supplier and needs only the standing consumption template: `mem`
-(`place_menu_item` + `List.mem_map`), `block` (`mkWld_sliceOf_mem`), `unbuilt`
-(`oplace_fresh`), `gates` (`LedgerStep.gates` + `lock_refutes_owed_gates` for the owed
-conjunct), `elig` (`LedgerStep.elig`), `post` (`oplace_post_arms`), `sep`
-(`reserveUntouchedOk_sound`), `braid`/`heldAbove` (`braidOk_sound` /
-`braidOk_false_heldAbove`), `entrySeal` (`entrySealOk_sound`), `nf`
-(`reserveOk_not_frozen`), `route` (`placedRun_of_mbody`), `certLe` (`le_max_left` on
-`deliveryPlane`), `guard`/`wake`/`unseals` (`deliv_discharged` +
-`deliveryViolation_none_guard`/`_unseal` + `delivered_sound` with
-`gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps`, the `begunPre` recovery, and the lock
-exclusion by `lock_refutes_owed_gates` + `olockInv_not_held`), `cont` (`frontier_reach` +
-`WalkReach.le`). The `esc` exit half is landed too
-(`residentCert_of_flatEscapes_covered` at the perch, off `mbody_place_ambient`); it is only
-`hpm` that stops.
-
-**Options, priced, for the owner.**
-
-* **(f1) Extend OQ2's ruling (c) to `ResidentCert`'s population arms** — give `ResidentCert`
-  an `owed : Finset Pos → Finset Pos` parameter (default `fun _ => ∅`, the `Gates` pattern
-  the `delY` split already uses) and read `Gates schematic σ.built T (owed T) σ.scaf` in
-  S1/M1/M2. `BraidSched` and `ReachableBraidSched` already carry an `owed` argument, so the
-  supply side is `lock_refutes_owed_gates` verbatim, exactly as for `guard`. Java-faithful
-  for the recorded OQ2 reason: `settle` structurally cannot wake a live-locked slice
-  (`SliceManager.java:861-863`) and the release IS the throw-enforced column continuation
-  (`Planner.java:652-658, 1080-1130`); the checker mirrors it in `deliveryDomains`. Cost:
-  a Braid.lean parameter change plus a re-audit of every CONSUMER of M1/M2 — narrowing the
-  arms' premises makes them easier to produce and harder to consume, so producers
-  (`stepBlock`, `stepPillar*`, `stepBlockRetained`, the flat driver) are safe by
-  construction while `BraidSched.escape`'s consumers must be checked. In the flat driver
-  `owed` is `fun _ => ∅`, so the owed form and the plain form coincide and nothing moves
-  there at all. ADJUDICATION FLAG, the same one OQ2 carried: a lock target whose freeze is
-  still live when its column lands makes Java throw (`Planner.java:653-657`), so the
-  narrowing makes the model silent about a state Java crashes on — PAUSE-grade, the owner
-  rules, never a recorded caveat.
-* **(f2) A checker test.** Add the locked slices back into the delivery domains. REFUTED as
-  formulated: it would have to deliver 3,995 obligations per corpus that Java does not
-  maintain at those planes; it is Java's behaviour, not a tampering signal, and it breaks
-  the pin.
-* **(f3) A model-side narrowing of the population arms' premises** so locked slices fall
-  out geometrically rather than by the owed gate. This is (e4)'s shape on a different axis
-  and re-opens the parked-fresh class `serviceable_of_domain` retired; not recommended
-  while (f1) is available and already precedented.
-* **(f4) Build the run-level delivery invariant** — carry `BraidSched.deliv` along the
-  accepted run as an induction rather than reading it per discharge. This is the move the
-  2026-08-07 `BraidReunion` note records as "the assembly's remaining decision"; it would
-  subsume both this wall and the `Waiting` transport, and it is a large induction (the
-  invariant must be re-established across every arm, including the pillar bookkeeping).
-
-**PROGRAM SUMMARY — what is proved, stated once.**
-
-*The Dream pair, first half: the strategy always succeeds under the Rules.*
-`Builder.braid_buildable_on_foot` (`Braid.lean`) — for any schematic with non-negative
-blocks, a bottom-supported slicing and an exterior start, there exist events and a final
-state with `WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`: the whole schematic gets built, on foot, by legal
-physics, from nothing. Its engine is `Builder.BraidSched.complete_flat` — from any
-scaffold-free state carrying the stack-braid scheduler invariant and the legacy parked
-dispatch, the same conclusion, by induction on `(schematic \ σ.built).card`. Hypotheses are
-geometric and static only: `habove`, `hext`, `hgood`, `hconnS`, `hdisj`, `hrkP`, `hrkL` —
-good slices, connected, pairwise disjoint, with peel and leave ranks. No strategy is named
-anywhere: the menu is quantified over, and every conforming choice steps the class
-(`OperationalWorkMenu`, `executeOperationalWork`).
-
-*The Dream pair, second half: an accepted trace is a legal run building exactly the
-schematic.* `Reflect.replay_physics_complete` and `Reflect.replay_physics_exact`
-(`Reflect.lean`) — from `Conformance.replay t = .pass x k n` plus the ingestion facts
-(`hterr`, `hpos`, `hI0`, `h0`, `hs0`, and for `_exact` the empty start `hempty`): events
-`es` and a state `σ` with `WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`,
-`blocky es`, `Inv … σ`, the movement-pass correspondence `MReplay σ …`, and
-`σ.built = SchemOf t.blocks`. The executable checker is `Conformance.lean`, byte-frozen at
-the FINAL pin; the corpus verdict is 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail, bars
-`722eea3320d7f158fcc6af5d569ab362` / `3c192ea1c72bc071b149cb75b09d4491`.
-
-*The third leg, `replay_menu` — every action on the proven menu — is NOT proved.* What IS
-proved of the SCHEDULE, per accepted step: `place_menu_item` (a scaffold-free serve is a
-`Conforming` span item, pendency unconditional, `MenuReunion` its one named reunion);
-`place_burst_item` + `scaffold_opens_burst_item` (a burst is ONE item — the pillar choice at
-its own target, and the served block is that target); `menuBurstPendingAlong_of_pass` (the
-three payloads at every step of an accepted run); `countAlong_of_pass` + `oplace_post_arms`
-(the count arms as the block tiers' `post`); `deliv_discharged` + `obodyDeliv_accept` +
-`delivered_sound` (the G/W/U delivery obligations, per member, at the discharge instant);
-`placedRun_of_mbody` (`route`); `residentCert_of_flatEscapes_covered` (`esc`'s exit);
-`strandReason_sound` + `owedGuard_accessAll` (the no-strand guard as `AccessibleFrom` over
-the imprintable domain); `lockInvAlong_of_pass` + `olockInv_not_held` (every live lock's
-target stays eligible). The gap between that and the headline is exactly `esc`'s `hpm`.
-
-**NEXT CANDIDATE TARGET (the owner's, recorded, NOT started): acceptance completeness.**
-The converse direction — every conforming run has a faithful encoding the checker accepts.
-Shape: from a `WalkRun` produced by `complete_flat`'s driver (or from any run whose steps
-lie on `OperationalWorkMenu`), construct a `Conformance.Trace` whose terrain/blocks/steps
-render that run, and prove `Conformance.replay t = .pass …`. It is the missing half of the
-soundness statements above — today a trace the checker REJECTS is known to be nothing, and
-this would make rejection meaningful. It is a different kind of induction from everything in
-this file (constructing the executable's accepting path rather than reading one), and it
-should not be started until the `esc` adjudication lands, because its `.place` arm has to
-emit exactly the certificates the serve item carries.
-
-ADDENDUM — (f1) ATTEMPTED AND REVERTED, with the cost measured (2026-08-08). The owner's
-sequence of record retires the PAUSE flag that made (f1) look unrulable: the JAVA-THROW
-world was probed and found REACHABLE (39-block production crash, 22/300 black-box seeds),
-the owner ruled the fix, and it LANDED — burst-run selection is freeze-aware
-(`columnRunnable` requires every owner re-locked behind the column's top cell to be
-non-`reserveFrozen`, consulted by BOTH `chainFrozen` (the menu condition) and
-`pillarColumnRunnable` (the serving choice) so they cannot disagree; the freeze cannot
-change between selection and landing because a burst's interior places only scaffold cells,
-which never move the ring conditions; freeze onset withdraws a live base at `blockPlaced`'s
-`unstartedDirectGates`-to-1 transition and the drain's completion re-emits it; no deadlock
-since a reserve is never a drain, `bottom_thaw`). So the model's silence about locked slices
-renders a real menu condition, not an unexamined assert, and OQ2 (c) was ruled on that basis.
-
-(f1) was implemented on that authority and REVERTED at the measured cost. The encoding
-itself is free: `owed` paired with its scaffold set (`oscaf`) as TWO trailing optionals
-defaulting to `(fun _ => ∅, ∅)` makes the default premise SYNTACTICALLY the plain `Gates`,
-so adding the parameters and rewriting the three population arms costs ZERO churn. What is
-not free is narrowing the fields. The chain is forced: `BraidSched.step` fills the
-scheduler's `escape` from the item's `esc`, so narrowing `esc` forces narrowing `escape`;
-and `escape`'s population arms have CONSUMERS. Measured, at the point of reversion, 17
-errors, in three groups.
-
-* **The flat driver moves — and this is the recorded stop condition.** Twelve sites. The
-  decisive one is `Gates.toPlain` (`Braid.lean:11422`): the flat driver deliberately WEAKENS
-  owed-form gates to the plain form before feeding the residency arms, and the narrowing
-  reverses that arrow. Others hold only the plain form outright (`:10096`,
-  `hm2₀ T' hT'r hg` with `hg : Gates schematic σ.built T'`), or construct certificates at the
-  default that must then be built at `owed σ.scaf` (`:10355` `hesc'`, `:10759` `hescF`).
-* **The premise "`owed = ∅` in the flat driver" is FALSE.** `complete_flat` universally
-  quantifies `owed`, and its induction threads a fresh `owed₁` per step
-  (`Braid.lean:15511`). The flat driver runs at an ARBITRARY owed map carried by
-  `BraidSched`, so narrowing by the scheduler's own `owed` bites it directly. Any pricing of
-  (f1) that assumes otherwise is pricing a different change.
-* **The item's `owed` and the successor scheduler's `owed'` are different maps.** Five step
-  lemmas (`step`, `stepPillar`, `stepPillarStaged`, `stepPillarRetained`,
-  `stepBlockRetained`) fill `escape` at `owed'` from a certificate at `owed`, and
-  `ResidentCert` is not monotone across that change. `ResidentCert.narrow_owed` (the a
-  fortiori coercion from the default) does not bridge it — it only goes from `∅`.
-
-None of this refutes (f1); it prices it. What it costs is a re-audit of every M1/M2 consumer
-in the flat driver plus an `owed`→`owed'` transport for the step lemmas — model-side proof
-work in the file whose two headline statements must stay byte-identical, i.e. exactly the
-"(a) ~400-700 lines" shape OQ2 priced and declined. The alternatives stand as the previous
-section records them, and (f4) — the run-level delivery invariant — is now the more
-attractive of the two remaining, because it subsumes BOTH this wall and the `¬ Waiting`
-pre/post transport in one induction rather than paying for them separately.
-
-Two residues to carry forward honestly, neither swept: (a) `replay_menu`, when it is
-written, will claim NOTHING about pillar-locked slices' delivery — that is the pillar tier's
-`committed`/`owedLive` machinery's job and the checker's own `pillarHeldPre` exclusion, and
-it must be stated as such rather than left implicit; (b) the `¬ Waiting` pre/post transport
-is a genuine proof gap that is EMPIRICALLY EMPTY (0 residuals PRE-waiting and 0 PRE-sealed
-across 81,996 of 91,004 OLD traces) — it must appear as a named hypothesis or a recorded
-residue, never as silence. -/
-
-/- ### (f4) ruled and MEASURED OUT: the `esc` residue is one inequality, not an
-     induction (2026-08-08)
-
-Run against the FINAL pin (`Conformance.lean` md5 `d49cf3b6239cd46636d17fd5c14ad85b`,
-verified unchanged at entry and exit; `Conformance`/`Rules`/`Strategy`/`Progress`/
-`Interleave`/`Braid` byte-untouched this round; the diff is `Reflect.lean` +94 and
-`AxiomCheck.lean` +8). The owner ruled (f4) — build the run-level delivery invariant that
-subsumes the esc lock obligation and the `¬ Waiting` pre/post transport. The round MEASURED
-(f4)'s premise before building it, and the measurement retires the option: there is nothing
-to carry. `replay_menu` is still not written, and the reason is now a single named
-inequality rather than a missing carrier.
-
-**Boundary verified before and after.** `lake build conformance` exit 0 (after deleting
-`Reflect.olean`/`.hash`/`.trace`), `lake build` exit 0, `AxiomCheck` exit 0 over 1053
-axiom-dependent declarations (+24 axiom-free) on exactly {`propext`, `Classical.choice`,
-`Quot.sound`}, 0 `sorryAx`. Logs `logs/f4-build-full.log`, `logs/f4-axiomcheck.log`.
-
-**THE MEASUREMENT** (probe and per-shard outputs at `/var/tmp/f4-2026-08-08/`:
-`esc_f4.py` the residual/altitude probe, `esc_m2.py` the plane-raise pricing, `esc_m3.py`
-both plus the (f2) pricing; `m3-old-*.txt`, `m3-regen-*.txt`). Domain: EVERY scaffold-free
-`.place` of both corpora — 3,660,559 serves in 91,004 OLD traces, 3,660,847 in 91,010
-REGEN. The residual population is the 2026-08-08 stop record's, reproduced to the digit
-(4,435 residual obligations, 3,995 of them `pillarHeldPre`, 440 G-family — identical on
-both corpora), which is the probe's fidelity check.
-
-1. **The obligation is TRUE, and the (e1) plane split is why.** All 3,995 locked residuals
-   are `Data.delivered` at the item's own population plane `delY = certY =
-   deliveryPlane = max(atop, dfeet)`, on both corpora, and every one of them by the
-   **`walkReach`** arm. At the bare anchor `atop`, ZERO of the 3,995 is delivered — the
-   (e1) census measured from the other side.
-2. **`lvl T ≤ delY` at every one of them.** Bands `lvl − delY`: `0` at 3,483 OLD /
-   3,480 REGEN, `−1` at 487/489, `−2` at 23/24, `−3` at 2/2; never positive. Against the
-   landing the same population is high (`lvl − atop`: `+2` 3,455, `+3` 511, `+4` 29, both
-   corpora), so `lvl ≥ atop + 2` and `lvl ≤ dfeet` together force `dfeet ≥ atop + 2`: every
-   locked residual instant is a RATCHETED one, and the ratchet is exactly the locked
-   target's own approach. This is `feetHint = max(escY, highest owed approach)` measured
-   directly, and it is what makes the obligation true.
-3. **So (f4) has nothing to carry.** A run-level invariant is the right shape when a fact
-   is true only by history; here the fact holds POINTWISE at each discharge instant and is
-   POINTWISE uncertified, because every checker sweep that could certify it excludes
-   pillar-locked slices by construction — `deliveryDomains` (`!pillarHeldPre`, all three
-   families) and `owedReady` (`!pillarLocked`, so the strand guard's owed sweep too). An
-   induction cannot improve on the inputs its steps have.
-
-**LANDED — the altitude reading of the population arms** (`deliveredB_of_pillaredMint`,
-`resident_of_altitude`, `residentCert_of_flatEscapes_altitude`; corpus-free, axiom-checked
-on the standard three). `esc`'s arms already carry their own fit: `PillaredMint` is a
-premise of M1 and M2 (and S1 is void at a scaffold-free state), a pillared mint's pillar
-list is non-empty, `Shape.cells` is empty at exactly `.direct` and `.lateral`, and
-`approachY` differs from the block's own row at exactly `.lateral` — so the mint IS a
-`WalkReach` witness at any plane its remainder sits at or below. `esc`'s entire delivery
-obligation, both block tiers, therefore reduces to
-
-    ∀ T ∈ remaining', ⟨the arms' own premises⟩ → (∀ q ∈ T \ σ'.built, q.y ≤ certY)
-                                                 ∨ lvl T ≤ atop + 1
-
-with no delivery vocabulary in it. Two consequences worth naming:
-
-* **The `¬ Waiting` pre/post transport is DEAD on the `esc` path.** It existed only to
-  route `esc`'s POST-state premises into the checker's PRE-keyed G/W/U families; the
-  altitude bound is read at the very state the arms hand over, so no transport — of
-  `Waiting`, `Gates`, `Frozen` or `Held` — is needed for `esc` at all. Recorded residue (b)
-  of the previous section is discharged in the only place it threatened the headline.
-* The exit half is unchanged and unconditional: under (e1) the exit conjunct is the item's
-  literal `b.y + 2` against the perch's `e.y = b.y + 1`, so `residentCert_of_flatEscapes_altitude`
-  pays it definitionally. `certY` faces only the population arms.
-
-**THE RESIDUE, named exactly: `lvl T ≤ certY` for pillar-locked owed mints.** For a
-non-locked slice the altitude bound is not always available (of the 440 G-family residuals,
-64 sit ABOVE `delY` — bands `+1` 28, `+2` 12, `+3` 24) and does not need to be: those are
-exactly the family members whose delivery verdict the checker DOES publish, and the landed
-route (`deliv_discharged` + `delivered_sound` + the domain lemmas) supplies them. For a
-locked slice there is no verdict, and the altitude is all that is wanted. What acceptance
-offers is one plane too high: `preemptOk` is the only delivery-shaped test with no lock
-exclusion, and it certifies `walkReach` at the SUPERPOSITION plane `feetY + 1`, i.e.
-`lvl T ≤ certY + 1`. The gap is exactly one level, at exactly `lvl T = certY + 1`, where
-`MintTouch` would fire but for its corridor — and that case is EMPTY on both corpora (band
-`lvl − delY = +1` is 0 of 3,995).
-
-**Why the obvious reconciliation is dead, priced.** Raising the item's `certY` to
-`max(atop, feetY + 1)` would make `preemptOk_post` + `WalkReach.le` supply `esc`'s
-populations outright (locked included) and `guard` unconditionally
-(`braidGuard_of_preemptOk`'s reconciled arm), but `DeliveredB` does not transport DOWN and
-only its `walkReach` arm transports UP, so `wake` and `unseals` lose their suppliers
-wherever the G/W/U verdict is `ContB`-shaped. Measured supersets of those two obligation
-sets: **18,583 OLD / 18,561 REGEN unseal-shaped and 12,933 / 12,911 wake-shaped
-instants** carry a `ContB`-only verdict at `deliveryPlane`. One `certY` cannot serve both
-planes; that is the whole content of the wall.
-
-**Options, priced, for the owner.**
-
-* **(f2) IS NOT REFUTED — measured, and it is now the cheapest route.** The previous
-  section recorded (f2) as "REFUTED as formulated: it would have to deliver 3,995
-  obligations per corpus that Java does not maintain at those planes". Java DOES maintain
-  them: item 1 above. Priced properly, (f2) is dropping `!pillarHeldPre` from
-  `deliveryDomains`' G/W filter. Its cost is every locked slice that passes the checker's
-  own pre-filter, not merely the residual ones, and that superset was measured too:
-  **484,700 OLD (481,483 `walkReach`, 3,217 `ContB`) and 484,856 REGEN (481,699, 3,157)
-  such obligations, ZERO undelivered on either corpus** (the probe leaves `eligible`/
-  `frozen` unmodelled, so it over-counts the obligations a widened filter would impose —
-  conservative in the test's favour). This is an EXECUTABLE round: a one-line filter
-  change, a new pin, and the full Track-A protocol (unit, tamper, both 91k sweeps against
-  the standing bars). Its payoff is that `esc`'s locked populations are then supplied by
-  `delivered_sound` VERBATIM, with no model-side change and no new proof debt, and the
-  altitude route landed above makes even that supply optional.
-* **(f1)** — the owed-form narrowing of `ResidentCert`'s population arms — stands as
-  priced and reverted (the flat driver's `Gates.toPlain` arrow, `complete_flat`'s universal
-  `owed`, the `owed`→`owed'` step transport). It remains the pure-model route, and the
-  altitude reading does not change its cost.
-* **(f4)** — CLOSED by measurement, per the above. Recording it as closed is the point of
-  this section: a successor should not spend a large induction on a pointwise fact.
-* **(h1) A narrower checker test**, if the owner prefers the smallest possible executable
-  delta to (f2)'s filter change: certify `walkReach` at `deliveryPlane` (not `feetY + 1`)
-  for the locked slices only. Not priced here; (f2) subsumes it and its sweep is already
-  known clean.
-
-**What the assembly owes after this round.** Unchanged except on the `esc` line, which now
-reads: `esc` = `residentCert_of_flatEscapes_altitude` off `mbody_place_ambient`, with per
-owed mint slice either `lvl T ≤ certY` (locked: the residue above) or the landed delivery
-verdict (non-locked). Every other field of both block tiers keeps the supplier map recorded
-in the previous section, and the burst arm is still `place_burst_item` /
-`scaffold_opens_burst_item` at the pillar item. The PROGRAM SUMMARY of the previous section
-stands verbatim — `braid_buildable_on_foot`/`complete_flat` and
-`replay_physics_complete`/`_exact` are the proved pair; `replay_menu` is the unproved third
-leg; acceptance completeness is the recorded next candidate target, still not started — with
-one correction to its last paragraph: the gap between what is proved of the schedule and the
-headline is no longer "`esc`'s `hpm`" but `lvl T ≤ certY` at pillar-locked owed mints, and
-residue (b) (the `¬ Waiting` transport) is discharged.
-
-**Carried forward honestly.** (a) `replay_menu`, when written, will still claim nothing
-about pillar-locked slices' delivery unless (f2) lands — that is the pillar tier's
-`committed`/`owedLive` machinery's business and the checker's own exclusion, and it must be
-stated, not left implicit. (b) The probe does not model `Held`: 36 of the 440 G-family
-residuals show as undelivered at `delY` on both corpora, which is exactly the unmodelled
-ineligible/unreleased class (the pinned checker's own sweep is clean at those instants, so
-they carry no obligation); the locked class is unaffected, since `olockInv_not_held` proves
-`¬ Held` for precisely it. -/
-
-/- ### (f2) LANDED: the delivery families judge the pillar-locked population, and the
-     NEW FINAL PIN (2026-08-08)
-
-The owner ruled (f2) off the previous section's measurement — more checker tests is the
-point, and this one makes the checker STRICTLY STRONGER while removing a model/checker
-divergence. The executable round ran in full: Track-A protocol, both corpora, tamper suite,
-new pin. `replay_menu` and the serve-item master lemma are still NOT written; the round
-boundary-stops before them with the remaining obligation named exactly, below.
-
-**THE CHECKER DIFF, verbatim.** One conjunct, in `Data.deliveryDomains`' G/W filter:
-
-    if j != i && gatesOk D.w built j && D.javaGatesOk pending j &&
-        !D.sealed begunPre j pending && !D.waiting built j then
-
-`!pillarHeldPre j` is gone from the FIRST list. This round stopped there because the
-locked population under the wide-seal trigger carried no measurement, and an unmeasured
-widening is not a widening this program makes; the U family is dropped by the round
-recorded below, which measures it.
-
-**SWEEPS (the shipped binary, both corpora).** OLD (91,004): **91,004 pass (16,458
-interleaved, 9,387 retained), 0 skip, 0 fail**. REGEN (91,010): **91,010 pass (16,459
-interleaved, 9,389 retained), 0 skip, 0 fail**. The bucket counts are the standing FINAL
-ones exactly, and the verdict bars are BYTE-IDENTICAL to the standing FINAL bars — the
-strictly stronger checker is verdict-neutral on 182,014 traces. Outputs and the runner at
-`/var/tmp/f2-2026-08-08/` (`sweep.sh`, `old-b*.out`, `regen-b*.out`, `sweep-exits.txt`, all
-16 shards exit 0).
-
-**TAMPER.** Baseline passes; all seven original mutations fail with their original messages
-byte-for-byte (`bogus`, `cuthere`, `deletedU`, `floorless`, `truncated`, `twoplace`,
-`wrongtarget`); `entryseal` fails ENTRY-SEALED; `deliveryguard` and `deliveryguardraised`
-fail DELIVERY-GUARD with their recorded planes; `braidok`/`braidokbase` keep the router's
-bucket flip. Output `/var/tmp/f2-2026-08-08/tamper-full.txt`.
-
-**THE CAUSATION CONTROL: recorded as structurally out of reach, and the reason is the
-finding.** A world that only the widened domain catches needs a live-locked slice that
-FAILS delivery at the discharge plane, and the checker's own `preemptOk` — which never
-carried a lock exclusion — already forces `walkReach` at `feetY + 1` for every gated,
-unwaiting, eligible, unfrozen pending slice, locked included. So a locked G member sits at
-`lvl ≤ feetY + 1` by acceptance, and the discharge plane is `max(anchor, feetY)`: the only
-geometry that can fail is the ONE-PLANE seam `lvl = feetY + 1`, where `MintTouch` must
-carry it and can only die on a shafted corridor at the plane — the corridor-blockade
-construction the 2026-08-06 round already priced as too expensive — or the W path, which
-needs a genuine `Held`/`Frozen` release of a locked slice, the same construction the
-DELIVERY-WAKE control was retired on. This is not a gap in the evidence; it is WHY the
-sweep is clean, and it is the structural companion to the measurement (484,700 OLD /
-484,856 REGEN locked obligations now judged, zero undelivered). Mitigation on record, the
-same shape the wake/unseal controls carry: the widened family demonstrably admits and
-discharges the locked population corpus-wide, and the two DELIVERY-GUARD controls prove the
-test itself has power at an unlocked violator.
-
-**NEW FINAL PIN (supersedes `d49cf3b6239cd46636d17fd5c14ad85b`):** `Conformance.lean` md5
-**`e0b36499231a5a99bd58617cacfd350a`**. FINAL bars, unchanged by this round and therefore
-carried over with a second corpus-wide confirmation (same recipe: cat the eight shard
-outputs, drop the `==` summary lines, default-locale sort, md5sum):
-
-* OLD corpus (91,004): **`722eea3320d7f158fcc6af5d569ab362`**
-* REGEN corpus (91,010): **`3c192ea1c72bc071b149cb75b09d4491`**
-
-Boundary at the pin: `lake build conformance` exit 0, `lake build` exit 0 (`Reflect.olean`/
-`.hash`/`.trace` deleted between them, per the trap), `AxiomCheck` exit 0 over 1053
-axiom-dependent (+24 axiom-free) declarations on exactly {`propext`, `Classical.choice`,
-`Quot.sound`}, 0 `sorryAx`. Logs `logs/f2-build1.log`, `logs/f2-axiomcheck.log`.
-
-**THE PROOF SIDE, and what the widening bought.** The mirror needed nothing: the loop calls
-`deliveryDomains` by NAME, so `orderReplay_eq`'s rfl bridge survived untouched (the 2026-08-06
-mirror lesson paying for itself a second time). The only Reflect change is
-`deliveryDomains_mem_gw`, whose filter hypothesis loses the lock conjunct — and with that,
-**`gwFilter_of_hyps`'s conclusion IS the G/W filter, verbatim**: the model's gate /
-`¬ Waiting` / `¬ SealedOn` triple now yields domain membership for ANY pending slice, with
-no lock side-condition to discharge anywhere on the guard/wake path. `guard`'s premises are
-read at the pre-placement state, so `guard` is supplied with no transport at all, locked
-slices included; at this round's boundary `lock_refutes_owed_gates` still had a job for
-`wake`/`unseals`, whose owed-form gate excused the locked class model-side.
-
-**THE REMAINING OBLIGATION FOR `esc`, named exactly (boundary-stop).** `esc`'s arms are
-read at the POST state while the delivery domains are keyed at PRE, so the G-family route
-needs the POST→PRE transport of the arms' premises — `Held` is free (`Held.mono`, `pending`
-only shrinks), `Frozen` is free off the mid-slice preservation, and the gate and `Waiting`
-transports are bounded by the same geometry: a fit's pillar cells sit at `≥ lvl T − 1` and a
-gate box reaches two below a cell, so the placed block can be a slice's last gate or its sole
-dirty gate ONLY at `lvl T ≤ b.y + 3`. Hence:
-
-* `lvl T ≥ atop + 3`: the transport is FREE, and the widened family now supplies the locked
-  slices there exactly as it does the unlocked ones (610 of the 4,435 residual obligations
-  per corpus, 540 of them locked).
-* `lvl T = atop + 2`: the transport is open (3,455 locked, 370 G-family per corpus), and the
-  ALTERNATIVE is this round's landed altitude route — `residentCert_of_flatEscapes_altitude`
-  needs only `lvl T ≤ certY`, which every locked residual satisfies (measured, both corpora)
-  but which no checker test certifies: `preemptOk` gives `lvl T ≤ certY + 1` and stops one
-  plane short.
-
-**The identified next lever, NOT taken and NOT measured.** The only place the checker
-verifies an ALTITUDE bound on owed work is `strandReason`'s scan — `corridorOpen w` requires
-`w.y + 1 ≤ exitPlane` and `leapOk w` requires `w.y ≤ exitPlane` for every block of every
-admitted slice — and `Data.owedReady`'s `!pillarLocked i` is exactly what keeps the locked
-population out of it. Dropping THAT conjunct would hand `lvl T ≤ exitPlane` to the altitude
-route and close `esc` outright. It is a second pin-breaking change, it was not authorized
-this round, and — unlike the delivery families — it is UNMEASURED: the strand guard demands
-accessibility, not merely altitude, so its corpus cost must be measured before anyone
-proposes it. That measurement is the recommended first act of the next executable round.
-
-**Still standing:** the PROGRAM SUMMARY of the 2026-08-08 section, with `replay_menu` the
-unproved third leg and acceptance completeness the recorded next candidate target, not
-started. -/
-
-/- ### (f5) LANDED: the residency pass, and the `esc` wall is GONE — NEW FINAL PIN
-     (2026-08-08)
-
-Two measurements and one executable round. The recommended next lever of the previous
-section — dropping `!pillarLocked` from `Data.owedReady` — was measured FIRST and is
-REFUTED, twice over. What replaced it is the move the measurement pointed at: the checker
-now judges `ResidentCert`'s population arms at the state the model reads them, so `esc`'s
-supply needs no PRE/POST transport at all. `replay_menu` and the serve-item master lemma
-are still NOT written; the round boundary-stops before them, but the wall named in every
-handoff since 2026-08-07 is gone and the remaining distance is assembly.
-
-**Boundary verified before and after.** `lake build conformance` exit 0 and `lake build`
-exit 0 as SEPARATE invocations with `Reflect.olean`/`.hash`/`.trace` deleted between them
-(the trap); `AxiomCheck` exit 0 over **1057 axiom-dependent declarations (+24 axiom-free)**
-on exactly {`propext`, `Classical.choice`, `Quot.sound`}, 0 `sorryAx`, 0 sorries; the four
-frozen statements (`braid_buildable_on_foot`, `BraidSched.complete_flat`,
-`replay_physics_complete`, `replay_physics_exact`) verified byte-identical;
-`Rules`/`Strategy`/`Progress`/`Interleave`/`Braid` byte-untouched (the diff is
-`Conformance.lean` +78 / -5, `Reflect.lean` +551, `AxiomCheck.lean` +22). Logs
-`logs/f5-build-conformance.log`, `logs/f5-build-full.log`, `logs/f5-axiomcheck.log`.
-
-**MEASUREMENT 1 — the `owedReady` lever, REFUTED (probe, both corpora,
-`/var/tmp/owed-lock-2026-08-08/`).** The probe shadows the shipped verdict logic
-(`strandProbeRun` = `strandReason`'s body with per-target arm reporting) and drives the
-verdict from the UNWIDENED domain, so the baseline is proven byte-identical: all 16 shard
-outputs match the standing FINAL sweep byte for byte. Domain: every guard discharge of
-91,004 OLD and 91,010 REGEN traces; interrogated population: every pillar-locked pending
-slice in the residual band `lvl >= atop + 2`, 7,712 slice-instants per corpus (5,810 of
-them satisfying `esc`'s full premise set — gated, javaGated, unwaiting, unsealed,
-eligible, unfrozen, PillaredMint — in 1,772 traces). The lever fails on BOTH axes.
-
-* **The yield is ZERO.** Of the 5,810 esc-residual locked obligations, **5,751 OLD /
-  5,749 REGEN stay out of the strand sweep after the widening**, excluded by
-  `owedReady`'s OTHER conjuncts — `!bornAbove` alone at 5,751, `!waiting` with
-  `!bornAbove` at 1,884 over the wider 7,712 — and `bornAbove` has no counterpart
-  anywhere in `esc`'s premises, so no amount of dropping `!pillarLocked` reaches them.
-  The 59 OLD / 61 REGEN that the widening DOES admit carry **zero imprintable remainder
-  cells**, so `strandReason`'s own block-granular filter drops every one of them and the
-  guard says nothing at all. Over the whole 7,712, not one slice-instant has its entire
-  remainder imprintable; 33 have even a single imprintable cell, and 27 of those are
-  covered only by the climb/reunion arm, which carries NO altitude bound
-  (`AccessibleFrom`'s second arm bounds the LANDING `l`, not the target `w` — the climb
-  `sl → sw` may ascend arbitrarily). **Residual obligations the widened guard would
-  actually bound: 0 of 5,810, on both corpora.**
-* **The structural reason, worth keeping.** A pillar-locked slice is locked *because* its
-  blocks are not yet supported, and `Conformance.imprintable` is "has a face-adjacent
-  solid neighbour". The strand guard's domain filter and the delivery families' lock
-  filter excluded the same population for the same underlying reason; widening one could
-  never be repaired by widening the other.
-* **And the cost is not zero.** 9 traces per corpus — the SAME nine fuzz worlds in both,
-  by coordinates and discharge ordinal — flip to FAIL under the widened domain
-  (`LOCKFLIP` lines; e.g. `/var/tmp/sweep4/b1/trace-8100810298242326-1992.txt` instant 68,
-  owed `(7,8,9)` of locked slice 17). Every one of the nine sits at `lvl = atop + 1`,
-  i.e. in the band where `esc`'s own `lvl T <= atop + 1` disjunct already pays: the lever
-  would break the pin on nine traces to buy nothing at all.
-
-**MEASUREMENT 2 — the POST-keyed residency pass (same probe harness, both corpora).** The
-probe evaluates, at every discharge instant, the filter `esc` actually reads — `lvl >=
-atop + 2`, gates, javaGates, `!sealed`, `!waiting`, eligible, `!frozen` — at the DISCHARGE
-state, and demands the shipped `delivered` verdict at the tracked window and
-`deliveryPlane`. Baseline again byte-identical on all 16 shards. Result, IDENTICAL on both
-corpora: **6,485 obligations in 1,975 traces (5,810 on pillar-locked slices; all 6,485 are
-pillared mints), ZERO undelivered — and ZERO outside the PRE-keyed G family.** That last
-number is the finding: on 182,014 traces the PRE/POST transport this pass replaces is the
-IDENTITY, so the pass cannot change a verdict, while the fact it certifies is one no
-checker test previously spoke.
-
-**THE CHECKER DIFF, verbatim.** Two new definitions and one match in the discharge block.
-
-    def Data.pillaredMint (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
-      (D.w.slices[i]!).any fun b =>
-        !built.contains b &&
-        (shapes b).any fun sh =>
-          fits D.w built sh && cleanSh D.w built sh && !sh.cells.isEmpty
-
-    def Data.escViolation (D : Data) (built : Std.HashSet C3) (begun : Std.HashSet Nat)
-        (pending : List Nat) (window : List C3) (atop plane : Int) : Option Nat :=
-      pending.find? fun j =>
-        atop + 2 <= D.w.lvl[j]! &&
-        gatesOk D.w built j && D.javaGatesOk pending j &&
-        !D.sealed begun j pending && !D.waiting built j &&
-        D.eligible j pending && !D.frozen built j pending &&
-        D.pillaredMint built j &&
-        !D.delivered built window plane j
-
-and, immediately after the family pass inside `if let some (dd, dfeet, dname) :=
-windowDeliv`:
-
-    match D.escViolation built begun pending windowCells windowAnchor
-        (deliveryPlane windowAnchor dfeet) with
-    | some jv => ... return .fail [... RESIDENCY ...]
-    | none => pure ()
-
-The premise list is `ResidentCert`'s verbatim, so the checker demands exactly what a
-conforming item guarantees. Two deliberate choices, both recorded rather than hidden:
-(i) the served slice is NOT excluded (no `j != i`) — if it is still pending its remainder
-is `cont`'s obligation at the very same window and plane, so the model covers it, and
-keeping the index out of the test avoided touching the loop's mutable-state tuple, which
-is what `orderReplay_eq`'s rfl bridge is keyed on; (ii) the pass fires at BURST discharges
-too, where the item is a pillar tier whose own `esc` uses a filtered window — strictly
-stronger than the model there, which by this program's standing rule costs nothing (a
-stricter checker is only ever an acceptance-completeness question, and the sweep prices it
-at zero).
-
-**SWEEPS (the shipped binary, both corpora, `/var/tmp/f5-2026-08-08/`).** OLD (91,004):
-**91,004 pass (16,458 interleaved, 9,387 retained), 0 skip, 0 fail**. REGEN (91,010):
-**91,010 pass (16,459 interleaved, 9,389 retained), 0 skip, 0 fail**. All 16 shards exit 0.
-The bucket counts are the standing FINAL ones exactly and the verdict bars are
-BYTE-IDENTICAL to the standing FINAL bars.
-
-**TAMPER.** The full suite's output is BYTE-IDENTICAL to the standing suite's, message for
-message: baseline passes; `bogus`, `cuthere`, `deletedU`, `floorless`, `truncated`,
-`twoplace`, `wrongtarget` fail with their original messages; `entryseal` fails
-ENTRY-SEALED; `deliveryguard` and `deliveryguardraised` fail DELIVERY-GUARD at their
-recorded planes; `braidok`/`braidokbase` keep the router's bucket flip. Output
-`/var/tmp/f5-2026-08-08/tamper-full.txt`.
-
-**THE CAUSATION CONTROL, and this time it is REACHABLE.** The previous round had to record
-its control as structurally out of reach; this one does not. A mutant checker with the
-`!D.delivered` conjunct removed from `escViolation` — i.e. the pass with its verdict
-disabled — was built and run over 60 traces the measurement names as carrying obligations:
-the shipped checker passes all 60, the mutant fails all 60 with RESIDENCY, naming the
-slice, its level, the tracked anchor and the discharge plane
-(`/var/tmp/f5-2026-08-08/conformance-mutant`). So the branch is reachable at exactly the
-measured population, the plane/anchor/window wiring is right, and the `delivered` verdict
-is what makes those instants pass. What the control does NOT exhibit is a world only the
-new pass catches — that would need a POST-filter member outside the PRE family, and the
-measurement says there are none on 182,014 traces; that is why the sweep is clean, and it
-is the same structural companion the (f2) round recorded.
-
-**NEW FINAL PIN (supersedes `e0b36499231a5a99bd58617cacfd350a`):** `Conformance.lean` md5
-**`607eb5bc703756780c80265a0d7caa33`**. FINAL bars, unchanged by this round and therefore
-carried over with a third corpus-wide confirmation (same recipe: cat the eight shard
-outputs, drop the `==` summary lines, default-locale sort, md5sum):
-
-* OLD corpus (91,004): **`722eea3320d7f158fcc6af5d569ab362`**
-* REGEN corpus (91,010): **`3c192ea1c72bc071b149cb75b09d4491`**
-
-**THE PROOF SIDE, landed (0 sorries, axiom-checked on the standard three).** The mirror
-needed one branch: `obodyDeliv` gains the `escViolation` match in the family pass's `none`
-arm, and `orderReplay_eq`'s rfl bridge survived untouched. The rows:
-
-* `pillaredMint_iff` — `Data.pillaredMint` against `Braid.lean`'s `PillaredMint` at
-  `T \ σ.built`, BOTH polarities. The only conjunct beyond `walkReach_iff`'s shape is the
-  non-empty pillar list, and `ShpOf`'s cell component carries it each way.
-* `escFilter_of_hyps` — the eight-conjunct pre-filter from the model's own arm premises.
-  The four gate/seal/waiting conjuncts are `gwFilter_of_hyps`'s, instantiated at the
-  throwaway `i := j + 1` (the residency pass has no served-slice exclusion, so the index
-  inequality is DISCHARGED rather than consumed); the level bound is the negation of
-  `esc`'s `lvl T <= atop + 1` escape; the eligible/frozen pair is `eligPair_of_hyps`; the
-  fit is `pillaredMint_iff`. Every premise is read at ONE state.
-* `escViolation_none_delivered` — the `find?`-none reading: a slice satisfying every
-  premise IS `delivered`, at the pass's own window and plane.
-* `obodyDeliv_esc_accept` / `obody_esc_accept` / `esc_discharged` — the discharge
-  threading, `deliv_discharged`'s exact twin (the interposed pillar arms preserve every
-  field the reading takes, by `obody_pillar_fields`).
-
-**WHY THIS IS THE RIGHT SHAPE, and what it retires.** `esc`'s arms are read at the POST
-state; the delivery families are keyed at PRE. The transport was analysed this round leg
-by leg, at the open band `lvl T = atop + 2` (`= b.y + 3` at a re-based pair):
-
-* `Gates`: FREE. A slice's gate cells sit at `lvl - 1` and `lvl - 2` (`gateBox`), and the
-  placed block sits at `lvl - 3`, so it can never be one.
-* `SealedOn` (hence `javaGatesOk` and `!sealed`, the adjudicated pair): FREE. The served
-  slice sits at `lvl - 3`; a sealer must own a gate cell (at `lvl - 1`/`lvl - 2`) or lie
-  directly above the sealed slice's cells, and slices are level, so the served slice can
-  be neither.
-* `Held`: free by `Held.mono` (`pending` only shrinks). `Frozen`: free off the mid-slice
-  preservation.
-* `Waiting`: **FALSE as an implication, with the geometry pinned.** A shape's pillar cells
-  sit at `lvl` or `lvl - 1`; their own gate cells reach two lower, to `lvl - 3` — exactly
-  the placed block's row. So a fit that was dirty at PRE and clean at POST is consistent
-  with every other premise, and no proof can close the band. It is empirically empty
-  (0 of 6,485 obligations, both corpora) and now it does not matter: the residency pass
-  is keyed where the arms are read, so NOTHING transports.
-
-For the same reason the (f4) altitude route is no longer on the critical path. It stays in
-the tree as the cheaper supplier where it applies (`residentCert_of_flatEscapes_altitude`
-needs only `lvl T <= certY`), but its residue — `lvl T <= certY` at pillar-locked owed
-mints, which `preemptOk` certifies only one plane too high — is retired as a BLOCKER: the
-delivery verdict is available directly now, for locked and unlocked slices alike.
-
-**THE SUPPLIER MAP, complete.** Every field of both block tiers now has a landed supplier:
-`mem` (`place_menu_item` + `List.mem_map`), `block` (`mkWld_sliceOf_mem`), `unbuilt`
-(`oplace_fresh`), `gates` (`LedgerStep.gates` + `lock_refutes_owed_gates` for the owed
-conjunct), `elig` (`LedgerStep.elig`), `post` (`oplace_post_arms`), `sep`
-(`reserveUntouchedOk_sound`), `braid`/`heldAbove` (`braidOk_sound` /
-`braidOk_false_heldAbove`), `entrySeal` (`entrySealOk_sound`), `nf`
-(`reserveOk_not_frozen`), `route` (`placedRun_of_mbody`), `certLe` (`le_max_left` on
-`deliveryPlane`), `guard`/`wake`/`unseals` (`deliv_discharged` +
-`deliveryViolation_none_guard`/`_unseal` + `delivered_sound` with
-`gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps`, the `begunPre` recovery, and the
-lock exclusion by `lock_refutes_owed_gates` + `olockInv_not_held`), `cont`
-(`frontier_reach` + `WalkReach.le`), and — new this round — **`esc`**: the exit half is
-`residentCert_of_flatEscapes_covered` at the perch off `mbody_place_ambient` (under the
-(e1) plane split the exit conjunct is the item's literal `b.y + 2` against the perch's
-`e.y = b.y + 1`, definitional), and the population half is `resident_of_exit`'s `hpm`
-supplied per slice by `esc_discharged` + `escFilter_of_hyps` +
-`escViolation_none_delivered` + `delivered_sound`, with the `lvl T <= atop + 1` disjunct
-taking every slice the filter's level bound excludes.
-
-**WHAT REMAINS: the serve-item master lemma and `replay_menu` — assembly, no wall.** The
-recipe is the standing consumption template with one new line. Decompose the accepted run
-at a scaffold-free `.place` with `orderReplay_pass` + `accepted_at`; read the dossier with
-`obody_place_dossier`; the two discharge verdicts are `deliv_discharged` and
-`esc_discharged` at the post-state `r'`, instantiated at the dossier's `dd` and
-`dfeet = f - oShift t` (the same hypotheses serve both: `hacc` from `accepted_at`, the slot
-from `obody_yield_slot`, the pairing from the dossier's `oHeld`/`oDeliv` rows,
-`(oScaf r').isEmpty` from `obody_place_scaf`). For `esc`, instantiate
-`residentCert_of_flatEscapes_covered`'s obligation at each `T ∈ remaining'`: if
-`lvl T <= atop + 1` take the right disjunct; otherwise feed the arms' own premises to
-`escFilter_of_hyps` (at the POST built/begun/pending — the dossier's), then
-`escViolation_none_delivered`, then `delivered_sound`. The braidOk routing row says which
-tier and hence which `atop`/`W` the item carries. Everything else is the template
-verbatim; `hexit`/`hstand` remain DEAD and must not reappear.
-
-**PROGRAM SUMMARY — what is proved, stated once.**
-
-*The Dream pair, first half: the strategy always succeeds under the Rules.*
-`Builder.braid_buildable_on_foot` (`Braid.lean`) — for any schematic with non-negative
-blocks, a bottom-supported slicing and an exterior start, there exist events and a final
-state with `WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`: the whole schematic gets built, on foot, by legal
-physics, from nothing. Its engine is `Builder.BraidSched.complete_flat` — from any
-scaffold-free state carrying the stack-braid scheduler invariant and the legacy parked
-dispatch, the same conclusion, by induction on `(schematic \ σ.built).card`. Hypotheses are
-geometric and static only: `habove`, `hext`, `hgood`, `hconnS`, `hdisj`, `hrkP`, `hrkL`. No
-strategy is named anywhere: the menu is quantified over, and every conforming choice steps
-the class.
-
-*The Dream pair, second half: an accepted trace is a legal run building exactly the
-schematic.* `Reflect.replay_physics_complete` and `Reflect.replay_physics_exact` — from
-`Conformance.replay t = .pass x k n` plus the ingestion facts (`hterr`, `hpos`, `hI0`,
-`h0`, `hs0`, and for `_exact` the empty start `hempty`): events `es` and a state `σ` with
-`WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`, `blocky es`, `Inv … σ`, the
-movement-pass correspondence `MReplay σ …`, and `σ.built = SchemOf t.blocks`. The
-executable checker is `Conformance.lean`, byte-frozen at the FINAL pin
-`607eb5bc703756780c80265a0d7caa33`; the corpus verdict is 91,004 OLD / 91,010 REGEN pass,
-0 skip, 0 fail, bars `722eea3320d7f158fcc6af5d569ab362` /
-`3c192ea1c72bc071b149cb75b09d4491`.
-
-*The third leg, `replay_menu` — every action on the proven menu — is NOT proved.* What IS
-proved of the SCHEDULE, per accepted step: `place_menu_item` (a scaffold-free serve is a
-`Conforming` span item, pendency unconditional, `MenuReunion` its one named reunion);
-`place_burst_item` + `scaffold_opens_burst_item` (a burst is ONE item — the pillar choice
-at its own target, and the served block is that target); `menuBurstPendingAlong_of_pass`
-(the three payloads at every step of an accepted run); `countAlong_of_pass` +
-`oplace_post_arms` (the count arms as the block tiers' `post`); `deliv_discharged` +
-`obodyDeliv_accept` + `delivered_sound` (the G/W/U delivery obligations, per member, at the
-discharge instant); `esc_discharged` + `escFilter_of_hyps` + `escViolation_none_delivered`
-(the residency populations, per slice, at the same instant — `esc`, this round);
-`placedRun_of_mbody` (`route`); `residentCert_of_flatEscapes_covered` (`esc`'s exit);
-`strandReason_sound` + `owedGuard_accessAll` (the no-strand guard as `AccessibleFrom` over
-the imprintable domain); `lockInvAlong_of_pass` + `olockInv_not_held` (every live lock's
-target stays eligible). The gap between that and the headline is now ASSEMBLY only: every
-field of both block tiers has a named supplier, and no obligation is unsupplied.
-
-**NEXT CANDIDATE TARGET (the owner's, recorded, NOT started): acceptance completeness.**
-The converse direction — every conforming run has a faithful encoding the checker accepts.
-Shape: from a `WalkRun` produced by `complete_flat`'s driver (or from any run whose steps
-lie on `OperationalWorkMenu`), construct a `Conformance.Trace` whose terrain/blocks/steps
-render that run, and prove `Conformance.replay t = .pass …`. It is the missing half of the
-soundness statements above — today a trace the checker REJECTS is known to be nothing, and
-this would make rejection meaningful. Two items this round adds to its ledger, both
-recorded rather than swept: the residency pass fires at burst discharges against the
-tracked window rather than the pillar tiers' filtered one, and it does not exclude the
-served slice — both are strictly-stronger-than-the-model readings, priced at zero on
-182,014 traces, and both are things the completeness direction must actually discharge.
-
-**Carried forward honestly.** (a) With the delivery families judging the locked population
-(f2) and the residency pass judging it again at the discharge state (this round),
-`replay_menu` will claim delivery for pillar-locked slices too — the 2026-08-08 caveat that
-it would claim NOTHING about them is retired, and the owed-form `Gates` narrowing of
-`wake`/`unseals` remains the model-side exclusion it always was. (b) The `¬ Waiting`
-pre/post transport is not proved and never will be — it is FALSE, with the geometry pinned
-above — and nothing on the `esc` path needs it any more. (c) The `owedReady` lever is
-CLOSED by measurement; a successor should not re-price it without new evidence, and the
-`!bornAbove` conjunct, not `!pillarLocked`, is what actually holds that population out. -/
-
-/- ### (g1) BOUNDARY-STOP: the ingestion correspondence has no model, and the two
-     checker-side end theorems are VACUOUS (2026-08-08)
-
-The final-assembly round did not assemble. It stopped on the first thing it checked, and
-the stop is not a proof gap or an adjudication: it is a theorem, proved this round and in
-the tree. **`ReplayInv.hsolid` and `ORender`'s third conjunct have no model.** Every
-statement that carries `MReplay` or `ORender` as a hypothesis is therefore vacuously true,
-including `replay_physics`, `replay_physics_complete`, `replay_physics_exact`,
-`MenuSide`/`place_menu_item` and the two burst items. Writing `replay_menu` over `ORender`
-would have added a third vacuous headline, which is why this round writes none.
-
-**THE THEOREM, verbatim** (`Reflect`, above the handoff prose; axiom-checked on the
-standard three, 0 sorries):
-
-    theorem no_total_solid (s : Std.HashSet C3) (σ : State) :
-        ¬ (∀ q : C3, s.contains q = true ↔ σ.solid (toPos q))
-
-Applied to the `ReplayInv.hsolid` field and to `ORender`'s third conjunct as they stood,
-this refuted both correspondences outright. Round (h1) below re-based both on `SolidCorr`,
-so those two corollaries have no subject any more; `no_total_solid` is the surviving record
-of why the repair was necessary.
-
-**The argument, in one line.** `State.solid σ p := p.y < 0 ∨ p ∈ σ.built ∨ p ∈ σ.scaf`
-(`Definitions.lean`) is TRUE on the whole half-space below the ground plane. A
-`Std.HashSet C3` holds `s.size` cells. The correspondence demands the set answer the
-predicate at every cell, so it must contain the `s.size + 1` distinct cells
-`⟨0,-1,0⟩ … ⟨s.size,-1,0⟩`. The counting is the file's own — `SolidOf`, `mem_SolidOf`,
-`solidOf_card_le`, the same three lemmas the `climbSet` fuel bound runs on.
-
-**What this does and does not touch.**
-
-* **Vacuous as stated:** `replay_physics`, `replay_physics_complete`, `replay_physics_exact`
-  (`h0 : MReplay σ₀ (minit t)`); `MenuSide`, `menuSide_of_yield`, `menuAlong_of_pass`,
-  `place_menu_item`, `place_burst_item`, `scaffold_opens_burst_item`,
-  `menuOrBurstAlong_of_pass`'s payload half (`∀ σ, ORender t r σ → …`); and every row whose
-  hypothesis is the total `hsolid` — `canStand_iff`, `moveOK_iff`, `walkScan_spec`,
-  `climb_closed`, `checkCert_direct_climb`, `ret_step`, `ret_events`, `imprintable_iff`,
-  `checkPillarChoice_side`, `strandReason_sound` (29 binder sites plus the `ReplayInv`
-  field). A conditional row with an unsatisfiable hypothesis is not WRONG — its proof is
-  real work and survives the repair below — but it is not usable, and no count of such rows
-  is evidence about a trace.
-* **NOT touched:** everything model-side. `braid_buildable_on_foot`,
-  `braid_buildable_from_the_plain` (two geometric hypotheses, both satisfiable — the second
-  supplies the start itself), `BraidSched.complete_flat`, `BraidConforming`,
-  `RetainedBlockConforming`, `ResidentCert`, the Rules/Strategy/Progress/Interleave/Braid
-  layer entire. The Dream pair's FIRST half stands exactly as recorded.
-* **NOT touched:** the executable checker. `Conformance.lean` is unchanged at the FINAL pin,
-  and the corpus verdicts stand. What is gone is the theorem that says what a passing
-  verdict MEANS; the checker's evidence is now unaccompanied.
-* **NOT the cause:** the shift, the two frames, the pillar tiers, the delivery families.
-  None of the recorded walls or adjudications is implicated, and none of them is wrong.
-
-**THE REPAIR, and it is a repair rather than a redesign.** The correspondence the loop
-actually maintains is already in the tree as `SolidLiveOf` — ground part plus the model's
-built and live-scaffold cells — and the honest reading of it was recorded in "solidLive
-against the model, per y-sign" two years of rounds ago: **equality at `0 ≤ y`, inclusion
-below, and nothing else**. This round states that as `SolidCorr` and proves the three
-things a successor needs before spending a round on it:
-
-    structure SolidCorr (solid : Std.HashSet C3) (σ : State) : Prop where
-      sound    : ∀ q : C3, solid.contains q = true → σ.solid (toPos q)
-      complete : ∀ q : C3, 0 ≤ q.y → σ.solid (toPos q) → solid.contains q = true
-      floor    : ∀ q : C3, solid.contains q = true → -1 ≤ q.y
-
-* `solidCorr_ground` — **it has a model**: a slab at `y = -1` against the empty state. This
-  is the check that was never run on the form it replaces, and it is now a standing rule:
-  no headline, and no correspondence a headline rests on, may be recorded until a model of
-  its hypothesis set is exhibited.
-* `solidCorr_of_solidLiveOf` — it is what the loop maintains: `SolidLiveOf`'s own
-  decomposition IS a `SolidCorr`, given a floored ground part and model sets above the
-  ground plane. Nothing new is assumed of the checker.
-* `canStand_nonneg` — **the linchpin**. `canStand` demands a solid cell one below, so under
-  `floor` every stance the checker admits sits at `0 ≤ y`. That is exactly what buys back
-  the direction the total form was invented to supply, and it retires the two exposures the
-  `solidLive` section named as open: `climbSet`'s BFS never queues a cell below the ground
-  plane (its pushes are `canStand`-guarded), and `checkPillarChoice`'s cell-air test is
-  reached only past its own support test, which floors the cell the same way. The `y = -1`
-  case both readers were exposed at is not assumed away — it is refuted.
-
-**The work, in dependency order (the successor's plan).**
-
-1. Replace the `ReplayInv.hsolid` field and the 29 `hsolid` binder sites with `SolidCorr`,
-   bottom-up from `canStand_iff`. The pattern per row: the `contains → solid` direction is
-   `sound` and needs nothing; every `air ⇒ model-air` use acquires a `0 ≤ y` side condition
-   discharged by `canStand_nonneg` at the stance the reader is already standing on.
-   `nonneg_of_air` is the one lemma with no replacement — its callers get the bound from the
-   stance instead. Expect the ground-plane bookkeeping (`scafPos`, `Inv.scafFree`) to
-   simplify rather than complicate.
-2. Re-state `ORender`'s third conjunct as `SolidCorr (oSolid r) σ` and re-run
-   `menuSide_of_yield` — only `checkPillarChoice_side` consumes it there.
-3. Re-run the boundary and re-record the two physics end theorems. Their statements do not
-   change; only the ingestion hypothesis does, and `MStand`/`Inv`/`hpos` are unaffected.
-4. THEN the assembly, with the recipe of the (f5) section unchanged.
-
-**Two further gaps the assembly attempt measured, both real after the repair.** They are
-not blocked by the correspondence and a successor should cost them in before promising a
-date.
-
-* **The post-state render.** Every supplier the recipe names is read at TWO states — the
-  delivery domains and the G/W filters at PRE, the sweep verdict, `esc`'s arms and `sep` at
-  POST — and there is no lemma taking a render across an accepted `.place`. It is one arm
-  and the writes are all known (`obody_place_step`, `obody_place_scaf`, the dossier's
-  `begun'`), so it is a contained job, but it does not exist and the recipe assumes it.
-* **The frame split at `route` and at `esc`'s exit.** `MenuSide` and every reflected row are
-  stated at the SHIFTED frame (`SchemOf (t.blocks.map (oSh t))`, `oShift t = oTop t + 1`);
-  `placedRun_of_mbody` and `mbody_place_ambient` are the movement pass's and are stated at
-  the RAW frame. `route`'s `PlacedRun` and `esc`'s exit corridor are the only two item
-  fields sourced from the movement pass, and both therefore need a frame bridge that does
-  not exist. For `esc` the bridge looks cheap — `flatEscapes` reads the sealing set at two
-  rows only, so shift-invariance plus an `oSealing`/`mSealing` correspondence at those rows
-  should do it. For `route` it is not cheap: a shift is not a symmetry of the model (the
-  ground plane moves), so `PlacedRun` does not transport, and the honest alternatives are a
-  shifted-frame source for the field or an item stated at the frame its suppliers share.
-  **Decide this before writing the master lemma**, not during.
-
-**Boundary.** `lake build conformance` exit 0 and `lake build` exit 0 as separate
-invocations; `AxiomCheck` exit 0 over **1065 axiom-dependent (+24 axiom-free) declarations**
-on exactly {`propext`, `Classical.choice`, `Quot.sound`}, 0 `sorryAx`, 0 sorries. The four
-frozen statements verified byte-identical against `logs/frozen-statements.txt`;
-`Conformance.lean` byte-frozen at the FINAL pin `607eb5bc703756780c80265a0d7caa33`;
-`Rules`/`Strategy`/`Progress`/`Interleave`/`Braid`/`Definitions` byte-untouched. The whole
-diff is `Reflect.lean` +122 (six declarations and this section) and `AxiomCheck.lean` +6
-rows. No sweep was run and none is owed: nothing executable changed.
-
-**PROGRAM SUMMARY, corrected.**
-
-*The Dream pair, first half — PROVED, and unaffected.* `Builder.braid_buildable_on_foot`
-(`Braid.lean`): for any schematic with non-negative blocks, a bottom-supported slicing and
-an exterior start, there exist events and a final state with
-`WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`. `braid_buildable_from_the_plain` supplies the start,
-leaving `habove` and `hbottom` as the only hypotheses. Engine:
-`Builder.BraidSched.complete_flat`, by induction on `(schematic \ σ.built).card`, with the
-menu quantified over and no strategy named. Hypotheses geometric and static: `habove`,
-`hext`, `hgood`, `hconnS`, `hdisj`, `hrkP`, `hrkL`.
-
-*The Dream pair, second half — VACUOUS as stated, repairable.* `Reflect.replay_physics_complete`
-and `Reflect.replay_physics_exact` have the intended statements and real proofs, but rest on
-`h0 : MReplay σ₀ (minit t)`, which `mreplay_unsat` refutes. They say nothing about any trace
-until step 3 above is done. The executable checker `Conformance.lean` is unchanged at the
-FINAL pin, corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail, bars
-`722eea3320d7f158fcc6af5d569ab362` / `3c192ea1c72bc071b149cb75b09d4491` — evidence that
-currently stands on its own.
-
-*The third leg, `replay_menu` — NOT proved, and now not next.* The supplier map of the (f5)
-section is intact and every field of both block tiers still has a named supplier; what
-changed is that the state those suppliers speak about has no model, and two structural
-pieces (post-state render, frame split) are missing besides.
-
-**NEXT TARGETS, in the order they must be taken.** (1) The correspondence repair, above —
-everything else is downstream of it. (2) The post-state render and the frame decision. (3)
-The serve-item master lemma and `replay_menu`, by the (f5) recipe. (4) Acceptance
-completeness — the converse direction, every conforming run has a faithful encoding the
-checker accepts — still the owner's recorded candidate, still not started, and its ledger
-still carries the two (f5) items: the residency pass fires at burst discharges against the
-tracked window rather than the pillar tiers' filtered one, and it does not exclude the
-served slice. Both remain strictly-stronger-than-the-model readings priced at zero on
-182,014 traces, and both are things the completeness direction must discharge.
-
-**Carried forward from (f5), unchanged.** (a) With the delivery families judging the locked
-population and the residency pass judging it again at the discharge state, `replay_menu`
-will claim delivery for pillar-locked slices too. (b) The `¬ Waiting` pre/post transport is
-FALSE and nothing on the `esc` path needs it. (c) The `owedReady` lever is CLOSED by
-measurement; `!bornAbove`, not `!pillarLocked`, holds that population out.
-
-**The lesson, recorded as a standing rule.** A hypothesis that quantifies a finite
-container over an infinite predicate is unsatisfiable, and no amount of downstream proof
-detects it — the tree stays green, the axiom check stays clean, the corpus stays at zero
-fail. Before a statement is recorded as a result, exhibit a model of its hypotheses. -/
-
-/- ### (h1) THE REPAIR: the ingestion correspondence, re-based and re-established (2026-08-08)
-
-(g1) proved the program's checker-side ingestion hypothesis unsatisfiable and stopped. This
-round repaired it and re-proved everything that rested on it. The tree is green, the pin is
-untouched, and the physics end theorems now say something about a trace.
-
-**WHAT WAS VACUOUS, AND IS NOT ANY MORE.** Under the old `ReplayInv.hsolid` / `ORender`
-third conjunct — a biconditional between a finite `Std.HashSet C3` and `State.solid`, which
-is true on the whole half-space `y < 0` — every one of these was a conditional with an
-unsatisfiable hypothesis, i.e. it said nothing:
-
-`replay_physics`, `replay_physics_complete`, `replay_physics_exact`; `MenuSide`,
-`menuSide_of_yield`, `menuAlong_of_pass`, `place_menu_item`, `place_burst_item`,
-`scaffold_opens_burst_item`, `menuOrBurstAlong_of_pass`'s payload half; and every reflected
-row binding the total `hsolid` — the movement table (`canStand_iff`, `moveOK_iff`,
-`climbIns_fix`, `foldl_climbIns_fix`, `climbAbsorb_fix`, `climbScan_spec`, `climb_closed`,
-`climbSet_iff`, `walkScan_leaf`, `walkScan_spec`, `walkConnected_iff`), the handler rows
-(`place_step`, `scaffold_step`, `ret_step`, `ret_events`, `replay_events`,
-`checkCert_direct_climb`), the set-update rows (`hsolid_place`, `hsolid_scaffold`,
-`hsolid_unscaffold`, `scafPos_scaffold`, `nonneg_of_air`), and the order-side rows
-(`checkPillarChoice_side`, `imprintable_iff`, `srTail_sound`, `srExit_climb`,
-`strandReason_sound`, `owedGuard_accessAll`, `render_hsolid`).
-
-ALL of them are re-established over `SolidCorr`, with the exceptions named under "what did
-not survive" below. Nothing was proved by weakening a conclusion except where the
-conclusion was FALSE, and each such case carries an in-tree refutation rather than a note.
-
-**THE REPAIRED FORMS, AND THEIR EXHIBITED MODELS.** The standing rule (g1) bought is
-obeyed: every ingestion-shaped premise below has a model in the tree.
-
-* `SolidCorr solid σ` — `sound` (contains ⇒ model-solid), `complete` (`0 ≤ q.y` ⇒
-  model-solid ⇒ contains), `floor` (contains ⇒ `-1 ≤ q.y`). Models: `solidCorr_ground` (a
-  slab at `y = -1` against the empty state) and `solidCorr_of_solidLiveOf` (it is what the
-  order loop's own decomposition already maintains).
-* `ReplayInv` / `MReplay` — `hsolid` is now `SolidCorr solid σ`; the other seven fields are
-  unchanged. Model: `replayInv_model`, one ground cell, the mirroring sealing set, no
-  scaffold, the empty state, the player standing on it — and the live stance `canStand`
-  answers `true` at the same world, so `MStand` is jointly satisfiable. `mreplay_model`
-  packages it as a TRACE and lands it at `minit`: the end theorems' four ingestion-shaped
-  hypotheses (`hterr`, `hempty`, `h0 : MReplay σ₀ (minit t)`, `hs0 : MStand (minit t)`) are
-  jointly satisfied by `modelTrace`. That is the check `no_total_solid` says the old form
-  could never pass.
-* `ORender` — the third conjunct is now `SolidCorr (oSolid r) σ`; the sealing conjunct was
-  already guarded at `0 ≤ y` and is sound as it stands (`sealing = ∅`, `built = ∅` is a
-  model; `SealingLiveOf` is what the loop maintains). `render_hsolid` returns the
-  `SolidCorr`.
-* `GroundUnder solid schematic` — the ONE further ingestion premise the repair needs: the
-  ground cell under a schematic cell resting on the ground plane is in the checker's set.
-  One cell per schematic column, hence finite, hence satisfiable; it is the filled-half-space
-  corpus assumption, named. Joint model with `SolidCorr`: `solidCorr_groundUnder_model`, and
-  it is not vacuous (the schematic cell is at `y = 0` and its ground cell is present).
-  Consumed at exactly one place — `owedGuard_accessAll`, through `imprintable_complete`.
-
-**THE LINCHPIN, AND WHY ONE-SIDEDNESS IS ENOUGH.** `canStand_nonneg`: `canStand` demands a
-solid cell one below the stance, so under `floor` every stance the checker admits sits at
-`0 ≤ y`. Every air test any reader runs — the stance's own cell, its head, the two `+2`
-headroom cells, a pillar cell over its own support (`shapes_cell_above_supp`: every shape
-record's cells sit strictly above its support) — is therefore a query inside `SolidCorr`'s
-equality band. The `y = -1` exposure the `solidLive` section recorded as open for `climbSet`
-and `checkPillarChoice` is REFUTED, not assumed away.
-
-**WHAT DID NOT SURVIVE, AND WHY THAT IS THE CORRECT OUTCOME.** The COMPLETENESS halves of
-the movement BFS rows are false over any satisfiable correspondence, and the tree now says
-so: `canStand_complete_refuted` exhibits a `SolidCorr` (the empty set against the empty
-state) and a model stance at `y = 0` the checker refuses. The model's ground plane is
-infinite and standable wherever the build does not cover it; a finite set cannot answer it.
-So `canStand_iff` became `canStand_sound` (+ `canStand_complete` in the band `1 ≤ s.y`,
-where it does hold), `moveOK_iff` became `moveOK_sound`, `climbSet_iff` became
-`climbSet_sound`, `walkScan_spec`/`walkConnected_iff` became sound-only, and `climb_closed`
-and `walkScan_leaf` — whose only purpose was the refuted half — are gone. **No consumer is
-affected. AUDITED, site by site: the five converted rows have 17 consumption sites in
-total (`canStand_sound` 8, `climbSet_sound` 5, `moveOK_sound` 2, `walkConnected_sound` 2,
-`imprintable_sound` 0 — it has no consumer at all, the old `imprintable_iff` was read only
-in its completeness direction), and every one is the sound direction. `canStand_complete`
-and `solidCorr_iff` have zero consumers; they are in the tree as the band statement, not as
-a dependency.** `nonneg_of_air` is likewise
-false under `SolidCorr` and is replaced by `footing_nonneg` (`floor` at the arm's own
-footing test), which is where its callers' bound actually comes from.
-
-**THE HYPOTHESIS AUDIT, PER RESTORED THEOREM.**
-
-* `replay_physics` / `_complete` / `_exact` — STATEMENTS BYTE-IDENTICAL to the frozen text,
-  including `hterr`, `hpos`, `hI0`, `h0 : MReplay σ₀ (minit t)`, `hs0 : MStand (minit t)`
-  (and `hempty` for `_exact`). No hypothesis added, none strengthened; `h0` is now
-  satisfiable (`replayInv_model`) where before it was not. Internally, `place_step` acquired
-  `0 ≤ b.y` — which `Step.placeBlock`'s `hair` genuinely needs, since below the plane the
-  model is solid outright — and it is discharged from the EXISTING `hpos` through
-  `schemOf_nonneg` and `OrderSide`'s `toPos b ∈ schematic`. `replayInv_yield` acquired the
-  live stance (already carried beside it as `MStand`), which floors the placed cell for
-  `SolidCorr.floor`; `MLiveEx` and `movementReplay_replayInv` carry it the same way, and
-  `mstand_yield` re-establishes it. `replay_physics_complete`'s STATEMENT is unchanged; its
-  proof body passes `hs0` to `schemOf_sub_built`, the one byte of the four frozen blocks
-  that moved (bodies were always free to change).
-* `MenuSide` / `menuSide_of_yield` / `menuAlong_of_pass` / `place_menu_item` /
-  `place_burst_item` / `scaffold_opens_burst_item` — statements unchanged; the ingestion is
-  `ORender`'s repaired conjunct. `checkPillarChoice_side` is the only consumer of the solid
-  conjunct there, and it now reads the pillar cells' air tests inside the band through
-  `shapes_cell_above_supp`.
-* `strandReason_sound` / `srTail_sound` / `srExit_climb` — statements unchanged, hypothesis
-  `hsolid : SolidCorr solid σ`.
-* `owedGuard_accessAll` — conclusion unchanged (still over the MODEL's `Imprintable`, so the
-  `Reachable*` braid records' contact is untouched). One hypothesis added, `hgnd :
-  GroundUnder solid (SchemOf cells)`, exhibited above. The alternative — narrowing the
-  domain to the checker's own filter — would have weakened the conclusion, and was declined.
-
-**THE FRAME SPLIT: RESOLVED, AND BY THE REPAIR.** (g1) listed it as a decision to be taken
-before the master lemma. It is not a decision; it is a theorem. A shift is not a symmetry of
-the model (`State.solid`'s `p.y < 0` moves with the coordinates), so no transport between
-the order pass's SHIFTED frame and the movement pass's RAW one can exist — that part of
-(g1)'s reading was right, and `route` genuinely cannot be transported. What (g1) could not
-see is that the repaired correspondence collapses the shift: `SolidCorr.floor` says nothing
-ingested sits below `y = -1`, `SolidCorr.sound` against `σ₀.built = ∅` says everything
-ingested sits below `y = 0`, and one nonempty terrain then forces every terrain cell to
-`y = -1`. Hence `oTop t = -1`, `oShift t = 0`, `oSh t = id`, and
-`SchemOf (t.blocks.map (oSh t)) = SchemOf t.blocks`. See `terrain_ground_row`,
-`oShift_eq_zero`, `oSh_id`, `oBlocks_id`, `oSchem_eq`. The hypotheses are exactly
-`replay_physics_exact`'s, and `replayInv_model` exhibits a world meeting them, so the
-collapse is not vacuous. **The master lemma should be written at the raw frame with
-`oSchem_eq` rewriting the order rows into it; do not look for a transport.**
-
-**WHAT IS STILL OPEN, MEASURED.**
-
-1. **The post-state render — NOT landed, and still the next contained job.** Suppliers are
-   read at two states (domains and the G/W filters at PRE; the sweep verdict, `esc` and
-   `sep` at POST) and there is still no lemma carrying an `ORender` across an accepted
-   `.place`. The writes are known — `OStep` (`oBuilt`, `oRem`, `oPending`),
-   `obody_place_scaf` (`oScaf` untouched), `obody_place_dossier` (`oBegun`, `oDeliv`,
-   `oHeld`, `oAnchor`, `oWindow`) — but `oSolid` and `oSealing` have NO write lemma at all,
-   and the `oBegun`/`Begun` conjunct needs slice disjointness at the placed cell. Budget it
-   as: two write lemmas in the `oPlaceCommit` layer chain, `solidCorr_place` for the solid
-   conjunct (the `-1 ≤ y` it wants is the block's, from the shifted schematic), the sealing
-   insert, and the `Begun` transport. Nothing in it is a wall.
-2. **`replay_menu` — NO WALL. The supplier map is complete and the remaining distance is
-   assembly plus item 1.** A correction to this section's own first draft, which cited the
-   OLDER "The assembly, measured" section and named three blockers that later rounds had
-   already closed. Reconciled against the newest dated sections:
-   * *the burst half* — NOT a blocker. The owner RULED the burst arm is the PILLAR item,
-     and the retained-altitude corpus refutation is the REASON for that ruling, not an
-     obstacle to it. Landed form: `place_burst_item` + `scaffold_opens_burst_item`.
-   * *the three untested structural fields* — NOT a blocker. The serve-conjunct executable
-     round landed `Data.braidOk` / `Data.entrySealOk` / `Data.reserveUntouchedOk` with
-     `braidOk_sound` / `entrySealOk_sound` / `reserveUntouchedOk_sound`; that is the round
-     that found the 9,387 braid divergences and closed them at the retained tier.
-   * *the `DeliveredB` vocabulary wall* — NOT a blocker. (f2) widened the G/W delivery
-     domains so `gwFilter_of_hyps`'s conclusion IS the filter verbatim with no lock
-     side-condition, and (f5) landed the residency pass (`Data.escViolation` /
-     `Data.pillaredMint`, FINAL pin `607eb5bc…`) so `esc`'s populations are certified at
-     the very state the model reads them. (f5)'s supplier map is COMPLETE: every field of
-     both block tiers has a landed supplier.
-
-   What the repair genuinely changes on that map is TWO hypotheses, both ingestion-shaped,
-   both exhibited, and both named here so a successor does not rediscover them:
-   * `route` = `placedRun_of_mbody` gained `hsch : ∀ p ∈ schematic, 0 ≤ p.y`. Dischargeable
-     at the headline with no new hypothesis: `schemOf_nonneg hpos`, and at the raw frame
-     `oSchem_eq` makes the order side's schematic literally `SchemOf t.blocks`.
-   * `MenuReunion`'s `AccessAll` = `owedGuard_accessAll` gained
-     `hgnd : GroundUnder solid (SchemOf cells)`, consumed through `imprintable_complete`'s
-     FOOT disjunct at a schematic cell resting on the ground plane. It is NOT dischargeable
-     from `hterr`/`hpos`/`hI0`/`h0`/`hs0` — it is the filled-half-space assumption, and it
-     must be threaded or discharged wherever `MenuReunion` is. It is OFF the critical path
-     for `replay_menu` at `BraidConforming` (whose `guard` comes from `deliv_discharged` +
-     `delivered_sound`, not from the strand guard), and ON it for anyone discharging
-     `place_menu_item`'s reunion.
-   The threading rows `menuBurstPendingAlong_of_pass`, `countAlong_of_pass`,
-   `pendingAlong_of_pass`, `ofull_final` and `schemOf_sub_built` gained
-   `hs0 : MStand (minit t)`, which `replay_physics` already carries — no headline cost.
-
-**BOUNDARY.** `lake build conformance` exit 0 and `lake build` exit 0 as separate
-invocations; `AxiomCheck` exit 0 over **1077 axiom-dependent (+24 axiom-free)** declarations
-drawing only on {`propext`, `Classical.choice`, `Quot.sound`} (689 / 362 / 26 by set),
-0 `sorryAx`, 0 sorries, no
-`partial`, no `native_decide`. All four frozen STATEMENTS byte-identical against
-`logs/frozen-statements.txt` (`replay_physics_complete`'s proof body gained one argument at
-its `schemOf_sub_built` call — statements are frozen, bodies are not).
-`Conformance.lean` byte-frozen at the FINAL pin `607eb5bc703756780c80265a0d7caa33`;
-`Rules`/`Strategy`/`Progress`/`Interleave`/`Braid`/`Definitions` byte-untouched. No sweep is
-owed: nothing executable changed.
-
-**PROGRAM SUMMARY, corrected.**
-
-*The Dream pair, first half — PROVED, and never implicated.* `Builder.braid_buildable_on_foot`
-(`Braid.lean`): for any schematic with non-negative blocks, a bottom-supported slicing and
-an exterior start, there exist events and a final state with
-`WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`. `braid_buildable_from_the_plain` supplies the start.
-Engine: `Builder.BraidSched.complete_flat`. Hypotheses geometric and static.
-
-*The Dream pair, second half — PROVED, and now non-vacuously.* `Reflect.replay_physics`,
-`replay_physics_complete` and `replay_physics_exact`: a trace the checker passes is a legal,
-walk-justified, blocky run of the model that builds exactly the schematic, from an ingested
-start state — with the ingestion hypothesis `MReplay σ₀ (minit t)` now SATISFIABLE and a
-model of it in the tree. The executable checker is unchanged at the FINAL pin, corpus 91,004
-OLD / 91,010 REGEN pass, 0 skip, 0 fail, bars `722eea3320d7f158fcc6af5d569ab362` /
-`3c192ea1c72bc071b149cb75b09d4491`. The corpus evidence and the theorem that says what it
-MEANS now stand together.
-
-*The third leg, `replay_menu` — NOT proved, and no wall.* (f5)'s supplier map is COMPLETE
-and its suppliers now speak about a state that exists. What stands between it and the
-headline: the post-state render (item 1 — a contained job, and only its `built`/`scaf`/
-`begun`/`pending` conjuncts are needed by `escFilter_of_hyps`; the `SolidCorr` conjunct is
-wanted only by the pillar arm and the strand guard), the serve-item master lemma at the RAW
-frame per `oSchem_eq`, and the two hypothesis deltas of item 2.
-
-**NEXT TARGETS, in order.** (1) The post-state render — the only structural piece missing.
-(2) The serve-item master lemma and `replay_menu`, at the raw frame, by (f5)'s consumption
-template verbatim, with `hgnd` threaded or discharged wherever `MenuReunion` is used.
-(3) Acceptance completeness, still the owner's recorded candidate, still not started, and
-its ledger still carries (f5)'s two items (the residency pass fires at burst discharges
-against the tracked window, and does not exclude the served slice).
-
-**THE STANDING RULE, restated because this round is its first dividend.** Before a statement
-is recorded as a result, exhibit a model of its hypotheses. It cost (g1) a round to learn and
-it paid for itself twice here: `solidCorr_ground` made the repair safe to spend a round on
-before the round was spent, and `canStand_complete_refuted` turned "we cannot prove the
-converse" into "the converse is false", which is the difference between a gap and a fact. -/
-
-/- ### (i1) THE RENDER CONSTRUCTION: the post-state render, landed, and the order pass's
-     correspondence threaded to every prefix — BOUNDARY-STOP before the master lemma
-     (2026-08-08)
-
-(h1) named one structural piece as missing and three items as assembly. This round landed
-the structural piece and, because the standing rule demanded it, the construction that
-makes it worth having: the order pass's render is no longer something a consumer must
-assume at a mid-run state, it is a THEOREM at every prefix of an accepted run, seeded from
-the physics end theorem's own ingestion hypotheses. The serve-item master lemma and
-`replay_menu` are NOT written; the round stops at a green boundary with the distance
-measured field by field.
-
-**WHY THE ROUND DID NOT GO STRAIGHT AT THE MASTER LEMMA.** `MenuSide`, `place_menu_item`,
-`place_burst_item`, `scaffold_opens_burst_item`, `menuAlong_of_pass` and every other
-order-side payload in this file are quantified as `∀ σ, ORender t r σ → …`. Under the
-standing rule that is a statement with a hypothesis, and until this round NOTHING in the
-tree exhibited a σ rendering a mid-run order state — the same shape of exposure that
-(g1) found and (h1) repaired at the ingestion. Writing `replay_menu` over those payloads
-without the construction would have carried the risk forward into the headline. So the
-construction came first, and it turns out to cost the headline NO premise at all.
-
-**WHAT LANDED.**
-
-1. **The post-state render — item 1 of the work order, COMPLETE.** The two writes that had
-   no lemma are `oPlaceCommit_seal` and its five-layer chain to `obody_place_seal`
-   (`oSealing` and `oSolid` both gain the placed cell, in the same breath as `oBuilt`).
-   `oplace_render` is the transport proper: from `ORender t r σ`, an accepted `.place` and
-   the `begun` discriminator, `ORender t r' ⟨insert (toPos (oSh t p)) σ.built, σ.scaf,
-   (toPos (oSh t p)).up⟩` — the state `BraidConforming`'s `sep`, `unseals` and `esc` are
-   judged at. Its six conjuncts: the built insert (`toPos` injectivity), the scaffold frame
-   (`obody_place_scaf`), `solidCorr_place` at the placed cell's own floor `-1 ≤ y`, the
-   `Begun` stamp under slice disjointness at the placed cell (`mkWld_slices_disj` — the
-   geometric fact (h1) flagged as the one non-write in the job), the pending range off
-   `OStep`, and the sealing insert. `hscaf` is NOT among its hypotheses: the transport holds
-   at mid-burst placements too, which is what the threading needs.
-2. **The other six arms.** `ORenFields` frames the six fields `ORender` reads;
-   `oarms_*_fields` / `obody_*_fields` read the frame off each arm, and `orender_keep` /
-   `orender_erase` / `orender_insert` are the three model-side moves (feet only,
-   `solidCorr_unscaffold`, `solidCorr_scaffold`). `obody_render` is the case analysis, at
-   the raw frame (`oSh_id`), against the movement pass's own model step `mstep`. The three
-   side conditions the order pass cannot supply itself are exactly the three `replayInv_yield`
-   already establishes, now named separately: `mbody_place_floor` (via `place_stance_floor`
-   and `canStand_nonneg`), `mbody_scaffold_floor`, `mbody_unscaffold_unbuilt`.
-3. **The seed, DERIVED — no new ingestion premise.** At the raw frame the two passes ingest
-   the same terrain: `oterr_eq_mterr` (through `stepRun_yield_foldl` and `oSh_id`) makes
-   `oSolid (oinit t)` and `oSealing (oinit t)` literally `mSolid (minit t)` and
-   `mSealing (minit t)`, so `orender_init` reads `ORender t (oinit t) σ₀` off
-   `MReplay σ₀ (minit t)` plus `hempty`. The work order allowed "the render construction"
-   to be an ingestion-shaped HYPOTHESIS of the headline. It is not one: it is a consequence
-   of `replay_physics_exact`'s hypotheses, and therefore inherits `mreplay_model` as its
-   model rather than needing a new one.
-4. **The threading.** `JRen t σ b c` is the two-pass state — `MReplay σ b`, `MStand b`,
-   `ORender t c σ` at ONE σ. `jren_step` is `replayInv_yield` and `obody_render` in one
-   breath; `jren_prefix` walks it to any prefix of a run both loops accept; `replay_render`
-   is the end form: for every split `t.steps.toList = pre ++ post` of an accepted trace,
-   `JRen t (mrun σ₀ pre) …` at the two prefix states, where `mrun σ₀ pre` is LITERALLY the
-   model state `movementReplay_walkRun`'s induction carries — the state `replay_physics`'s
-   run visits, not some other σ.
-5. **The serve site.** `serve_site` packages the first half of the standing consumption
-   template: at any decomposition of an accepted trace at a `.place`, both loops' arms
-   yield, `JRen` holds at the pre-state AND at the post-state, and the order run stays
-   accepted from the successor — the exact five facts `deliv_discharged` / `esc_discharged`
-   / `obody_place_dossier` / `oplace_post_arms` / `placedRun_of_mbody` are quantified over.
-   `mbody_yield_of_acc` and `mtail_suffix` are its movement-side prefix bridges.
-
-**HYPOTHESIS AUDIT OF WHAT LANDED** (the standing rule, applied to this round's own
-statements). `replay_render` and `serve_site` carry exactly `replay_physics_exact`'s
-hypotheses — `hterr`, `hempty`, `h0 : MReplay σ₀ (minit t)`, `hs0 : MStand (minit t)` — plus
-the acceptance `Conformance.replay t = .pass x k n` and, for `serve_site`, a decomposition
-of the trace's own step list at a `.place`.
-
-* `hterr`, `hempty`, `h0`, `hs0` — ingestion-shaped, jointly satisfied by `mreplay_model`'s
-  `modelTrace`. NO new ingestion premise is introduced by this round; `ORender t (oinit t) σ₀`
-  is derived (`orender_init`), not assumed.
-* `Conformance.replay t = .pass x k n` — executable, decidable, and witnessed by the corpus
-  (91,004 OLD / 91,010 REGEN, 0 skip, 0 fail at the FINAL pin), not by an in-tree model.
-  This is the pre-existing stance of every checker-side theorem in the file and this round
-  does not change it. It is worth stating plainly: the acceptance premise is the one premise
-  whose witness is evidence rather than a term.
-* the decomposition `t.steps.toList = pre ++ .place … :: post` — a hypothesis about the given
-  trace, satisfiable exactly when the trace places a block; it introduces nothing.
-
-**WHAT IS NOT CLAIMED.** `replay_render` says the order state renders the model state; it
-says NOTHING about the menu. It does not assert that any placement is on the menu, that the
-schedule is conforming, or anything about delivery. What it buys is that every payload in
-this file quantified under `ORender` is about a state that exists at the state it is read
-at — it converts those payloads from conditionals into facts about the run, and that is all.
-
-**WHAT DID NOT LAND, AND THE DISTANCE, MEASURED.** Items 2, 3 and 4 of the work order are
-NOT started. There is no wall: what stopped the round is budget, and the successor should
-plan for it. Per field of `BraidConforming` at a `serve_site`, with the plumbing each one
-still needs:
-
-* `mem`/`gates`/`elig`/`reserve` — `place_menu_item`, which needs `MenuSide` and
-  `PendingSide` at the site: `along_decompose` on `menuBurstPendingAlong_of_pass`, whose
-  `hdone` is the `obody_done_fail`/`otail_of_fail` pair used throughout.
-* `block` — `mkWld_sliceOf_mem`; `unbuilt` — `oplace_fresh` off `JRen`'s `MLiveEx` half and
-  `OSync` (note `OFull` is NOT part of `JRen`; either add it to `JRen` — it is preserved by
-  `ofull_yield`, so the step lemma extends in one line — or decompose `OFull` separately).
-* `post` — `oplace_post_arms`, which needs `CountSide` at the site (`countAlong_of_pass`).
-* `sep` — `reserveUntouchedOk_sound` at the POST render (this round's `oplace_render`) with
-  the checker verdict from `oPlaceCommit_reserve` through `obody_place_dossier`.
-* `braid`/`entrySeal` — `braidOk_sound` / `entrySealOk_sound` at the PRE render, verdicts
-  from the dossier. `nf` — `reserveOk_not_frozen` off the ledger's L5 row.
-* `route` — `placedRun_of_mbody`, which needs `OrderSide` at the site
-  (`orderAlong_of_pass`), `Inv` at the site (`replay_physics`'s own induction gives it, but
-  NOT at a prefix — either strengthen `JRen` with `Inv (SchemOf t.blocks) σ`, which
-  `Inv.step` preserves, or re-run `movementReplay_walkRun`'s induction to the prefix), and
-  the ingestion bounds `hext : ∀ c, OutOfBounds … c → Ext c`.
-* `certLe` — `le_max_left` on `deliveryPlane`.
-* `guard`/`wake`/`unseals` — `deliv_discharged` at the POST state (its five hypotheses are
-  `serve_site`'s residual acceptance, `obody_yield_slot`, the dossier's `oHeld`/`oDeliv`
-  pairing, and `obody_place_scaf`), then `deliveryDomains_mem_gw`/`_u` +
-  `deliveryViolation_none_guard`/`_unseal` + `delivered_sound` with
-  `gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps` and the `begunPre` recovery.
-  `delivered_sound` wants `hbsub : ∀ p ∈ σ.built, p ∈ SchemOf cells`, which NOTHING in the
-  tree supplies at a prefix — it is `walkRun_built_sub`'s fact at the end of the run only.
-  **That is the one genuinely new lemma the master lemma needs and this round did not
-  write**: the built set stays inside the schematic along the run. It is an order-side
-  induction (`oPlaceRest` rejects a placement outside `sliceOf`), and it fits the `JRen`
-  step exactly as the render does.
-* `cont` — `frontier_reach` + `WalkReach.le`, recorded; do not re-derive.
-* `esc` — `residentCert_of_flatEscapes_covered` at the perch off `mbody_place_ambient`
-  (`serve_site` hands the movement arm), with `hseal` taken from the POST `JRen`'s
-  `MReplay`, `hcy` definitional at the (e1) planes (`b.y + 2 ≤ (toPos player).y + 1`), and
-  the population half `esc_discharged` + `escFilter_of_hyps` (at THIS round's post render)
-  + `escViolation_none_delivered` + `delivered_sound`. The window correspondence
-  `windowStep (OWin r) (toPos p)` against `oWindow r'` is one small lemma off
-  `oPlaceCommit_braid`'s true arm.
-* `owed` — `fun _ => ∅`, and nothing to write. All three families judge the locked
-  population, so no field needs a lock condition and the empty instantiation is the
-  strongest one available: it makes every `Gates` premise the plain gate, and it is what
-  the thread already carries.
-* the retained tier — the same suppliers with `braidOk_false_heldAbove` at the RETAINED
-  `(atop, W)`; the burst arm is `place_burst_item` / `scaffold_opens_burst_item`.
-* `GroundUnder` (work-order item 3) — nothing to thread it into yet. It is consumed at
-  exactly one place, `owedGuard_accessAll` through `imprintable_complete`, which is on the
-  `MenuReunion` path. `BraidConforming`'s `guard` comes from the delivery discharge, not
-  from the strand guard, so the braid arm does not need it; anyone discharging
-  `place_menu_item`'s `MenuReunion` does. Model exhibited: `solidCorr_groundUnder_model`.
-
-**BOUNDARY.** `lake build conformance` exit 0 and `lake build` exit 0 as SEPARATE
-invocations, with `Reflect.olean`/`.hash`/`.trace` deleted between them. `AxiomCheck` exit 0
-over **1094 axiom-dependent (+24 axiom-free)** declarations on exactly {`propext`,
-`Classical.choice`, `Quot.sound`}, 0 `sorryAx`, 0 sorries, no `partial`, no `native_decide`
-(`DeepPavedCounterexample`'s two are pre-existing and untouched). All four frozen STATEMENTS
-byte-identical against `logs/frozen-statements.txt`. `Conformance.lean` byte-frozen at the
-FINAL pin `607eb5bc703756780c80265a0d7caa33` — this was a PURE-PROOF round and nothing
-executable moved, so no sweep is owed and the FINAL bars stand unchanged
-(`722eea3320d7f158fcc6af5d569ab362` / `3c192ea1c72bc071b149cb75b09d4491`).
-`Rules`/`Strategy`/`Progress`/`Interleave`/`Braid`/`Definitions` byte-untouched. Logs:
-`logs/i1-build-full.log`, `logs/i1-axiomcheck.log`.
-
-**PROGRAM SUMMARY, corrected — what is proved, stated once.**
-
-*The Dream pair, first half: the strategy always succeeds under the Rules.*
-`Builder.braid_buildable_on_foot` (`Braid.lean`) — for any schematic with non-negative
-blocks (`habove`), a bottom-supported slicing (`hbottom`) and an exterior start
-(`hstart`/`hstartY`), there exist events and a final state with
-`WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`. Engine: `Builder.BraidSched.complete_flat`, whose
-hypotheses (`habove`, `hext`, `hgood`, `hconnS`, `hdisj`, `hrkP`, `hrkL`) are geometric and
-static — no strategy is named anywhere; the menu is quantified over and every conforming
-choice steps the class. Hypothesis class: DEFINITIONAL/geometric throughout. Models: the
-hypotheses are about a schematic and its slicing, and `braid_buildable_from_the_plain`
-supplies the start; nothing here is ingestion-shaped.
-
-*The Dream pair, second half: an accepted trace is a legal run building exactly the
-schematic.* `Reflect.replay_physics_complete` and `Reflect.replay_physics_exact` — from
-`Conformance.replay t = .pass x k n` plus `hterr`, `hpos`, `hI0`, `h0 : MReplay σ₀ (minit t)`,
-`hs0 : MStand (minit t)` (and `hempty` for `_exact`): events `es` and a state `σ` with
-`WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`, `blocky es`, `Inv … σ`, the
-movement-pass correspondence `MReplay σ …`, and `σ.built = SchemOf t.blocks`. Hypothesis
-class: INGESTION-shaped (`h0`, `hs0`, `hterr`, `hempty`), and the ingestion class is
-DISCHARGED by acceptance itself — `Conformance.ingestOk` is a test the verdict runs, and
-`replay_physics_exact_of_pass` is the same conclusion at `σ₀ = ⟨∅, ∅, toPos t.start⟩` with
-acceptance as its only hypothesis. The checker is `Conformance.lean` at the FINAL pin
-`f80450af2e22414ef8efe0d025563a33`; corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail.
-
-*The render construction — NEW this round, and the reason the third leg is now assembly
-with a harness.* `Reflect.replay_render` and `Reflect.serve_site`: at every prefix of an
-accepted trace the ORDER pass's state renders the same model state the MOVEMENT pass does,
-and at every `.place` both passes' arms and both correspondences (pre and post) are
-available at once. Hypotheses: `replay_physics_exact`'s, unchanged, plus acceptance; NO new
-ingestion premise (`orender_init` is derived). Model: `mreplay_model`, inherited.
-
-*The third leg, `replay_menu` — NOT proved, no wall, and the remaining distance is the
-field list above.* What IS proved of the SCHEDULE, per accepted step, is unchanged from
-(f5)'s inventory: `place_menu_item`, `place_burst_item` + `scaffold_opens_burst_item`,
-`menuBurstPendingAlong_of_pass`, `countAlong_of_pass` + `oplace_post_arms`,
-`deliv_discharged` + `obodyDeliv_accept` + `delivered_sound`, `esc_discharged` +
-`escFilter_of_hyps` + `escViolation_none_delivered`, `placedRun_of_mbody`,
-`residentCert_of_flatEscapes_covered`, `strandReason_sound` + `owedGuard_accessAll`,
-`lockInvAlong_of_pass` + `olockInv_not_held`. What this round adds to that inventory is the
-state they all speak about.
-
-**NEXT CANDIDATE TARGET (the owner's, recorded, NOT started): acceptance completeness.**
-The converse direction — every conforming run has a faithful encoding the checker accepts.
-Shape: from a `WalkRun` produced by `complete_flat`'s driver (or any run whose steps lie on
-`OperationalWorkMenu`), construct a `Conformance.Trace` rendering that run and prove
-`Conformance.replay t = .pass …`. It is the missing half of the soundness statements above —
-today a trace the checker REJECTS is known to be nothing. Its ledger still carries (f5)'s two
-items, both strictly-stronger-than-the-model readings priced at zero on 182,014 traces and
-both things the completeness direction must actually discharge: the residency pass fires at
-BURST discharges against the tracked window rather than the pillar tiers' filtered one, and
-it does not exclude the served slice.
-
-**NEXT TARGETS, in order.** (1) `hbsub` along the run — the built set stays inside the
-schematic at every prefix; the one new lemma the master lemma needs, and it fits the `JRen`
-step exactly as the render does. (2) The `owed` instantiation and the window-correspondence
-lemma. (3) The serve-item master lemma at the RAW frame, field by field off `serve_site`,
-by (f5)'s consumption template verbatim. (4) `replay_menu`. (5) Acceptance completeness. -/
-
-/- ### (j1) THE FINAL ASSEMBLY: the serve item and `replay_menu`, LANDED (2026-08-08)
-
-(i1) measured the remaining distance field by field and named one genuinely new lemma. This
-round wrote it, wrote the two correspondences (i1) named, wrote the serve-item master lemma
-at the RAW frame off the standing consumption template, and wrote the third end theorem. The
-program's three legs are now all theorems.
-
-**WHAT LANDED, in the order the work order named it.**
-
-1. **`hbsub` along the run — the one new lemma.** `OBSub t r` (order-side, checker terms:
-   every cell of `oBuilt r` renders into the schematic), `obsub_init`, `obody_bsub` (the
-   `.place` arm is the only writer and its L2 test refuses a cell the slice registry does
-   not name — `sliceOf_schem`), and `bsub_of_render` to read it at the model state. It
-   rides `JRen` for exactly the reason the render does, so `serve_site` hands it over.
-   `JRen` also gained `OSync` and `Inv (SchemOf t.blocks) σ` — the two other run facts a
-   mid-run consumer cannot recover from the renders alone (`oplace_fresh` reads the
-   movement pass's freshness through the first, `route` needs the second at the PREFIX).
-   `jren_step` pays for the `Inv` with `replay_events` + `Inv.step`, which costs it `hpos`
-   and nothing else.
-2. **The two correspondences.** `owed` is `∅` at every instantiation: it occurs only in
-   `Gates` HYPOTHESES, where the smallest population is the strongest hypothesis, and the
-   checker earns it by judging the live-locked population in all three delivery families.
-   `WinOf` renders the tracked window and `windowStep_of_oWindow` is the step off
-   `oPlaceCommit_braid`'s TRUE arm; the FALSE arm keeps the window, so the same `W` serves
-   both tiers.
-3. **The serve item.** `serve_item`: at every scaffold-free `.place` of an accepted trace,
-   `BlockItem` — `BraidConforming` when the router's `braidOk` accepts the re-base,
-   `RetainedBlockConforming` when it does not — at the rendered pending menu, the empty
-   `owed`, `WinOf (oWindow r)`, the retained anchor `oAnchor r'` and the certified plane
-   `Conformance.deliveryPlane (oAnchor r') (f - oShift t)`, over the state `replay_render`
-   proves the run visits. Field by field, exactly (f5)'s template: `mem`/`gates`/`elig`
-   from `place_menu_item`; `block` from `mkWld_sliceOf_mem`; `unbuilt` from `oplace_fresh`;
-   `post` from `oplace_post_arms`; `sep` from `reserveUntouchedOk_sound` at the POST render;
-   `nf` from `reserveOk_not_frozen`; `route` from `placedRun_of_mbody`; `braid`/`heldAbove`
-   from `braidOk_sound`/`braidOk_false_heldAbove`; `entrySeal` from `entrySealOk_sound`;
-   `certLe` by `le_max_left` on `deliveryPlane`; `cont` from `frontier_reach` +
-   `WalkReach.le`; `guard`/`wake`/`unseals` from `deliv_discharged` +
-   `deliveryViolation_none_guard`/`_unseal` + `delivered_sound` under
-   `gwFilter_of_hyps`/`eligPair_of_hyps`/`uPost_of_hyps` and the `begunPre` recovery;
-   `esc` from `residentCert_of_flatEscapes_covered` at the `.place` arm's own closing
-   ambient assert, with `esc_discharged` + `escFilter_of_hyps` +
-   `escViolation_none_delivered` paying its population arms. Two mechanical bridges were
-   needed and are new: `sealed_congr`/`sealedWide_congr` (both tests read `contains` only,
-   which is what lets the domain filters be taken at the `begunPre` recovery) and
-   `along_decompose'` (the `Along`s run over `t.steps.toList` while acceptance lives at the
-   sentinel-extended run).
-4. **`GroundUnder`: nothing to thread, and that is a fact about the path, not an omission.**
-   It is consumed at exactly one place, `owedGuard_accessAll` through `imprintable_complete`,
-   on the `MenuReunion` path. The block tiers' `route` is the movement pass's own run
-   (`PlacedRun`, the second disjunct) and their `guard`/`wake`/`unseals` come from the
-   delivery discharge, so `serve_item` never reaches `AccessAll` and `GroundUnder` never
-   reaches the headline. Its model stays exhibited in-tree (`solidCorr_groundUnder_model`)
-   for whoever takes the reunion path.
-5. **`replay_menu`.** The third end theorem, below. And one premise came OFF rather than on:
-   `Inv` at an empty start is free (`inv_of_empty_start`, with `mreplay_scaf_empty` for the
-   scaffold half), so the menu theorem does not carry the physics theorems' `hI0` — it
-   derives it.
-6. **`outOfBounds_extOf`, unconditional.** The work order allowed `route`'s exterior bridge
-   `∀ c, OutOfBounds … c → Ext c` to be an ingestion-shaped hypothesis. It is not one: the
-   extents are folds over the block array itself (`schemOf_extents`), so the bridge is a
-   theorem and the item costs no premise for it.
-
-**THE HEADLINE, VERBATIM.** `Reflect.replay_menu`:
-
-    theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
-        (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
-        (hempty : σ₀.built = ∅)
-        (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-        (h : Conformance.replay t = .pass x k n) :
-        (∀ pre p pes f pey cert post,
-            t.steps.toList = pre ++ .place p f pes pey cert :: post →
-            (∃ i r', (oW t).sliceOf.get? (oSh t p) = some i ∧
-                obody t (.place p f pes pey cert) (stepRun (obody t) pre (oinit t))
-                  = .yield r' ∧
-                BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
-                  (SchemOf (t.blocks.map (oSh t)))
-                  (theSlices (SchemOf (t.blocks.map (oSh t))))
-                  ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
-                  ((oPending r').map (TofOf (oW t)))
-                  (fun _ => (∅ : Finset Pos))
-                  (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
-                  (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
-                  (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
-              (∃ bt, oBurst (stepRun (obody t) pre (oinit t)) = some (bt, false) ∧
-                oSh t p = bt)) ∧
-        (∀ pre b pes f pey cert post,
-            t.steps.toList = pre ++ .scaffold b f pes pey cert :: post →
-            (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
-            ∃ tgt i c S, (oW t).sliceOf.get? tgt = some i ∧
-              oBurst ((obody t (.scaffold b f pes pey cert)
-                (stepRun (obody t) pre (oinit t))).value) = some (tgt, false) ∧
-              PillarChoiceSide (extOf (SchemOf (t.blocks.map (oSh t))))
-                (SchemOf (t.blocks.map (oSh t)))
-                (theSlices (SchemOf (t.blocks.map (oSh t))))
-                ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
-                (mrun σ₀ pre) (TofOf (oW t) i) (toPos tgt) c S)
-
-with `BlockItem Ext S slices remaining remaining' owed W atop certY σ T b` the disjunction
-`BraidConforming … remaining remaining' owed W certY σ T b ∨ RetainedBlockConforming …
-remaining remaining' owed W atop certY σ T b`.
-
-**HYPOTHESIS AUDIT (the standing rule, applied).** Six premises, and five of them come off:
-`replay_menu_of_pass` is the same conclusion at `σ₀ = ⟨∅, ∅, toPos t.start⟩` carrying the
-sixth alone.
-
-* `hterr : t.terrain.isEmpty = false` — DERIVED from acceptance: `ingest_parts` reads it off
-  `Conformance.ingestOk`, the contract the verdict runs before anything else.
-* `hpos : ∀ p ∈ t.blocks, 0 ≤ p.y` — DERIVED from acceptance (`hpos_of_pass`): the plate is
-  on the ground row, so the terrain-below-schematic SKIP filter says exactly this.
-* `hempty : σ₀.built = ∅` — a CHOICE of `σ₀`, not a fact about `t`; `rfl` at the empty state.
-* `h0 : MReplay σ₀ (minit t)` — DERIVED from acceptance (`mreplay_of_ingest`), the
-  correspondence the checker's terrain fold is read through. It is `replayInv_model`
-  generalized from one ground cell to a whole ground row, and it rests on `solidCorr_ground`
-  — the exact check `no_total_solid` proves the total biconditional could never pass.
-* `hs0 : MStand (minit t)` — DERIVED from acceptance (`mreplay_of_ingest`): on a single
-  ground row the contract's last two conjuncts ARE `canStand` at the start.
-* `h : Conformance.replay t = .pass x k n` — the EXECUTABLE acceptance premise, and the only
-  one left. Decidable, and witnessed by the corpus (91,004 OLD / 91,010 REGEN traces, 0 skip,
-  0 fail at the FINAL pin `f80450af2e22414ef8efe0d025563a33`), NOT by an in-tree term. This
-  is the pre-existing stance of every checker-side theorem in this file and it is unchanged.
-
-DEFINITIONAL, not premises: `Inv (SchemOf t.blocks) σ₀` is derived (`inv_of_empty_start` +
-`mreplay_scaf_empty`), the exterior bridge is derived (`outOfBounds_extOf`), and the render
-at the seed is derived (`orender_init`, (i1)). `GroundUnder` does not appear.
-
-**WHAT THE THEOREM DOES AND DOES NOT CLAIM.**
-
-It DOES claim: for a trace the checker accepts, at EVERY prefix at which the trace places a
-schematic block, either the placement is a block-tier menu item of the model — every field
-of `BraidConforming` or `RetainedBlockConforming` holding at the model state the run
-actually visits, at the rendered menu/owed/window/plane — or the placement is mid-burst and
-is precisely the one block that burst's own pillar column was committed for; and at every
-prefix at which the trace opens a burst, the column's target carries `PillarChoiceSide`.
-
-It does NOT claim: (i) that the checker accepts anything — acceptance is a premise, and its
-only witness is the corpus; (ii) COMPLETENESS in either direction — a conforming run need
-not have an accepted encoding (that is the next target), and a REJECTED trace is known to be
-nothing at all; (iii) anything about physics — `replay_physics_*` is the theorem about
-`Step`, this one is about the SCHEDULE, and they are deliberately not fused; (iv) that a
-mid-burst placement is a block item — it is not, by the owner's burst ruling, and the theorem
-says the burst-arm fact instead; (v) that the burst's pillar choice is a full
-`PillarOperational` — `PillarChoiceSide.toOperational` still names the residue; (vi) anything
-about `.walk`/`.ret`/`.unscaffold`/`.pillarChoice`/`.pillarAbandon` steps, which change no
-build state and carry no item.
-
-Honest limit on non-vacuity: with the ingestion premises discharged, `replay_menu_of_pass`
-has ONE hypothesis, and its satisfaction is exactly the sweep's verdict — every trace the
-checker passes is in the theorem's domain, and there is nothing left to check by hand
-alongside it. `ingest_model` supplies the part that is a term: the contract is satisfiable,
-and satisfiable at a trace whose block array is NOT empty, so the conclusion is not
-vacuously true there for want of a placement. A model that is simultaneously
-contract-satisfying, checker-ACCEPTED and block-placing would still need `Conformance.replay
-t = .pass …` decided in the kernel on a hand-built certified trace; `native_decide` is barred
-and `decide` is out of reach, so THAT witness is the corpus, and it is 182,014 traces wide.
-This is the same stance `replay_physics_complete`/`_exact` have always had and it is stated
-here rather than left implicit.
-
-**PROGRAM SUMMARY, corrected — what is proved, stated once.**
-
-*Leg 1 — the strategy always succeeds under the Rules.* `Builder.braid_buildable_on_foot`
-(`Braid.lean`): for any schematic with non-negative blocks (`habove`), a bottom-supported
-slicing (`hbottom`) and an exterior start (`hstart`/`hstartY`), there exist events and a
-final state with `WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ'`,
-`σ'.built = schematic` and `blocky es`. Engine: `Builder.BraidSched.complete_flat`
-(`Braid.lean`), hypotheses `habove`, `hext`, `hgood`, `hconnS`, `hdisj`, `hrkP`, `hrkL` —
-all DEFINITIONAL/geometric and static; no strategy is named anywhere, the menu is quantified
-over, and every conforming choice steps the class. Models: the hypotheses are about a
-schematic and its slicing; `braid_buildable_from_the_plain` supplies a start. Nothing here is
-ingestion-shaped.
-
-*Leg 2 — an accepted trace is a legal run building exactly the schematic.*
-`Reflect.replay_physics_complete` and `Reflect.replay_physics_exact` (`Reflect.lean`): from
-`Conformance.replay t = .pass x k n` plus `hterr`, `hpos`, `hI0`, `h0 : MReplay σ₀ (minit t)`,
-`hs0 : MStand (minit t)` (and `hempty` for `_exact`): events `es` and a state `σ` with
-`WalkRun (OutOfBounds …) (SchemOf t.blocks) (Inv …) σ₀ es σ`, `blocky es`, `Inv … σ`, the
-movement correspondence, and `σ.built = SchemOf t.blocks`. Classes: INGESTION-shaped
-(`hterr`, `hpos`, `hempty`, `h0`, `hs0`), all five DISCHARGED by the verdict's own ingestion
-contract (`ingest_parts`, `mreplay_of_ingest`, `hpos_of_pass`); PHYSICS-supplied (`hI0`,
-derivable at an empty start, `inv_of_empty_start`); plus the EXECUTABLE acceptance premise,
-witness = corpus. `Reflect.replay_physics_exact_of_pass` is the assembled form, with
-acceptance as its only hypothesis.
-
-*Leg 3 — the schedule an accepted trace encodes is on the model's menu.*
-`Reflect.replay_menu` (`Reflect.lean`), verbatim and audited above; per-serve engine
-`Reflect.serve_item`, burst arms `Reflect.place_burst_item` /
-`Reflect.scaffold_opens_burst_item`, state construction `Reflect.replay_render` /
-`Reflect.serve_site` (i1). Hypotheses: `hterr`, `hpos`, `hempty`, `h0`, `hs0` (ingestion,
-all discharged as in Leg 2) and acceptance (corpus). `Reflect.replay_menu_of_pass` is the
-assembled form.
-
-*Leg 3, two additions (m1).* `Reflect.replay_flat` answers which of the model's two schedule
-tiers a real trace lives in: at EVERY instant the checker's scaffold set is empty the model
-state the run visits has `σ.scaf = ∅`, and the run's first and last instants are two such.
-`BraidSched.complete_flat` is therefore the correct driver for accepted traces, and its
-scaffold-bearing twin's two undischarged premises (`hCS : CornerServed`, `hbase`) are dead
-weight for them — `complete_flat` discharges both on the spot from `σ.scaf = ∅`. The proof
-is a composition, not an induction: the checker's scaffold set is non-empty exactly on burst
-interiors, each bracketed by two scaffold-free instants, and `scaf_empty_of_render` reads
-`σ.scaf = ∅` off `replay_render`. `Reflect.replay_burst_atom` is the owner's burst ruling
-("in the middle of a burst isn't a valid state, they need to be treated as an atom") as a
-forward statement: an opening scaffold determines a SPAN — derived, not assumed, as a least
-index off `oscaf_final` — the span closes scaffold-free and stands scaffolded throughout, it
-contains EXACTLY ONE schematic placement, that placement is the target the burst's own pillar
-column was committed for, and across the span the model's built set grows by exactly that one
-cell while its scaffold set returns to where it started. `_of_pass` forms of both.
-
-*Leg 3, the burst contract (n1).* The checker gained the two tests the atom was missing, both
-measured free on 182,014 traces by sweeping the tightened binary itself: a `.scaffold` taken
-inside a burst must advance the BURST'S OWN column (`Conformance.burstOffColumn`; the record
-`find?` selects is chosen by the CELL alone, and `tamper/twocolumn` is a trace the pre-round
-checker ACCEPTED whose burst interleaves two committed columns), and no `.walk`/`.ret` may
-run between the served block and the closing vanishings (`Conformance.burstServed`,
-`tamper/walkafterserve`). Together they give `oburst_span_after_serve` — after the serve
-nothing moves the player — and with `Reflect.replay_span_run` (the physics induction started
-and stopped anywhere, so any two decomposition points of an accepted trace are joined by a
-blocky `WalkRun`) `replay_burst_atom` now concludes `PlacedRun` at the burst's OPENING state:
-literally `ShapeFits.placeEntryBlock`'s conclusion, literally `BraidConforming.route`'s second
-disjunct.
-
-*Leg 3, the burst's window and the fold's real boundary (o1).* `Reflect.replay_burst_window`
-settles the third of the three `scafLive.isEmpty`-gated obligations, and it settles it
-POSITIVELY: at every burst opening of an accepted trace the checker's ledger is frozen from
-the opening scaffold to the served block (`oburst_frozen` — the formal content of "the middle
-of a burst is not a state anything decides at"), the serve holds the tracked window rather
-than re-basing it (`obody_place_dossier_ne`), the CLOSING vanish applies the braidOk-keyed
-anchor rule to give exactly `windowStep` at the served block computed from the window the
-burst OPENED with (`oarms_unscaffold_window`, with `braidOk_pending_self` transporting the
-router's verdict back to the opening pending list), and the held delivery and residency
-obligations are discharged at that state (`deliv_discharged`/`esc_discharged`, unchanged).
-Its premise set is `hterr` and acceptance — no ingestion premise and no model state appear.
-
-*Leg 4, the two skipped tests, and the two fields they buy (p1).* The other two of the three
-gated obligations — `sep` and `entrySeal` — were not re-derivations but MISSING TESTS:
-`Data.reserveUntouchedOk` and `Data.entrySealOk` each had exactly one call site in the
-`.place` arm behind `scafLive.isEmpty &&`, so for a burst target the checker asked neither at
-any state. That guard is DELETED. `scafLive.isEmpty` is `burst.isNone` (the loop's own
-`OBurstInv`), so deleting it is exactly "ask them at a burst serve too", and the state they
-are then read at IS the burst's opening state: each reads `built`, `begun`, `pending` and the
-served index and nothing else, which are the first three fields `OMenuFields` freezes across
-the interior. `checkPillarChoice`'s own seal loop stays alongside — it is the MIRROR relation
-with no gate-box clause, asked at the pillar commitment rather than at the serve, so neither
-implies the other. The tightening is strictly stricter and costs the corpus NOTHING: both
-corpora swept before and after with the two binaries, all 16 shards byte-identical, bars
-unmoved, 182,014 pass / 0 skip / 0 fail. `obody_place_untouched` and `obody_place_entrySeal`
-read the two verdicts off ANY accepted `.place` with no scaffold hypothesis at all, and
-`replay_burst_sep_entry` turns them into `BraidConforming`'s `sep` — at exactly the field's
-own post-state `⟨insert b σ.built, σ.scaf, b.up⟩` — and `entrySeal`, both at the burst's
-opening state.
-
-*Leg 3, THE FOLD (q1).* `Reflect.replay_menu_folded` is `replay_menu`'s first leg with the
-mid-burst exception REMOVED: every schematic placement of an accepted trace is one ACT —
-`mid₀ ++ .place … :: mid₁`, empty on both sides at a scaffold-free serve and the burst's own
-span mid-burst — carrying exactly that placement, running from a scaffold-free state to a
-scaffold-free state, and IS a `BlockItem` at the state it starts from, at the same pending
-menu, live-lock population and tracked window on both sides of the old split. The mid-burst
-half is `Reflect.burst_serve_item`: `serve_item`'s field-by-field consumption template rerun
-at the burst's OPENING state, with the ledger half off the mid-burst `.place`'s own ungated
-tests (transported by interior invariance), `route` off `replay_burst_atom`'s `PlacedRun`,
-`sep`/`entrySeal` off the two tests (p1) ungated, and `braid`/`certLe`/`guard`/`cont`/`wake`/
-`unseals`/`esc` off the closing state's anchor rule and its two discharges. Three pieces join
-the halves. `Reflect.burst_window_of_span` is `replay_burst_window` with the span handed IN
-rather than derived — the published statement is now its corollary at `oburst_span`'s own
-least span — which is what lets the atom's span and the window's be the SAME span; that was
-(p1)'s recorded blocker, and it also supplies the missing `oPending rC`, as the frame the
-closing vanish carries onto the serve's post-state. `Reflect.place_decomp_unique` identifies
-the two decompositions (the atom proves the span carries exactly one placement, so any split
-of it at a placement is that split). `Reflect.last_flat_scaffold` walks a mid-burst placement
-BACK to the scaffold that opened its burst — the greatest prefix at which the checker's
-scaffold set is still empty, which is a `.scaffold` by `Reflect.obody_scaf_grow`, the mirror
-of `obody_scaf_shrink` — and its last conjunct is what makes the recovered instant the RIGHT
-burst rather than a later one. `_of_pass` forms of both end statements. `replay_menu` itself
-is untouched and stands beside it.
-
-(p1)'s one open item is closed beside it: `tamper/reserveburst` is a trace whose burst serve
-is REJECTED by the post-(p1) checker with the untouched-reserve message and ACCEPTED whole by
-its predecessor, so `Data.reserveUntouchedOk` at a burst's served block is neither dead code
-nor unreachable in principle. It had to be synthetic. A violation needs a dangered ring whose
-surviving direct supports span two pending slices with both begun — `reserveOk`, ungated at
-the same placement, forces the second support outside the served slice — and in Java's plans
-a ring's supports are gated on the ring's own DRAINER, so `gatesOk` builds the drainer's cells,
-`entrySealOk` then refuses the second support's first serve while the drainer is begun and
-pending, and the drain clause dies when it completes. The fixture routes both supports' gates
-away from the drainer, which is a schematic property no reordering of a corpus trace can
-produce (`logs/q1-reserve-tamper.log`). `MenuSide`'s `Conforming` half still carries the
-scaffold-free gate inside its payload, so the positional item is not exported mid-burst
-either.
-
-The checker is `Conformance.lean` at the FINAL pin `f80450af2e22414ef8efe0d025563a33`;
-corpus 91,004 OLD / 91,010 REGEN pass, 0 skip, 0 fail; verdict-line bars
-`722eea3320d7f158fcc6af5d569ab362` / `3c192ea1c72bc071b149cb75b09d4491`.
-
-**BOUNDARY.** `lake build conformance` exit 0 and `lake build` exit 0 as SEPARATE
-invocations with `Reflect.olean`/`.hash`/`.trace` deleted between them; `AxiomCheck` exit 0
-over **1116 axiom-dependent (+25 axiom-free)** declarations on exactly {`propext`,
-`Classical.choice`, `Quot.sound`}, 0 `sorryAx`, 0 sorries, no `partial`, no `native_decide`
-(`DeepPavedCounterexample`'s two are pre-existing and untouched); all four frozen STATEMENTS
-byte-identical against `logs/frozen-statements.txt`; `Conformance.lean` byte-frozen at the
-FINAL pin — a PURE-PROOF round, nothing executable moved, no sweep owed;
-`Rules`/`Strategy`/`Progress`/`Interleave`/`Braid`/`Definitions` byte-untouched. Logs:
-`logs/j1-build-conformance.log`, `logs/j1-build-full.log`, `logs/j1-axiomcheck.log`,
-`logs/j1-axiomcheck2.log`.
-
-**NEXT CANDIDATE TARGET (the owner's, recorded, NOT started): acceptance completeness.**
-The converse direction — every conforming run has a faithful encoding the checker accepts.
-Shape: from a `WalkRun` produced by `complete_flat`'s driver (or any run whose steps lie on
-`OperationalWorkMenu`), construct a `Conformance.Trace` rendering that run and prove
-`Conformance.replay t = .pass …`. It is the missing half of all three legs' soundness
-statements — today a trace the checker REJECTS is known to be nothing. Its ledger carries
-(f5)'s two items, both strictly-stronger-than-the-model readings priced at zero on 182,014
-traces and both things the completeness direction must actually discharge: the residency pass
-fires at BURST discharges against the tracked window rather than the pillar tiers' filtered
-one, and it does not exclude the served slice. A completeness proof would also retire the
-non-vacuity limit recorded above, because it would exhibit accepted traces as terms.
-
-**SMALLER OPEN ITEMS, recorded.** (1) The burst's pillar item is `PillarChoiceSide`, not
-`PillarOperational`; `PillarChoiceSide.toOperational` names the residue. Field by field the
-residue is only a proof task for `clean`, `nf`, `route` and `braid`: `guard` and `esc` are
-judged at `⟨σ.built, insert c σ.scaf, c.up⟩`, the MID-BURST post-scaffold state, and the
-burst ruling declares that no state anything decides at — the checker deliberately holds the
-no-strand guard across the burst and discharges it at the closing scaffold-free instant. So
-"close the residue" is not a well-posed proof task as written; the direction that is
-well-posed is `replay_burst_atom`'s, which makes the burst's SERVED BLOCK an item at the
-burst's own opening state and leaves the column to appear inside it. And by `replay_flat`
-the persistent-pillar tier `PillarOperational` belongs to (`stepPillar`) is one no accepted
-trace enters. (2) The
-`MenuReunion` threading (`strandReason_sound` → `AccessAll`) is still unwritten; it is the
-only consumer of `GroundUnder`, and no end theorem needs it today. (3) `MenuSide`'s span-form
-payload (`Conforming`, `Strategy.lean`'s scaffold-free menu) is still stated under
-`MenuReunion`; `serve_item` bypasses it by working at the braid tier throughout. -/
-
-/- ### (k1) THE U FAMILY JUDGES THE LOCKED POPULATION TOO — a false `sorry` DELETED
-     (2026-08-09)
-
-(f2) dropped `!pillarHeldPre` from the G/W filter and left it on the U filter, on the
-stated ground that the locked population under the wide-seal trigger carried no
-measurement. It was measured this round, and it is empty. The conjunct is gone, and with
-it the last reason the thread needed a statement that is FALSE.
-
-**WHY IT IS EMPTY, structurally.** `checkPillarChoice` requires `gatesOk` of its target
-(`Conformance.lean:720`). Under `gatesOk j` every still-pending owner of a schematic gate
-cell of `j` is necessarily begun, so for a locked slice `sealedWide j` collapses to
-`!javaGatesOk j` — and `javaGatesOk` held at all 463,931 pillar commitments across both
-corpora. No locked slice ever reaches the wide-seal trigger.
-
-**WHY IT IS EMPTY, measured.** The widened filter was built and swept with the excluded
-branch instrumented to print. It fired ZERO times over 182,014 traces: the second list is
-bit-identical with the lock filter and without it at all 7,747,235 calls. The shipped
-(uninstrumented) widening then reproduced all 16 shard outputs BYTE-IDENTICAL to the
-standing pin — not merely verdict-identical — and the 22-case tamper suite byte-identical
-(3 PASS / 19 FAIL, messages unchanged).
-
-**WHAT IT BOUGHT: `owed := ∅` everywhere, and one deleted `sorry`.** `owed` occurs only in
-the `Gates` HYPOTHESIS of `gates`/`guard`/`wake`/`unseals`, so a SMALLER population is a
-STRONGER hypothesis and a weaker obligation; `∅` is the smallest available and is now
-legal, because no field has a locked class left to excuse. Consequences, all deletion:
-`deliveryDomains` loses its `locks` parameter outright (the lock list cannot influence the
-delivery families, now by TYPE); `deliveryDomains_mem_u` loses its lock conjunct;
-`gwFilter_of_hyps`'s conclusion and `deliveryDomains_mem_u`'s hypothesis are each the
-checker's filter verbatim; the two `hnolock` blocks that existed only to discharge the
-dropped conjunct are gone; and `Thread.oOwed_flat_of_pass` — which claimed the rendered
-lock population is empty at every act of an accepted trace — is DELETED rather than
-proved. It is false: a live pillar commitment sits at a scaffold-free instant in 531,787
-of 3,873,438 spans, 40.5% of traces. The repair removes the need for it.
-
-`oOwed`, `oOwed_mem`, `oOwed_elim`, `oOwed_served`, `oOwed_locked`,
-`lock_refutes_owed_gates` and `OLockInv`'s payload are RETAINED and now unspent. They are
-true statements about live-lock geometry and the axiom census covers them; whether to
-retire them is the owner's call, not a build issue.
-
-**Boundary.** `lake build conformance` exit 0 and `lake build` exit 0 as SEPARATE
-invocations with the `Reflect.olean` siblings deleted between them (the trap).
-`replay_menu_folded_of_pass` and
-`replay_physics_exact_of_pass` remain on exactly {`propext`, `Classical.choice`,
-`Quot.sound`} with NO `sorryAx`. The `sorry` census is ZERO. -/
 
 end Reflect
