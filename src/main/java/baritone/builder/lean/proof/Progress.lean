@@ -3,7 +3,7 @@ import Strategy
 /-!
 # The foundation layer: invariants, corridors, the ledger's facts, and the slicer
 
-What the braid scheduler (`Braid.lean`/`TwoPlane.lean`) consumes, proved order-free
+What the braid scheduler (`Braid.lean`/`Planes.lean`) consumes, proved order-free
 from the rules alone. In file order:
 
 * the order-free invariants of the plus constraint (`Inv.step`, `Inv.openSky`) and the

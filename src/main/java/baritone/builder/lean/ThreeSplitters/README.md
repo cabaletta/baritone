@@ -67,6 +67,60 @@ each block two valid side-place stances, and shows that placing either block
 creates three pairwise disconnected live components. So this Lean proof applies
 only to the Rule C-7 semantics where each work has exactly one imprinted stance.
 
+**Pillar-supported works map onto the same inputs.** Since the atomic-pillar
+port, a work on the menu can be a *bundle handle* (`Work.pillarBase`): selecting
+it executes a transient 1–2 cell scaffold column plus the ONE schematic block
+that column serves, and breaks the column behind it, all inside one act
+(`Planner.placePillarBundle`). For these theorems a bundle **is** its served
+block, and the theorems apply to the mixed menu verbatim:
+
+- **work = the handle, block = the served block** (`Work.netBlock`). The burst's
+  net world delta is exactly that block — the column's cells are air on both
+  sides of the act (receipted by the planner's one-block growth check and by the
+  frozen conformance checker over the trace corpus) — and no scheduler judgment
+  happens mid-burst, so every state these theorems quantify over sees only net
+  worlds. Two works never net the same block: a served block's own slice is
+  suspended behind the commitment until the column lands, and no two committed
+  pillars serve one target (both audited, `Planner.auditBlackBoxMenu`).
+- **one stance per work** — a handle imprints exactly one stance, the column's
+  base cell (`Work.potentialStances`); Rule C-7 holds.
+- **blade is local to the block** — the served block's blade is the placed cell,
+  one below, or two below, a fact about the block's position that does not care
+  how the block is reached.
+- **frozen / proximity rule** — the served block is an ordinary pending
+  schematic block, so the unlock ordering that keeps schematic works'
+  blade columns from conflicting covers it unchanged.
+- **the deferral tier is wider than the splitter notion, for everyone** — the
+  planner's surface count seeds one extra piece these theorems never count: the
+  surface the act *departs* (the player's own cell). For any placement the
+  player walks to it is provably redundant (the player's piece borders the
+  blade, so a severed endpoint already seeds it); a burst can *teleport* the
+  player onto an island, and the abandoned surface then reads as one extra
+  piece. That can raise a count from 1 to 2 — one more *deferral*, pure
+  schedule policy — but never to 3: **parking, the tier these theorems
+  license, triggers only through the blade's severed pieces**, identically for
+  schematic works and bundles (`Navmesh.imagineSurfaceCountIfPlacedAt`).
+- **the probe procedure** — probes fire per *physical placement*, and a burst's
+  interior scaffold cells fire `commit`'s exact probe set themselves
+  (`Navmesh.placeScaffold`), each on its own fragmented mid-burst mesh. So a
+  burst of k cells fires ≤ 5(k+1) probes, each conforming to the ≤ 5 model, and
+  every edge the burst *net*-severs is severed — and probed — by one of its
+  placements; edges severed and restored within the act only add false wakes,
+  which the model already tolerates. Vanishing a cell (`Navmesh.unscaffold`)
+  re-adds edges rather than cutting them, so it can disconnect no region; its
+  one casualty is the stance atop the vanished cell, whose works re-home
+  without a probe — the same owed-by-the-pipeline residue as any `retractWork`
+  withdrawal, noted at the planner's Guarantee-1 check.
+
+One obligation is new with bundles, owed by the planner rather than proved here:
+a handle is a *name* for "run the shortest runnable column at this base", and
+the ledger can re-point that name between placements (a reserve freeze migrating
+onto the served block, a shorter column thawing). The handle's net block is
+pinned at mint, and the planner retracts and re-mints the handle — clearing its
+penalty and deadness mark — whenever the column it would run changes
+(`Planner.refreshPillarHandles`, receipted in `Planner.bundleServing`), so a
+parked handle never carries a judgment about a stale action.
+
 Two modelling choices, both in the **safe** direction (they can only *over*-count
 splitters, never hide one):
 

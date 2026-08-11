@@ -6254,7 +6254,7 @@ theorem hscaf_unscaffold {scafStanding : Std.HashSet C3} {σ : State} {c : C3}
 /-! ## The escape certificate, and where it actually comes from
 
 Round 14's scout suspected `movementReplay` never establishes `EscapeCert`
-(`Interleave.lean:84`) — that the `es`/`ey` block tests neither `Climb σ σ.feet es` nor
+(`Braid.lean`) — that the `es`/`ey` block tests neither `Climb σ σ.feet es` nor
 `σ.feet.y ≤ ey`, and that nothing ties the cert's witness to it. Both observations are
 correct and the conclusion drawn from them was wrong, in a way the Java settles.
 
@@ -7905,7 +7905,7 @@ theorem would say and what still stands between here and it. The statement:
       σ'.built = S            (S := SchemOf (t.blocks.map sh))
 
 **Who supplies each event.** `.walk` → a chain of `Step.climb`, from `walkConnected_sound`
-through `Interleave`'s `climb_run`; `Justified` is `True` at a climb. `.place` →
+through `climb_run`; `Justified` is `True` at a climb. `.place` →
 `place_step`, with `hb` from ingestion (`SchemOf_map_shift`) and `hgate` from the order
 pass's `gatesOk` through `mem_gateCells_iff` and `gate_transport`. `.scaffold` →
 `scaffold_step`, with `hschem`/`hgate` from `Conformance.lean:1387`/`:1389` and — this is
@@ -15007,10 +15007,10 @@ def OBraidWrite (t : Conformance.Trace) (σ : State) (b : C3) (i : Nat) (rO rC :
 
 /-- The two scaffold-free block tiers, as one adjudication — the router's own case split. -/
 def BlockItem (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining remaining' : List (Finset Pos)) (owed : Finset Pos → Finset Pos)
+    (slices remaining remaining' : List (Finset Pos))
     (W : Finset Pos) (atop certY : ℤ) (σ : State) (T : Finset Pos) (b : Pos) : Prop :=
-  BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b ∨
-    RetainedBlockConforming Ext schematic slices remaining remaining' owed W atop certY σ T b
+  BraidConforming Ext schematic slices remaining remaining' W certY σ T b ∨
+    RetainedBlockConforming Ext schematic slices remaining remaining' W atop certY σ T b
 
 set_option maxHeartbeats 2000000 in
 /-- **The serve item.** One accepted scaffold-free `.place`, adjudicated as a block-tier
@@ -15031,7 +15031,6 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
         ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
         ((oPending r').map (TofOf (oW t)))
-        (fun _ => (∅ : Finset Pos))
         (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
         (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
         (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p)) ∧
@@ -15169,8 +15168,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   -- `guard`, at any rendered window
   have hguard : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending r).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
-      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending r).map (TofOf (oW t))) T' →
       ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -15178,12 +15176,10 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
       ¬ Frozen (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
         (theSlices (SchemOf (t.blocks.map (oSh t)))) ((oPending r).map (TofOf (oW t)))
         σ.built T' →
-      ¬ (σ.scaf.Nonempty ∧ ∃ hh, StandingDep (SchemOf (t.blocks.map (oSh t))) σ
-        (T' \ σ.built) hh) →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)
         (Conformance.deliveryPlane (oAnchor r') (f - oShift t)) Pwin (T' \ σ.built) := by
-    intro Pwin hP T' hT' hne hg hw hns hnh hfz _
+    intro Pwin hP T' hT' hne hg hw hns hnh hfz
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hT'
     have hji : j ≠ i := fun hc => hne (by rw [hc])
     have hmem := hmemGW j hj hji hg.1 hw hns
@@ -15195,8 +15191,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   -- `wake`, at any rendered window
   have hwake : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow r', toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending r).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
-      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending r).map (TofOf (oW t))) T' →
       (Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -15227,8 +15222,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
       SealedOn σ ((oPending r).map (TofOf (oW t))) T' →
       ¬ SealedOn (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)
         ((oPending r').map (TofOf (oW t))) T' →
-      Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t p)) σ.built) T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t p)) σ.built) T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State)
         (T' \ insert (toPos (oSh t p)) σ.built) →
@@ -15291,10 +15285,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         exact delivered_sound (t.blocks.map (oSh t)) (σ := (⟨insert (toPos (oSh t p)) σ.built, σ.scaf, (toPos (oSh t p)).up⟩ : State))
           hbuilt' hscafσ (bsub_of_render hren' hsub') hP hdd
   -- the shared fields
-  have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i)
-      (∅ : Finset Pos) σ.scaf := by
-    rw [hscafσ]
-    exact hled.gates
+  have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i) :=
+    hled.gates
   have hunb : toPos (oSh t p) ∉ σ.built := by
     intro hin
     have hc := (hbuilt (oSh t p)).mpr hin
@@ -15358,7 +15350,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         nf := hnf
         route := Or.inr hroute
         certLe := hcertLe
-        guard := hguard _ hPw
+        guard := fun T' hT' hne hg hw hns hnh hfz _ =>
+          hguard _ hPw T' hT' hne hg hw hns hnh hfz
         cont := ?_
         wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
@@ -15413,7 +15406,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
         nf := hnf
         route := Or.inr hroute
         certLe := le_max_left _ _
-        guard := hguard _ hPw
+        guard := fun T' hT' hne hg hw hns hnh hfz _ =>
+          hguard _ hPw T' hT' hne hg hw hns hnh hfz
         wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
         unseals := fun T' hT' hne hsl hnsl hg hw _ =>
@@ -15479,7 +15473,6 @@ theorem replay_menu {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : Stat
               (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
               ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
               ((oPending r').map (TofOf (oW t)))
-              (fun _ => (∅ : Finset Pos))
               (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
               (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
               (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
@@ -17528,7 +17521,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
+          (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun σ₀ pre) (TofOf (oW t) i) (toPos (oSh t b)) ∧
         OBraidWrite t (mrun σ₀ pre) b i rO rC := by
@@ -17682,10 +17675,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     · have hall : ((oD t).w.slices[i]!).all (fun q => !(oBuilt rO).contains q) = false :=
         begunPre_begun (t.blocks.map (oSh t)) hbuilt hbegun hbi
       intro g; rw [if_neg (by rw [hall]; simp), hbe]
-  have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i)
-      (∅ : Finset Pos) σ.scaf := by
-    rw [hscafσ]
-    exact hled.gates
+  have hgatesT : Gates (SchemOf (t.blocks.map (oSh t))) σ.built (TofOf (oW t) i) :=
+    hled.gates
   have hunb : toPos (oSh t b) ∉ σ.built := by
     intro hin
     have hc := (hbuilt (oSh t b)).mpr hin
@@ -17764,8 +17755,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     rw [hbuiltCP, hbegunCP, hpendC]; exact hpost'
   have hguard : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending rO).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
-      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending rO).map (TofOf (oW t))) T' →
       ¬ Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17773,12 +17763,10 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
       ¬ Frozen (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
         (theSlices (SchemOf (t.blocks.map (oSh t)))) ((oPending rO).map (TofOf (oW t)))
         σ.built T' →
-      ¬ (σ.scaf.Nonempty ∧ ∃ hh, StandingDep (SchemOf (t.blocks.map (oSh t))) σ
-        (T' \ σ.built) hh) →
       DeliveredB (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t b)) σ.built, σ.scaf, (toPos (oSh t b)).up⟩ : State)
         (Conformance.deliveryPlane (oAnchor rC) (f - oShift t)) Pwin (T' \ σ.built) := by
-    intro Pwin hP T' hT' hne hg hw hns hnh hfz _
+    intro Pwin hP T' hT' hne hg hw hns hnh hfz
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hT'
     have hji : j ≠ i := fun hc => hne (by rw [hc])
     have hmem := hmemGW j hj hji hg.1 hw hns
@@ -17789,8 +17777,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
     exact hdelGW Pwin hP j _ hmem (Or.inl hmark)
   have hwake : ∀ (Pwin : Finset Pos), (∀ c ∈ oWindow rC, toPos c ∈ Pwin) →
       ∀ T' ∈ (oPending rO).map (TofOf (oW t)), T' ≠ TofOf (oW t) i →
-      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) σ.built T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t))) σ (T' \ σ.built) →
       ¬ SealedOn σ ((oPending rO).map (TofOf (oW t))) T' →
       (Held (extOf (SchemOf (t.blocks.map (oSh t)))) (SchemOf (t.blocks.map (oSh t)))
@@ -17820,8 +17807,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
       SealedOn σ ((oPending rO).map (TofOf (oW t))) T' →
       ¬ SealedOn (⟨insert (toPos (oSh t b)) σ.built, σ.scaf, (toPos (oSh t b)).up⟩ : State)
         ((oPending rP').map (TofOf (oW t))) T' →
-      Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t b)) σ.built) T'
-        (∅ : Finset Pos) σ.scaf →
+      Gates (SchemOf (t.blocks.map (oSh t))) (insert (toPos (oSh t b)) σ.built) T' →
       ¬ Waiting (SchemOf (t.blocks.map (oSh t)))
         (⟨insert (toPos (oSh t b)) σ.built, σ.scaf, (toPos (oSh t b)).up⟩ : State)
         (T' \ insert (toPos (oSh t b)) σ.built) →
@@ -17915,7 +17901,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         nf := hnf
         route := Or.inr hrouteA
         certLe := hcertLe
-        guard := hguard _ hPw
+        guard := fun T' hT' hne hg hw hns hnh hfz _ =>
+          hguard _ hPw T' hT' hne hg hw hns hnh hfz
         cont := ?_
         wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
@@ -17969,7 +17956,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         nf := hnf
         route := Or.inr hrouteA
         certLe := le_max_left _ _
-        guard := hguard _ hPw
+        guard := fun T' hT' hne hg hw hns hnh hfz _ =>
+          hguard _ hPw T' hT' hne hg hw hns hnh hfz
         wake := fun T' hT' hne hg hw hns htr hnh hfz _ =>
           hwake _ hPw T' hT' hne hg hw hns htr hnh hfz
         unseals := fun T' hT' hne hsl hnsl hg hw _ =>
@@ -18114,7 +18102,7 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
+          (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun σ₀ preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
         OBraidWrite t (mrun σ₀ preO) p i rO rC := by
@@ -18482,7 +18470,6 @@ theorem replay_menu_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
               (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
               ((oPending (stepRun (obody t) pre (oinit t))).map (TofOf (oW t)))
               ((oPending r').map (TofOf (oW t)))
-              (fun _ => (∅ : Finset Pos))
               (WinOf (oWindow (stepRun (obody t) pre (oinit t))))
               (oAnchor r') (Conformance.deliveryPlane (oAnchor r') (f - oShift t))
               (mrun ⟨∅, ∅, toPos t.start⟩ pre) (TofOf (oW t) i) (toPos (oSh t p))) ∨
@@ -18584,7 +18571,7 @@ theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
+          (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
         OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC := by

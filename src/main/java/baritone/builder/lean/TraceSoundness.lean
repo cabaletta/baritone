@@ -1,4 +1,4 @@
-import Thread
+import Composition
 
 /-!
 # Trace soundness: a passing trace followed the proven strategy
@@ -29,7 +29,7 @@ theorems' single acceptance hypothesis includes them. The statements name the tr
 the checker's own vocabulary (`stepRun`/`obody` is the checker's order pass, `mrun` the
 model state it visits, `oSh`/`oShift` the frame shift, which acceptance forces to zero);
 each theorem is stated in full here and proved by a one-line application of its
-original in `proof/Reflect.lean`/`proof/Thread.lean`, so the kernel checks that every
+original in `proof/Reflect.lean`/`proof/Composition.lean`, so the kernel checks that every
 statement printed on this page follows from the one proved there. `AxiomCheck.lean`
 audits exactly these declarations.
 
@@ -95,7 +95,7 @@ theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
-          (fun _ => (∅ : Finset Pos)) (WinOf (oWindow rO))
+          (WinOf (oWindow rO))
           (oAnchor rC) (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos (oSh t p)) ∧
         OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC :=

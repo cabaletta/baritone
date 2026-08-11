@@ -12,17 +12,15 @@ each layer as it is built.
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes and the pillar box, player state, columns, slices with their gates | the vocabulary shared by planner, slicer, and validator |
 | [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
-| [`RulesLemmas.lean`](proof/RulesLemmas.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`) | `Navmesh.descentThreat`'s arithmetic |
-| [`Strategy.lean`](proof/Strategy.lean) | what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop |
+| [`Strategy.lean`](proof/Strategy.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`); then what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop, `Navmesh.descentThreat`'s arithmetic |
 | [`Progress.lean`](proof/Progress.lean) | the physical foundation: shapes executed cell by cell, the return maneuver as a real walk, band accessibility, the executed access route, and the slicer (`theSlices`) with its structure proven | — |
-| [`Interleave.lean`](proof/Interleave.lean) | the block-granular vocabulary the tower speaks: `Begun`, the per-block ledger, continuation corridors, the escape certificate | `Planner.java`'s per-block judgments |
-| [`Braid.lean`](proof/Braid.lean) | the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | the planner's slice-granular unlock discipline |
-| [`TwoPlane.lean`](proof/TwoPlane.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
+| [`Braid.lean`](proof/Braid.lean) | the block-granular vocabulary the tower speaks (`Begun`, the per-block ledger, continuation corridors, the escape certificate), then the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | `Planner.java`'s per-block judgments and its slice-granular unlock discipline |
+| [`Planes.lean`](proof/Planes.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
 | [`Conformance.lean`](Conformance.lean) | the executable trace validator (a `lean_exe`, unverified code, verified meaning) | consumes `PlanValidator.java`'s trace dumps |
 | [`Reflect.lean`](proof/Reflect.lean) | the verified meaning of the validator: renders each checker test as the model proposition it decides, and concludes the physics/menu/burst end theorems from acceptance alone | — |
-| [`Thread.lean`](proof/Thread.lean) | the fusion: threads the checker's per-act verdicts into the class invariant at every placement (`replay_braid_thread_of_pass`) and concludes `replay_never_stuck_of_pass` | — |
+| [`Composition.lean`](proof/Composition.lean) | the fusion: threads the checker's per-act verdicts into the class invariant at every placement (`replay_braid_thread_of_pass`) and concludes `replay_never_stuck_of_pass` | — |
 | [`GuaranteedProgress.lean`](GuaranteedProgress.lean) | the strategy headliners, restated in one page and proved by `exact` from the towers | — |
-| [`TraceSoundness.lean`](TraceSoundness.lean) | the trace headliners, restated in one page and proved by `exact` from `Reflect`/`Thread` | — |
+| [`TraceSoundness.lean`](TraceSoundness.lean) | the trace headliners, restated in one page and proved by `exact` from `Reflect`/`Composition` | — |
 | [`AxiomCheck.lean`](AxiomCheck.lean) | prints the axioms under exactly the README-linked theorems | — |
 | [`ThreeSplitters/`](ThreeSplitters/) | a separate development: no reachable state forces a 3-way split (Rule C-7), and the deadness-hint wake system never misses a subscribed downgrade | the PLAN §9 scheduler |
 
@@ -68,11 +66,11 @@ Two layers of foundation, then one tower with a widened class on top:
   wait-order's well-foundedness, the conforming class's black-box framing, and the
   slicer (`theSlices`) that computes the strategy's inputs from the schematic with its
   structure proven (`theSlices_*`).
-* **The block-granular vocabulary** (`Interleave.lean`): what the tower's per-block
-  judgments speak — begun slices (`Begun`), the per-block ledger (`PeelSoundBlk`),
-  continuation corridors (`Cont`), the escape certificate (`EscapeCert`, the model twin
-  of the planner's maintained escape), and the transport lemmas for what a single
-  placement cannot disturb.
+* **The block-granular vocabulary** (the top of `Braid.lean`): what the tower's
+  per-block judgments speak — begun slices (`Begun`), the per-block ledger
+  (`PeelSoundBlk`), continuation corridors (`Cont`), the escape certificate
+  (`EscapeCert`, the model twin of the planner's maintained escape), and the transport
+  lemmas for what a single placement cannot disturb.
 * **The braid tower** (`Braid.lean`, `init`/`progress`/`step`/`complete_flat`): the open
   *stack* — any number
   of co-open slices across levels under three disciplines Java's slice-granular unlocks
@@ -86,7 +84,7 @@ Two layers of foundation, then one tower with a widened class on top:
   jump-placed and broken inside the placement's own run (`placeEntryBlock` — which is
   why `PlacedRun` demands `σ'.scaf = σ.scaf`). The end-to-end theorems
   `braid_buildable_on_foot` / `braid_buildable_from_the_plain` sit here.
-* **Three-plane class** (`TwoPlane.lean`): the braid class had pinned the escape plane
+* **Three-plane class** (`Planes.lean`): the braid class had pinned the escape plane
   to the perch; Java maintains three distinct planes — the anchor `atop`
   (`playerSuperposition`), the retained escape `escY` (`escapeY`, ratcheted at loop
   tops), and the delivery plane `certY` (the entitlement `deliveryPlane`), with
@@ -173,7 +171,7 @@ it) — and composes them into end theorems with acceptance as the only hypothes
   and the model's scaffold set is empty at every checker-empty instant: real traces
   live in the scaffold-free class.
 
-`Thread.lean` fuses the per-act verdicts into the class: `replay_braid_thread_of_pass`
+`Composition.lean` fuses the per-act verdicts into the class: `replay_braid_thread_of_pass`
 proves the full three-plane schedule `BraidSchedE` (plus the parking band) holds at the
 perch of every placement — the schedule instantiated at the checker's own tracked data —
 and `replay_never_stuck_of_pass` hands that state to `BraidSchedE.complete`: from every

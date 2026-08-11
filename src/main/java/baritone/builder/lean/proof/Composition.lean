@@ -1,11 +1,11 @@
 import Reflect
-import TwoPlane
+import Planes
 
 /-!
 # The thread: an accepted trace is a run of a strategy proven to succeed
 
 `Reflect.lean` ends with rows of the form "acceptance ⇒ this act is a menu item at the state
-the run visits". `Braid.lean`/`TwoPlane.lean` end with "from a schedule state, the black-box
+the run visits". `Braid.lean`/`Planes.lean` end with "from a schedule state, the black-box
 strategy finishes". Neither leg is the project's claim; the claim is their COMPOSITION, and
 this file is the composition's skeleton.
 
@@ -44,7 +44,7 @@ Everything that mentions the FEET is free at a perch, and nothing else is:
   cells are the checker's `canStand solid player` at `:1512`, read through the render.
 * the parking band `ParkedE atop σ` — `σ.feet.y ≤ atop` — is `rfl` in the BRAID arm (the
   anchor re-bases to the landing) and `braidLe` at the held slice in the RETAINED arm. It is
-  the widening `TwoPlane.lean` took to cover the retained tier: `LegacyParked` is FALSE
+  the widening `Planes.lean` took to cover the retained tier: `LegacyParked` is FALSE
   there, and on 10.32% of the corpus.
 * `certLe` is the item's own `certLe`.
 
@@ -191,9 +191,8 @@ section), and its conclusion is always the `PlacedRun` arm of the disjunct.
   conclusion's `atop₀ = oAnchor rC` constraint after the carry.
 
 The pillar-gate population needs no entry of its own. The checker judges the live-locked
-population in ALL THREE delivery families, so the item's `owed` parameter is `fun _ => ∅`
-at every instantiation and `BraidSched.owedLive` is satisfied vacuously — no claim about
-what a span leaves standing is required anywhere on this path.
+population in ALL THREE delivery families — no claim about what a span leaves standing is
+required anywhere on this path.
 
 The previous round's single `braid-induction` entry is discharged in the sense that matters:
 the thirteen fields are no longer named anywhere as an obligation. What is left is the
@@ -207,7 +206,7 @@ as a frame mismatch was one: it was pairing perch `k` with perch `k − 1`'s gua
 `LegacyParked-retained` is closed on the STRATEGY side: on the retained-altitude block tier
 the perch sits strictly below the anchor (proved in the file, `hlow`), so the legacy
 two-plane dispatch is FALSE there — 18,776 of 182,014 corpus traces.
-`BraidSchedE.complete`'s premise was widened to the band `ParkedE` (`TwoPlane.lean`), which
+`BraidSchedE.complete`'s premise was widened to the band `ParkedE` (`Planes.lean`), which
 is exactly the disjunction of `LegacyParked` with what the retained tier proves, and both
 arms of the thread now discharge it outright.
 
@@ -519,8 +518,7 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
 
 /-- **The thirteen ledger/window/gate fields of `BraidSched`, verbatim.** Exactly the fields
 that do not mention `σ.feet`, and exactly the fields `BraidSched.step` re-establishes by
-carrying the previous state's copy across the placement. None of them mentions the pillar-gate
-population `owed` either, so the parameter is dropped.
+carrying the previous state's copy across the placement.
 
 Splitting them off is what lets the thread say, in one statement, which part of the schedule
 is a per-act fact (everything else: the item supplies it at the perch) and which part is an
@@ -556,8 +554,8 @@ structure BraidLedger (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
 player in (`b` built, nothing standing, feet at `b.up`) every field of `BraidSched` outside
 `BraidLedger` is either free of the state entirely or read straight off the perch:
 
-* `grounded`, `committed`, `owedLive` are the scaffold-free driver's own vacuities —
-  nothing stands, so nothing is grounded, committed or named (`BraidSched.owedFlat`);
+* `grounded` is the scaffold-free driver's own vacuity — nothing stands, so nothing is
+  grounded;
 * `feetOK` is the perch stance: the footing is the block just placed, the two air cells come
   from the checker's `canStand solid player` at the post-placement player
   (`Conformance.lean:1512`);
@@ -581,7 +579,7 @@ theorem braidSched_at_perch {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hled : BraidLedger Ext schematic slices remaining W atop certY
       (⟨insert b built, ∅, b.up⟩ : State)) :
     BraidSched Ext schematic slices remaining W atop certY
-      (⟨insert b built, ∅, b.up⟩ : State) (fun _ => ∅) where
+      (⟨insert b built, ∅, b.up⟩ : State) where
   inv := hinv
   builtSub := hbs
   grounded := by intro c hc; exact absurd hc (Finset.notMem_empty c)
@@ -607,15 +605,13 @@ theorem braidSched_at_perch {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     change b.y + 2 = b.y + 1 + 1
     omega)
   deliv := hled.deliv
-  committed := by intro hne; exact absurd hne (by simp)
-  owedLive := by intro T hne; exact absurd hne (by simp)
 
 /-- The ledger half of a schedule, projected. This is the direction the induction spends:
 `BraidSched.step` returns a whole schedule and the thread wants only the feet-free part. -/
 theorem BraidLedger.of_sched {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY : ℤ}
-    {σ : State} {owed : Finset Pos → Finset Pos}
-    (hW : BraidSched Ext schematic slices remaining W atop certY σ owed) :
+    {σ : State}
+    (hW : BraidSched Ext schematic slices remaining W atop certY σ) :
     BraidLedger Ext schematic slices remaining W atop certY σ where
   cover := hW.cover
   pend := hW.pend
@@ -692,13 +688,13 @@ theorem pillaredMint_feet {schematic : Finset Pos} {σ : State} {R : Finset Pos}
 
 /-- The ordinary braid item at another stance of the same world. -/
 theorem braidConforming_feet {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {owed : Finset Pos → Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)}
     {W : Finset Pos} {certY : ℤ} {σ : State} {T : Finset Pos} {b f' : Pos}
-    (hc : BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b)
+    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
     (hroute : AccessibleFrom Ext schematic (⟨σ.built, σ.scaf, f'⟩ : State)
         {q | q ∈ schematic ∧ q ∉ σ.built} f' b ∨
       PlacedRun Ext schematic (⟨σ.built, σ.scaf, f'⟩ : State) b) :
-    BraidConforming Ext schematic slices remaining remaining' owed W certY
+    BraidConforming Ext schematic slices remaining remaining' W certY
       (⟨σ.built, σ.scaf, f'⟩ : State) T b where
   mem := hc.mem
   block := hc.block
@@ -715,8 +711,9 @@ theorem braidConforming_feet {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
   guard := by
     intro T' hT' hne hg hnw hns hnh hnf hnsd
     refine hc.guard T' hT' hne hg (fun hw => hnw (waiting_feet.mpr hw)) hns hnh hnf ?_
-    rintro ⟨hnem, y, hy⟩
-    exact hnsd ⟨hnem, y, standingDep_feet.mpr hy⟩
+    rintro ⟨hnem, (⟨y, hy⟩ | ⟨hlt, hpm⟩)⟩
+    · exact hnsd ⟨hnem, Or.inl ⟨y, standingDep_feet.mpr hy⟩⟩
+    · exact hnsd ⟨hnem, Or.inr ⟨hlt, pillaredMint_feet.mpr hpm⟩⟩
   cont := hc.cont
   wake := by
     intro T' hT' hne hg hnw hns hsusp hnh hnf hnsd
@@ -729,14 +726,14 @@ theorem braidConforming_feet {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
 
 /-- The retained-altitude block item at another stance of the same world. -/
 theorem retainedBlockConforming_feet {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {owed : Finset Pos → Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)}
     {W : Finset Pos} {atop certY : ℤ} {σ : State} {T : Finset Pos} {b f' : Pos}
-    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' owed W atop
+    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W atop
       certY σ T b)
     (hroute : AccessibleFrom Ext schematic (⟨σ.built, σ.scaf, f'⟩ : State)
         {q | q ∈ schematic ∧ q ∉ σ.built} f' b ∨
       PlacedRun Ext schematic (⟨σ.built, σ.scaf, f'⟩ : State) b) :
-    RetainedBlockConforming Ext schematic slices remaining remaining' owed W atop certY
+    RetainedBlockConforming Ext schematic slices remaining remaining' W atop certY
       (⟨σ.built, σ.scaf, f'⟩ : State) T b where
   mem := hc.mem
   block := hc.block
@@ -753,8 +750,9 @@ theorem retainedBlockConforming_feet {Ext : ℤ × ℤ → Prop} {schematic : Fi
   guard := by
     intro T' hT' hne hg hnw hns hnh hnf hnsd
     refine hc.guard T' hT' hne hg (fun hw => hnw (waiting_feet.mpr hw)) hns hnh hnf ?_
-    rintro ⟨hnem, y, hy⟩
-    exact hnsd ⟨hnem, y, standingDep_feet.mpr hy⟩
+    rintro ⟨hnem, (⟨y, hy⟩ | ⟨hlt, hpm⟩)⟩
+    · exact hnsd ⟨hnem, Or.inl ⟨y, standingDep_feet.mpr hy⟩⟩
+    · exact hnsd ⟨hnem, Or.inr ⟨hlt, pillaredMint_feet.mpr hpm⟩⟩
   wake := by
     intro T' hT' hne hg hnw hns hsusp hnh hnf hnsd
     refine hc.wake T' hT' hne hg (fun hw => hnw (waiting_feet.mpr hw)) hns hsusp hnh hnf ?_
@@ -1144,8 +1142,8 @@ strategy walks in and places its own pristine first block, which no instant of t
 trace visits. What
 the seed needs is the schedule one step earlier, and at the empty world most of it is
 vacuous — nothing is `Begun`, so `psound`, `begunGates`, `opensTops`, `javaGatesInv` and
-`braidLe` have no instances, and nothing stands, so `grounded`, `committed` and `owedLive`
-are the scaffold-free driver's own vacuities.
+`braidLe` have no instances, and nothing stands, so `grounded` is the scaffold-free
+driver's own vacuity.
 
 Three fields are not vacuous, and each is cheaper here than in `init`'s preamble:
 
@@ -1242,7 +1240,7 @@ theorem braidSched_seed {schematic : Finset Pos} {slices remaining : List (Finse
     (hrdisj : remaining.Pairwise (fun A B => Disjoint A B))
     (hstance : stanceOK (⟨∅, ∅, f⟩ : State) f) :
     BraidSched (extOf schematic) schematic slices remaining ∅ f.y (f.y + 1)
-      (⟨∅, ∅, f⟩ : State) (fun _ => ∅) := by
+      (⟨∅, ∅, f⟩ : State) := by
   classical
   have hfy : f.y = 0 := feet_y_zero_of_stance hstance
   have hnobegun : ∀ U : Finset Pos, ¬ Begun (⟨∅, ∅, f⟩ : State) U := by
@@ -1317,9 +1315,7 @@ theorem braidSched_seed {schematic : Finset Pos} {slices remaining : List (Finse
       certLe := by omega
       feetOK := hstance
       escape := hescape
-      deliv := fun T hT hg => Or.inl (hserve T hT hg)
-      committed := by intro hne; exact absurd hne (by simp)
-      owedLive := by intro T hne; exact absurd hne (by simp) }
+      deliv := fun T hT hg => Or.inl (hserve T hT hg) }
 
 /-! ## The prefixes, ordered: act `k - 1`'s two instants against act `k`'s opening
 
@@ -2193,7 +2189,7 @@ theorem opening_act_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       ∃ (fI : Pos) (remaining' : List (Finset Pos)),
         BlockItem (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
             (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t))) remaining'
-            (fun _ => ∅) (WinOf (oWindow rO)) (oAnchor rC)
+            (WinOf (oWindow rO)) (oAnchor rC)
             (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
             (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
               (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, fI⟩ : State)
@@ -2325,8 +2321,7 @@ theorem opening_sched_seed {t : Conformance.Trace} {x : Bool} {k n : Nat}
           (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
           (WinOf (oWindow rO)) feet₀.y (feet₀.y + 1)
           (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-            (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State)
-          (fun _ => ∅) := by
+            (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State) := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   have hpos : ∀ q ∈ t.blocks, 0 ≤ q.y := hpos_of_pass h
@@ -2468,10 +2463,6 @@ with no sorry of its own.
    Java took after a `.ret` are re-walked from wherever the maneuver landed — the run
    IS Java's own movement, so no reachability question is left open.
 
-The pillar-gate population is not one of the pieces: it is `fun _ => ∅` by the item's own
-instantiation, so `BraidSched.owedLive` holds vacuously and nothing has to be established
-about what a span leaves standing.
-
 `atop₀` is existential and constrained only on the retained arm, where the item's own
 `atop` is the checker's retained anchor and `stepBlockRetained` demands the schedule carry
 it. On the braid arm `BraidConforming` does not mention `atop` at all, so nothing is owed
@@ -2499,8 +2490,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
             (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
             (WinOf (oWindow rO)) atop₀ certY₀
             (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State)
-            (fun _ => ∅) ∧
+              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State) ∧
           (AccessibleFrom (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
               (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
                 (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State)
@@ -2547,8 +2537,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
             (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
             (WinOf (oWindow rO)) atop₀ certY₀
             (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State)
-            (fun _ => ∅) ∧
+              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State) ∧
           (AccessibleFrom (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
               (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
                 (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, feet₀⟩ : State)
@@ -2629,11 +2618,11 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           (WinOf (oWindow rC₁)) (oAnchor rC₁)
           (Conformance.deliveryPlane (oAnchor rC₁) (f₁ - oShift t))
           (⟨insert (toPos p₁) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO₁).built, ∅,
-            (toPos p₁).up⟩ : State) (fun _ => ∅) := by
+            (toPos p₁).up⟩ : State) := by
         rcases hitem₁ with hc₁ | hr₁
         · -- ordinary braid arm: the anchor re-bases to the landing, `step` writes the pair
           rcases hwrite₁ with ⟨-, hanW, hwinW⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-          · obtain ⟨_es, σ', owed', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+          · obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
               BraidSched.step habove hext hgood theSlices_conn theSlices_disj
                 theSlices_rkL hsched₁ (braidConforming_feet hc₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
@@ -2641,9 +2630,6 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
                 (toPos p₁).up⟩ : State) :=
               State.ext hb' (by rw [hs']; exact hflat₁) hf'
             rw [hst] at hW'
-            have howed : owed' = fun _ => (∅ : Finset Pos) :=
-              funext fun U => hW'.owedFlat rfl U
-            rw [howed] at hW'
             have hanW' : oAnchor rC₁ = (toPos p₁).y + 1 := hanW
             have hwinW' : WinOf (oWindow rC₁)
                 = windowStep (WinOf (oWindow rO₁)) (toPos p₁) := by
@@ -2658,7 +2644,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr₁.heldAbove
             exact absurd (hforall C hC hCne hCbeg) (by omega)
           · rw [hanch₁ hr₁.heldAbove] at hsched₁
-            obtain ⟨_es, σ', owed', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+            obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
               BraidSched.stepBlockRetained habove hext hgood theSlices_conn
                 theSlices_disj hsched₁ (retainedBlockConforming_feet hr₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
@@ -2666,9 +2652,6 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
                 (toPos p₁).up⟩ : State) :=
               State.ext hb' (by rw [hs']; exact hflat₁) hf'
             rw [hst] at hW'
-            have howed : owed' = fun _ => (∅ : Finset Pos) :=
-              funext fun U => hW'.owedFlat rfl U
-            rw [howed] at hW'
             have hwinW' : WinOf (oWindow rC₁) = WinOf (oWindow rO₁) := by rw [hwinW]
             rw [← hwinW'] at hW'
             exact hW'
@@ -2721,8 +2704,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           (WinOf (oWindow rO)) (oAnchor rC₁)
           (Conformance.deliveryPlane (oAnchor rC₁) (f₁ - oShift t))
           (⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-            (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p₁).up⟩ : State)
-          (fun _ => ∅) := by
+            (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p₁).up⟩ : State) := by
         rw [hstockC.2.2, hledC.2.2.2.1, hbuiltEq, hflat]
         exact hW₁
       refine ⟨(toPos p₁).up, oAnchor rC₁,
@@ -2816,7 +2798,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       (oW t).sliceOf.get? (oSh t p) = some i →
       BlockItem (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
         (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
-        ((oPending rP').map (TofOf (oW t))) (fun _ => ∅)
+        ((oPending rP').map (TofOf (oW t)))
         (WinOf (oWindow rO)) (oAnchor rC)
         (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos p) →
@@ -2845,7 +2827,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
   rcases hitem with hc | hr
   · -- ### The ordinary braid item: the anchor re-bases, and `step` writes the pair
     rcases harm with ⟨-, rfl, rfl⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-    · obtain ⟨_es, σ', _owed', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+    · obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
         BraidSched.step habove hext hgood theSlices_conn theSlices_disj theSlices_rkL hW
           (braidConforming_feet hc hroute)
       have hst : σ' = (⟨insert (toPos p)
@@ -2859,7 +2841,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr.heldAbove
       exact absurd (hbr C hC hCne hCbeg) (by omega)
     · rw [hanch hex] at hW
-      obtain ⟨_es, σ', _owed', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+      obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
         BraidSched.stepBlockRetained habove hext hgood theSlices_conn theSlices_disj hW
           (retainedBlockConforming_feet hr hroute)
       have hst : σ' = (⟨insert (toPos p)
@@ -2898,9 +2880,6 @@ instants (`replay_menu_folded_of_pass`):
 * `certY := Conformance.deliveryPlane (oAnchor rC) (f - oShift t)` — the anchor raised to the
   placement's verified feet hint, which is Java's delivery entitlement, and the item's own
   certified plane;
-* `owed := fun _ => ∅` — `BraidSched.owedFlat` forces it: nothing stands at a perch, so
-  nothing is named.
-
 `hbottom` is new here. `BraidSched.step`/`init` need `GoodSlice` of every slice, and
 `theSlices_good_of_bottom` (`Progress.lean:6651`) derives it from `BottomSupported` and from
 nothing weaker — acceptance does not supply it. `replay_never_stuck_of_pass` already carried
@@ -2912,13 +2891,13 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       (post : List Conformance.TStep),
       t.steps.toList = pre ++ .place p f pes pey cert :: post →
       ∃ (preO mid₀ : List Conformance.TStep) (remaining : List (Finset Pos))
-        (W : Finset Pos) (atop escY certY : ℤ) (owed : Finset Pos → Finset Pos),
+        (W : Finset Pos) (atop escY certY : ℤ),
         preO ++ mid₀ = pre ∧
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ ∧
         BraidSchedE (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
             (theSlices (SchemOf t.blocks)) remaining W atop escY certY
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
-              (toPos p).up⟩ : State) owed ∧
+              (toPos p).up⟩ : State) ∧
         ParkedE atop
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) := by
@@ -3091,7 +3070,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     obtain ⟨escY, hfeetLe, hescLe, hescE⟩ := hnextP _ _ hc.certLe hescA
     refine ⟨preO, mid₀, (oPending rP').map (TofOf (oW t)),
       windowStep (WinOf (oWindow rO)) (toPos p), (toPos p).y + 1, escY,
-      Conformance.deliveryPlane (oAnchor rC) (f - oShift t), fun _ => ∅, hpre, hflat,
+      Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
       ?_, le_refl _⟩
     have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hc.certLe hescA hled
     exact { base := hbase, feetLe := hfeetLe, escLe := hescLe, escapeE := hescE }
@@ -3122,7 +3101,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     obtain ⟨escY, hfeetLe, hescLe, hescE⟩ :=
       hnextP _ _ (le_trans (by omega) hr.certLe) hescB
     refine ⟨preO, mid₀, (oPending rP').map (TofOf (oW t)), WinOf (oWindow rO), oAnchor rC,
-      escY, Conformance.deliveryPlane (oAnchor rC) (f - oShift t), fun _ => ∅, hpre, hflat,
+      escY, Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
       ?_, ?_⟩
     · have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hr.certLe hescB hled
       exact { base := hbase, feetLe := hfeetLe, escLe := hescLe, escapeE := hescE }
@@ -3164,14 +3143,14 @@ theorem replay_never_stuck_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
     fun c hc yy hmem => by
       rcases hc with h1 | h1 | h1 | h1 <;> · have h2 := h1 _ hmem; simp at h2
   intro pre p pes f pey cert post hsplit
-  obtain ⟨preO, mid₀, remaining, W, atop, escY, certY, owed, hpre, -, hW, hparked⟩ :=
+  obtain ⟨preO, mid₀, remaining, W, atop, escY, certY, hpre, -, hW, hparked⟩ :=
     replay_braid_thread_of_pass h hbottom pre p pes f pey cert post hsplit
   exact ⟨preO, mid₀, hpre,
     BraidSchedE.complete habove hext (theSlices_good_of_bottom hbottom) theSlices_conn
       theSlices_disj theSlices_rkP theSlices_rkL
       (SchemOf t.blocks \ (insert (toPos p)
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built)).card
-      remaining W atop escY certY _ owed (le_refl _) rfl hW hparked⟩
+      remaining W atop escY certY _ (le_refl _) rfl hW hparked⟩
 
 #print axioms Reflect.replay_braid_thread_of_pass
 #print axioms Reflect.replay_never_stuck_of_pass

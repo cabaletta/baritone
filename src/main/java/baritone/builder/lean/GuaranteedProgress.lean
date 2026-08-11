@@ -1,4 +1,4 @@
-import TwoPlane
+import Planes
 
 /-!
 # The guarantee: the menu never empties, any choice from it is safe, the build finishes
@@ -7,7 +7,7 @@ The strategy proved here is a *menu*, not a chooser. At every scheduler state, t
 names the blocks that may legally be placed next; which one actually gets placed is a
 black box. The menu has two arms — the ordinary braid item (`BraidConforming`) and the
 retained-altitude item (`RetainedBlockConforming`), both in `proof/Braid.lean`, packaged
-as `MenuE` (`proof/TwoPlane.lean`) — and the four theorems below are the whole
+as `MenuE` (`proof/Planes.lean`) — and the four theorems below are the whole
 guarantee:
 
 * `menu_nonempty` — while schematic blocks remain, the menu offers at least one item;
@@ -27,7 +27,7 @@ The vocabulary, and where each piece is defined:
   is a single block.
 * `BraidConforming`, `RetainedBlockConforming`, `windowStep` (`proof/Braid.lean`) — the
   menu.
-* `BraidSchedE`, `ParkedE`, `MenuE` (`proof/TwoPlane.lean`) — the three-plane scheduler
+* `BraidSchedE`, `ParkedE`, `MenuE` (`proof/Planes.lean`) — the three-plane scheduler
   class the strategy maintains: the anchor `atop`, the retained escape plane `escY`, and the
   delivery plane `certY`, with `atop ≤ escY ≤ certY` mirroring the Java planner's
   `playerSuperposition` / `escapeY` / delivery entitlement.
@@ -46,7 +46,7 @@ schematic gate rests on the floor — the same check Java's own solve-time regis
 enforces by throwing.
 
 Each theorem is stated here in full and proved by a one-line application of its
-original in `proof/TwoPlane.lean`/`proof/Braid.lean` — this file contains no proof of
+original in `proof/Planes.lean`/`proof/Braid.lean` — this file contains no proof of
 its own, so the kernel checks that every statement printed on this page follows from
 the one proved there. `AxiomCheck.lean` audits exactly these declarations.
 -/
@@ -57,14 +57,14 @@ namespace Builder
 standing (`σ.scaf = ∅`), the player parked at or below the anchor (`ParkedE`) — with
 pending slices remaining, the menu offers an item: an ordinary `BraidConforming` block at
 its own certified plane, or a retained-altitude block together with the re-anchored class
-it steps against (`MenuE`, `proof/TwoPlane.lean`).
+it steps against (`MenuE`, `proof/Planes.lean`).
 
 The witness inside the existential is confined to it: nothing about which block Java (or
 anyone) actually places can be read back out of this theorem. Invariant preservation for
 whatever IS placed is the two safety theorems below. -/
 theorem menu_nonempty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
-    {σ : State} {owed : Finset Pos → Finset Pos}
+    {σ : State}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
@@ -73,10 +73,10 @@ theorem menu_nonempty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
-    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ owed)
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ)
     (hparked : ParkedE atop σ)
     (hne : remaining ≠ []) :
-    MenuE Ext schematic slices remaining owed W σ :=
+    MenuE Ext schematic slices remaining W σ :=
   BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hparked hne
 
 /-- **Anything on the menu's ordinary arm is safe.** The item is a universally quantified
@@ -96,7 +96,7 @@ from the menu and maintain all invariants": preservation and completability, uni
 over menu items. -/
 theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {T : Finset Pos}
-    {atop escY certY₀ certY : ℤ} {σ : State} {b : Pos} {owed : Finset Pos → Finset Pos}
+    {atop escY certY₀ certY : ℤ} {σ : State} {b : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
@@ -105,13 +105,13 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
-    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ owed)
-    (hc : BraidConforming Ext schematic slices remaining remaining' owed W certY σ T b) :
-    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
+    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
+    ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
-        (min (b.y + 2) certY) certY σ' owed' ∧
+        (min (b.y + 2) certY) certY σ' ∧
       ParkedE (b.y + 1) σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
@@ -133,7 +133,7 @@ and the trace side's `BlockItem` retained arm (`TraceSoundness.lean`), which arr
 the checker's own rendered window/anchor pair, is consumed by this statement as-is. -/
 theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {T : Finset Pos}
-    {A' certY₀ certY : ℤ} {σ : State} {b : Pos} {owed : Finset Pos → Finset Pos}
+    {A' certY₀ certY : ℤ} {σ : State} {b : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
@@ -142,14 +142,14 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
-    (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ owed)
-    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' owed W A'
+    (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ)
+    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
       certY σ T b) :
-    ∃ (es : List Event) (σ' : State) (owed' : Finset Pos → Finset Pos),
+    ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' W A' (min (b.y + 2) certY) certY
-        σ' owed' ∧
+        σ' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧

@@ -31,14 +31,14 @@ One deliberate difference from the Java: the validator *asserts* openness to the
 outside at every return and rest, whereas here openness is never assumed — the escape
 walks are constructed, so a `WalkRun` carries its own witnesses. Placement granularity
 matches the validator: `Step.placeBlock` is its block-by-block form (one cell, jump or
-perch stance, feet ending atop the block), and `RulesLemmas.lean`'s
+perch stance, feet ending atop the block), and `proof/Strategy.lean`'s
 `placed_against_solid` makes the placement physics explicit — every block lands against
 an existing solid face, the cell below or a cardinal neighbour, ground included.
 `Step.placeSlice` (a slice atomically from one stance) is the slice tower's transitional
 event, refined cell by cell by the block-granular layer (PLAN §13).
 
 This file contains definitions only. Every proof about these relations — and the
-arithmetic model of the Java descent guard — lives in `RulesLemmas.lean`.
+arithmetic model of the Java descent guard — lives in `proof/Strategy.lean`.
 -/
 
 namespace Builder
