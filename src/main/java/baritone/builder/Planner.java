@@ -176,9 +176,10 @@ public class Planner {
     // pillarByCell covers every cell, so an upper cell surfacing as a standalone selection is caught and named.
     private final Map<BetterBlockPos, PillarChoice> pillarByCell = new HashMap<>();
     private final Map<BetterBlockPos, List<PillarChoice>> pillarsByBase = new LinkedHashMap<>();
-    // Scaffold works by cell. They live nowhere else - `registered` is schematic-only - and the bundle needs the handle
-    // for a cell whose work mints only once the cell beneath it is in, i.e. midway through the bundle itself.
-    private final Map<BetterBlockPos, Work> scaffoldWorks = new HashMap<>();
+    // The menu handle of each committed base whose bundle can be run right now ({@link #refreshPillarHandles}): the
+    // one Work a pillar puts on the menu. A base with no runnable column is STAGED - committed, but off the menu until
+    // the schematic slice or reservation it waits on clears - and holds no handle in the meantime.
+    private final Map<BetterBlockPos, Work> pillarHandles = new HashMap<>();
     // Non-null exactly while a pillar bundle is running. A peel release handled mid-bundle registers and imprints as
     // usual, but if it turns out to need A PILLAR SEARCH of its own, that waits here until the chain has vanished: the
     // search RANKS bases by reachability and reads the world the pillar will be built in, and with a chain still up it
@@ -307,12 +308,13 @@ public class Planner {
                 work = navmesh.nearestWork(playerSuperposition,
                         summary -> summary.hasWork() && summary.minPenalty == minPenalty);
             }
-            if (work.scaffold && navmesh.hasBlock(work.blockPos.up().up())) {
-                // a committed scaffold's landing cell has been capped, so placing it would strand the player. Only the
-                // BASE of a pillar is ever selected, and nothing at all happens between that selection and the whole
-                // chain vanishing again, so no independent slice gets a chance to cap the maneuver cells mid-pillar:
-                // this can only be a cap laid before the base was ever eligible. Fail loudly rather than silently skip.
-                throw new IllegalStateException("committed scaffold at " + work.blockPos + " has its landing capped by a"
+            if (work.pillarBase && navmesh.hasBlock(work.blockPos.up().up())) {
+                // a committed pillar base's landing cell has been capped, so opening the bundle would strand the
+                // player. Only the BASE of a pillar is ever selected, and nothing at all happens between that
+                // selection and the whole chain vanishing again, so no independent slice gets a chance to cap the
+                // maneuver cells mid-pillar: this can only be a cap laid before the base was ever eligible. Fail
+                // loudly rather than silently skip.
+                throw new IllegalStateException("committed pillar base " + work.blockPos + " has its landing capped by a"
                         + " block at " + work.blockPos.up().up() + " - the pillar was stranded, which should be impossible");
             }
             // The splitter gauntlet. A placement that would abandon a work-bearing piece of the player's surface defers
@@ -326,20 +328,20 @@ public class Planner {
             // block is out of reach until the column is up). What the next choice actually faces is the burst's net
             // effect, and THAT is what is counted ({@link Navmesh#imagineBundleSurfaceCount}).
             int surfaceCount;
-            if (work.scaffold) {
+            if (work.pillarBase) {
                 PillarChoice serving = bundleServing(work);
                 if (serving == null) {
                     throw new IllegalStateException("pillar base " + work.blockPos + " is on the menu with no column"
-                            + " that can be run in one stroke - " + sliceManager.describeLock(work.blockPos));
+                            + " that can be run in one stroke - " + describeBundleHold(work.blockPos));
                 }
                 surfaceCount = navmesh.imagineBundleSurfaceCount(playerSuperposition, serving.cells, serving.target);
             } else {
                 surfaceCount = navmesh.imagineSurfaceCountIfPlacedAt(playerSuperposition, work.blockPos);
             }
-            if (TRACE) System.err.println("SELECT " + (work.scaffold ? "pillar   " : "block    ") + work.blockPos
+            if (TRACE) System.err.println("SELECT " + (work.pillarBase ? "pillar   " : "block    ") + work.blockPos
                     + " stance=" + work.playerStance + " pen=" + work.penalty + " surf=" + surfaceCount
                     + " areaMinPen=" + minPenalty + " from=" + playerSuperposition);
-            if (testOnlyArbitraryChoices == null && work.scaffold) {
+            if (testOnlyArbitraryChoices == null && work.pillarBase) {
                 // A burst DEFERS but never PARKS, however many pieces it would leave. Parking is not a stronger form of
                 // deferral, it is a bet on being woken: the mark rides the BLADE the placement severs, and a probe
                 // walking a freshly-dead region has to meet it at that region's own boundary
@@ -432,7 +434,7 @@ public class Planner {
                     continue;
                 }
             }
-            if (work.scaffold) {
+            if (work.pillarBase) {
                 // THE BUNDLE: a pillar is not scheduled, it is EXECUTED. Selecting its base runs the whole chain and
                 // the blocks it serves back to back and then vanishes every cell, so no scaffold stands at any point
                 // where this loop chooses again.
@@ -483,15 +485,12 @@ public class Planner {
      */
     private void placeWork(Work work, Claim burstClaim) {
         if (TRACE)
-            System.err.println("  PLACE " + (work.scaffold ? "scaffold " : "block    ") + work.blockPos + " -> player " + work.blockPos.up());
+            System.err.println("  PLACE block    " + work.blockPos + " -> player " + work.blockPos.up());
         plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
         PlanStep place = placementStep(work, burstClaim == null ? claimNow() : burstClaim);
         plan.add(place);
-        playerSuperposition = work.blockPos.up(); // the player always ends atop the placed (or scaffold) block
+        playerSuperposition = work.blockPos.up(); // the player always ends atop the placed block
         navmesh.commit(work);
-        if (work.scaffold) {
-            scaffoldWorks.remove(work.blockPos); // the handle is spent: nothing may place this cell twice
-        }
         navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
         if (playerSuperposition.y >= escapeY) {
             // the fresh perch refreshes the escape guarantee: its plane is open (the ambient invariant), and any
@@ -515,29 +514,23 @@ public class Planner {
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
         }
-        if (!work.scaffold) {
-            placed.add(work.blockPos);
-        }
-        // gates first: completing this cell's slice unlocks its dependents, whose blocks over it are now supported.
-        // scaffold cells are slices too (addPillar), so this one uniform call drives blockPlaced for a scaffold
-        // placement exactly as for a schematic one, and a pillar cell's completion is what releases the cell stacked
-        // on it and, at the top, the slice re-locked behind it (dependSliceOnScaffold).
+        placed.add(work.blockPos);
+        // gates first: completing this block's slice unlocks its dependents, whose blocks over it are now supported.
         auditCurrentPlacement = work.blockPos;
         SliceManager.Placement placement = sliceManager.blockPlaced(work.blockPos);
         for (BetterBlockPos block : placement.retracted) {
-            // the state-bound direct-support freeze re-locked a reserve gate that had already unlocked and
-            // minted its work, or staged a pillar base whose committed column stopped being deliverable when the
-            // freeze bound onto its pillar-locked target (SliceManager.columnRunnable): withdraw that imprint now
-            // (the planner is synchronous - safe at this placement boundary) so it is not selected or returned to,
-            // and so the thaw mints a fresh work at the drain.
+            // the state-bound direct-support freeze re-locked a reserve gate that had already unlocked and minted its
+            // work: withdraw that imprint now (the planner is synchronous - safe at this placement boundary) so it is
+            // not selected or returned to, and so the thaw mints a fresh work at the drain.
             Work stale = registered.remove(block);
-            if (stale == null) {
-                stale = scaffoldWorks.remove(block);
-            }
             if (stale != null) {
                 navmesh.retractWork(stale);
             }
         }
+        // the freeze and thaw bind on committed bundles by state: a placement can complete a pillar cell's gate-box
+        // slice or a drain (minting a base's handle), or migrate a reservation onto a pillared target (withdrawing
+        // it) - re-read every commitment at the one boundary those facts change.
+        refreshPillarHandles();
         admitUnlocks(placement.unlocks, work.blockPos);
         for (Face face : Face.VALUES) { // the placement is a new support face: admit newly placeable neighbours
             BetterBlockPos neighbor = work.blockPos.offset(face.toMC());
@@ -563,7 +556,7 @@ public class Planner {
      * miss that entirely: the base always looks connected, because the player walks to it.
      */
     private Work imagineDescentThreat(Work work) {
-        if (!work.scaffold) {
+        if (!work.pillarBase) {
             return navmesh.imagineDescentThreatIfPlacedAt(
                     Collections.singletonList(work.blockPos), Collections.<BetterBlockPos>emptyList(),
                     escapeStance, escapeY);
@@ -571,7 +564,7 @@ public class Planner {
         PillarChoice serving = bundleServing(work);
         if (serving == null) {
             throw new IllegalStateException("pillar base " + work.blockPos + " is on the menu with no column that can be"
-                    + " run in one stroke - " + sliceManager.describeLock(work.blockPos));
+                    + " run in one stroke - " + describeBundleHold(work.blockPos));
         }
         return navmesh.imagineDescentThreatIfPlacedAt(
                 Collections.singletonList(serving.target), serving.cells, escapeStance, escapeY);
@@ -581,7 +574,7 @@ public class Planner {
         List<PillarChoice> choices = pillarsByBase.get(base.blockPos);
         if (choices == null) {
             PillarChoice owner = pillarByCell.get(base.blockPos);
-            throw new IllegalStateException("scaffold " + base.blockPos + " was selected on its own but it is "
+            throw new IllegalStateException("pillar handle " + base.blockPos + " was selected but its cell is "
                     + (owner == null ? "not a cell of any committed pillar"
                     : "an upper cell of the pillar " + owner.cells + " serving " + owner.target
                     + " - an upper cell is only ever placed inside its base's bundle"));
@@ -591,14 +584,14 @@ public class Planner {
 
     /**
      * Which of the columns rooted at this base the bundle will run - the shortest one that can be run start to finish
-     * right now, so the burst places and vanishes as few cells as it can. Null when none can, which the freeze
-     * ({@link SliceManager#chainFrozen}) is supposed to have made unreachable: a base with no runnable column is not on
-     * the menu at all.
+     * right now, so the burst places and vanishes as few cells as it can. Null when none can, which
+     * {@link #refreshPillarHandles} is supposed to have made unreachable: a base with no runnable column holds no
+     * handle and is not on the menu at all.
      */
     private PillarChoice bundleServing(Work base) {
         PillarChoice serving = null;
         for (PillarChoice choice : bundleChoices(base)) {
-            if (!sliceManager.pillarColumnRunnable(choice.cells)) {
+            if (!columnRunnable(choice)) {
                 continue;
             }
             if (serving == null || choice.cells.size() < serving.cells.size()) {
@@ -606,6 +599,51 @@ public class Planner {
             }
         }
         return serving;
+    }
+
+    /**
+     * May this committed column be run start to finish AND DELIVER right now? The burst places and breaks the column
+     * inside the single block placement it serves, and that run places nothing schematic before its one served block -
+     * so nothing inside the run can satisfy a gate, and every cell's open-sky gate box has to be clear already
+     * ({@link SliceManager#cellGateBoxClear}); and the landing must be able to release the pillared target, so a
+     * column whose target is currently reserve-frozen is staged the same way ({@link SliceManager#reserveFrozenAt}) -
+     * the direct-support reservation migrates mid-detour, and the landing settle would refuse the release. A burst's
+     * interior places only scaffold cells, which never start a schematic slice and never complete a leave, so the
+     * freeze cannot change between the state that selects the burst and the state that lands it. Staging is not a
+     * refusal: the reservation ends at its drain's completion and the gate-box slices complete, either of which
+     * re-mints the handle ({@link #refreshPillarHandles}).
+     */
+    private boolean columnRunnable(PillarChoice choice) {
+        for (BetterBlockPos cell : choice.cells) {
+            if (!sliceManager.cellGateBoxClear(cell)) {
+                return false;
+            }
+        }
+        return !sliceManager.reserveFrozenAt(choice.target);
+    }
+
+    /**
+     * Why a committed base is off the menu (or on it with nothing runnable, the impossible case) - diagnosis text.
+     */
+    private String describeBundleHold(BetterBlockPos base) {
+        List<PillarChoice> choices = pillarsByBase.get(base);
+        if (choices == null) {
+            return "no committed column is rooted at " + base;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (PillarChoice choice : choices) {
+            sb.append(" [column ").append(choice.cells).append(" serving ").append(choice.target).append(":");
+            for (BetterBlockPos cell : choice.cells) {
+                if (!sliceManager.cellGateBoxClear(cell)) {
+                    sb.append(" cell ").append(cell).append(" has an incomplete slice in its gate box;");
+                }
+            }
+            if (sliceManager.reserveFrozenAt(choice.target)) {
+                sb.append(" target is reserve-frozen;");
+            }
+            sb.append("]");
+        }
+        return sb.toString();
     }
 
     /**
@@ -621,7 +659,7 @@ public class Planner {
      * One block also needs no more than one: the player ends standing on the block just placed, so the rest of its slice
      * is an ordinary side-place off a neighbour from that very stance and goes back to the greedy, pillar-free. Columns
      * rooted at this base that are NOT run are un-committed and pillared to again later; a column that could not be run
-     * start to finish right now would not have been selectable at all ({@link SliceManager#chainFrozen}).
+     * start to finish right now would not have been selectable at all ({@link #columnRunnable}).
      */
     private void placePillarBundle(Work base) {
         List<PillarChoice> choices = bundleChoices(base);
@@ -636,6 +674,7 @@ public class Planner {
             }
         }
         pillarsByBase.remove(base.blockPos);
+        pillarHandles.remove(base.blockPos);
         deferredPillars = new ArrayList<>();
         // Taken HERE, at the state that chose the burst, and carried by every placement in it. This is a scheduler
         // state: the loop-top descent check has just passed on it, so the witness is constructible, and the plane it
@@ -643,34 +682,28 @@ public class Planner {
         // and a claim taken there reads back a plane the player merely happens to be standing on - lower than the
         // truth, and low enough that the order pass judges the rest of the menu from a floor nobody ever descended to.
         Claim burstClaim = claimNow();
+        navmesh.retractWork(base); // the handle is spent: the act it stood for is running right now
         int builtBefore = placed.size();
         for (BetterBlockPos cell : serving.cells) {
-            Work cellWork = cell.equals(base.blockPos) ? base : scaffoldWorks.get(cell);
-            if (cellWork == null || cellWork.playerStance == null) {
-                throw new IllegalStateException("pillar cell " + cell + " of the column " + serving.cells + " is not live"
-                        + " at bundle time - " + (cellWork == null
-                        ? "no work is minted for it (" + sliceManager.describeLock(cell) + ")" : "its work is parked")
-                        + ", so the column cannot be run in one stroke");
-            }
-            placeWork(cellWork, burstClaim);
+            placeScaffoldCell(cell, burstClaim);
         }
-        // The release is guaranteed by the burst-run selection gate, not by luck of the schedule: a column is
-        // runnable only while every owner re-locked behind its top is releasable ({@link SliceManager#columnRunnable}'s
-        // reserveFrozen check - a base whose target carries a migrated direct-support reservation is STAGED off the
-        // menu until the drain completes), and the burst's interior places only scaffold cells, which can neither
-        // start a schematic slice nor complete a leave - so the freeze state at the landing is the freeze state at
-        // selection. This assert is the gate's receipt.
+        // The landing lifts the pillared mark and re-admits the target through the ordinary settle. The release is
+        // guaranteed by the burst-run selection gate, not by luck of the schedule: a column is runnable only while its
+        // target is releasable ({@link #columnRunnable}'s reserveFrozen check - a base whose target carries a migrated
+        // direct-support reservation is STAGED off the menu until the drain completes), and the burst's interior
+        // places only scaffold cells, which can neither start a schematic slice nor complete a leave - so the freeze
+        // state at the landing is the freeze state at selection. This assert is the gate's receipt.
+        admitUnlocks(sliceManager.pillarLanded(serving.target), serving.cells.get(serving.cells.size() - 1));
         Work served = registered.get(serving.target);
         if (served == null || served.playerStance == null) {
             throw new IllegalStateException("the column " + serving.cells + " landed but the block it serves, "
                     + serving.target + ", is " + (served == null ? "unregistered" : "parked")
-                    + " - the scaffold re-lock did not release it onto the pillar we just built");
+                    + " - the landing did not release it onto the pillar we just built");
         }
         placeWork(served, burstClaim);
-        // Un-commit every other column rooted here BEFORE the cells vanish. It is NOT run: a second served block would
-        // be a second unit of build growth inside one step. Before, because placing this column's cells can have
-        // unlocked and imprinted a cell of a TALLER one - and that cell's floor is about to stop existing, so its work
-        // has to go with the commitment rather than be left owed on a perch nothing can reach.
+        // Un-commit every other column rooted here BEFORE the cells vanish: a second served block would be a second
+        // unit of build growth inside one step, so the sibling's target goes back on the menu and is pillared to
+        // afresh below, at the scaffold-free state.
         for (PillarChoice abandoned : choices) {
             if (abandoned == serving) {
                 continue;
@@ -678,12 +711,7 @@ public class Planner {
             for (BetterBlockPos cell : abandoned.cells) {
                 pillarByCell.remove(cell);
             }
-            for (BetterBlockPos dropped : sliceManager.abandonPillarColumn(abandoned.cells)) {
-                Work stale = scaffoldWorks.remove(dropped);
-                if (stale != null) {
-                    navmesh.retractWork(stale);
-                }
-            }
+            sliceManager.pillarAbandoned(abandoned.target);
         }
         List<Work> orphaned = new ArrayList<>();
         for (int i = serving.cells.size() - 1; i >= 0; i--) {
@@ -691,9 +719,6 @@ public class Planner {
             BetterBlockPos cell = serving.cells.get(i);
             plan.add(new PlanStep(PlanStep.Type.UNSCAFFOLD_AT, cell));
             orphaned.addAll(navmesh.unscaffold(cell, playerSuperposition));
-            // the cell is air again and a later pillar may want it, so the ledger forgets it outright: re-locking a
-            // future owner behind an already-complete gate would be a gate that can never fire again.
-            sliceManager.forgetScaffold(cell);
             pillarByCell.remove(cell);
         }
         if (placed.size() - builtBefore != 1) {
@@ -702,12 +727,8 @@ public class Planner {
                     + " unit a scheduler step grows by (lean/Braid.lean's BraidSched.step also brings the scaffold set"
                     + " back unchanged), and a burst that lays two decomposes into neither one step nor two");
         }
-        // Dropping those columns, and forgetting the cells this burst spent, lifts freezes: a base held only
-        // because a sibling column could not run is eligible the moment that column stops existing. No floor moved and
-        // no slice completed, so nothing else in the ledger would have looked - settle at the event.
-        admitUnlocks(sliceManager.resettle(), null);
-        // and now, with the cells air again, the abandoned columns are pillared to afresh - the same
-        // rebuild-rather-than-reuse discipline a vanished cell already imposes on everyone else
+        // with the cells air again, the abandoned columns are pillared to afresh - the same rebuild-rather-than-reuse
+        // discipline a vanished cell already imposes on everyone else
         for (PillarChoice abandoned : choices) {
             if (abandoned != serving) {
                 pillarUpTo(sliceManager.sliceBlocks(abandoned.target));
@@ -736,22 +757,55 @@ public class Planner {
     }
 
     /**
+     * One interior move of a running burst: jump-place a transient scaffold cell at the player's own feet. The cell is
+     * no Work and no slice - the bundle is one act, so nothing between its placements is a state the scheduler (or the
+     * ledger) chooses at - but it is a physical placement, so it carries {@link #placeWork}'s physics aftermath: the
+     * probes fire, the fresh stub imprints pending works and upgrades neighbours, the escape guarantee climbs with the
+     * column (the severance judgment is deferred to the burst's closing state), and a schematic neighbour it just gave
+     * a support face registers against the frontier.
+     */
+    private void placeScaffoldCell(BetterBlockPos cell, Claim burstClaim) {
+        if (TRACE)
+            System.err.println("  PLACE scaffold " + cell + " -> player " + cell.up());
+        if (!navmesh.canStand(cell)) {
+            throw new IllegalStateException("pillar cell " + cell + " is not standable at its jump-place instant"
+                    + " - the column cannot be run in one stroke");
+        }
+        plan.add(new PlanStep(PlanStep.Type.WALK_TO, cell));
+        plan.add(new PlanStep(PlanStep.Type.PLACE_SCAFFOLD_AT, cell,
+                burstClaim.feet, burstClaim.cert, burstClaim.escapeStance, burstClaim.escapeY));
+        playerSuperposition = cell.up(); // the player always ends atop the placed cell
+        navmesh.placeScaffold(cell);
+        navmesh.unlockWork(playerSuperposition);
+        if (playerSuperposition.y >= escapeY) {
+            escapeStance = playerSuperposition;
+            escapeY = playerSuperposition.y;
+        }
+        for (Face face : Face.VALUES) { // the cell is a new support face: admit newly placeable neighbours
+            BetterBlockPos neighbor = cell.offset(face.toMC());
+            if (schematic.contains(neighbor) && sliceManager.isUnlocked(neighbor)) {
+                register(neighbor);
+            }
+        }
+    }
+
+    /**
      * A pillar that vanishes takes its perches with it, and a slice can have been standing entirely on those: the block
      * that reached it did so from atop the pillar, and once the pillar is air again nothing anywhere is imprinted in that
      * slice, so no return can be scheduled to it. This is not a stranding to prevent - the slice was placeable ONLY off
      * the pillar (that is why {@link #supportable} counted the pillar cell as its support face) - it is a slice that must
-     * be pillared to a SECOND time. So run the pillar search again over its unplaced blocks and re-lock it behind the new
-     * top, exactly as its first release did; the bundle that eventually selects that pillar serves one more of its
-     * blocks, so this terminates whatever the slice's shape.
+     * be pillared to a SECOND time. So run the pillar search again over its unplaced blocks and suspend it behind the
+     * fresh commitment, exactly as its first release did; the bundle that eventually selects that pillar serves one
+     * more of its blocks, so this terminates whatever the slice's shape.
      * <p>
      * A pillar cell of some OTHER chain cannot be orphaned this way: its stance is its own cell, floored on the cell it
      * stacks on, and a chain is placed bottom-up inside one bundle - so nothing above a vanished cell is still owed.
      */
     private void repillarStrandedSlices(List<Work> orphaned) {
         for (Work work : orphaned) {
-            if (work.scaffold) {
-                throw new IllegalStateException("vanishing a pillar orphaned the pillar cell " + work.blockPos
-                        + " - a chain is placed bottom-up inside one bundle, so nothing above it can still be owed");
+            if (work.pillarBase) {
+                throw new IllegalStateException("vanishing a pillar orphaned the pillar handle at " + work.blockPos
+                        + " - a base never perches on another pillar (the search refuses scaffold-rooted bases)");
             }
             pillarUpTo(sliceManager.sliceBlocks(work.blockPos));
         }
@@ -780,7 +834,16 @@ public class Planner {
      * It scans freely; none of this work is permitted on the production complexity path.
      */
     private void auditBlackBoxMenu() {
-        sliceManager.auditPillarOwnerRelease();
+        Map<BetterBlockPos, BetterBlockPos> committedTargets = new LinkedHashMap<>();
+        for (List<PillarChoice> choices : pillarsByBase.values()) {
+            for (PillarChoice choice : choices) {
+                BetterBlockPos top = choice.cells.get(choice.cells.size() - 1);
+                if (committedTargets.put(choice.target, top) != null) {
+                    throw new IllegalStateException("two committed pillars serve the same target " + choice.target);
+                }
+            }
+        }
+        sliceManager.auditPillared(committedTargets);
         List<Work> works = navmesh.testOnlyImprintedWorks();
         Set<BetterBlockPos> blocks = new HashSet<>();
         boolean connectedWork = false;
@@ -800,7 +863,7 @@ public class Planner {
             if (navmesh.hasBlock(work.blockPos)) {
                 throw new IllegalStateException("imprinted work " + work.blockPos + " is already solid");
             }
-            if (!sliceManager.isUnlocked(work.blockPos)) {
+            if (!work.pillarBase && !sliceManager.isUnlocked(work.blockPos)) {
                 throw new IllegalStateException("imprinted work " + work.blockPos + " belongs to a locked slice");
             }
             if (!Planner.supportable(navmesh, work.blockPos)) {
@@ -809,9 +872,15 @@ public class Planner {
             if (navmesh.hasBlock(work.blockPos.up()) || navmesh.hasBlock(work.blockPos.up().up())) {
                 throw new IllegalStateException("work " + work.blockPos + " has a blocked landing column");
             }
-            if (work.scaffold) {
+            if (work.pillarBase) {
                 if (schematic.contains(work.blockPos)) {
-                    throw new IllegalStateException("scaffold work occupies schematic cell " + work.blockPos);
+                    throw new IllegalStateException("pillar handle occupies schematic cell " + work.blockPos);
+                }
+                if (pillarHandles.get(work.blockPos) != work) {
+                    throw new IllegalStateException("pillar handle " + work.blockPos + " has stale registry provenance");
+                }
+                if (bundleServing(work) == null) {
+                    throw new IllegalStateException("pillar handle " + work.blockPos + " is on the menu with no runnable column");
                 }
             } else if (registered.get(work.blockPos) != work || !schematic.contains(work.blockPos)) {
                 throw new IllegalStateException("schematic work " + work.blockPos + " has stale registry provenance");
@@ -830,7 +899,7 @@ public class Planner {
                 BetterBlockPos corridor = new BetterBlockPos(
                         work.playerStance.x, Navmesh.approachOf(work), work.playerStance.z);
                 if (!testOnlySchematicCorridorOpen(corridor)) {
-                    throw new IllegalStateException((work.scaffold ? "scaffold" : "schematic")
+                    throw new IllegalStateException((work.pillarBase ? "pillar" : "schematic")
                             + " reunion work " + work.blockPos + " at stance " + work.playerStance
                             + " has no exterior-open schematic corridor at " + corridor);
                 }
@@ -920,7 +989,7 @@ public class Planner {
      * very state) guarantees one of these witnesses exists; failing to build one is an invariant break.
      */
     private PlanStep placementStep(Work work, Claim claim) {
-        return new PlanStep(work.scaffold ? PlanStep.Type.PLACE_SCAFFOLD_AT : PlanStep.Type.PLACE_AT,
+        return new PlanStep(PlanStep.Type.PLACE_AT,
                 work.blockPos, claim.feet, claim.cert, claim.escapeStance, claim.escapeY);
     }
 
@@ -996,14 +1065,12 @@ public class Planner {
     }
 
     /**
-     * Turn each newly unlocked slice into work. A scaffold slice ({@link SliceManager#addPillar}) mints its transient
-     * scaffold {@link Work} - a one-cell slice, enlivened as soon as the cell it stacks on is in (the base, at once). A
-     * schematic slice registers its blocks against the support frontier and runs §7.3.e's proximity/peel handling.
-     * Shared by the post-placement unlock sweep and the pillar insertions' freshly inserted scaffold cells.
-     * {@code justCompleted} is a block of the slice whose completion produced these unlocks, null when they come from a
-     * settle with no completion behind it ({@link SliceManager#dependSliceOnScaffold}'s charge shed, all peel-tagged) -
-     * a proximity unlock only ever arrives from a completion, and {@link #handleProximityUnlock} forces its connection
-     * from that slice.
+     * Turn each newly unlocked slice into work: register its blocks against the support frontier and run §7.3.e's
+     * proximity/peel handling. Shared by the post-placement unlock sweep and a bundle's landing re-admission
+     * ({@link SliceManager#pillarLanded}). {@code justCompleted} is a block of the slice - or the pillar top cell -
+     * whose completion produced these unlocks, null when they come from a settle with no completion behind it
+     * ({@link SliceManager#pillarCommitted}'s charge shed, all peel-tagged) - a proximity unlock only ever arrives
+     * from a completion, and {@link #handleProximityUnlock} forces its connection from that surface.
      */
     private void admitUnlocks(List<SliceManager.Unlock> unlocks, BetterBlockPos justCompleted) {
         boolean outermost = !admittingUnlocks;
@@ -1022,12 +1089,12 @@ public class Planner {
         if (unlockAudit != null && auditCurrentPlacement != null) {
             for (SliceManager.Unlock freed : unlocks) {
                 int level = freed.blocks.get(0).y;
-                unlockAudit.append("UNLOCK kind=").append(freed.scaffold ? 'S' : freed.peelAdvanced ? 'P' : 'X')
+                unlockAudit.append("UNLOCK kind=").append(freed.peelAdvanced ? 'P' : 'X')
                         .append(" level=").append(level)
                         .append(" placedY=").append(auditCurrentPlacement.y)
                         .append(" delta=").append(level - auditCurrentPlacement.y)
                         .append(" playerY=").append(playerSuperposition.y).append('\n');
-                if (!freed.scaffold && freed.peelAdvanced && level - auditCurrentPlacement.y >= 2) {
+                if (freed.peelAdvanced && level - auditCurrentPlacement.y >= 2) {
                     unlockAudit.append("P2WORLD freed=").append(freed.blocks.get(0)).append(" placed=").append(auditCurrentPlacement);
                     for (BetterBlockPos b : schematic) {
                         unlockAudit.append(' ').append(b.x).append(',').append(b.y).append(',').append(b.z);
@@ -1037,14 +1104,6 @@ public class Planner {
             }
         }
         for (SliceManager.Unlock freed : unlocks) {
-            if (freed.scaffold) {
-                for (BetterBlockPos cell : freed.blocks) {
-                    Work scaffold = new Work(cell, true);
-                    scaffoldWorks.put(cell, scaffold);
-                    navmesh.registerNewlyUnlockedWork(scaffold, playerSuperposition, true);
-                }
-                continue;
-            }
             if (freed.peelAdvanced) {
                 handlePeelUnlock(freed);
             } else {
@@ -1056,17 +1115,17 @@ public class Planner {
                 // The base cell must be the surface the player is standing on - that is what "forced" means, and it is
                 // geometry, so it holds whatever the ledger says. What the ledger may add is a STAGED column: an upper
                 // cell of this pillar still waiting on schematic work elsewhere, which holds the base back until the
-                // whole column can be run in one stroke (SliceManager.chainFrozen). That is not a broken forcing - the
-                // base force-imprints at the thaw and the return schedule brings the player back to it, exactly as a
+                // whole column can be run in one stroke ({@link #columnRunnable}). That is not a broken forcing - the
+                // base's handle mints at the thaw and the return schedule brings the player back to it, exactly as a
                 // scored pillar's staged base does. Anything else is.
                 if (!navmesh.connected(base, playerSuperposition)) {
                     throw new IllegalStateException("forced pillar base " + base
                             + " is not connected to the player at " + playerSuperposition
                             + " - the pillar does not rise from the surface the player is standing on");
                 }
-                if (!sliceManager.isUnlocked(base) && !sliceManager.pillarColumnFrozen(base)) {
-                    throw new IllegalStateException("forced pillar base " + base + " neither unlocked nor staged behind"
-                            + " its own column - " + sliceManager.describeLock(base));
+                if (!pillarHandles.containsKey(base) && !sliceManager.cellGateBoxClear(base)) {
+                    throw new IllegalStateException("forced pillar base " + base + " neither live on the menu nor"
+                            + " staged behind its own column - " + describeBundleHold(base));
                 }
             }
             forcedBases.clear();
@@ -1083,10 +1142,10 @@ public class Planner {
      * re-unlocked this one - and imprints on a stance over the completed surface the player already walks, live by
      * construction. Only when no block touches directly does the slice sit diagonal or gapped in the gate box; then
      * the FIRST diagonal contact, in fixed scan order, gets the one- or two-tall pillar up from the completed slice
-     * ({@link #diagonalPillar}), and the slice re-locks behind the pillar's top cell
-     * ({@link SliceManager#dependSliceOnScaffold}), re-unlocking - in direct contact this time - when the pillar
+     * ({@link #diagonalPillar}), and the slice suspends behind the commitment
+     * ({@link SliceManager#pillarCommitted}), re-admitted - in direct contact this time - when the pillar
      * lands. Anything else - no contact at all, a touching block that fails to imprint connected, a pillar base that
-     * does not unlock connected - is a broken forcing and fails loudly.
+     * does not come up connected - is a broken forcing and fails loudly.
      */
     private void handleProximityUnlock(SliceManager.Unlock freed, BetterBlockPos justCompleted) {
         if (justCompleted == null) {
@@ -1125,14 +1184,15 @@ public class Planner {
             if (TRACE)
                 System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via forced pillar " + java.util.Arrays.toString(pillar) + " onto " + justCompleted);
             recordPillarChoice(block, pillarShape(block, pillar), pillar, true);
-            insertPillar(pillar);
-            admitUnlocks(sliceManager.dependSliceOnScaffold(freed.blocks.get(0), pillar[pillar.length - 1]), null);
-            // The base must be live: unlocked (nothing outstanding anywhere in its column) and its cell connected to the
-            // player - the pillar rises from the completed surface the player stands on, not from some cell serviced
-            // eventually, and the whole column runs from here in one stroke. Checked at the END of the batch, not here:
-            // a sibling slice freed by the same completion is routinely what an upper cell of this very column waits
-            // for, and until ITS pillar choice lands (a later turn of this same loop) that wait reads as an outsider
-            // hold on the base (SliceManager.chainFrozen). The forcing is a fact about the batch, so judge it there.
+            List<SliceManager.Unlock> shed = sliceManager.pillarCommitted(freed.blocks.get(0), Arrays.asList(pillar));
+            refreshPillarHandles();
+            admitUnlocks(shed, null);
+            // The base must be live: its handle minted (nothing outstanding anywhere in its column) and its cell
+            // connected to the player - the pillar rises from the completed surface the player stands on, not from
+            // some cell serviced eventually, and the whole column runs from here in one stroke. Checked at the END of
+            // the batch, not here: a sibling slice freed by the same completion is routinely what an upper cell of
+            // this very column waits for, and until ITS pillar choice lands (a later turn of this same loop) that
+            // wait reads as an outsider hold on the base. The forcing is a fact about the batch, so judge it there.
             forcedBases.add(pillar[0]);
             return;
         }
@@ -1141,16 +1201,17 @@ public class Planner {
     }
 
     /**
-     * Direct face contact with the just-completed slice: resting on it, or - when the completed slice is a pillar top
-     * that re-unlocked this one - cardinally beside it. A schematic completion only ever offers the resting contact
-     * (its gates sit strictly below), so the lateral test fires solely for the diagonal pillar shapes' top cells.
+     * Direct face contact with the just-completed surface: resting on it, or - when {@code justCompleted} is the top
+     * cell of the pillar that re-admitted this slice ({@link SliceManager#pillarLanded}) - cardinally beside it. A
+     * schematic completion only ever offers the resting contact (its gates sit strictly below), so the lateral test
+     * fires solely for the diagonal pillar shapes' top cells, which live in no slice and match by the cell itself.
      */
     private boolean touchesSlice(BetterBlockPos block, BetterBlockPos justCompleted) {
-        if (sliceManager.sameSlice(justCompleted, block.down())) {
+        if (block.down().equals(justCompleted) || sliceManager.sameSlice(justCompleted, block.down())) {
             return true;
         }
         for (Face face : Face.HORIZONTALS) {
-            if (sliceManager.sameSlice(justCompleted, block.offset(face.toMC()))) {
+            if (block.offset(face.toMC()).equals(justCompleted)) {
                 return true;
             }
         }
@@ -1228,23 +1289,6 @@ public class Planner {
     }
 
     /**
-     * Hand a committed column to the ledger and take back what it says. Extending a column can freeze a base that was
-     * already live and minted, so the insertion withdraws that imprint the same way a direct-support reserve does: a
-     * frozen cell must not be selected or returned to while the column above it cannot run, and a fresh work mints at
-     * the thaw.
-     */
-    private void insertPillar(BetterBlockPos[] pillar) {
-        SliceManager.Placement inserted = sliceManager.addPillar(Arrays.asList(pillar));
-        for (BetterBlockPos cell : inserted.retracted) {
-            Work stale = scaffoldWorks.remove(cell);
-            if (stale != null) {
-                navmesh.retractWork(stale);
-            }
-        }
-        admitUnlocks(inserted.unlocks, null);
-    }
-
-    /**
      * Trace metadata for a commitment the burst is not going to run - the inverse of
      * {@link #recordPillarChoice}, and it must be recorded BEFORE the burst starts. Several columns can share a base and
      * therefore their first cells, so a replay told only afterwards which ones were dropped cannot tell which column the
@@ -1259,8 +1303,8 @@ public class Planner {
         trigger.pillarAbandonsAfter.add(choice);
     }
 
-    private void recordPillarChoice(BetterBlockPos target, String shape,
-                                    BetterBlockPos[] cells, boolean forced) {
+    private PillarChoice recordPillarChoice(BetterBlockPos target, String shape,
+                                            BetterBlockPos[] cells, boolean forced) {
         if (plan.isEmpty()) {
             throw new IllegalStateException("pillar choice for " + target + " predates every plan step");
         }
@@ -1280,6 +1324,7 @@ public class Planner {
             pillarByCell.put(cell, choice);
         }
         pillarsByBase.computeIfAbsent(choice.cells.get(0), k -> new ArrayList<>()).add(choice);
+        return choice;
     }
 
     /**
@@ -1287,8 +1332,8 @@ public class Planner {
      * (forceImprint) - the stance may be in a dead component, and the height-ordered work set is what brings the
      * player back to it on a scheduled descent. A slice with no imprintable work at all - a dangler whose only solid
      * neighbour is above it, its unlock delayed past its gate's completion by a band that read its column as enclosed -
-     * cannot be returned to; it is pillared up to and re-locked behind the pillar's top cell
-     * ({@link #scaffoldOnto} / {@link SliceManager#dependSliceOnScaffold}).
+     * cannot be returned to; it is pillared up to and suspended behind the commitment
+     * ({@link #scaffoldOnto} / {@link SliceManager#pillarCommitted}).
      * <p>
      * The MINT INVARIANT: work is never minted above the player's feet. A slice released above them (its supports all
      * sit two levels down - the gap/diagonal geometry, so no direct dependency existed for a danger hold to delay)
@@ -1326,12 +1371,12 @@ public class Planner {
     }
 
     /**
-     * Run the pillar search for a slice with no imprintable stance and re-lock it behind the chosen top. Two things are
-     * re-asked rather than assumed, because this can run a moment after the release that provoked it (a bundle's chain
-     * had to come down first): the slice may have gained a live stance from ordinary adjacency in the meantime, and it may
-     * have been re-locked - by a reserve freeze, or by another slice's detour - in which case its own re-emission will
-     * bring it back and there is nothing to decide. Blocks placed in the meantime are dropped from the search: a pillar
-     * is built to reach what is still owed.
+     * Run the pillar search for a slice with no imprintable stance and suspend it behind the chosen commitment. Two
+     * things are re-asked rather than assumed, because this can run a moment after the release that provoked it (a
+     * bundle's chain had to come down first): the slice may have gained a live stance from ordinary adjacency in the
+     * meantime, and it may have been re-locked - by a reserve freeze - in which case its own re-emission will bring it
+     * back and there is nothing to decide. Blocks placed in the meantime are dropped from the search: a pillar is
+     * built to reach what is still owed.
      */
     private void pillarUpTo(List<BetterBlockPos> sliceBlocks) {
         List<BetterBlockPos> unplaced = new ArrayList<>();
@@ -1345,28 +1390,25 @@ public class Planner {
             }
             unplaced.add(block);
         }
-        if (unplaced.isEmpty() || !sliceManager.readyForScaffoldRelock(unplaced.get(0))) {
+        if (unplaced.isEmpty() || !sliceManager.readyForPillarCommit(unplaced.get(0))) {
             return;
         }
-        BetterBlockPos topScaffold = scaffoldOnto(unplaced);
-        admitUnlocks(sliceManager.dependSliceOnScaffold(unplaced.get(0), topScaffold), null);
+        scaffoldOnto(unplaced);
     }
 
     /**
-     * Decide the transient pillar that reaches a peel slice with no imprintable stance, and insert it. We pillar from
-     * a gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or two
-     * below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
+     * Decide the transient pillar that reaches a peel slice with no imprintable stance, and commit to it. We pillar
+     * from a gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or
+     * two below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
      * and the most reachable base wins: the player's component (2), else one the return schedule already visits (1),
-     * else any standable base (0) - a dead base is a last resort, not a refusal. A base with nothing outstanding
-     * force-imprints immediately; one staged behind an unfinished schematic slice - in its own open-sky gate box, or in
-     * the box of a cell higher up its column - force-imprints when that lands. In every case the owner is re-locked onto
-     * the pillar's top, retaining the whole chain until it is serviced.
+     * else any standable base (0) - a dead base is a last resort, not a refusal. A base whose column can run
+     * immediately mints its handle now; one staged behind an unfinished schematic slice - in its own open-sky gate
+     * box, or in the box of a cell higher up its column - mints when that lands ({@link #refreshPillarHandles}).
      * Only a base that is geometrically impossible everywhere (-1: a corner-diagonal seed over a void, the bridging
-     * problem) fails loudly. The cells are inserted bottom-up as their own scaffold slices, so an upper cell gates on
-     * the one below and the pillar builds from the base up. Returns the pillar's TOP cell: the caller re-locks the
-     * slice to depend on it, so the slice is placed only once the pillar is in.
+     * problem) fails loudly. In every case the slice is suspended behind the commitment
+     * ({@link SliceManager#pillarCommitted}), retained by the bundle until it is serviced.
      */
-    private BetterBlockPos scaffoldOnto(List<BetterBlockPos> blocks) {
+    private void scaffoldOnto(List<BetterBlockPos> blocks) {
         BetterBlockPos[] bestPillar = null;
         BetterBlockPos bestBlock = null;
         String bestShape = null;
@@ -1410,24 +1452,52 @@ public class Planner {
         }
         if (TRACE)
             System.err.println("SCAFFOLD-ONTO " + blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
-        recordPillarChoice(bestBlock, bestShape, bestPillar, false);
-        // insert the chain (bottom-up, so an upper cell sees the one below as its gate) as its own scaffold slices.
-        // the BASE becomes work at once, and selecting it runs the entire pillar in one stroke (placePillarBundle);
-        // the slice itself is re-locked onto the top cell by the caller.
-        insertPillar(bestPillar);
+        PillarChoice committed = recordPillarChoice(bestBlock, bestShape, bestPillar, false);
+        List<SliceManager.Unlock> shed = sliceManager.pillarCommitted(blocks.get(0), Arrays.asList(bestPillar));
+        refreshPillarHandles();
         BetterBlockPos base = bestPillar[0];
         assert base.y <= playerSuperposition.y
                 : "pillar base " + base + " minted above player " + playerSuperposition;
-        if (sliceManager.isUnlocked(base)) {
+        if (pillarHandles.containsKey(base)) {
             assert navmesh.testOnlyImprintedWorks().stream()
-                    .anyMatch(work -> work.scaffold && work.blockPos.equals(base))
-                    : "unlocked pillar base " + base + " did not force-imprint scaffold work";
+                    .anyMatch(work -> work.pillarBase && work.blockPos.equals(base))
+                    : "live pillar base " + base + " did not force-imprint its handle";
         } else {
-            assert sliceManager.pillarBaseStaged(base)
-                    : "locked pillar base " + base + " is staged behind nothing that will ever land: "
-                    + sliceManager.describeLock(base);
+            assert !columnRunnable(committed)
+                    : "committed pillar base " + base + " has a runnable column but no live handle";
         }
-        return bestPillar[bestPillar.length - 1];
+        admitUnlocks(shed, null);
+    }
+
+    /**
+     * Re-read every committed bundle against the ledger and put exactly the runnable ones on the menu: a base with a
+     * runnable column ({@link #columnRunnable}) holds a fresh handle, force-registered so it imprints at the base cell
+     * (or parks until the cell is standable); a base with none is STAGED - its handle, if any, is withdrawn so nothing
+     * selects or returns to it while the bundle cannot run. Like the direct-support reservation this binds by STATE
+     * and is re-read at every placement boundary ({@link #placeWork}) and at every commitment, so the thaw needs no
+     * bookkeeping of its own: the placement that completes a cell's gate-box slice or a frozen target's drain is the
+     * boundary whose refresh mints the handle back.
+     */
+    private void refreshPillarHandles() {
+        for (Map.Entry<BetterBlockPos, List<PillarChoice>> entry : pillarsByBase.entrySet()) {
+            BetterBlockPos base = entry.getKey();
+            boolean runnable = false;
+            for (PillarChoice choice : entry.getValue()) {
+                if (columnRunnable(choice)) {
+                    runnable = true;
+                    break;
+                }
+            }
+            Work handle = pillarHandles.get(base);
+            if (runnable && handle == null) {
+                handle = new Work(base, true);
+                pillarHandles.put(base, handle);
+                navmesh.registerNewlyUnlockedWork(handle, playerSuperposition, true);
+            } else if (!runnable && handle != null) {
+                pillarHandles.remove(base);
+                navmesh.retractWork(handle);
+            }
+        }
     }
 
     /**
@@ -1494,9 +1564,9 @@ public class Planner {
         }
         if (TRACE) {
             System.err.println("RETURN player=" + playerSuperposition + " roof=" + (area == null ? "n/a" : area.maxY)
-                    + " esc=" + escapeStance + " target=" + target.blockPos + " stance=" + target.playerStance + " scaffold=" + target.scaffold);
+                    + " esc=" + escapeStance + " target=" + target.blockPos + " stance=" + target.playerStance + " pillar=" + target.pillarBase);
             for (Work w : navmesh.testOnlyImprintedWorks()) {
-                System.err.println("   owed " + (w.scaffold ? "scaffold " : "block    ") + w.blockPos + " stance=" + w.playerStance
+                System.err.println("   owed " + (w.pillarBase ? "pillar   " : "block    ") + w.blockPos + " stance=" + w.playerStance
                         + " connToTarget=" + navmesh.connected(w.playerStance, target.playerStance)
                         + " connToPlayer=" + navmesh.connected(w.playerStance, playerSuperposition));
             }

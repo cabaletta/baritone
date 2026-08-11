@@ -30,11 +30,12 @@ public class Work {
 
     public final BetterBlockPos blockPos;
 
-    // A transient movement-scaffold pillar cell rather than a schematic block: placed with PLACE_SCAFFOLD_AT, never
-    // counted in the schematic, and only ever jump-placed. Otherwise scheduled exactly like a real work - it rides the
-    // nearest-work greedy and the reunion machinery, so the pillar is reached when the player can reach it (or serviced
-    // on a return), never assumed placeable "right now" (Planner.scaffoldOnto).
-    public final boolean scaffold;
+    // The handle of a committed pillar bundle rather than a schematic block: blockPos is the BASE cell of the column,
+    // and selecting this work executes the whole bundle - every pillar cell, the one block it serves, and the
+    // vanishing - as a single act (Planner.placePillarBundle). It rides the nearest-work greedy and the reunion
+    // machinery like any other work, so the bundle runs when the player can reach the base (or is returned to it),
+    // never assumed runnable "right now".
+    public final boolean pillarBase;
 
     public int penalty;
 
@@ -46,22 +47,23 @@ public class Work {
         this(blockPos, false);
     }
 
-    public Work(BetterBlockPos blockPos, boolean scaffold) {
+    public Work(BetterBlockPos blockPos, boolean pillarBase) {
         this.blockPos = blockPos;
-        this.scaffold = scaffold;
+        this.pillarBase = pillarBase;
     }
 
     /**
-     * The player feet positions this block can be placed from. A scaffold has exactly one: the jump-place at its own
-     * cell (stand on the cell below, jump, place at your feet, land on top). A schematic block has up to five: that
-     * jump-place (stance == blockPos - the only option for the first block of a slice, before any same-level neighbor
-     * exists), or one of four side-places from a cardinal perch one level up (stance == blockPos.up().offset(dir)),
-     * whose floor is a same-level neighbor. Either way the player ends standing on blockPos.up().
+     * The player feet positions this block can be placed from. A pillar-bundle handle has exactly one: the jump-place
+     * at the base cell itself (stand on the cell below, jump, place at your feet, land on top - the bundle's opening
+     * move). A schematic block has up to five: that jump-place (stance == blockPos - the only option for the first
+     * block of a slice, before any same-level neighbor exists), or one of four side-places from a cardinal perch one
+     * level up (stance == blockPos.up().offset(dir)), whose floor is a same-level neighbor. Either way the player ends
+     * standing on blockPos.up().
      */
     public List<BetterBlockPos> potentialStances() {
-        List<BetterBlockPos> stances = new ArrayList<>(scaffold ? 1 : 5);
+        List<BetterBlockPos> stances = new ArrayList<>(pillarBase ? 1 : 5);
         stances.add(blockPos); // jump-place
-        if (scaffold) {
+        if (pillarBase) {
             return stances;
         }
         BetterBlockPos above = blockPos.up();

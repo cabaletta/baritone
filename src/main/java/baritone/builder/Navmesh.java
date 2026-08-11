@@ -47,7 +47,7 @@ public class Navmesh {
 
     private final Map<Long, Work> listenerByBlade = new HashMap<>(); // parked splitters' deadness subscriptions, keyed by the BLADE cell that carries the mark (one work per blade: the frozen zone keeps blades distinct)
 
-    // the transient pillar cells solid RIGHT NOW: everything placed by a scaffold Work and not yet vanished. Solidity
+    // the transient pillar cells solid RIGHT NOW: everything placed by a running bundle and not yet vanished. Solidity
     // alone cannot tell them apart from schematic and terrain, and the difference is load-bearing - a cell that is about
     // to stop existing is no floor to build a plan on ({@link Planner}'s pillar search refuses to root on one).
     private final LongSet standingScaffold = new LongOpenHashSet();
@@ -492,10 +492,24 @@ public class Navmesh {
             }
             fireDeadnessProbe(work.playerStance);
         });
-        if (work.scaffold) {
-            standingScaffold.add(work.blockPos.toLong());
-        }
         consume(work);
+    }
+
+    /**
+     * A pillar bundle jump-places a transient scaffold cell at the player's own feet: {@link #commit}'s physics and
+     * probes for a cell that is no Work of its own - the bundle is one act, so its interior cells never appear on the
+     * menu. The stance probe fires from the cell itself (the jump stance), which the placement just removed, so like
+     * every jump-place it harmlessly finds nothing and the cut probes carry the wake.
+     */
+    public void placeScaffold(BetterBlockPos cell) {
+        requireAir(cell);
+        setBlock(cell, true, severedNeighbors -> {
+            for (long neighbor : severedNeighbors) {
+                fireDeadnessProbe(BetterBlockPos.fromLong(neighbor));
+            }
+            fireDeadnessProbe(cell);
+        });
+        standingScaffold.add(cell.toLong());
     }
 
     /**
@@ -633,7 +647,7 @@ public class Navmesh {
                 continue;
             }
             for (Work work : new ArrayList<>(atNeighbourJump)) {
-                if (!work.scaffold && work.playerStance.equals(work.blockPos)) { // imprinted on its jump-place
+                if (!work.pillarBase && work.playerStance.equals(work.blockPos)) { // imprinted on its jump-place; a bundle handle keeps the base stance its act opens from
                     reimprint(work, stance);
                 }
             }
