@@ -55,7 +55,6 @@ final class PlanValidator {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
         Set<BetterBlockPos> scaffolds = new HashSet<>();
-        EscapeAudit audit = EscapeAudit.begin(world, plan);
         assertOpenSkyOverPendingSchematic(replay, world);
         for (Planner.PlanStep step : plan) {
             switch (step.type) {
@@ -73,9 +72,6 @@ final class PlanValidator {
                     check(replay.canStand(player), "player stranded unstandable atop " + step.pos);
                     assertGateBoxBelow(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
-                    if (audit != null) {
-                        audit.onPlace(replay, world, scaffolds, player, false);
-                    }
                     break;
                 case PLACE_SCAFFOLD_AT:
                     check(!replay.hasBlock(step.pos), "scaffold into solid " + step.pos);
@@ -91,9 +87,6 @@ final class PlanValidator {
                     // stands. Bundling buys nothing here.
                     assertGateBoxBelow(replay, world, step.pos);
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
-                    if (audit != null) {
-                        audit.onPlace(replay, world, scaffolds, player, true);
-                    }
                     break;
                 case UNSCAFFOLD_AT:
                     // Deliberately permissive for now: scaffolding may vanish anywhere, at any time, with no reach,
@@ -118,9 +111,6 @@ final class PlanValidator {
                     check(corridor.y <= player.y, "return to " + step.pos + " would be an ascent from " + player + " (PLAN §8.5 forbids)");
                     assertOpenToTheOutside(replay, world, scaffolds, "escaping to exterior margin", player);
                     assertOpenToTheOutside(replay, world, scaffolds, "returning to reunion cell", corridor);
-                    if (audit != null) {
-                        audit.onLaunch(replay, world, scaffolds, player, corridor);
-                    }
                     player = step.pos;
                     break;
             }
@@ -128,9 +118,6 @@ final class PlanValidator {
         check(scaffolds.isEmpty(), "the finished plan leaves scaffolding standing at " + scaffolds);
         for (BetterBlockPos block : world.schematic) {
             check(replay.hasBlock(block), "schematic block " + block + " never placed");
-        }
-        if (audit != null) {
-            audit.finish();
         }
     }
 
@@ -297,174 +284,5 @@ final class PlanValidator {
             }
         }
         return candidate == null ? "unknown" : candidate;
-    }
-
-    /**
-     * EXPERIMENT (-Dbuilder.escapeAudit=file): probe the openness invariants behind the return maneuver's launch. The
-     * hypothesis under test is the residency guarantee: the stance atop the highest placement since the last return
-     * ("escY"/"escStance") carries a flat corridor to the exterior, only a placement into that corridor's own two rows
-     * can seal it, and any such placement raises the guarantee to its own (higher) stance - so at every launch the
-     * roof the planner walks to should be covered by the guarantee. When a placement severs the guarantee stance from
-     * the player, the guarantee re-bases to the player's fresh stance (logged RESEED). Also monitored: the pending
-     * plane claim (every future return's arrival corridor stays flat-open from unlock to landing - approximated as
-     * from plan start), and the roof openness of the component holding the NEXT return corridor (the foreign roof -
-     * where the raw-maxY story is expected to break). One line per event; a python script aggregates.
-     */
-    private static final class EscapeAudit {
-
-        private static final AtomicInteger PLAN_COUNTER = new AtomicInteger();
-        private static final int MAX_EVENT_LINES = 40;
-
-        private final AsciiWorld world;
-        private final int planId = PLAN_COUNTER.getAndIncrement();
-        private final StringBuilder buf = new StringBuilder();
-        private final List<BetterBlockPos> futureCorridors = new ArrayList<>(); // corridor of each RETURN, plan order
-        private BetterBlockPos escStance;
-        private int escY;
-        private char escSetBy; // 'I' initial start, 'B' block, 'S' scaffold, 'R' return arrival corridor, 'X' severance re-base
-        private BetterBlockPos lastPlaceStance;
-        private int places, launches, roofClosedSteps, escClosedSteps, reseeds, pendingClosedSteps, foreignRoofClosedSteps, eventLines;
-
-        static EscapeAudit begin(AsciiWorld world, List<Planner.PlanStep> plan) {
-            return System.getProperty("builder.escapeAudit") == null ? null : new EscapeAudit(world, plan);
-        }
-
-        private EscapeAudit(AsciiWorld world, List<Planner.PlanStep> plan) {
-            this.world = world;
-            this.escStance = world.start;
-            this.escY = world.start.y;
-            this.escSetBy = 'I';
-            for (Planner.PlanStep step : plan) {
-                if (step.type == Planner.PlanStep.Type.RETURN_MANEUVER_TO) {
-                    futureCorridors.add(step.descendOntoWork ? step.pos.up() : step.pos);
-                }
-            }
-        }
-
-        void onPlace(Navmesh replay, AsciiWorld world, Set<BetterBlockPos> scaffolds, BetterBlockPos playerNow, boolean scaffold) {
-            places++;
-            lastPlaceStance = playerNow;
-            if (playerNow.y >= escY) {
-                escY = playerNow.y;
-                escStance = playerNow;
-                escSetBy = scaffold ? 'S' : 'B';
-                if (scaffold && !openToTheOutside(replay, world, scaffolds, playerNow)) {
-                    // block placements already asserted open ("ambiently never stuck"); scaffolds are not, so a
-                    // scaffold-set guarantee born closed would poison the story silently - flag it at the source
-                    event("ESC_SET_CLOSED plan=" + planId + " stance=" + terse(playerNow));
-                }
-            } else if (!replay.connected(escStance, playerNow)) {
-                // the placement just severed the player from the guarantee stance: the old guarantee is unreachable,
-                // so re-base to the fresh stance atop this placement (open by the ambient assert). The launch checks
-                // tell whether the descent invariant survives the drop.
-                reseeds++;
-                event("RESEED plan=" + planId + " oldEsc=" + terse(escStance) + " oldEscY=" + escY + " newEsc=" + terse(playerNow));
-                escY = playerNow.y;
-                escStance = playerNow;
-                escSetBy = 'X';
-            }
-            Navmesh.SubtreeSummary summary = replay.lookupRootNodeSummary(playerNow);
-            if (summary != null) {
-                int roofY = summary.maxY;
-                BetterBlockPos roofStance = replay.nearestStance(playerNow, s -> s.maxY == roofY);
-                if (roofStance != null && !openToTheOutside(replay, world, scaffolds, roofStance)) {
-                    roofClosedSteps++;
-                    event("STEP_ROOF_CLOSED plan=" + planId + " roof=" + terse(roofStance) + " player=" + terse(playerNow));
-                }
-            }
-            boolean escOpen = openToTheOutside(replay, world, scaffolds, escStance);
-            if (!escOpen) {
-                escClosedSteps++;
-                event("ESC_CORRIDOR_CLOSED plan=" + planId + " esc=" + terse(escStance) + " by=" + escSetBy
-                        + " player=" + terse(playerNow) + " placedScaffold=" + scaffold);
-            }
-            check(escOpen, "retained escape corridor " + escStance + " closed after "
-                    + (scaffold ? "scaffold" : "schematic") + " placement at " + playerNow.down());
-            for (int i = 0; i < futureCorridors.size(); i++) {
-                BetterBlockPos corridor = futureCorridors.get(i);
-                boolean corridorOpen = openToTheOutside(replay, world, scaffolds, corridor);
-                if (!corridorOpen) {
-                    pendingClosedSteps++;
-                    event("PENDING_CORRIDOR_CLOSED plan=" + planId + " corridor=" + terse(corridor) + " returnsAway=" + (i + 1)
-                            + " player=" + terse(playerNow));
-                }
-                check(corridorOpen, "future return corridor " + corridor + " closed "
-                        + (i + 1) + " return(s) early after "
-                        + (scaffold ? "scaffold" : "schematic") + " placement at " + playerNow.down());
-            }
-            if (!futureCorridors.isEmpty()) {
-                BetterBlockPos next = futureCorridors.get(0);
-                Navmesh.SubtreeSummary foreign = replay.lookupRootNodeSummary(next);
-                if (foreign != null && !replay.connected(next, playerNow)) {
-                    int foreignRoofY = foreign.maxY;
-                    BetterBlockPos foreignRoof = replay.nearestStance(next, s -> s.maxY == foreignRoofY);
-                    if (foreignRoof != null && !openToTheOutside(replay, world, scaffolds, foreignRoof)) {
-                        foreignRoofClosedSteps++;
-                        event("FOREIGN_ROOF_CLOSED plan=" + planId + " roof=" + terse(foreignRoof) + " corridor=" + terse(next));
-                    }
-                }
-            }
-        }
-
-        void onLaunch(Navmesh replay, AsciiWorld world, Set<BetterBlockPos> scaffolds, BetterBlockPos playerAtRoof, BetterBlockPos corridor) {
-            launches++;
-            boolean escOpen = openToTheOutside(replay, world, scaffolds, escStance);
-            boolean escConn = replay.connected(escStance, playerAtRoof) || escStance.equals(playerAtRoof);
-            event("LAUNCH plan=" + planId
-                    + " roofY=" + playerAtRoof.y
-                    + " escY=" + escY
-                    + " by=" + escSetBy
-                    + " corrY=" + corridor.y
-                    + " atEsc=" + b(playerAtRoof.equals(escStance))
-                    + " roofIsLast=" + b(playerAtRoof.equals(lastPlaceStance))
-                    + " roofLeEsc=" + b(playerAtRoof.y <= escY)
-                    + " corrLeEsc=" + b(corridor.y <= escY)
-                    + " escOpen=" + b(escOpen)
-                    + " escConn=" + b(escConn));
-            check(playerAtRoof.y <= escY, "return launch " + playerAtRoof
-                    + " is above retained escape plane " + escY);
-            check(corridor.y <= escY, "return corridor " + corridor
-                    + " is above retained escape plane " + escY);
-            check(escOpen, "retained escape corridor " + escStance + " is closed at return launch");
-            check(escConn, "return launch " + playerAtRoof
-                    + " is disconnected from retained escape stance " + escStance);
-            if (!futureCorridors.isEmpty()) {
-                futureCorridors.remove(0);
-            }
-            escStance = corridor; // the arrival corridor was just flood-checked open: the new residency's seed guarantee
-            escY = corridor.y;
-            escSetBy = 'R';
-            lastPlaceStance = null;
-        }
-
-        void finish() {
-            String zext = (world.schematicMaxZ - world.schematicMinZ + 1) + "x" + (world.schematicMaxX - world.schematicMinX + 1);
-            buf.insert(0, "PLAN plan=" + planId + " name=" + testName() + " blocks=" + world.schematic.size()
-                    + " zxext=" + zext + " places=" + places + " launches=" + launches
-                    + " roofClosedSteps=" + roofClosedSteps + " escClosedSteps=" + escClosedSteps
-                    + " reseeds=" + reseeds + " pendingClosedSteps=" + pendingClosedSteps
-                    + " foreignRoofClosedSteps=" + foreignRoofClosedSteps + "\n");
-            String file = System.getProperty("builder.escapeAudit");
-            synchronized (PlanValidator.class) {
-                try (FileWriter w = new FileWriter(file, true)) {
-                    w.write(buf.toString());
-                } catch (IOException ignored) {
-                }
-            }
-        }
-
-        private void event(String line) {
-            if (eventLines++ < MAX_EVENT_LINES) {
-                buf.append(line).append('\n');
-            }
-        }
-
-        private static String terse(BetterBlockPos p) {
-            return p.x + "," + p.y + "," + p.z;
-        }
-
-        private static char b(boolean v) {
-            return v ? '1' : '0';
-        }
     }
 }
