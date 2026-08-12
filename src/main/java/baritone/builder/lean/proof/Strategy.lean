@@ -35,14 +35,14 @@ it trivializes every corridor argument and is not a build order the mod could sh
   stance, by this shape" choice must satisfy. Its positional guards each carry a
   reunion arm (`AccessAll` — the anchored no-strand guard, `Rules.lean`'s
   `AccessibleFrom` over every unbuilt block): the menu contains the planner's
-  climb-and-return choices, and every placement leaves all owed work reachable from
+  move-and-return choices, and every placement leaves all owed work reachable from
   the perch it forces.
 
 Java counterpart: `SliceManager` (bands, peels, charges, floors, reservations) and
 `Planner`'s serve loop.
 
 The file opens with the derived facts about `Rules.lean`'s relations themselves —
-`placed_against_solid`, climb composition and transport, `blocky` closure — and the
+`placed_against_solid`, move composition and transport — and the
 arithmetic model of the Java planner's descent guard (`ImprintedWork`, `WorkCell`):
 everything is derived, nothing adds a rule.
 -/
@@ -65,24 +65,24 @@ theorem placed_against_solid {schematic : Finset Pos} {σ σ' : State} {b : Pos}
     · exact Or.inl (by rw [hf] at hstand; exact hstand)
     · exact Or.inr ⟨d, hd, by rw [hf, Pos.up_down] at hstand; exact hstand⟩
 
-theorem Climb.trans {σ : State} {p q r : Pos}
-    (h1 : Climb σ p q) (h2 : Climb σ q r) : Climb σ p r := by
+theorem Move.trans {σ : State} {p q r : Pos}
+    (h1 : Move σ p q) (h2 : Move σ q r) : Move σ p r := by
   induction h2 with
   | refl => exact h1
   | step _ hadj hy hstand hcell hhead hdesc hasc ih =>
     exact .step ih hadj hy hstand hcell hhead hdesc hasc
 
-/-- A climb ends standably — or never left the start. -/
-theorem Climb.endpoint {σ : State} {p t : Pos} (h : Climb σ p t) :
+/-- A move ends standably — or never left the start. -/
+theorem Move.endpoint {σ : State} {p t : Pos} (h : Move σ p t) :
     t = p ∨ stanceOK σ t := by
   cases h with
   | refl => exact Or.inl rfl
   | step _ _ _ hstand hcell hhead _ _ => exact Or.inr ⟨hstand, hcell, hhead⟩
 
-/-- A climb reads only the state's solids: it survives any state change that leaves the
+/-- A move reads only the state's solids: it survives any state change that leaves the
 built set and the scaffolds unchanged — in particular, a feet move. -/
-theorem Climb.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
-    (hs : σ'.scaf = σ.scaf) {p q : Pos} (h : Climb σ p q) : Climb σ' p q := by
+theorem Move.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
+    (hs : σ'.scaf = σ.scaf) {p q : Pos} (h : Move σ p q) : Move σ' p q := by
   have hsol : ∀ x, σ'.solid x ↔ σ.solid x := by
     intro x
     change x.y < 0 ∨ x ∈ σ'.built ∨ x ∈ σ'.scaf ↔ x.y < 0 ∨ x ∈ σ.built ∨ x ∈ σ.scaf
@@ -93,22 +93,6 @@ theorem Climb.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
     exact .step ih hadj hy ((hsol _).mpr hstand) (fun hc => hcell ((hsol _).mp hc))
       (fun hc => hhead ((hsol _).mp hc)) (fun hyy hc => hdesc hyy ((hsol _).mp hc))
       (fun hyy hc => hasc hyy ((hsol _).mp hc))
-
-theorem blocky_nil : blocky [] := by intro e he; simp at he
-
-theorem blocky_cons {e : Event} {es : List Event}
-    (he : ∀ S b, e ≠ Event.placeSlice S b) (hes : blocky es) : blocky (e :: es) := by
-  intro e' he' S b
-  rcases List.mem_cons.mp he' with rfl | h
-  · exact he S b
-  · exact hes e' h S b
-
-theorem blocky_append {a b : List Event} (ha : blocky a) (hb : blocky b) :
-    blocky (a ++ b) := by
-  intro e he S b'
-  rcases List.mem_append.mp he with h | h
-  · exact ha e h S b'
-  · exact hb e h S b'
 
 /-! ## The descent guard's arithmetic -/
 
@@ -185,7 +169,7 @@ height alone. -/
 /-! ## The five delivery shapes, as data -/
 
 /-- A cell a scaffold may legally rise through: air, and not a schematic cell (a pillar
-never occupies or climbs through a pending or future block's cell). This is the proof-side
+never occupies or moves through a pending or future block's cell). This is the proof-side
 counterpart of `Planner.pillarViable`. -/
 def freeCell (schematic : Finset Pos) (σ : State) (p : Pos) : Prop :=
   ¬ σ.solid p ∧ p ∉ schematic
@@ -586,7 +570,7 @@ def AccessAll (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
 /-- A conforming choice — one entry of the menu the black-box strategy picks from.
 Exactly the Java's rules; nothing here may be strengthened to ease a proof. The two
 positional guards each carry a reunion arm: the chosen slice is entered at or below the
-feet *or* is accessible from them by climb-and-return (`below` — the Java serve loop's
+feet *or* is accessible from them by move-and-return (`below` — the Java serve loop's
 reunion-form choices, which the landing-row reading alone provably does not contain),
 and every other unlocked, unsuspended slice keeps a ground approach at or below the
 landing band *or* stays accessible from the forced perch atop the placed entry

@@ -9,7 +9,7 @@ the feet, which is strictly weaker than what Java maintains. `Planner.java:496-5
 `escapeY` on two explicit branches only (`escapeY = playerSuperposition.y`); the fall-through
 — the player descended and `navmesh.connected(escapeStance, playerSuperposition)` came back
 true — leaves `escapeY` where it was, i.e. STRICTLY ABOVE the perch. So Java guarantees a
-climb-reachable escape stance at a plane at or above the perch, and the scheduler's spelling
+move-reachable escape stance at a plane at or above the perch, and the scheduler's spelling
 throws that away the moment the feet drop.
 
 This file names the three-plane schedule `BraidSchedE`, which records the escape plane `escY`
@@ -302,7 +302,7 @@ statements — and both are now theorems:
   minimum (`pin_route`/`lateral_route`).
 * **`BraidSchedE.step_any` — any menu item preserves the class.** Universally quantified over
   the item: an ARBITRARY `BraidConforming` at an arbitrary certified plane, from an arbitrary
-  state of the class, executes as one blocky run and lands back in the class. Fully proven.
+  state of the class, executes as one run and lands back in the class. Fully proven.
 * **`BraidSchedE.complete` — the driver.** The measure induction over the two above, with no
   hole of its own.
 
@@ -401,7 +401,7 @@ theorem BraidConforming.retarget {Ext : ℤ × ℤ → Prop} {schematic : Finset
 /-- **A perch at the anchor, and a legal way to stand on it.** The exact residue the
 retargeting above leaves of `progress_park`'s deep branch: a stance `ê` at the anchor plane
 over the SAME built world, at which the class still holds, and which the player can
-actually get to by a blocky, scaffold-neutral run.
+actually get to by a scaffold-neutral run.
 
 The class at `⟨σ.built, σ.scaf, ê⟩` is not a fresh obligation — `BraidSched` reads `σ.feet`
 in exactly two of its twenty-two fields, `feetOK` (the perch is standable) and `escape`
@@ -434,11 +434,11 @@ def AnchorPerch (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   ∃ (ê : Pos) (es : List Event),
     ê.y = atop ∧
     BraidSched Ext schematic slices remaining W atop atop ⟨σ.built, σ.scaf, ê⟩ ∧
-    WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ê⟩ ∧ blocky es
+    WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ê⟩
 
 /-- **The deep branch, given a perch at the anchor.** The whole of the parking widening,
 proved: from a perch anywhere at or below the anchor, if the anchor plane itself carries a
-standable stance with the class's certificate and a legal blocky route to it, the menu is
+standable stance with the class's certificate and a legal route to it, the menu is
 non-empty — by `BraidSched.progress` at the MOVED state (where `hft` is `rfl`) and
 `BraidConforming.retarget` back.
 
@@ -471,7 +471,7 @@ theorem BraidSchedE.progress_park_of_anchorPerch {Ext : ℤ × ℤ → Prop}
   have hflat : ¬ σ.scaf.Nonempty := by
     rw [hscaf]
     exact fun h => absurd rfl (Finset.nonempty_iff_ne_empty.mp h)
-  obtain ⟨ê, es₀, hy, hŴ, hrun₀, hbl₀⟩ := hperch
+  obtain ⟨ê, es₀, hy, hŴ, hrun₀⟩ := hperch
   rcases BraidSched.progress habove hext hgood hconnS hdisj hrkP hrkL hŴ (Or.inl hy)
       (cornerServedAt_of_scaf_empty hscaf) (fun _ hscafNE => absurd hscafNE hflat) hne with
     ⟨T, b, remaining', hc⟩ | ⟨T, b, c, sh, -, hscafNE, -⟩
@@ -489,9 +489,8 @@ theorem BraidSchedE.progress_park_of_anchorPerch {Ext : ℤ × ℤ → Prop}
           (fun _ hl => hl) hŴ.feetOK.1 hŴ.feetOK.2.1 hŴ.feetOK.2.2 hbs hair
           (hc.gates.box b hc.block) hacc
       · exact hpr
-    obtain ⟨es₁, σ', hrun₁, hb₁, hf₁, hsc₁, hbl₁⟩ := hpr
-    exact ⟨es₀ ++ es₁, σ', hrun₀.append hrun₁, hb₁, hf₁, hsc₁,
-      blocky_append hbl₀ hbl₁⟩
+    obtain ⟨es₁, σ', hrun₁, hb₁, hf₁, hsc₁⟩ := hpr
+    exact ⟨es₀ ++ es₁, σ', hrun₀.append hrun₁, hb₁, hf₁, hsc₁⟩
   · exact absurd hscafNE hflat
 
 /-! ## The anchor belongs to the READY SET, not to the player
@@ -709,7 +708,7 @@ Every field is anchor-, window- and plane-free, or moves for a reason that is on
 
 This is the move that makes the anchor's slack irrelevant. The direction is not fixed: `A`
 may be far below the class's `atop` (the inflated case) or above it (the case where the
-player has climbed off the top of the live work, where taking `A := σ.feet.y` puts the
+player has moved off the top of the live work, where taking `A := σ.feet.y` puts the
 feet AT the anchor and the source theorem applies unchanged). -/
 theorem BraidSched.reanchor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY A : ℤ}
@@ -787,7 +786,7 @@ theorem scratch_gateBox_y {b q : Pos} (h : gateBox b q) : q.y = b.y - 1 ∨ q.y 
 
 /-- **The canonical relocation.** Any state with an escape certificate, a schematic-free
 exterior and no standing scaffold puts the player at ground level in an exterior column by
-a blocky walk-run.  Nothing about `σ.feet`'s altitude, the anchor, or the certified plane
+a walk-run.  Nothing about `σ.feet`'s altitude, the anchor, or the certified plane
 is used: `ParkedE`'s missing lower bound costs the physics nothing. -/
 theorem scratch_relocate {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
@@ -795,10 +794,9 @@ theorem scratch_relocate {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     (hI : Inv schematic σ) (hstance : ¬ σ.solid σ.feet)
     (hcert : EscapeCert Ext σ) :
     ∃ (es : List Event) (c₀ : ℤ × ℤ), Ext c₀ ∧
-      WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, colPos c₀ 0⟩ ∧
-      blocky es := by
-  obtain ⟨e, hclimb, hfe, hesc⟩ := hcert
-  obtain ⟨es₁, hrun₁, hbl₁⟩ := climb_run (Ext := Ext) hI hclimb
+      WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, colPos c₀ 0⟩ := by
+  obtain ⟨e, hmove, hfe, hesc⟩ := hcert
+  obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hmove
   obtain ⟨c₀, hc₀, hwalk⟩ := hesc.walk_out
   have hfy : 0 ≤ σ.feet.y := by
     by_contra h
@@ -827,9 +825,8 @@ theorem scratch_relocate {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {�
     ⟨hI.gateSound, hI.scafFree⟩
   have hj : Justified Ext (⟨σ.built, σ.scaf, e⟩ : State) (.returnManeuver (colPos c₀ 0)) :=
     Maneuver.walk hwalk₁
-  refine ⟨es₁ ++ [.returnManeuver (colPos c₀ 0)], c₀, hc₀,
-    hrun₁.append (.cons hI₁ hstep hj (.nil hI₂)), ?_⟩
-  exact blocky_append hbl₁ (blocky_cons (fun _ _ => by simp) blocky_nil)
+  exact ⟨es₁ ++ [.returnManeuver (colPos c₀ 0)], c₀, hc₀,
+    hrun₁.append (.cons hI₁ hstep hj (.nil hI₂))⟩
 
 /-- **The exterior tower.** With every schematic cell below plane `L` already built, the
 player standing at ground level in an exterior column raises a scaffold tower to feet plane
@@ -845,8 +842,7 @@ theorem scratch_tower {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {buil
       ∃ es : List Event,
         WalkRun Ext schematic (Inv schematic) ⟨built, ∅, colPos c₀ 0⟩ es
           ⟨built, (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
-            colPos c₀ (k : ℤ)⟩ ∧
-        blocky es := by
+            colPos c₀ (k : ℤ)⟩ := by
   have hnb : ∀ yy : ℤ, colPos c₀ yy ∉ built := fun yy h => hext c₀ hc₀ yy (hsub h)
   have hmem : ∀ (k : ℕ) (p : Pos),
       p ∈ (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)) →
@@ -880,12 +876,12 @@ theorem scratch_tower {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {buil
   induction k with
   | zero =>
     intro _
-    exact ⟨[], .nil (by simpa using hInv 0 (by omega)), blocky_nil⟩
+    exact ⟨[], .nil (by simpa using hInv 0 (by omega))⟩
   | succ k ih =>
     intro hk
     have hk1 : (k : ℤ) ≤ L + 1 := by push_cast at hk; omega
     have hkL : (k : ℤ) ≤ L := by push_cast at hk; omega
-    obtain ⟨es, hrun, hbl⟩ := ih hk1
+    obtain ⟨es, hrun⟩ := ih hk1
     have hne : ∀ (m : ℕ) (j : ℕ), j < k →
         colPos c₀ ((k : ℤ) + (m : ℤ)) ≠ colPos c₀ (j : ℤ) := by
       intro m j hj hcon
@@ -948,8 +944,7 @@ theorem scratch_tower {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {buil
         (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)),
         colPos c₀ (k : ℤ)⟩ : State) Event.scaffold := trivial
     refine ⟨es ++ [.scaffold],
-      hrun.append (.cons (hInv k hk1) hbase hjs (.nil (hInv (k + 1) hk))),
-      blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)⟩
+      hrun.append (.cons (hInv k hk1) hbase hjs (.nil (hInv (k + 1) hk)))⟩
 
 /-- Shrinking the scaffold set preserves the run invariant: `GateSound` quantifies over
 solids positively and `scafFree` over the scaffolds. -/
@@ -966,25 +961,22 @@ theorem inv_scaf_mono {schematic built S S' : Finset Pos} {f : Pos}
     exact hI.scafFree p (hsub hp)
 
 /-- **Any standing scaffold comes down, feet unmoved.** One `unscaffold` event per cell:
-each is a legal `Step` with no side condition, each is trivially justified, and none of
-them is a slice placement, so the run is blocky. -/
+each is a legal `Step` with no side condition, each trivially justified. -/
 theorem scaf_teardown {Ext : ℤ × ℤ → Prop} {schematic built : Finset Pos} {f : Pos} :
     ∀ S : Finset Pos, Inv schematic (⟨built, S, f⟩ : State) →
-      ∃ es, WalkRun Ext schematic (Inv schematic) ⟨built, S, f⟩ es ⟨built, ∅, f⟩ ∧
-        blocky es := by
+      ∃ es, WalkRun Ext schematic (Inv schematic) ⟨built, S, f⟩ es ⟨built, ∅, f⟩ := by
   classical
   intro S
   induction S using Finset.induction_on with
-  | empty => exact fun hI => ⟨[], .nil hI, blocky_nil⟩
+  | empty => exact fun hI => ⟨[], .nil hI⟩
   | @insert a S ha ih =>
     intro hI
-    obtain ⟨es, hrun, hbl⟩ := ih (inv_scaf_mono (Finset.subset_insert a S) hI)
+    obtain ⟨es, hrun⟩ := ih (inv_scaf_mono (Finset.subset_insert a S) hI)
     have hstep : Step schematic (⟨built, insert a S, f⟩ : State) (.unscaffold a)
         ⟨built, (insert a S).erase a, f⟩ :=
       Step.unscaffold (Finset.mem_insert_self a S)
     rw [Finset.erase_insert ha] at hstep
-    exact ⟨.unscaffold a :: es, .cons hI hstep trivial hrun,
-      blocky_cons (fun _ _ => by simp) hbl⟩
+    exact ⟨.unscaffold a :: es, .cons hI hstep trivial hrun⟩
 
 /-! # TARGET 1 — the frontier corridor
 
@@ -1101,7 +1093,7 @@ theorem frontier_corridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
 `AnchorPerch` asks for the class AT the moved stance. `BraidSched` reads `σ.feet` in
 exactly two fields — `feetOK` and the certificate's departure — so the whole move costs
 one stance-standability triple and one corridor: the certificate at the moved perch is
-its own exit (`Climb.refl`) with that corridor, and its population arms are re-derived
+its own exit (`Move.refl`) with that corridor, and its population arms are re-derived
 at `A` exactly as `BraidSched.reanchor` derives them, off the same `Unsuspended`
 dispatch. Everything else transports verbatim (built-set facts are definitional across
 a feet move) or re-packs by the `.reperch` family. -/
@@ -1117,7 +1109,7 @@ theorem Serviceable.reperch {schematic : Finset Pos} {σ : State} {f : Pos}
 /-- **The diagonal class moves onto any standable, corridor-bearing stance at its own
 anchor plane.** The perch's price list, in full: `feetOK` is the three stance conditions;
 `escape` is the stance's own corridor — the moved certificate's exit is the perch itself
-(`Climb.refl`), its cover `ê.y + 1 = A + 1` is reflexive, and its population arms are
+(`Move.refl`), its cover `ê.y + 1 = A + 1` is reflexive, and its population arms are
 re-derived at `A` from the class's own delivery arms exactly as `BraidSched.reanchor`
 derives them (the covering hypotheses `hbeg`/`hunb` are world facts, so they hold
 unchanged at the moved state); `deliv` is the same re-derivation; and every other field
@@ -1164,7 +1156,7 @@ theorem BraidSched.reperch {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       feetOK := ⟨hstand, hcell, hhead⟩
       escape := ?_
       deliv := ?_ }
-  · exact ⟨ê, Climb.refl, le_refl _, le_refl _,
+  · exact ⟨ê, Move.refl, le_refl _, le_refl _,
       fun T hT hg hns hnw hnh hnf _ =>
         Or.inl (hup T hT ⟨hg, fun hw => hnw hw.reperch, hns, hnh, hnf⟩
           (hsv T hT hg (fun hw => hnw hw.reperch) hns)),
@@ -1216,7 +1208,7 @@ theorem anchorPerch_of_stance {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     AnchorPerch Ext schematic slices remaining ∅ A σ := by
   classical
   have hŴ := BraidSched.reperch habove hgood hscaf hbeg hunb hW hy hstand hcell hhead hesc
-  obtain ⟨es₁, c₀, hc₀, hrun₁, hbl₁⟩ :=
+  obtain ⟨es₁, c₀, hc₀, hrun₁⟩ :=
     scratch_relocate hext hW.builtSub hscaf hW.inv hW.feetOK.2.1 hW.escape.toEscapeCert
   rw [hscaf] at hrun₁
   have hgs : GateSound schematic (⟨σ.built, ∅, colPos c₀ 0⟩ : State) := by
@@ -1230,7 +1222,7 @@ theorem anchorPerch_of_stance {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
     exact hcell (Or.inl (by omega))
   set k : ℕ := A.toNat with hkdef
   have hkval : (k : ℤ) = A := by rw [hkdef]; omega
-  obtain ⟨es₂, hrun₂, hbl₂⟩ :=
+  obtain ⟨es₂, hrun₂⟩ :=
     scratch_tower (Ext := Ext) hext hW.builtSub hc₀ hbelow hgs k (by omega)
   set S_t : Finset Pos := (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ)) with hSt
   have hStlow : ∀ p ∈ S_t, p.y < A := by
@@ -1272,14 +1264,12 @@ theorem anchorPerch_of_stance {Ext : ℤ × ℤ → Prop} {schematic : Finset Po
       · rw [hscaf] at h
         exact absurd h (by simp)
   have hIe : Inv schematic (⟨σ.built, S_t, ê⟩ : State) := ⟨hIt.gateSound, hIt.scafFree⟩
-  obtain ⟨es₃, hrun₃, hbl₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIe
+  obtain ⟨es₃, hrun₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIe
   have hstate : (⟨σ.built, σ.scaf, ê⟩ : State) = ⟨σ.built, ∅, ê⟩ := by rw [hscaf]
-  refine ⟨ê, (es₁ ++ es₂) ++ (Event.returnManeuver ê :: es₃), hy, hŴ, ?_, ?_⟩
-  · rw [hstate]
-    exact (hrun₁.append hrun₂).append
-      (WalkRun.cons hIt hstep (Maneuver.walk hwalk) hrun₃)
-  · exact blocky_append (blocky_append hbl₁ hbl₂)
-      (blocky_cons (fun _ _ => by simp) hbl₃)
+  refine ⟨ê, (es₁ ++ es₂) ++ (Event.returnManeuver ê :: es₃), hy, hŴ, ?_⟩
+  rw [hstate]
+  exact (hrun₁.append hrun₂).append
+    (WalkRun.cons hIt hstep (Maneuver.walk hwalk) hrun₃)
 
 /-! ## The widened menu, the towered entry route, and the feet-free entry
 
@@ -1328,7 +1318,7 @@ abbrev MenuE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       σ T b)
 
 /-- **The towered entry route.** An untouched, gates-complete pending slice with a clean
-fit gives up one block by a blocky, scaffold-neutral run from the class's own state,
+fit gives up one block by a scaffold-neutral run from the class's own state,
 provided its level sits within one plane of a frontier `Lm` below which everything is
 built (the exterior tower's cap). The tower is torn down BEFORE the walk-in: the walk and
 the mount run at the state `⟨σ.built, ∅, ·⟩`, which is `σ` with the feet moved, so the
@@ -1369,7 +1359,7 @@ theorem pin_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rw [hscaf] at hsc
       exact Finset.notMem_empty _ hsc.1
   -- leg 1: relocate to ground level in an exterior column
-  obtain ⟨es₁, c₀, hc₀, hrun₁, hbl₁⟩ :=
+  obtain ⟨es₁, c₀, hc₀, hrun₁⟩ :=
     scratch_relocate hext hW.builtSub hscaf hW.inv hW.feetOK.2.1
       hW.escape.toEscapeCert
   rw [hscaf] at hrun₁
@@ -1382,14 +1372,14 @@ theorem pin_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · exact absurd hs (by simp)
   set k : ℕ := (lvl T).toNat with hkdef
   have hkval : (k : ℤ) = lvl T := by rw [hkdef]; omega
-  obtain ⟨es₂, hrun₂, hbl₂⟩ :=
+  obtain ⟨es₂, hrun₂⟩ :=
     scratch_tower (Ext := Ext) hext hW.builtSub hc₀ hbelow hgs k (by omega)
   set S_t : Finset Pos := (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ))
     with hSt
   -- leg 3: the tower comes down before the walk, so the fit sees no scaffold at all
   have hIt : Inv schematic (⟨σ.built, S_t, colPos c₀ (k : ℤ)⟩ : State) :=
     (hrun₁.append hrun₂).last_inv
-  obtain ⟨es₃, hrun₃, hbl₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIt
+  obtain ⟨es₃, hrun₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIt
   have hI₄ : Inv schematic (⟨σ.built, ∅, colPos c₀ (k : ℤ)⟩ : State) := hrun₃.last_inv
   -- leg 4: the reach-band corridor, the porch beside the block, the mount, the entry
   obtain ⟨q₀, hq₀T, hesc₀⟩ :=
@@ -1414,17 +1404,16 @@ theorem pin_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       omega
     · exact hbbnb h
     · exact absurd h (by simp)
-  obtain ⟨es₄, σ', hrun₄, hb₄, hf₄, hs₄, hbl₄, es₀, hes, hnone⟩ :=
+  obtain ⟨es₄, σ', hrun₄, hb₄, hf₄, hs₄, es₀, hes, hnone⟩ :=
     hfit'.placeEntryBlock habove (hTsub bb hbbT) hairb
       (fun r hr hgr => hgT.1 bb hbbT r hr hgr) hclean hI₄
       (by change (sh.support bb).y < (k : ℤ); omega)
   have hrun₄' : WalkRun Ext schematic (Inv schematic)
       ⟨σ.built, ∅, colPos c₀ (k : ℤ)⟩ es₄ σ' :=
     hes ▸ WalkRun.of_head_walk (hes ▸ hrun₄) hman hnone
-  refine ⟨bb, hbbT, hbbnb, (es₁ ++ es₂) ++ (es₃ ++ es₄), σ',
+  exact ⟨bb, hbbT, hbbnb, (es₁ ++ es₂) ++ (es₃ ++ es₄), σ',
     (hrun₁.append hrun₂).append (hrun₃.append hrun₄'), hb₄, hf₄,
-    hs₄.trans hscaf.symm, ?_⟩
-  exact blocky_append (blocky_append hbl₁ hbl₂) (blocky_append hbl₃ hbl₄)
+    hs₄.trans hscaf.symm⟩
 
 /-- **The feet-free fresh entry.** `braid_entry` (`Braid.lean:10867`) with the route a
 HYPOTHESIS and the dispatch pinned to the below-entrant arm: an untouched, gates-complete,
@@ -1693,7 +1682,7 @@ theorem braid_entry_routed {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         b.up.y b.up.col := by
       rw [Pos.up_col, show (b.up : Pos).y = lvl T + 1 by simp only [Pos.up_y]; omega]
       exact hescw
-    refine ⟨b.up, Climb.refl, le_refl _, by simp only [Pos.up_y]; omega,
+    refine ⟨b.up, Move.refl, le_refl _, by simp only [Pos.up_y]; omega,
       ?_, ?_, ?_, hEwup⟩
     · rintro T' hT'r hg' hnsl' hnw' hnh' hnf' ⟨hpl, hSD⟩
       rcases hcovS b hbT hbnb T' hT'r hg' (fun hsl => hnsl' hsl.of_filter) hnw'
@@ -1942,7 +1931,7 @@ theorem braid_entry_routed {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exact ResidentCert.filter_completion_raised
         (fun U hU => (hgood U (hW.rsub U hU)).lvl_lev) hT hTn hgTpost
         (by have := hTlev b hbT; omega) (by simp [Pos.up_y])
-        Climb.refl (le_refl _) (by first | omega | (simp only [Pos.up_y]; omega))
+        Move.refl (le_refl _) (by first | omega | (simp only [Pos.up_y]; omega))
         hEm₀ hstandA
         (fun T'' hm hg hnsl hnw hnh'' hnf'' hngs'' hpil =>
           (hmintA T'' hm hg hnsl hnw hnh'' hnf'' hngs'' hpil).imp id
@@ -2312,7 +2301,7 @@ relocate on the certificate, tower to the slice's own LEAVE plane (within the fr
 cap — the minimum's own level), tear the tower down, walk the leave-band corridor in
 (`frontier_corridor`, open mid-fill by `opensTops`), and land a frontier block from the
 lateral stance atop its built neighbour — the landing IS the stance, so no mount and no
-terminal drop. The composite run is blocky and scaffold-neutral: `PlacedRun`. -/
+terminal drop. The composite run is scaffold-neutral: `PlacedRun`. -/
 theorem lateral_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY₀ : ℤ}
     {σ : State} {T : Finset Pos} {dL : ℕ}
@@ -2349,7 +2338,7 @@ theorem lateral_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     frontier_corridor hW.builtSub hext hW.inv h0T hW.psound hT hTsub hTlev hconnT htops
       hL q hqT
   -- leg 1: relocate to ground level in an exterior column
-  obtain ⟨es₁, c₀, hc₀, hrun₁, hbl₁⟩ :=
+  obtain ⟨es₁, c₀, hc₀, hrun₁⟩ :=
     scratch_relocate hext hW.builtSub hscaf hW.inv hW.feetOK.2.1 hW.escape.toEscapeCert
   rw [hscaf] at hrun₁
   -- leg 2: tower to the leave plane, within the frontier cap
@@ -2361,14 +2350,14 @@ theorem lateral_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · exact absurd hs (by simp)
   set k : ℕ := (lvl T + 1).toNat with hkdef
   have hkval : (k : ℤ) = lvl T + 1 := by rw [hkdef]; omega
-  obtain ⟨es₂, hrun₂, hbl₂⟩ :=
+  obtain ⟨es₂, hrun₂⟩ :=
     scratch_tower (Ext := Ext) hext hW.builtSub hc₀ hbelow hgs k (by omega)
   set S_t : Finset Pos := (Finset.range k).image (fun j : ℕ => colPos c₀ (j : ℤ))
     with hSt
   -- leg 3: the tower comes down before the walk
   have hIt : Inv schematic (⟨σ.built, S_t, colPos c₀ (k : ℤ)⟩ : State) :=
     (hrun₁.append hrun₂).last_inv
-  obtain ⟨es₃, hrun₃, hbl₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIt
+  obtain ⟨es₃, hrun₃⟩ := scaf_teardown (Ext := Ext) (schematic := schematic) S_t hIt
   have hI₄ : Inv schematic (⟨σ.built, ∅, colPos c₀ (k : ℤ)⟩ : State) := hrun₃.last_inv
   -- leg 4: the leave-corridor walk in, landing on the lateral stance, and the placement
   have hcorr₄ : Escape Ext (⟨σ.built, ∅, colPos c₀ (k : ℤ)⟩ : State) (lvl T + 1) q.col :=
@@ -2394,7 +2383,7 @@ theorem lateral_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · omega
     · exact hwnb h
     · exact absurd h (by simp)
-  obtain ⟨es₄, σ', hrun₄, hb₄, hf₄, hs₄, hbl₄, es₀, hes, hnone⟩ :=
+  obtain ⟨es₄, σ', hrun₄, hb₄, hf₄, hs₄, es₀, hes, hnone⟩ :=
     hfit.placeEntryBlock habove (hTsub _ hwT) hairb
       (fun q' hq' hgq' => by
         have := gateBox_strictly_below hgq'
@@ -2407,10 +2396,9 @@ theorem lateral_route {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hrun₄' : WalkRun Ext schematic (Inv schematic)
       ⟨σ.built, ∅, colPos c₀ (k : ℤ)⟩ es₄ σ' :=
     hes ▸ WalkRun.of_head_walk (hes ▸ hrun₄) hman hnone
-  refine ⟨q.side d, hwT, hwnb, (es₁ ++ es₂) ++ (es₃ ++ es₄), σ',
+  exact ⟨q.side d, hwT, hwnb, (es₁ ++ es₂) ++ (es₃ ++ es₄), σ',
     (hrun₁.append hrun₂).append (hrun₃.append hrun₄'), hb₄, hf₄,
-    hs₄.trans hscaf.symm, ?_⟩
-  exact blocky_append (blocky_append hbl₁ hbl₂) (blocky_append hbl₃ hbl₄)
+    hs₄.trans hscaf.symm⟩
 
 /-- **The asymmetric min-level serve.** A routed block of an eligible minimum-level slice
 is a menu item at the LIVE TOP's own plane `certY := A`, ordinary or retained by the
@@ -2720,7 +2708,7 @@ theorem braid_min_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           with hwr | hlvl
         · exact Or.inl (Or.inl hwr)
         · exact Or.inr hlvl
-    refine ⟨b.up, Climb.refl, le_refl _, by simp only [Pos.up_y]; omega, ?_, ?_, ?_, ?_⟩
+    refine ⟨b.up, Move.refl, le_refl _, by simp only [Pos.up_y]; omega, ?_, ?_, ?_, ?_⟩
     · -- the standing arm is vacuous while nothing is scaffolded
       intro T' hT' hg' hns' hnw' hnh' hnf' hsd
       exfalso
@@ -3124,7 +3112,7 @@ unsuspended, untouched slice `T★` at level `L = lvl Tm + 3` or higher (its gat
 completed column's top rows), a far-away untouched pending ground slice `Tm`, the feet
 low, and every ascent column poisoned by suspended pending skirt in its gate boxes (which
 is what makes `hnoperch` inhabitable at all). Serving high fails `route` — no `PlacedRun`
-reaches a block above the tower cap, and a blocky run may add no other schematic block.
+reaches a block above the tower cap, and a run may add no other schematic block.
 Serving low fails `guard` AT THE LANDING PLANE: `T★` is unsuspended and owed delivery at
 `b.y + 1 ≤ lvl Tm + 2 < L`, where every arm is structurally dead (`WalkReach`'s approach
 is `≥ L`, `ContB`'s anchors pin a support at `b.y`, `MintTouch` wants `L = b.y + 2`). What
@@ -3236,7 +3224,7 @@ one, and the attaining slice is live rather than merely present.
 What the negated hypothesis buys, and why it is not obviously vacuous: at `A = lvl T + 1`
 for a BEGUN top slice `T`, a standable stance at plane `A` does exist — a built cell of
 `T` with its two cells above open (`BraidSched.opensTops`) — but `AnchorPerch` also demands
-a legal blocky RUN to it from the actual feet, and the movement repertoire has no ascent
+a legal RUN to it from the actual feet, and the movement repertoire has no ascent
 in it: `Walk` is level or descending (`Rules.lean:161-165`), `Maneuver` adds one terminal
 drop (`:172-176`), and the only lift available while nothing stands is the exterior
 scaffold tower, which `Step.scaffold`'s own gate (`Rules.lean:78-83`) caps at one plane
@@ -3559,7 +3547,7 @@ on the nose (`:11206-11208`, `Wlev` composed with `hft`). The movement repertoir
 `Walk` is level (`Rules.lean:162`, `hy : r.y = q.y`) or descending (`:164`, `hy : r.y ≤ q.y`)
 and `Maneuver` adds one terminal DROP (`:174`, `hy : r.y = q.y - 1`) — there is no ascent in
 it at all. So a perch strictly below the anchor can be handed a stance it would have to CLIMB
-to, and climbing is available only through the certificate's exit, which lands at `e`, not at
+to, and moving is available only through the certificate's exit, which lands at `e`, not at
 the delivered fit. That is the real obstruction: not a missing case, a missing ASCENT.
 
 The corroboration is the towered serve (`pin_route`): from this very
@@ -3695,15 +3683,15 @@ theorem BraidSchedE.step_any {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
     ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
         (min (b.y + 2) certY) certY σ' := by
-  obtain ⟨es, σ', hrun, hbl, hbuilt', hscaf', hfeet', hbase'⟩ :=
+  obtain ⟨es, σ', hrun, hbuilt', hscaf', hfeet', hbase'⟩ :=
     BraidSched.step habove hext hgood hconnS hdisj hrkL hW.base hc
   have hσ' : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
     State.ext hbuilt' hscaf' hfeet'
-  refine ⟨es, σ', hrun, hbl, hbuilt', hscaf', hfeet',
+  refine ⟨es, σ', hrun, hbuilt', hscaf', hfeet',
     ⟨hbase', ?_, min_le_right _ _, ?_⟩⟩
   · rw [hfeet']
     simp only [Pos.up_y]
@@ -3745,7 +3733,7 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       BraidSchedE Ext schematic slices remaining W atop escY certY σ →
       ParkedE atop σ →
       ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-        σ'.built = schematic ∧ blocky es := by
+        σ'.built = schematic := by
   intro n
   induction n with
   | zero =>
@@ -3756,7 +3744,7 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       have h1 := Finset.card_pos.mpr ⟨q, Finset.mem_sdiff.mpr ⟨hq, hqb⟩⟩
       omega
     exact ⟨[], σ, .nil hW.base.inv,
-      Finset.Subset.antisymm hW.base.builtSub hall, blocky_nil⟩
+      Finset.Subset.antisymm hW.base.builtSub hall⟩
   | succ n ih =>
     intro remaining W atop escY certY σ hlen hscaf hW hparked
     by_cases hne : remaining = []
@@ -3767,12 +3755,12 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
         obtain ⟨U, hU, -⟩ := hW.base.cover q hq hqb
         cases hU
       exact ⟨[], σ, .nil hW.base.inv,
-        Finset.Subset.antisymm hW.base.builtSub hall, blocky_nil⟩
+        Finset.Subset.antisymm hW.base.builtSub hall⟩
     · rcases BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW
           hparked hne with
         ⟨T, b, remaining', certY', hc⟩ | ⟨A', T, b, remaining', certY', hWd, hc⟩
       · -- the ordinary item, at its own certified plane
-        obtain ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
+        obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
           BraidSchedE.step_any habove hext hgood hconnS hdisj hrkL hW hc
         have hbs : b ∈ schematic := (hgood T (hW.base.rsub T hc.mem)).sub b hc.block
         have hlen₁ : (schematic \ σ₁.built).card ≤ n := by
@@ -3789,15 +3777,15 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           have hf : σ₁.feet.y = b.y + 1 := by rw [hfeet₁]; simp only [Pos.up_y]
           change σ₁.feet.y ≤ b.y + 1
           omega
-        obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+        obtain ⟨es₂, σ₂, hrun₂, hfin⟩ :=
           ih remaining' (windowStep W b) (b.y + 1) (min (b.y + 2) certY') certY' σ₁
             hlen₁ (by rw [hscaf₁, hscaf]) hW₁ hparked₁
-        exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
+        exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
       · -- the retained-altitude item, stepped against its own re-anchored class: the
         -- landing keeps the anchor, the feet park strictly below it (`heldAbove` plus
         -- `braidLe`), and the escape plane is the item's own post-state cover capped
         -- at the delivery plane
-        obtain ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
+        obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
           BraidSched.stepBlockRetained habove hext hgood hconnS hdisj hWd hc
         have hbs : b ∈ schematic := (hgood T (hWd.rsub T hc.mem)).sub b hc.block
         have hAb : b.y + 2 ≤ A' := by
@@ -3833,21 +3821,21 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           rw [hsd, Finset.card_erase_of_mem hmem]
           have := Finset.card_pos.mpr ⟨b, hmem⟩
           omega
-        obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+        obtain ⟨es₂, σ₂, hrun₂, hfin⟩ :=
           ih remaining' ∅ A' (min (b.y + 2) certY') certY' σ₁ hlen₁
             (by rw [hscaf₁, hscaf]) hWE₁ hparked₁
-        exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩
+        exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
 
 /-- **THE HEADLINE. Anything on the menu is safe.**
 
 From any state of the three-plane class, for ANY menu item — any pending slice `T`, any block
 `b` of it, any certified plane `certY`, any post-list `remaining'` conforming to
-`BraidConforming` — there is a legal, blocky, scaffold-neutral run that places exactly that
+`BraidConforming` — there is a legal, scaffold-neutral run that places exactly that
 block, lands the player atop it, and leaves the state
 *(a)* back inside the class, at the stepped window, the new anchor `b.y + 1`, the escape plane
 retained at Java's cap `min (b.y + 2) certY`, and the delivery plane `certY`; parked
 (`ParkedE`); and still scaffold-free; and
-*(b)* still able to finish the schematic — a further legal blocky run from the successor state
+*(b)* still able to finish the schematic — a further legal run from the successor state
 whose built set is the whole schematic, and, appended, one such run from `σ` itself.
 
 The item is a universally quantified hypothesis. Nothing in this statement or its proof names
@@ -3873,36 +3861,36 @@ theorem BraidSchedE.any_menu_safe {Ext : ℤ × ℤ → Prop} {schematic : Finse
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
     ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
         (min (b.y + 2) certY) certY σ' ∧
       ParkedE (b.y + 1) σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
-        σ''.built = schematic ∧ blocky es') ∧
+        σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
-        σ''.built = schematic ∧ blocky esAll) := by
-  obtain ⟨es, σ', hrun, hbl, hbuilt', hscaf', hfeet', hW'⟩ :=
+        σ''.built = schematic) := by
+  obtain ⟨es, σ', hrun, hbuilt', hscaf', hfeet', hW'⟩ :=
     BraidSchedE.step_any habove hext hgood hconnS hdisj hrkL hW hc
   have hscafE : σ'.scaf = ∅ := by rw [hscaf', hscaf]
   have hparked' : ParkedE (b.y + 1) σ' := by
     have hf : σ'.feet.y = b.y + 1 := by rw [hfeet']; simp only [Pos.up_y]
     change σ'.feet.y ≤ b.y + 1
     omega
-  obtain ⟨es', σ'', hrun', hfin', hbl'⟩ :=
+  obtain ⟨es', σ'', hrun', hfin'⟩ :=
     BraidSchedE.complete habove hext hgood hconnS hdisj hrkP hrkL
       (schematic \ σ'.built).card remaining' (windowStep W b) (b.y + 1)
       (min (b.y + 2) certY) certY σ' (le_refl _) hscafE hW' hparked'
-  exact ⟨es, σ', hrun, hbl, hbuilt', hscafE, hfeet', hW', hparked',
-    ⟨es', σ'', hrun', hfin', hbl'⟩,
-    ⟨es ++ es', σ'', hrun.append hrun', hfin', blocky_append hbl hbl'⟩⟩
+  exact ⟨es, σ', hrun, hbuilt', hscafE, hfeet', hW', hparked',
+    ⟨es', σ'', hrun', hfin'⟩,
+    ⟨es ++ es', σ'', hrun.append hrun', hfin'⟩⟩
 
 /-- **Any retained-altitude item is safe — at any window and anchor.** `any_menu_safe`'s
 twin for the menu's other arm: an arbitrary `RetainedBlockConforming` item at an arbitrary
 window/anchor pair `(W, A')`, judged against a class at that same pair, executes as one
-blocky, scaffold-neutral run that lands the player parked strictly below the retained
+scaffold-neutral run that lands the player parked strictly below the retained
 anchor, re-establishes the three-plane class at the same window and anchor with the escape
 plane at Java's cap `min (b.y + 2) certY`, and leaves the schematic completable (and,
 appended, completable from `σ` itself).
@@ -3928,18 +3916,18 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
       certY σ T b) :
     ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' W A' (min (b.y + 2) certY) certY
         σ' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
-        σ''.built = schematic ∧ blocky es') ∧
+        σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
-        σ''.built = schematic ∧ blocky esAll) := by
-  obtain ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
+        σ''.built = schematic) := by
+  obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
     BraidSched.stepBlockRetained habove hext hgood hconnS hdisj hWd hc
   have hAb : b.y + 2 ≤ A' := by
     obtain ⟨C, hC, hCT, hbegC, hlt⟩ := hc.heldAbove
@@ -3965,13 +3953,13 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
     simp only [Pos.up_y]
     omega
   have hscafE : σ₁.scaf = ∅ := by rw [hscaf₁, hscaf]
-  obtain ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩ :=
+  obtain ⟨es₂, σ₂, hrun₂, hfin⟩ :=
     BraidSchedE.complete habove hext hgood hconnS hdisj hrkP hrkL
       (schematic \ σ₁.built).card remaining' W A' (min (b.y + 2) certY) certY σ₁
       (le_refl _) hscafE hWE₁ hparked₁
-  exact ⟨es₁, σ₁, hrun₁, hbl₁, hbuilt₁, hscafE, hfeet₁, hWE₁, hparked₁,
-    ⟨es₂, σ₂, hrun₂, hfin, hbl₂⟩,
-    ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, blocky_append hbl₁ hbl₂⟩⟩
+  exact ⟨es₁, σ₁, hrun₁, hbuilt₁, hscafE, hfeet₁, hWE₁, hparked₁,
+    ⟨es₂, σ₂, hrun₂, hfin⟩,
+    ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩⟩
 
 #print axioms BraidConforming.retarget
 #print axioms exists_max_by

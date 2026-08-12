@@ -12,8 +12,8 @@ this file is the composition's skeleton.
 `replay_braid_thread_of_pass` says: at every schematic placement of an accepted trace there
 is a scaffold-free state carrying a full three-plane braid schedule `BraidSchedE` together
 with the parking band `ParkedE`. `replay_never_stuck_of_pass` spends it against
-`BraidSchedE.complete`: from that very state the schematic is still completable by a legal,
-blocky walk-run. That is the "Java never paints itself into a corner" statement.
+`BraidSchedE.complete`: from that very state the schematic is still completable by a legal
+walk-run. That is the "Java never paints itself into a corner" statement.
 
 **This file is sorry-free.** Every piece of the thread is a theorem, and the last one to
 land — the ROUTE — is proved TRACE-side, forward through the trace's own steps, rather
@@ -58,8 +58,8 @@ perch `k − 1`'s. The checker then judges act `k + 1`'s guarantee against exact
 world: at a scaffold-free instant `vSolid`/`vSealing`/`vPlayer` are the live sets and the live
 player (`Conformance.lean:1518-1520`), `.walk` writes neither set (`:1511-1516`), and the last
 write was act `k`'s own placement. So `replay_perch_exit_of_next` builds the raised exit with
-no transport lemma at all: `replay_walk_climb_of_pass` chains the intervening walks into one
-`Climb` AT the perch, `checkEscape`'s own `walkConnected` extends it to the emitted stance in
+no transport lemma at all: `replay_walk_move_of_pass` chains the intervening walks into one
+`Move` AT the perch, `checkEscape`'s own `walkConnected` extends it to the emitted stance in
 that same world, and `flatEscapes` gives the corridor there outright.
 
 `escY := min (max (σ.feet.y) pes'.y) certY` when that route is open, and
@@ -73,7 +73,7 @@ checker arm tests (`checkEscape`'s `ey ≤ feet` relates each act's OWN pair).
 The route's four preconditions are all decidable and are taken by `by_cases`, so the theorem
 needs no sorry: only `.walk` steps between the two acts (a `.ret` severs the chain by
 construction — `Conformance.lean:1586` rejects a return that is still connected, and no
-`Climb` spans it), the act's own instant scaffold-free, the next act's instant scaffold-free,
+`Move` spans it), the act's own instant scaffold-free, the next act's instant scaffold-free,
 and the next act's plane FLAT (`pey' = pes'.y`) rather than the jump-bonus row, which is the
 one row where `checkEscape`'s flood and its `walkConnected` speak about different cells.
 Measured over both corpora (91,004 OLD / 91,010 REGEN traces, 3,873,438 / 3,873,797 placement
@@ -239,18 +239,18 @@ theorem option_eq_none_of_ne_some {α : Type} {o : Option α} (h : ∀ a, o = so
   | none => rfl
   | some a => exact (h a rfl).elim
 
-/-! ## The walk chain: one world, one `Climb`
+/-! ## The walk chain: one world, one `Move`
 
 `.walk` writes neither `solid` nor `sealing` (`Conformance.lean:1511-1516`), so a block of
 walk steps between two instants of a trace is a chain of `walkConnected` tests taken against
 ONE set — the set of the instant the block starts at. `walkConnected_sound` turns each link
-into a `Climb` move there, and `Climb.trans` closes the chain. This is the whole transport
+into a `Move` move there, and `Move.trans` closes the chain. This is the whole transport
 the threading route needs: no monotonicity lemma, because nothing moves. -/
 
-/-- `Climb` reads the state only through `solid`, so it transports along any state with the
+/-- `Move` reads the state only through `solid`, so it transports along any state with the
 same solid cells — in particular across a pure feet move, which is what a `.walk` is. -/
-theorem climb_solid_congr {σ σ' : State} (hs : ∀ q : Pos, σ'.solid q ↔ σ.solid q)
-    {p q : Pos} (h : Climb σ p q) : Climb σ' p q := by
+theorem move_solid_congr {σ σ' : State} (hs : ∀ q : Pos, σ'.solid q ↔ σ.solid q)
+    {p q : Pos} (h : Move σ p q) : Move σ' p q := by
   induction h with
   | refl => exact .refl
   | step _ hadj hy hstand hcell hhead hdesc hasc ih =>
@@ -274,15 +274,15 @@ theorem mbody_walk_yield {minX maxX minZ maxZ : Int} {c : C3} {r r' : MSt}
 
 /-- **The walk chain.** A run of `.walk` steps inside an accepted trace carries the player
 from the feet of the instant it opens at to the feet of the instant it closes at by a
-`Climb` IN THE OPENING WORLD. Every link is the arm's own `walkConnected` against the
+`Move` IN THE OPENING WORLD. Every link is the arm's own `walkConnected` against the
 opening `solid` (walks do not write it) and every stance is the arm's own `canStand`, so
-`walkConnected_sound` applies link by link and `Climb.trans` closes it. -/
-theorem replay_walk_climb_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+`walkConnected_sound` applies link by link and `Move.trans` closes it. -/
+theorem replay_walk_move_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     ∀ (mid pre post : List Conformance.TStep),
       t.steps.toList = pre ++ mid ++ post →
       (∀ s ∈ mid, ∃ c, s = Conformance.TStep.walk c) →
-      Climb (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre)
+      Move (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre)
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).feet
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ mid)).feet := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
@@ -309,7 +309,7 @@ theorem replay_walk_climb_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     obtain ⟨b', hm⟩ := mbody_yield_of_acc (t := t)
       (mtail_suffix pre (Conformance.TStep.walk c :: (mid' ++ post)) (minit t) hmacc)
     obtain ⟨hconn, -, -⟩ := mbody_walk_yield hm
-    have hstep : Climb (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre)
+    have hstep : Move (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre)
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).feet (toPos c) := by
       rw [hjren.1.hfeet]
       exact walkConnected_sound hjren.1.hsolid hjren.2.1 hconn
@@ -326,12 +326,12 @@ theorem replay_walk_climb_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [show ((⟨(mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built,
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf, toPos c⟩ : State)).feet = toPos c
       from rfl] at hrest
-    refine hstep.trans (climb_solid_congr ?_ hrest)
+    refine hstep.trans (move_solid_congr ?_ hrest)
     intro _
     exact Iff.rfl
 
 /-- The other four `checkEscape` tests, read out of an accepted call: the stance stands, the
-player of that instant climbs to it, the plane is the stance's own row or one above it, and
+player of that instant moves to it, the plane is the stance's own row or one above it, and
 the corridor at that plane over the stance's column reaches the exterior. -/
 theorem checkEscape_parts {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
     {player es : C3} {feet ey : Int}
@@ -406,7 +406,7 @@ Java ratchets `escapeY` only at `burstClaim == null` loop tops (`Planner.java:49
 act `k + 1`'s guarantee against exactly perch `k`'s world: at a scaffold-free instant
 `vSolid`/`vSealing` are the live sets (`Conformance.lean:1518-1520`), `.walk` writes neither
 (`:1511-1516`), and `.place` last wrote them at act `k` itself. So the exit needs no transport
-lemma at all — `replay_walk_climb_of_pass` chains the intervening walks into one `Climb` at
+lemma at all — `replay_walk_move_of_pass` chains the intervening walks into one `Move` at
 the perch, and `checkEscape`'s own `walkConnected` extends it to the emitted stance in that
 same world, while `flatEscapes` gives the corridor there outright.
 
@@ -428,7 +428,7 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
       (mScaf (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         (pre ++ Conformance.TStep.place p f pes pey cert :: ws) (minit t))).isEmpty = true →
       pey' = pes'.y → 0 ≤ pes'.y →
-      Climb (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built, ∅,
+      Move (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built, ∅,
           (toPos p).up⟩ : State) (toPos p).up (toPos pes') ∧
         Escape (extOf (SchemOf t.blocks))
           (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built, ∅,
@@ -490,12 +490,12 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [State.solid, State.solid, hbuiltJ, hscafJm]
   constructor
   · -- the chain, then the emitted stance
-    have hchain := replay_walk_climb_of_pass h ws
+    have hchain := replay_walk_move_of_pass h ws
       (pre ++ [Conformance.TStep.place p f pes pey cert])
       (Conformance.TStep.place p' f' pes' pey' cert' :: rest) (by rw [hts]; simp) hws
     rw [hperch] at hchain
     rw [← hlist] at hchain
-    refine (hchain.trans (climb_solid_congr hsolidJ ?_) : Climb _ _ _)
+    refine (hchain.trans (move_solid_congr hsolidJ ?_) : Move _ _ _)
     rw [hjren.1.hfeet]
     exact walkConnected_sound hjren.1.hsolid hjren.2.1 hconn
   · refine escape_built_congr (by rw [hbuiltJ]) ?_
@@ -1454,7 +1454,7 @@ across non-`.place` steps (`obody_ledger_of_noPlace`) and the closing vanish wit
 down is a `.fail` (`Reflect.lean:9392-9396`) — so the far end could not be scaffold-free
 (`oscaf_nonempty_of_noPlace`). An `.unscaffold` inside it is refused by the MOVEMENT pass,
 whose standing set renders the model's empty one (`mbody_unscaffold_contains` against
-`MReplay.hscaf`). What remains is `.walk`s (checker-verified `Climb`s), `.ret`s (return maneuvers
+`MReplay.hscaf`). What remains is `.walk`s (checker-verified `Move`s), `.ret`s (return maneuvers
 `Justified` by `Maneuver` — `ret_events`) and the two pillar no-ops, which is exactly
 `replay_events`' movement repertoire, composed by `replay_moves_run_of_pass`. -/
 
@@ -1600,8 +1600,8 @@ theorem oscaf_empty_of_moves_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
     (stepRun (obody t) pre (oinit t)) hacc' hnp hns he
 
 /-- **One accepted movement step, rendered.** A `.walk`, a `.ret` or a pillar no-op of an
-accepted trace is a blocky walk-run from the model state at its own prefix to the state it
-leaves: the walk by `walkConnected_sound` through `climb_run_gen`, the return by
+accepted trace is a walk-run from the model state at its own prefix to the state it
+leaves: the walk by `walkConnected_sound` through `move_run_gen`, the return by
 `ret_events` (one returnManeuver, `Justified` by the arm's own two `flatEscapes`), the no-ops by
 the empty run — `replay_events`' three movement arms, at the state `replay_render` proves
 the run visits. -/
@@ -1616,7 +1616,7 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ [a])) ∧ blocky es := by
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ [a])) := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   have hpos : ∀ q ∈ t.blocks, 0 ≤ q.y := hpos_of_pass h
@@ -1633,14 +1633,14 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hord : OrderSide (SchemOf t.blocks) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) a := by
     rcases hmv with ⟨c, rfl⟩ | ⟨c, d, rfl⟩ | ⟨tg, nm, fo, ce, rfl⟩ | ⟨tg, ce, rfl⟩ <;>
       trivial
-  obtain ⟨es, hrun, hbl⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
+  obtain ⟨es, hrun⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
     hjren.2.2.2.2.2 hjren.1 hjren.2.1 hord (schemOf_nonneg hpos) hm
-  refine ⟨es, ?_, hbl⟩
+  refine ⟨es, ?_⟩
   rw [mrun_append]
   exact hrun
 
 /-- **The movement leg.** A place-free stretch of an accepted trace whose two ends are
-scaffold-free is movement-only, and renders as one blocky, walk-justified run between the
+scaffold-free is movement-only, and renders as one walk-justified run between the
 model states at its ends. See the section header for the alphabet argument that refuses
 `.scaffold` and `.unscaffold` inside it. -/
 theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
@@ -1653,7 +1653,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ l)) ∧ blocky es := by
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ l)) := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   have hpos : ∀ q ∈ t.blocks, 0 ≤ q.y := hpos_of_pass h
@@ -1665,7 +1665,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [List.append_nil]
     have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h pre
       post (by rw [hts]; simp)
-    exact ⟨[], .nil hjren.2.2.2.2.2, blocky_nil⟩
+    exact ⟨[], .nil hjren.2.2.2.2.2⟩
   | cons a l' ih =>
     intro pre post hts hnp hscP hscE
     have htsA : t.steps.toList = pre ++ (a :: (l' ++ post)) := by rw [hts]; simp
@@ -1694,15 +1694,15 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
-          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ a :: l')) ∧ blocky es := by
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ a :: l')) := by
       intro hmv hframe
-      obtain ⟨es₁, hrun₁, hbl₁⟩ := replay_move_step_of_pass h pre a (l' ++ post) htsA hmv
+      obtain ⟨es₁, hrun₁⟩ := replay_move_step_of_pass h pre a (l' ++ post) htsA hmv
       have hsc₁ : (oScaf (stepRun (obody t) (pre ++ [a]) (oinit t))).isEmpty = true := by
         rw [hstep1, hframe]
         exact hscP
-      obtain ⟨es₂, hrun₂, hbl₂⟩ := ih (pre ++ [a]) post (by rw [hts]; simp)
+      obtain ⟨es₂, hrun₂⟩ := ih (pre ++ [a]) post (by rw [hts]; simp)
         (fun s hs => hnp s (List.mem_cons_of_mem _ hs)) hsc₁ hscE'
-      refine ⟨es₁ ++ es₂, ?_, blocky_append hbl₁ hbl₂⟩
+      refine ⟨es₁ ++ es₂, ?_⟩
       have hcat := hrun₁.append hrun₂
       rwa [show (pre ++ [a]) ++ l' = pre ++ a :: l' from by simp] at hcat
     cases a with
@@ -1802,7 +1802,7 @@ theorem first_scaffold_split :
 
 /-- **The act's own leg.** From the model state at any scaffold-free instant of an
 accepted trace whose next placement `p` is separated from it by a place-free approach, the
-act that places `p` executes as a `PlacedRun`: some blocky, walk-justified run adds
+act that places `p` executes as a `PlacedRun`: some walk-justified run adds
 exactly `toPos p` and parks the player atop it. A scaffold-free approach is movement-only
 (`replay_moves_run_of_pass`) and the placement itself is `Step.placeBlock`, rendered by
 `replay_events` with the order pass's own gate half (`orderSide_of_sync`); a scaffolded
@@ -1842,7 +1842,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       oscaf_empty_of_moves_of_pass hterr h preO mid₀
         (Conformance.TStep.place p f pes pey cert :: rest) (by rw [hts]; simp)
         hnp hnos hscO
-    obtain ⟨es₁, hrun₁, hbl₁⟩ := replay_moves_run_of_pass h mid₀ preO
+    obtain ⟨es₁, hrun₁⟩ := replay_moves_run_of_pass h mid₀ preO
       (Conformance.TStep.place p f pes pey cert :: rest) (by rw [hts]; simp)
       hnp hscO hscP
     have htsP : t.steps.toList = (preO ++ mid₀)
@@ -1861,7 +1861,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       (a := Conformance.TStep.place p f pes pey cert)
       (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
       (oaccept_of_pass hterr h _ (by rw [hts]; simp))
-    obtain ⟨es₂, hrun₂, hbl₂⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
+    obtain ⟨es₂, hrun₂⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
       hjren.2.2.2.2.2 hjren.1 hjren.2.1 (orderSide_of_sync hjren.2.2.2.2.1 hjren.1 hoP)
       (schemOf_nonneg hpos) hmP
     have hbuiltP : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀)).built
@@ -1873,8 +1873,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     refine ⟨es₁ ++ es₂,
       mstep (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀))
         (Conformance.TStep.place p f pes pey cert),
-      walkRun_extMono hextm (hrun₁.append hrun₂), ?_, rfl, ?_,
-      blocky_append hbl₁ hbl₂⟩
+      walkRun_extMono hextm (hrun₁.append hrun₂), ?_, rfl, ?_⟩
     · change insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀)).built
         = insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built
       rw [hbuiltP]
@@ -1898,7 +1897,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         (Conformance.TStep.scaffold b₀ f₀ pes₀ pey₀ cert₀ ::
           (m2 ++ Conformance.TStep.place p f pes pey cert :: rest))
         (by rw [hts, hm]; simp) hnpm1 hm1 hscO
-    obtain ⟨es₁, hrun₁, hbl₁⟩ := replay_moves_run_of_pass h m1 preO
+    obtain ⟨es₁, hrun₁⟩ := replay_moves_run_of_pass h m1 preO
       (Conformance.TStep.scaffold b₀ f₀ pes₀ pey₀ cert₀ ::
         (m2 ++ Conformance.TStep.place p f pes pey cert :: rest))
       (by rw [hts, hm]; simp) hnpm1 hscO hscB
@@ -1926,15 +1925,14 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     obtain ⟨w, hmid2⟩ := hmid2
     obtain ⟨-, hb0, -, -, -, -, -⟩ := place_decomp_unique hmidA hmid2 hnoSA
     rw [hblk, hb0, hps p] at hplaced
-    obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hbl₂⟩ := hplaced
+    obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂⟩ := hplaced
     have hbuiltB : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ m1)).built
         = (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built := by
       rw [mrun_append]
       exact mrun_built_of_noPlace m1 _ hnpm1
     have hflatB : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ m1)).scaf = ∅ :=
       (replay_flat_of_pass h).1 (preO ++ m1) _ htsB hscB
-    refine ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂, ?_, hf₂, ?_,
-      blocky_append hbl₁ hbl₂⟩
+    refine ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂, ?_, hf₂, ?_⟩
     · rw [hb₂, hbuiltB]
     · rw [hs₂, hflatB, hflatO]
 
@@ -1956,7 +1954,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
 
 The composition changes no built or scaffold cells before the final placement, so the
 endpoints are `PlacedRun`'s own. A `.ret` inside the interval is one walk-justified
-returnManeuver — ascent is `Step.climb`, descent is the maneuver — so no arm of this route is
+returnManeuver — ascent is `Step.move`, descent is the maneuver — so no arm of this route is
 obstructed by where Java actually walked. -/
 theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
@@ -2143,13 +2141,13 @@ theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hwD : (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: w) ++ E
       = pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: D := by
     rw [hDE]; simp
-  obtain ⟨es₁, hrun₁, hbl₁⟩ := replay_moves_run_of_pass h E
+  obtain ⟨es₁, hrun₁⟩ := replay_moves_run_of_pass h E
     (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: w)
     (mid₀ ++ Conformance.TStep.place p f pes pey cert :: rest)
     (by rw [hts, hDE]; simp) hnpE hscCl (by rw [hwD]; exact hscO)
   rw [hwD, hstCl] at hrun₁
   -- (III) act `k`'s own leg, from the opening state the interval lands in
-  obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hbl₂⟩ :=
+  obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂⟩ :=
     opening_place_run_of_pass h
       (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: D) mid₀ rest p pes f pey
       cert (by rw [hts]; simp) (fun s hs => hnp s (List.mem_append_right _ hs)) hscO
@@ -2159,8 +2157,7 @@ theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (replay_flat_of_pass h).1 (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: D)
       (mid₀ ++ Conformance.TStep.place p f pes pey cert :: rest) (by rw [hts]; simp) hscO
   rw [hflatO] at hs₂ ⊢
-  exact ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂, hb₂, hf₂, hs₂,
-    blocky_append hbl₁ hbl₂⟩
+  exact ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂, hb₂, hf₂, hs₂⟩
 
 /-- **Act `k`'s own ledger writes, read at the CALLER's instants.** The fold
 (`replay_menu_folded_of_pass`) re-derives the act's span from the placement alone, but at
@@ -2394,7 +2391,7 @@ state is exactly this file's perch. But `step` consumes the schedule and the ite
 SAME STATE, and the two are handed over at DIFFERENT stances: the schedule act `k - 1`
 leaves is at act `k - 1`'s perch, while the item `replay_menu_folded_of_pass` hands out for
 act `k` is judged at act `k`'s opening stance. Between them the player walked (and may have
-return-maneuvered: a `.ret` severs any climb by construction, `Conformance.lean:1586`).
+return-maneuvered: a `.ret` severs any move by construction, `Conformance.lean:1586`).
 
 Only one of the two transports exists.
 
@@ -2459,7 +2456,7 @@ with no sorry of its own.
    proved forward through the trace's own steps, and it never consumes the item or the
    schedule: the perch is where act `k - 1` provably closes, the inter-act interval is
    movement-only (a `.ret` inside it is one walk-justified returnManeuver, so it severs a
-   `Climb` but not a `WalkRun`), and act `k`'s own span places the block. The `.walk`s
+   `Move` but not a `WalkRun`), and act `k`'s own span places the block. The `.walk`s
    Java took after a `.ret` are re-walked from wherever the maneuver landed — the run
    IS Java's own movement, so no reachability question is left open.
 
@@ -2622,7 +2619,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         rcases hitem₁ with hc₁ | hr₁
         · -- ordinary braid arm: the anchor re-bases to the landing, `step` writes the pair
           rcases hwrite₁ with ⟨-, hanW, hwinW⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-          · obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+          · obtain ⟨_es, σ', _hrun, hb', hs', hf', hW'⟩ :=
               BraidSched.step habove hext hgood theSlices_conn theSlices_disj
                 theSlices_rkL hsched₁ (braidConforming_feet hc₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
@@ -2644,7 +2641,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr₁.heldAbove
             exact absurd (hforall C hC hCne hCbeg) (by omega)
           · rw [hanch₁ hr₁.heldAbove] at hsched₁
-            obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+            obtain ⟨_es, σ', _hrun, hb', hs', hf', hW'⟩ :=
               BraidSched.stepBlockRetained habove hext hgood theSlices_conn
                 theSlices_disj hsched₁ (retainedBlockConforming_feet hr₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
@@ -2827,7 +2824,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
   rcases hitem with hc | hr
   · -- ### The ordinary braid item: the anchor re-bases, and `step` writes the pair
     rcases harm with ⟨-, rfl, rfl⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-    · obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+    · obtain ⟨_es, σ', _hrun, hb', hs', hf', hW'⟩ :=
         BraidSched.step habove hext hgood theSlices_conn theSlices_disj theSlices_rkL hW
           (braidConforming_feet hc hroute)
       have hst : σ' = (⟨insert (toPos p)
@@ -2841,7 +2838,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr.heldAbove
       exact absurd (hbr C hC hCne hCbeg) (by omega)
     · rw [hanch hex] at hW
-      obtain ⟨_es, σ', _hrun, _hbl, hb', hs', hf', hW'⟩ :=
+      obtain ⟨_es, σ', _hrun, hb', hs', hf', hW'⟩ :=
         BraidSched.stepBlockRetained habove hext hgood theSlices_conn theSlices_disj hW
           (retainedBlockConforming_feet hr hroute)
       have hst : σ' = (⟨insert (toPos p)
@@ -3117,7 +3114,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
 
 /-- **The payoff: Java never paints itself into a corner.** From the perch of every act of
 an accepted trace — the block placed, nothing standing, the player on top of it — the rest of
-the schematic is still completable by a legal, blocky walk-run of the proven strategy.
+the schematic is still completable by a legal walk-run of the proven strategy.
 
 No sorry of its own: this is `replay_braid_thread_of_pass` handed straight to
 `BraidSchedE.complete`. The scaffold-freeness premise is now `rfl` (the perch is named with
@@ -3136,7 +3133,7 @@ theorem replay_never_stuck_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
             (Inv (SchemOf t.blocks))
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) es σ' ∧
-          σ'.built = SchemOf t.blocks ∧ blocky es := by
+          σ'.built = SchemOf t.blocks := by
   have habove : ∀ q ∈ SchemOf t.blocks, 0 ≤ q.y := schemOf_nonneg (hpos_of_pass h)
   have hext : ∀ c, extOf (SchemOf t.blocks) c → ∀ yy : ℤ,
       colPos c yy ∉ SchemOf t.blocks :=

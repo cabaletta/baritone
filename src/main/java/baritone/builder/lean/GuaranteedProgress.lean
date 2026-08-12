@@ -21,7 +21,7 @@ guarantee:
 
 The vocabulary, and where each piece is defined:
 
-* `WalkRun`, `Inv`, `blocky` (`Rules.lean`) — a legal run: every event is a `Step`
+* `WalkRun`, `Inv` (`Rules.lean`) — a legal run: every event is a `Step`
   (the placement physics and the gate constraint), every state keeps gate soundness,
   every return maneuver carries its own descent-only movement witness, every placement
   is a single block.
@@ -82,13 +82,13 @@ theorem menu_nonempty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
 /-- **Anything on the menu's ordinary arm is safe.** The item is a universally quantified
 hypothesis: an arbitrary `BraidConforming` at an arbitrary certified plane `certY`, judged
 at an arbitrary state of the class. For whatever the black box picks, there is a legal,
-blocky, scaffold-neutral run that places exactly that block, lands the player atop it, and
+scaffold-neutral run that places exactly that block, lands the player atop it, and
 leaves the state
 
 * back inside the class at the stepped window, the new anchor `b.y + 1`, the escape plane
   retained at Java's cap `min (b.y + 2) certY`, and the same delivery plane — with the
   player parked and nothing standing; and
-* still able to finish: a further legal blocky run from the successor state ends with the
+* still able to finish: a further legal run from the successor state ends with the
   built set equal to the whole schematic (and, appended, one such run from `σ` itself).
 
 Together with `any_retained_choice_safe` below this is the sentence "you can do anything
@@ -108,17 +108,17 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
     ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
         (min (b.y + 2) certY) certY σ' ∧
       ParkedE (b.y + 1) σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
-        σ''.built = schematic ∧ blocky es') ∧
+        σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
-        σ''.built = schematic ∧ blocky esAll) :=
+        σ''.built = schematic) :=
   BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc
 
 /-- **Anything on the menu's retained-altitude arm is safe — at any window and anchor.**
@@ -146,17 +146,17 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
       certY σ T b) :
     ∃ (es : List Event) (σ' : State),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧ blocky es ∧
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       BraidSchedE Ext schematic slices remaining' W A' (min (b.y + 2) certY) certY
         σ' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
-        σ''.built = schematic ∧ blocky es') ∧
+        σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
-        σ''.built = schematic ∧ blocky esAll) :=
+        σ''.built = schematic) :=
   BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hWd hc
 
 /-- **The strategy completes any schematic.** For a schematic that sits at or above the
@@ -175,7 +175,7 @@ theorem strategy_completes_any_schematic (schematic : Finset Pos)
     ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
       (∀ q ∈ schematic, start.x < q.x) ∧
       ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
-        σ'.built = schematic ∧ σ'.scaf = ∅ ∧ blocky es :=
+        σ'.built = schematic ∧ σ'.scaf = ∅ :=
   braid_buildable_from_the_plain schematic habove hbottom
 
 end Builder

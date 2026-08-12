@@ -19,7 +19,7 @@ third adds the `BottomSupported` terrain contract the completion theorem carries
   `BraidConforming ∨ RetainedBlockConforming` — literally the menu
   `GuaranteedProgress.lean` proves safe, the same constants, not a lookalike.
 * `accepted_trace_never_stuck` — from the perch of every placement of an accepted
-  trace, the rest of the schematic is still completable by a legal blocky run of the
+  trace, the rest of the schematic is still completable by a legal run of the
   proven strategy: an accepted planner never paints itself into a corner.
 
 How the trace is read: `parseTrace` normalizes the vertical frame (the terrain plate's
@@ -45,14 +45,14 @@ open Builder
 open Conformance (C3)
 
 /-- **An accepted trace is a valid plan.** For a trace the checker accepts, there is a
-legal, walk-justified, blocky run from the empty world at the trace's own start whose
+legal, walk-justified run from the empty world at the trace's own start whose
 final built set is EXACTLY the schematic, visiting the very states the checker's
 movement pass replays (`MReplay`). -/
 theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
     {k n : Nat} (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧ blocky es ∧
+        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
@@ -103,7 +103,7 @@ theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat
 
 /-- **An accepted planner is never stuck.** From the perch of every schematic placement
 of an accepted trace — the block placed, nothing standing, the player atop it — the rest
-of the schematic is still completable by a legal, blocky, walk-justified run of the
+of the schematic is still completable by a legal, walk-justified run of the
 proven strategy. `hbottom` is the same solve-time terrain contract
 `GuaranteedProgress.strategy_completes_any_schematic` carries; acceptance supplies
 everything else. -/
@@ -118,7 +118,7 @@ theorem accepted_trace_never_stuck {t : Conformance.Trace} {x : Bool} {k n : Nat
             (Inv (SchemOf t.blocks))
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) es σ' ∧
-          σ'.built = SchemOf t.blocks ∧ blocky es :=
+          σ'.built = SchemOf t.blocks :=
   replay_never_stuck_of_pass h hbottom
 
 end Reflect

@@ -11,8 +11,8 @@ each layer as it is built.
 | File | Contents | Java counterpart |
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes and the pillar box, player state, columns, slices with their gates | the vocabulary shared by planner, slicer, and validator |
-| [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Climb` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
-| [`Strategy.lean`](proof/Strategy.lean) | small derived facts about the rules (`placed_against_solid`, climb composition, `blocky` closure) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`); then what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop, `Navmesh.descentThreat`'s arithmetic |
+| [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Move` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
+| [`Strategy.lean`](proof/Strategy.lean) | small derived facts about the rules (`placed_against_solid`, move composition and transport) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`); then what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop, `Navmesh.descentThreat`'s arithmetic |
 | [`Progress.lean`](proof/Progress.lean) | the physical foundation: shapes executed cell by cell, the return maneuver as a real walk, band accessibility, the executed access route, and the slicer (`theSlices`) with its structure proven | — |
 | [`Braid.lean`](proof/Braid.lean) | the block-granular vocabulary the tower speaks (`Begun`, the per-block ledger, continuation corridors, the escape certificate), then the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | `Planner.java`'s per-block judgments and its slice-granular unlock discipline |
 | [`Planes.lean`](proof/Planes.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
@@ -36,7 +36,7 @@ components of the schematic with their gate populations.
 gives the legal events: block placement from a jump or perch stance with support,
 headroom, and a built gate box; scaffold placement at the feet under the
 `cellGateBoxClear` gate; scaffold removal; the descent-only return maneuver
-(`returnManeuver`); and `climb`, one navmesh move — the only ascent over existing
+(`returnManeuver`); and `move`, one navmesh step — the only ascent over existing
 terrain. `Walk` is the flat corridor walk (open columns, free
 exterior descent), `Maneuver` adds the one terminal drop of the validator's
 `descendOntoWork` arrival, `Escape` is openness to the exterior as a path witness, and
@@ -105,7 +105,7 @@ Two structural facts worth knowing by name: `BraidSchedE.progress` (menu non-emp
 is *along conforming histories* — from arbitrary states the menu can be empty; a
 stranded state IS one with an empty menu) and the wide `AccessibleFrom` arms of the
 menu's positional guards, which are executable movement end to end
-(`climb_run`/`access_place`) — the menu contains the Java planner's reunion-form
+(`move_run`/`access_place`) — the menu contains the Java planner's reunion-form
 choices as real walks, not assertions.
 
 ## The validator: two passes over a trace
@@ -120,9 +120,9 @@ derived; every block is judged against the menu at the true built world of that 
   formality; the reservation — the one non-monotone rule — is the substantive per-block
   guarantee.
 * **The movement pass** walks every cell of every walk, return corridor, and burst
-  against the exact built set, by the same twelve-move repertoire as `Climb`. Each
+  against the exact built set, by the same twelve-move repertoire as `Move`. Each
   placement line carries the planner's feet hint and escape certificate (exit stance,
-  flood-open plane, landing corridor, climb), all verified link by link — nothing
+  flood-open plane, landing corridor, move), all verified link by link — nothing
   positional rides on Java's word. Three further tests tie the emitted escape to the
   model's invariant: the exit stance walk-connected, the escape plane at or above the
   feet, and flat openness at the delivery plane over the certificate's stance.
@@ -143,7 +143,7 @@ the whole act back as ONE `PlacedRun` at the burst's opening state.
 
 **The no-strand guard** (`strandReason`) is the checker mirror of the menu's
 `AccessAll` arms: every placement must leave the player — atop the fresh block — with a
-climb or a descending return to every owed block, the emitted escape retained only while
+move or a descending return to every owed block, the emitted escape retained only while
 its stance stays reachable. Its routes run over the real solid world plus exactly two
 entitlement footings, both facts of the planner's real repertoire: owed cells
 (build-as-you-climb) and delivery pillars (the gate-clean vertical runs
@@ -160,7 +160,7 @@ checker test it proves a *rendering* theorem — the boolean's true side implies
 proposition at the state the replayed run visits (`replay_render` proves the run visits
 it) — and composes them into end theorems with acceptance as the only hypothesis:
 
-* `replay_physics_exact_of_pass` — the whole trace is a legal, walk-justified, blocky
+* `replay_physics_exact_of_pass` — the whole trace is a legal, walk-justified
   `WalkRun` from the empty world building exactly the schematic;
 * `replay_menu_folded_of_pass` — every placement, mid-burst ones included, is a
   `BlockItem` (`BraidConforming ∨ RetainedBlockConforming` — the proven menu's own

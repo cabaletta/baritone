@@ -17,7 +17,7 @@ Both are kept as simple as possible so they can be read side by side and checked
 each other directly: the placement physics (stance, support, headroom, and the ten-cell
 gate box — the one dependency constraint), the movement (flat corridor walks, the
 descent-only return maneuver with its single terminal drop, the navmesh's twelve-move
-climb repertoire), and openness to the exterior. `Rules.lean` contains definitions only —
+repertoire), and openness to the exterior. `Rules.lean` contains definitions only —
 no proofs — and nothing in it names a strategy, an order, or a menu.
 
 ## 2. The strategy is guaranteed to succeed

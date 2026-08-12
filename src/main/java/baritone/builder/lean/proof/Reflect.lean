@@ -4861,7 +4861,7 @@ theorem liveReach_iff_escape_end (cells : Array C3) {built : Std.HashSet C3} {σ
       ext_not_built (mkWld_pad cells) hbs he (y + 1)⟩
   exact (liveReach_iff_escape c hbuilt hin hy hext).trans (escape_ext_iff cells c hy hbs hext)
 
-/-! ## The navmesh: `climbSet` against `Climb`
+/-! ## The navmesh: `climbSet` against `Move`
 
 The fourth BFS-computes-an-inductive-closure row, after the band flood, the erasure scan
 and the slicer. What is new is the *step relation*: the flood steps on one negative guard
@@ -4869,9 +4869,9 @@ and the slicer. What is new is the *step relation*: the flood steps on one negat
 carries seven side conditions, three of them conditional on the move's own Δy.
 
 So the row opens with a table check rather than an invariant. `moveOK_sound` proves the
-checker's twelve-move guard chain implies `Climb.step`'s side conditions, cell for cell:
+checker's twelve-move guard chain implies `Move.step`'s side conditions, cell for cell:
 
-| `Climb.step` | checker |
+| `Move.step` | checker |
 | --- | --- |
 | `hadj : colAdj q.col r.col` | `(dx, dz) ∈ dirs`, destination `MC3 a dx dy dz` |
 | `hy : r.y ∈ {q.y - 1, q.y, q.y + 1}` | `dy ∈ [-1, 0, 1]` |
@@ -4888,9 +4888,9 @@ correspondence is a theorem and not a reading. `walkAbsorb` and `climbAbsorb` ap
 identical chain (`walkAbsorb` adds only the early exit on hitting its target before the
 push), so both loops walk this same graph.
 
-The rest is the `CompFix` shape: soundness carries `Climb`-reachability from the seed
+The rest is the `CompFix` shape: soundness carries `Move`-reachability from the seed
 along every push, and completeness at exit is closure under one legal move, which inverts
-`Climb`'s own closure. The fuel is the semantic one — `canStand` puts a solid cell under
+`Move`'s own closure. The fuel is the semantic one — `canStand` puts a solid cell under
 every queued stance and `c ↦ c.down` is injective, so the queue injects into `solid`. -/
 
 @[simp] theorem toPos_MC3_down (c : C3) : toPos (Conformance.MC3 c 0 (-1) 0) = (toPos c).down := by
@@ -4927,17 +4927,17 @@ def MoveOK (solid : Std.HashSet C3) (a b : C3) : Prop :=
     (m.2.1 = -1 → solid.contains (Conformance.MC3 b 0 2 0) = false) ∧
     (m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false)
 
-/-- `Climb.step`'s side conditions, packaged as a one-step relation. -/
-def ClimbStep (σ : State) (q r : Pos) : Prop :=
+/-- `Move.step`'s side conditions, packaged as a one-step relation. -/
+def MoveStep (σ : State) (q r : Pos) : Prop :=
   colAdj q.col r.col ∧ (r.y = q.y - 1 ∨ r.y = q.y ∨ r.y = q.y + 1) ∧
     σ.solid r.down ∧ ¬ σ.solid r ∧ ¬ σ.solid r.up ∧
     (r.y = q.y - 1 → ¬ σ.solid r.up.up) ∧ (r.y = q.y + 1 → ¬ σ.solid q.up.up)
 
-theorem climb_of_step {σ : State} {p q r : Pos} (h : Climb σ p q) (hs : ClimbStep σ q r) :
-    Climb σ p r :=
+theorem move_of_step {σ : State} {p q r : Pos} (h : Move σ p q) (hs : MoveStep σ q r) :
+    Move σ p r :=
   h.step hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2
 
-/-- **The table check.** The checker's twelve-move guard chain implies `Climb`'s per-step
+/-- **The table check.** The checker's twelve-move guard chain implies `Move`'s per-step
 side conditions, cell for cell. The destination's own `canStand` floors it, so all three
 air queries — the destination's cell and head, the two headroom cells at `+2` — sit inside
 `SolidCorr`'s equality band, and the source is at worst one below the destination.
@@ -4948,7 +4948,7 @@ Nothing consumes it — `climbSet` and `walkConnected` are read only in the soun
 by every row downstream. -/
 theorem moveOK_sound {solid : Std.HashSet C3} {σ : State}
     (hsolid : SolidCorr solid σ) (a b : C3) (h : MoveOK solid a b) :
-    ClimbStep σ (toPos a) (toPos b) := by
+    MoveStep σ (toPos a) (toPos b) := by
   obtain ⟨m, hm, rfl, hst, hdesc, hasc⟩ := h
   obtain ⟨hd, hdy⟩ := mem_walkMoves.mp hm
   have hby : 0 ≤ (Conformance.MC3 a m.1 m.2.1 m.2.2).y := canStand_nonneg hsolid.floor hst
@@ -5092,21 +5092,21 @@ theorem climbAbsorb_hit {solid : Std.HashSet C3} {a b : C3} {st : Std.HashSet C3
 
 /-! ### The invariant and the semantic fuel
 
-`ClimbFix` is `CompFix` with the connectivity carried by `Climb` instead of `sliceAdj`,
+`ClimbFix` is `CompFix` with the connectivity carried by `Move` instead of `sliceAdj`,
 and without an `old` parameter: there is no outer loop here, so `seen` is *exactly* the
 queue's content. -/
 
 structure ClimbFix (solid : Std.HashSet C3) (σ : State) (from_ : C3)
     (st : Std.HashSet C3 × Array C3) : Prop where
   stand : ∀ q ∈ st.2, Conformance.canStand solid q = true
-  conn : ∀ q ∈ st.2, Climb σ (toPos from_) (toPos q)
+  conn : ∀ q ∈ st.2, Move σ (toPos from_) (toPos q)
   seenEq : ∀ q : C3, st.1.contains q = true ↔ q ∈ st.2
   nd : st.2.toList.Nodup
 
 theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
     (hsolid : SolidCorr solid σ)
     {st : Std.HashSet C3 × Array C3} {m : Int × Int × Int} (hm : m ∈ Conformance.walkMoves)
-    (hcon : Climb σ (toPos from_) (toPos a)) (h : ClimbFix solid σ from_ st) :
+    (hcon : Move σ (toPos from_) (toPos a)) (h : ClimbFix solid σ from_ st) :
     ClimbFix solid σ from_ (climbIns solid a st m) := by
   unfold climbIns
   dsimp only
@@ -5139,8 +5139,8 @@ theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
             exact bool_of_not (fun hcon2 => g4 he hcon2)
           have hmove : MoveOK solid a (Conformance.MC3 a m.1 m.2.1 m.2.2) :=
             ⟨m, hm, rfl, hst, hd, ha⟩
-          have hclimb : Climb σ (toPos from_) (toPos (Conformance.MC3 a m.1 m.2.1 m.2.2)) :=
-            climb_of_step hcon (moveOK_sound hsolid a _ hmove)
+          have hmove : Move σ (toPos from_) (toPos (Conformance.MC3 a m.1 m.2.1 m.2.2)) :=
+            move_of_step hcon (moveOK_sound hsolid a _ hmove)
           have hnc : Conformance.MC3 a m.1 m.2.1 m.2.2 ∉ st.2 := by
             intro hmem
             rw [(h.seenEq _).mpr hmem] at g1
@@ -5158,7 +5158,7 @@ theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
           · intro q hq
             rcases Array.mem_push.mp hq with hq | rfl
             · exact h.conn q hq
-            · exact hclimb
+            · exact hmove
           · intro q
             rw [hins q, Array.mem_push]
             constructor
@@ -5178,7 +5178,7 @@ theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
 
 theorem foldl_climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
     (hsolid : SolidCorr solid σ)
-    (hcon : Climb σ (toPos from_) (toPos a)) :
+    (hcon : Move σ (toPos from_) (toPos a)) :
     ∀ (l : List (Int × Int × Int)) (st : Std.HashSet C3 × Array C3),
       (∀ m ∈ l, m ∈ Conformance.walkMoves) → ClimbFix solid σ from_ st →
       ClimbFix solid σ from_ (l.foldl (climbIns solid a) st) := by
@@ -5208,14 +5208,14 @@ processed-prefix invariant plus `queue.size ≤ solid.size ≤ i` at exit means 
 stance has had its twelve moves absorbed. -/
 
 /-- The seed state both scans start from — the queue is the seed alone, `seen` is exactly
-that queue, and the seed climbs to itself by `Climb.refl`. The only thing it wants is
+that queue, and the seed moves to itself by `Move.refl`. The only thing it wants is
 standability, which is what the callers' first guard establishes. -/
 theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
     (hfrom : Conformance.canStand solid from_ = true) :
     ClimbFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro q hq; rw [show q = from_ from by simpa using hq]; exact hfrom
-  · intro q hq; rw [show q = from_ from by simpa using hq]; exact Climb.refl
+  · intro q hq; rw [show q = from_ from by simpa using hq]; exact Move.refl
   · intro q
     simp only [Std.HashSet.contains_insert, Bool.or_eq_true, beq_iff_eq]
     constructor
@@ -5228,34 +5228,34 @@ theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
       exact hqf.symm
   · simp
 
-/-! ## `walkConnected` against `Climb`
+/-! ## `walkConnected` against `Move`
 
 The same graph, hunted instead of enumerated. `walkAbsorb` is `climbAbsorb` with one
 clause spliced in *after* the four guards — a move that lands on `to_` answers `none`
 rather than pushing — and the fold's `match acc with | none => none` head carries that
 verdict past every later move. So the two absorbs are not merely similar: whenever the
-walk absorb survives its twelve moves it has computed the climb absorb, cell for cell
+walk absorb survives its twelve moves it has computed the move absorb, cell for cell
 (`walkAbsorb_some`), and when it does not, the guards that fired before the exit are
 exactly `MoveOK`'s, so `walkAbsorb_none` hands back a legal move onto `to_`
-(`walkAbsorb_none`). Every climb-side lemma above — the fix, the prefix, the monotonicity,
+(`walkAbsorb_none`). Every move-side lemma above — the fix, the prefix, the monotonicity,
 the hit, the semantic fuel bound — is therefore reusable verbatim, and only two facts are
 new. Both are about the exit clause.
 
 The invariant gains one bit, carried as a hypothesis rather than as a fifth `ClimbFix`
-field because the structure is shared with the climb row: `to_ ∉ seen`. It is what makes a
+field because the structure is shared with the move row: `to_ ∉ seen`. It is what makes a
 `false` verdict mean something, and it survives every absorb for a reason the exit clause
 supplies for free — the push is unreachable for `to_`, since the exit fires first. At the
 scan's end `seen` is closed under one legal move, holds `from_` and does not hold `to_` —
-a closure fact the scan still maintains. What it cannot be turned into is `¬ Climb`:
+a closure fact the scan still maintains. What it cannot be turned into is `¬ Move`:
 that step needs `canStand`'s converse, which is false over any
 satisfiable correspondence, because the model's ground plane is infinite and standable
 wherever the build does not cover it. So the row is SOUND-ONLY, and the soundness half is
-one `climb_of_step` at the exiting move — which is the whole of what every consumer reads.
+one `move_of_step` at the exiting move — which is the whole of what every consumer reads.
 
 One shape correction to record, since the branch order is easy to misread: the
-`from_ == to_` shortcut *is* `Climb.refl` and needs nothing of its own, but it sits after
+`from_ == to_` shortcut *is* `Move.refl` and needs nothing of its own, but it sits after
 the standability test, so it is not free of `hfrom`. At a non-standable seed the checker
-answers `false` where the model answers `Climb.refl`, so the row carries `hfrom`. -/
+answers `false` where the model answers `Move.refl`, so the row carries `hfrom`. -/
 
 /-- One move of the walk BFS's fold: `climbIns` with the early exit spliced in after the
 four guards, and the `none` verdict propagated past every later move. -/
@@ -5287,7 +5287,7 @@ theorem foldl_walkIns_none (solid : Std.HashSet C3) (to_ a : C3) :
     exact ih
 
 /-- **The splice, one move at a time.** Either the exit clause did not fire — and then the
-walk step is the climb step, and `to_` cannot have entered `seen`, because the only cell
+walk step is the move step, and `to_` cannot have entered `seen`, because the only cell
 inserted is one the clause just declared different from `to_` — or it did, and its four
 predecessors are `MoveOK`'s guards at `to_`. -/
 theorem walkIns_cases (solid : Std.HashSet C3) (to_ a : C3)
@@ -5346,7 +5346,7 @@ theorem foldl_walkIns_cases (solid : Std.HashSet C3) (to_ a : C3) :
     · exact Or.inr ⟨by rw [List.foldl_cons, he, foldl_walkIns_none],
         hmove (hl b (List.mem_cons_self ..))⟩
 
-/-- A surviving walk absorb has computed the climb absorb, and has not admitted `to_`. -/
+/-- A surviving walk absorb has computed the move absorb, and has not admitted `to_`. -/
 theorem walkAbsorb_some {solid : Std.HashSet C3} {to_ a : C3}
     {st st' : Std.HashSet C3 × Array C3}
     (h : Conformance.walkAbsorb solid to_ a st = some st') :
@@ -5380,7 +5380,7 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
         seen.contains b = true) →
       solid.size ≤ i + fuel →
       Conformance.walkScan solid to_ fuel seen queue i = true →
-        Climb σ (toPos from_) (toPos to_) := by
+        Move σ (toPos from_) (toPos to_) := by
   intro fuel
   induction fuel with
   | zero =>
@@ -5395,7 +5395,7 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
       have hmem : queue[i]'hlt ∈ queue := Array.getElem_mem hlt
       rcases hab : Conformance.walkAbsorb solid to_ (queue[i]'hlt) (seen, queue) with
         _ | ⟨seen', queue'⟩
-      · exact fun _ => climb_of_step (hfix.conn _ hmem)
+      · exact fun _ => move_of_step (hfix.conn _ hmem)
           (moveOK_sound hsolid _ _ (walkAbsorb_none hab))
       · obtain ⟨heq, hkeep⟩ := walkAbsorb_some hab
         have hfix' : ClimbFix solid σ from_ (seen', queue') := by
@@ -5434,18 +5434,18 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
     · rw [dif_neg hlt]
       exact fun h => absurd h (by simp)
 
-/-- **`walkConnected ⇒ Climb`.** The target-hunting BFS answers `true` only when the
+/-- **`walkConnected ⇒ Move`.** The target-hunting BFS answers `true` only when the
 model's navmesh connects the two stances. Same graph as `climbSet`, same fuel, one extra
 branch — and sound-only: the converse is `canStand`'s converse. -/
 theorem walkConnected_sound {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
     (hsolid : SolidCorr solid σ)
     (hfrom : Conformance.canStand solid from_ = true)
     (h : Conformance.walkConnected solid from_ to_ = true) :
-    Climb σ (toPos from_) (toPos to_) := by
+    Move σ (toPos from_) (toPos to_) := by
   unfold Conformance.walkConnected at h
   rw [if_neg (show ¬((!Conformance.canStand solid from_) = true) by simp [hfrom])] at h
   by_cases heq : from_ = to_
-  · subst heq; exact Climb.refl
+  · subst heq; exact Move.refl
   · rw [if_neg (show ¬((from_ == to_) = true) by simpa using heq)] at h
     refine walkScan_spec hsolid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_)
       #[from_] 0 (climbFix_seed hfrom) (by simp [Std.HashSet.contains_insert]) ?_
@@ -6254,7 +6254,7 @@ theorem hscaf_unscaffold {scafStanding : Std.HashSet C3} {σ : State} {c : C3}
 /-! ## The escape certificate, and where it actually comes from
 
 Round 14's scout suspected `movementReplay` never establishes `EscapeCert`
-(`Braid.lean`) — that the `es`/`ey` block tests neither `Climb σ σ.feet es` nor
+(`Braid.lean`) — that the `es`/`ey` block tests neither `Move σ σ.feet es` nor
 `σ.feet.y ≤ ey`, and that nothing ties the cert's witness to it. Both observations are
 correct and the conclusion drawn from them was wrong, in a way the Java settles.
 
@@ -6270,7 +6270,7 @@ error; they are two different facts about the same instant.
 `EscapeCert Ext σ` at the post-placement state is supplied somewhere else entirely, and
 trivially: the `.place` arm's closing "ambiently stuck" test is `flatEscapes sealing …
 player` with `player` already advanced to `b.up`, i.e. the corridor at the *new feet's own
-column and plane*. Take `e := σ.feet` and all three conjuncts are immediate — `Climb.refl`,
+column and plane*. Take `e := σ.feet` and all three conjuncts are immediate — `Move.refl`,
 `le_refl`, and the corridor: **the invariant is established, by the one test that
 looked like a diagnostic.** It also explains why `EscapeCert` was narrowed to the flat form:
 the ambient assert *is* the invariant, at the feet plane, with no raised arm anywhere near
@@ -6593,7 +6593,7 @@ case is exactly `y = -1` under a bottom-level block. With a synthesized slab tha
 closed — the slab is at `y = -1` and the support one lower is then absent, so `:616` rejects
 first — but with *real* terrain it is open: a trace whose terrain has a cave or an uneven
 top leaves a below-ground cell that the checker reads as air and the model reads as rock.
-The same asymmetry lets `climbSet` over `solidLive` walk a stance the model's `Climb` cannot
+The same asymmetry lets `climbSet` over `solidLive` walk a stance the model's `Move` cannot
 occupy, and `strandReason` reads that BFS *positively*, so the over-approximation is in the
 permissive direction.
 
@@ -7253,7 +7253,7 @@ checked at a floorless player.
 
 The rest is the certificate's content, read out arm by arm. `.direct` is the feet-hint claim
 in its simplest form, stated in the model's own words: the
-claimed stance is `stanceOK`, it is `Climb`-reachable from the feet, and the hinted plane is
+claimed stance is `stanceOK`, it is `Move`-reachable from the feet, and the hinted plane is
 that stance's own level plus the one-block jump bonus. That is the superposition plane the
 menu row will eventually be read against.
 
@@ -7387,14 +7387,14 @@ theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r
              (by assumption : ¬ ((!Conformance.canStand (mSolid r) c) = true)))
         | simp at h
 
-/-! ## Carrying a side condition along the run, and climbs under an abstract invariant
+/-! ## Carrying a side condition along the run, and moves under an abstract invariant
 
 `Along S g l s` is `S` holding at every state the run actually visits — the shape a
 hypothesis like `NoSelfFloor` has to take, since quantifying it over all states asserts
 something false and quantifying it over the list alone cannot see the states.
 `stepRun_accept'` is the accepting-fold argument with that side condition threaded.
 
-`climb_run_gen` is `Progress.climb_run` with the run invariant abstracted. The original is
+`move_run_gen` is `Progress.move_run` with the run invariant abstracted. The original is
 stated at `Inv schematic`, which the composition cannot yet supply (`Inv.gateSound` is the
 owed cumulative induction); the general form asks only that `I` be closed under `Step`, and
 recovers `I` at each intermediate perch from the partial run's own `last_inv`. -/
@@ -7449,23 +7449,22 @@ theorem stepRun_accept' {α β : Type} {g : α → β → ForInStep β} {P Q : �
       simp only [hg] at hq ⊢ hrest
       exact ih r (hyield a s r hp hS hg) hrest hq
 
-theorem climb_run_gen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
+theorem move_run_gen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
     {σ : State} {p t : Pos}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
-    (hI : I ⟨σ.built, σ.scaf, p⟩) (h : Climb σ p t) :
-    ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ ∧ blocky es := by
+    (hI : I ⟨σ.built, σ.scaf, p⟩) (h : Move σ p t) :
+    ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ := by
   induction h with
-  | refl => exact ⟨[], .nil hI, blocky_nil⟩
+  | refl => exact ⟨[], .nil hI⟩
   | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
-    obtain ⟨es, hrun, hbl⟩ := ih
+    obtain ⟨es, hrun⟩ := ih
     have hIq : I (⟨σ.built, σ.scaf, q⟩ : State) := hrun.last_inv
-    have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.climb r) ⟨σ.built, σ.scaf, r⟩ :=
-      .climb hadj hy hstand hcell hhead hdesc hasc
-    have hone : WalkRun Ext schematic I ⟨σ.built, σ.scaf, q⟩ [.climb r]
+    have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.move r) ⟨σ.built, σ.scaf, r⟩ :=
+      .move hadj hy hstand hcell hhead hdesc hasc
+    have hone : WalkRun Ext schematic I ⟨σ.built, σ.scaf, q⟩ [.move r]
         ⟨σ.built, σ.scaf, r⟩ :=
       .cons hIq hstep trivial (.nil (hpres _ _ _ hIq hstep))
-    exact ⟨es ++ [.climb r], hrun.append hone,
-      blocky_append hbl (blocky_cons (fun _ _ => by simp) blocky_nil)⟩
+    exact ⟨es ++ [.move r], hrun.append hone⟩
 
 /-! ## The run-level composition: the movement pass as a `WalkRun`
 
@@ -7475,7 +7474,7 @@ state the correspondence names to `mstep`'s successor — and `movementReplay_wa
 over `stepRun` through `stepRun_accept'`, gluing with `WalkRun.append`.
 
 **What each arm contributes.** `.walk` is a whole chain: `walkConnected_sound` turns the
-checker's BFS into a `Climb` and `climb_run_gen` realizes it as `Step.climb` events, one per
+checker's BFS into a `Move` and `move_run_gen` realizes it as `Step.move` events, one per
 navmesh move. `.place`, `.scaffold` and `.unscaffold` are single events through the handler
 rows. `.ret` is one walk-justified returnManeuver, `ret_step` for the physics and `ret_justified`
 for the `Maneuver`; `ret_events` packages the two with the level bookkeeping the arm's
@@ -7509,9 +7508,6 @@ theorem walkRun_single {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I :
     WalkRun Ext schematic I σ [e] σ' :=
   .cons hI hstep hj (.nil (hpres _ _ _ hI hstep))
 
-theorem blocky_single {e : Event} (he : ∀ S b, e ≠ Event.placeSlice S b) : blocky [e] :=
-  blocky_cons he blocky_nil
-
 def OrderSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
   | .place b _ _ _ _ =>
       toPos b ∈ schematic ∧ ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built
@@ -7533,7 +7529,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
     (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es
-      ⟨σ.built, σ.scaf, toPos c⟩ ∧ blocky es := by
+      ⟨σ.built, σ.scaf, toPos c⟩ := by
   have hcy : 0 ≤ c.y := canStand_nonneg hsolid.floor hstand
   have hdesc : (toPos c).y ≤ σ.feet.y := by
     rw [hfeet]
@@ -7543,8 +7539,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     · simp only [Conformance.MC3] at hle; omega
   have hstep := ret_step (schematic := schematic) hsolid hdesc hstand
   have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
-  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj,
-    blocky_single (fun _ _ => by simp)⟩
+  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj⟩
 
 set_option maxHeartbeats 1000000 in
 -- Seven arms, each split into every branch of its early-return chain and each survivor
@@ -7555,8 +7550,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     (hI : I σ) (hinv : MReplay σ r) (hst : MStand r) (hord : OrderSide schematic σ step)
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ step r = .yield r') :
-    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) ∧
-      blocky es := by
+    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) := by
   obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
   cases step with
   | walk c =>
@@ -7567,9 +7561,9 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
         (
            have hwc : Conformance.walkConnected (mSolid r) (mPlayer r) c = true := by
              exact bool_of_not_not (by assumption)
-           have hcl : Climb σ σ.feet (toPos c) := by
+           have hcl : Move σ σ.feet (toPos c) := by
              rw [hft]; exact walkConnected_sound hsol hst hwc
-           exact climb_run_gen hpres hI hcl)
+           exact move_run_gen hpres hI hcl)
   | place b f es ey cert =>
     obtain ⟨hb, hgate⟩ := hord
     simp only [mbody] at h
@@ -7582,8 +7576,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
                Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 b d.1 1 d.2))
                = true := bool_of_not_not (by assumption)
            have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate
-           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial,
-             blocky_single (fun _ _ => by simp)⟩)
+           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial⟩)
   | scaffold b f es ey cert =>
     obtain ⟨hschem, hgate⟩ := hord
     simp only [mbody] at h
@@ -7601,8 +7594,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            simp only [Conformance.canStand, Bool.and_eq_true] at hcs
            have hftb : σ.feet = toPos b := by rw [hft, hpb]
            have hstep := scaffold_step hsol hftb hair hcs.1.1 hpost hschem hgate
-           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial,
-             blocky_single (fun _ _ => by simp)⟩)
+           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial⟩)
   | unscaffold c =>
     simp only [mbody] at h
     (repeat' split at h)
@@ -7611,10 +7603,9 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
         (
            have hc : (mScaf r).contains c = true := bool_of_not_not (by assumption)
            have hstep := unscaffold_step (schematic := schematic) hsc hc
-           exact ⟨[.unscaffold (toPos c)], walkRun_single hpres hI hstep trivial,
-             blocky_single (fun _ _ => by simp)⟩)
-  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI, blocky_nil⟩
-  | pillarAbandon tg ce => exact ⟨[], .nil hI, blocky_nil⟩
+           exact ⟨[.unscaffold (toPos c)], walkRun_single hpres hI hstep trivial⟩)
+  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI⟩
+  | pillarAbandon tg ce => exact ⟨[], .nil hI⟩
   | ret c descend =>
     have hpy : 0 ≤ (mPlayer r).y := canStand_nonneg hsol.floor hst
     simp only [mbody] at h
@@ -7644,30 +7635,28 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
       (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧
-      blocky es ∧ I σ ∧
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) := by
   rw [movementReplay_eq] at h
   have key := stepRun_accept'
     (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
     (P := fun r => ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧
-        blocky es ∧ I σ ∧ MReplay σ r ∧ MStand r)
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧ MReplay σ r ∧ MStand r)
     (Q := fun r => mtail r = none)
     (S := fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
     (fun a s r hd => by obtain ⟨m, hm⟩ := mbody_done_msg hd; simp [mtail, hm])
     (fun a s r hp hS hy => by
-      obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hms⟩ := hp
+      obtain ⟨es, σ, hrun, hIσ, hmr, hms⟩ := hp
       obtain ⟨hfloor, hordA⟩ := hS
-      obtain ⟨es', hrun', hbl'⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hsch hy
-      exact ⟨es ++ es', mstep σ a, hrun.append hrun', blocky_append hbl hbl',
+      obtain ⟨es', hrun'⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hsch hy
+      exact ⟨es ++ es', mstep σ a, hrun.append hrun',
         hrun'.last_inv,
         replayInv_yield hmr hms hy,
         mstand_yield hms hfloor hy⟩)
-    t.steps.toList (minit t) ⟨[], σ₀, .nil hI0, blocky_nil, hI0, h0, hs0⟩ hside h
-  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, -⟩ := key
-  exact ⟨es, σ, hrun, hbl, hIσ, hmr⟩
+    t.steps.toList (minit t) ⟨[], σ₀, .nil hI0, hI0, h0, hs0⟩ hside h
+  obtain ⟨es, σ, hrun, hIσ, hmr, -⟩ := key
+  exact ⟨es, σ, hrun, hIσ, hmr⟩
 
 /-- **The physics end theorem at the model's real invariant.** The run invariant the
 composition abstracted over can simply be `Inv schematic`: `Progress.Inv.step` is the
@@ -7683,7 +7672,7 @@ theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} 
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic
-        (Inv schematic) σ₀ es σ ∧ blocky es ∧ Inv schematic σ ∧
+        (Inv schematic) σ₀ es σ ∧ Inv schematic σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) :=
   movementReplay_walkRun (fun _ _ _ hI hs => Inv.step hI hs) hI0 hsch h0 hs0 hside h
@@ -7691,13 +7680,13 @@ theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} 
 /-! ## The physics end theorem: the map, and where it is
 
 `replay_physics` at the end of this file is the theorem — a trace the checker passes is a
-legal, walk-justified, blocky run of the model from the correspondence's start state, under
+legal, walk-justified run of the model from the correspondence's start state, under
 `Inv`. This block is the map of what goes into it; the statement it was drawn for is
 
     theorem physics (t : Trace)
         (hpass : Conformance.replay t = .pass x k n)
         (…ingestion, the checker gap…)
-        : ∃ es σ, WalkRun (OutOfBounds …) S (Inv S) σ₀ es σ ∧ blocky es ∧ Inv S σ
+        : ∃ es σ, WalkRun (OutOfBounds …) S (Inv S) σ₀ es σ ∧ Inv S σ
       where S := SchemOf t.blocks
 
 — stated at the RAW frame, which is the movement pass's own and the only one consistent
@@ -7712,7 +7701,7 @@ extra conclusions that sandwich `σ.built` between `SchemOf t.blocks` and
 | --- | --- |
 | the loop as structural recursion | `forIn_id_step`, `movementReplay_eq` |
 | the terrain prefix loop | `forIn_id_foldl` |
-| `.walk` ⇒ `Step.climb`* | `walkConnected_sound` + `climb_run_gen` |
+| `.walk` ⇒ `Step.move`* | `walkConnected_sound` + `move_run_gen` |
 | `.place` ⇒ `Step.placeBlock` | `place_step`, in `replay_events` |
 | `.scaffold` ⇒ `Step.scaffold` | `scaffold_step`, in `replay_events` |
 | `.unscaffold` ⇒ `Step.unscaffold` | `unscaffold_step`, in `replay_events` |
@@ -7901,11 +7890,11 @@ leave-charge notion and so runs through `leaveRankOf`, which is already rendered
 Every arm of the movement pass is now a row, so it is worth writing down what the end
 theorem would say and what still stands between here and it. The statement:
 
-    replay t = .pass … → ∃ es σ', WalkRun (extOf S) S (Inv S) σ₀ es σ' ∧ blocky es ∧
+    replay t = .pass … → ∃ es σ', WalkRun (extOf S) S (Inv S) σ₀ es σ' ∧
       σ'.built = S            (S := SchemOf (t.blocks.map sh))
 
-**Who supplies each event.** `.walk` → a chain of `Step.climb`, from `walkConnected_sound`
-through `climb_run`; `Justified` is `True` at a climb. `.place` →
+**Who supplies each event.** `.walk` → a chain of `Step.move`, from `walkConnected_sound`
+through `move_run`; `Justified` is `True` at a move. `.place` →
 `place_step`, with `hb` from ingestion (`SchemOf_map_shift`) and `hgate` from the order
 pass's `gatesOk` through `mem_gateCells_iff` and `gate_transport`. `.scaffold` →
 `scaffold_step`, with `hschem`/`hgate` from `Conformance.lean:1387`/`:1389` and — this is
@@ -9512,7 +9501,7 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) :=
   movementReplay_physics hI0 (schemOf_nonneg hpos) h0 hs0
@@ -9571,7 +9560,7 @@ inner loop the source does not name should take this route.
 `hseal`. So `replay_physics_complete` concludes the SANDWICH —
 `SchemOf t.blocks ⊆ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks` — whose upper half is
 `walkRun_built_sub`, a five-line induction over `WalkRun` off the fact that only
-`Step.placeSlice` and `Step.placeBlock` write `built` and both write into the schematic. The
+`Step.placeBlock` writes `built` and it writes into the schematic. The
 equality is then `replay_physics_exact`, under `σ₀.built = ∅`, which at the raw frame is
 precisely "the trace's terrain sits below `y = 0`". Stating the upper bound rather than
 hiding it in the corollary is deliberate: it is a fact about the run, true whatever `σ₀`
@@ -10140,8 +10129,8 @@ slice is fully built, `mkWld_slices_covered` says every schematic cell is in som
 cancels on the way — `oUn_oSh` — so nothing here needs a transport.
 
 `walkRun_built_sub` is the other half and it belongs to the MODEL, not to the checker: of
-`Step`'s six constructors only `placeSlice` and `placeBlock` touch `built`, and both write
-into the schematic. That is the whole proof, and it is why the sandwich costs five lines rather
+`Step`'s five constructors only `placeBlock` touches `built`, and it writes into the
+schematic. That is the whole proof, and it is why the sandwich costs five lines rather
 than a second joint induction. -/
 
 theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
@@ -10152,8 +10141,6 @@ theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {
   | @cons σ σa σb e es hI hstep hj hrest ih =>
     refine ih.trans (Finset.union_subset ?_ Finset.subset_union_right)
     cases hstep with
-    | placeSlice hS hb hlevel hair hstance hstand hhead hgate =>
-      exact Finset.union_subset Finset.subset_union_left (hS.trans Finset.subset_union_right)
     | placeBlock hb hair hstance hstand hhead hgate =>
       exact Finset.insert_subset (Finset.mem_union_right _ hb) Finset.subset_union_left
     | _ => exact Finset.subset_union_left
@@ -10187,12 +10174,12 @@ theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {k n : Nat} {
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
       SchemOf t.blocks ⊆ σ.built ∧ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks := by
-  obtain ⟨es, σ, hrun, hbl, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 h
-  exact ⟨es, σ, hrun, hbl, hIσ, hmr, schemOf_sub_built hterr hpos h0 hs0 hmr h,
+  obtain ⟨es, σ, hrun, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 h
+  exact ⟨es, σ, hrun, hIσ, hmr, schemOf_sub_built hterr hpos h0 hs0 hmr h,
     walkRun_built_sub hrun⟩
 
 /-- **The equality, at an empty start.** `σ₀.built = ∅` is not decoration: `MReplay σ₀
@@ -10205,14 +10192,14 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ blocky es ∧ Inv (SchemOf t.blocks) σ ∧
+        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks := by
-  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hsub, hsup⟩ :=
+  obtain ⟨es, σ, hrun, hIσ, hmr, hsub, hsup⟩ :=
     replay_physics_complete hterr hpos hI0 h0 hs0 h
   rw [hempty, Finset.empty_union] at hsup
-  exact ⟨es, σ, hrun, hbl, hIσ, hmr, Finset.Subset.antisymm hsup hsub⟩
+  exact ⟨es, σ, hrun, hIσ, hmr, Finset.Subset.antisymm hsup hsub⟩
 
 /-! ## The serve check: `Data.checkStep` against `Conforming`
 
@@ -12222,7 +12209,7 @@ before (through the plus constraint and `Inv.openSky`; `hopen` at
 now tests the checker itself runs, per the imprintable-domain ruling (91,004 traces,
 buckets unchanged, verdict lines byte-identical):
 
-* **The exit scan is FLAT-ONLY** (`[s.y]`). A nontrivial scan exit is a climb-reachable
+* **The exit scan is FLAT-ONLY** (`[s.y]`). A nontrivial scan exit is a move-reachable
   stance whose own row floods to the exterior — realizable outright, nothing to assume. What survives of the old `hexit` is one point-fact about the
   RETAINED guarantee arm alone: `ey` may sit one above its stance `es` (`checkCert`'s
   at-feet exit, the certificate's `bj` flag), which the guard cannot see — `hey` states
@@ -12376,10 +12363,10 @@ dependents; M1/M2: owed mints). What the movement pass VERIFIES pins each piece.
   verifies is the `.place` arm's closing ambient assert — `flatEscapes` at the advanced
   player, i.e. the perch's own plane and column (`mbody_place_ambient`). The emitted
   escape guarantee (`es`/`ey`) and a `.maneuver` cert's exit stance are both verified at
-  the PRE-placement world (`vSolid`/`vSealing`), with no climb from the post-perch
+  the PRE-placement world (`vSolid`/`vSealing`), with no move from the post-perch
   anywhere (`checkCert`'s `walkConnected` runs from the OLD player, and no arm tests
   `σ.feet.y ≤ es.y`), and `Escape` is anti-monotone in the built set, so neither survives
-  the insert. Hence the row's exit witness is `σ.feet` by `Climb.refl` — which makes M1's
+  the insert. Hence the row's exit witness is `σ.feet` by `Move.refl` — which makes M1's
   exit arm (`lvl T ≤ e.y`) buy nothing beyond its anchor arm (`lvl T ≤ atop + 1`): every
   population fact reduces to the one mint discharge `hpm`.
 * **This covers the burst's closing state verbatim.** `sealing` is written by `.place`
@@ -12416,7 +12403,7 @@ theorem mbody_place_ambient {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es :
 
 /-- **The scaffold-free dispatch at a caller-supplied exit** — `resident_of_noscaf`'s
 body with the exit witness handed in rather than pinned to the feet: whatever position
-the caller can climb to, at or above the feet, with the flat corridor at its OWN row
+the caller can move to, at or above the feet, with the flat corridor at its OWN row
 and the certified plane at most one above it, closes the certificate; S1 still dies on
 the empty scaffold set and M1/M2 still ride the one mint discharge `hpm`, now judged at
 `certY`. This is the shape every raised-exit source must land on — the perch
@@ -12425,7 +12412,7 @@ esc-plane adjudication legitimizes. -/
 theorem resident_of_exit {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY delY : ℤ}
     {σ : State}
-    (hs : σ.scaf = ∅) {e : Pos} (hclm : Climb σ σ.feet e) (hfe : σ.feet.y ≤ e.y)
+    (hs : σ.scaf = ∅) {e : Pos} (hclm : Move σ σ.feet e) (hfe : σ.feet.y ≤ e.y)
     (hce : certY ≤ e.y + 1) (hEe : Escape Ext σ e.y e.col)
     (hpm : ∀ T ∈ remaining, Gates schematic σ.built T → ¬ SealedOn σ remaining T →
       ¬ Waiting schematic σ (T \ σ.built) →
@@ -12443,7 +12430,7 @@ theorem resident_of_exit {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     hEe⟩
 
 /-- **The ambient assert covers one plane above the perch.** `ResidentCert`'s exit
-conjunct is `certY ≤ e.y + 1`, so the perch witness — `Climb.refl` plus the `.place`
+conjunct is `certY ≤ e.y + 1`, so the perch witness — `Move.refl` plus the `.place`
 arm's closing corridor — carries any certified plane up to `(toPos player).y + 1`: at a
 discharge state this is `deliveryPlane ≤ b.y + 2`, band A of the 2026-08-07 seam census
 (99.41% of all discharge instants on both corpora). `atop` rides free — the braid row
@@ -13428,10 +13415,9 @@ theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ (.place p f pes pey cert) r = .yield r') :
     PlacedRun Ext schematic σ (toPos p) := by
-  obtain ⟨es, hrun, hbl⟩ :=
+  obtain ⟨es, hrun⟩ :=
     replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hinv hst hord hsch h
-  exact ⟨es, mstep σ (.place p f pes pey cert), walkRun_extMono hext hrun, rfl, rfl, rfl,
-    hbl⟩
+  exact ⟨es, mstep σ (.place p f pes pey cert), walkRun_extMono hext hrun, rfl, rfl, rfl⟩
 
 /-! ## Adjudication: the raised exit, LANDED with the imprintable domain
 
@@ -14585,7 +14571,7 @@ theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State
     (ho : obody t step c = .yield c') :
     JRen t (mstep σ step) b' c' := by
   obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
-  obtain ⟨es', hrun', -⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
+  obtain ⟨es', hrun'⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
     (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
   refine ⟨replayInv_yield hmr hms hm, mstand_yield hms (mbody_noSelfFloor hm) hm,
     obody_render hsh hren ho ?_ ?_ ?_, obody_bsub hsub ho, osync_yield hpos hsync hm ho,
@@ -15624,7 +15610,7 @@ Four pieces, in the order they are proved below.
 The model side is then three lines: `replay_flat` gives `σ.scaf = ∅` at BOTH ends of the
 span, so the scaffold returns to its starting value with nothing tracking an insert against
 an erase; `mstep`'s built-write table plus "exactly one placement" gives the single insert;
-and `replay_span_run` gives the blocky `WalkRun` that joins the span's two model states,
+and `replay_span_run` gives the `WalkRun` that joins the span's two model states,
 because `jren_prefix`'s induction already visits every one of them and only had to keep the
 events it was discarding. Those four facts ARE `PlacedRun` at the burst's opening state.
 
@@ -16146,10 +16132,10 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         = none →
       (∃ y k m, otail t (stepRun (obody t) (mid ++ rest2) c) = .pass y k m) →
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
-          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) ∧ blocky es := by
+          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) := by
   intro mid
   induction mid with
-  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2, blocky_nil⟩
+  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2⟩
   | cons a mid' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
@@ -16169,16 +16155,15 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         simp only [hm] at hmacc
         simp only [ho] at hoacc
         obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
-        obtain ⟨es₁, hrun₁, hbl₁⟩ :=
+        obtain ⟨es₁, hrun₁⟩ :=
           replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
             (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
-        obtain ⟨es₂, hrun₂, hbl₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
+        obtain ⟨es₂, hrun₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
           (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI⟩ hm ho) hmacc hoacc
-        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂,
-          blocky_append hbl₁ hbl₂⟩
+        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂⟩
 
 /-- **The span run at an accepted trace.** Between any two decomposition points of an
-accepted trace the model states the run visits are joined by a blocky `WalkRun`. This is
+accepted trace the model states the run visits are joined by a `WalkRun`. This is
 what turns a span-level statement about the checker into a run-level statement about the
 model, and it costs no premise `replay_physics` does not already carry. -/
 theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
@@ -16189,7 +16174,7 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
     ∀ pre mid post : List Conformance.TStep, t.steps.toList = pre ++ mid ++ post →
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks)) (mrun σ₀ pre) es
-          (mrun σ₀ (pre ++ mid)) ∧ blocky es := by
+          (mrun σ₀ (pre ++ mid)) := by
   intro pre mid post hsplit
   have hsh := oShift_eq_zero hterr hempty h0
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
@@ -16217,13 +16202,13 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
       (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
       (by rw [hsplit]; simp) hoall]
     exact hoall
-  obtain ⟨es, hrun, hbl⟩ := jren_run hpos hsh mid post
+  obtain ⟨es, hrun⟩ := jren_run hpos hsh mid post
     (post ++ [Conformance.TStep.walk t.start]) (mrun σ₀ pre)
     (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
     (stepRun (obody t) pre (oinit t))
     (replay_render hterr hpos hI0 hempty h0 hs0 h pre (mid ++ post) (by rw [hsplit]; simp))
     hmacc hoacc
-  exact ⟨es, by rw [mrun_append]; exact hrun, hbl⟩
+  exact ⟨es, by rw [mrun_append]; exact hrun⟩
 
 set_option maxHeartbeats 1000000 in
 -- The assembly threads a dozen list identities through two nested `stepRun` splits, and the
@@ -16483,13 +16468,13 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
     · exact hno₀' s hs' p' f' pes' pey' cert'
     · exact hno₁ s hs' p' f' pes' pey' cert'
   · rw [hr₁, hb₁, htgt]
-  · obtain ⟨es, hrun, hbl⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
+  · obtain ⟨es, hrun⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
       (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post
       (by rw [hsplit, hrest]; simp)
     rw [oSchem_eq hterr hempty h0, oSh_id hsh p]
     exact ⟨es, mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid),
       walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hrun,
-      hbuiltRun, hfeetRun, hscafRun, hbl⟩
+      hbuiltRun, hfeetRun, hscafRun⟩
 
 /-! ### The burst window: the burst's tracked pair, and where its obligations discharge
 
@@ -18424,7 +18409,7 @@ theorem oShift_zero_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
 
 /-- **The physics end theorem, on acceptance alone.** `replay_physics_exact` with every
 ingestion premise discharged and `σ₀` instantiated at the empty state over the trace's own
-start: an accepted trace is a legal, walk-justified, blocky run that builds EXACTLY the
+start: an accepted trace is a legal, walk-justified run that builds EXACTLY the
 schematic — and leaves nothing standing, the final state's scaffold set read off the
 checker's own end-of-trace emptiness through the correspondence. The only thing asked of
 the trace is that the checker accepted it. -/
@@ -18432,21 +18417,21 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧ blocky es ∧
+        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
-  obtain ⟨es, σ, hrun, hbl, hIσ, hmr, hbuilt⟩ :=
+  obtain ⟨es, σ, hrun, hIσ, hmr, hbuilt⟩ :=
     replay_physics_exact hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0 hs0 h
   have hflat := replay_flat hterr (hpos_of_pass h) rfl h0 hs0 h
   have hmrun : (mrun (⟨∅, ∅, toPos t.start⟩ : State) t.steps.toList).scaf = ∅ :=
     hflat.1 t.steps.toList [] (by simp) hflat.2.2
   have hmr' := (replay_render hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0
     hs0 h t.steps.toList [] (by simp)).1
-  refine ⟨es, σ, hrun, hbl, hIσ, hmr, hbuilt, ?_⟩
+  refine ⟨es, σ, hrun, hIσ, hmr, hbuilt, ?_⟩
   refine Finset.eq_empty_iff_forall_notMem.mpr fun p hp => ?_
   have hc := (hmr.hscaf (ofPos p)).mpr (by simpa using hp)
   have hm := (hmr'.hscaf (ofPos p)).mp hc
