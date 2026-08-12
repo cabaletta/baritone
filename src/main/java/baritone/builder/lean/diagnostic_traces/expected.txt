@@ -1,0 +1,66 @@
+PASS PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/baseline/t.txt] (16 slices)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/bogus/t.txt]
+  MOVEMENT: unscaffolding (999,8,999) which is no standing scaffold of ours
+PASS tamper-braidok [diagnostic_traces/tamper/braidok/t.txt] (4 slices)
+PASS tamper-braidok-base [diagnostic_traces/tamper/braidokbase/t.txt] (4 slices)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/certdeliveryplane/t.txt]
+  MOVEMENT: cert: delivery plane 2 over (7,1,7) not flat-open to the exterior
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/cuthere/t.txt]
+  pillar choice for (6,5,7) was not fully placed: [(7,4,7), (7,5,7)]
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/deletedU/t.txt]
+  MOVEMENT: cert: claimed stance (9,3,8) not standable
+FAIL tamper-deliveryguard [diagnostic_traces/tamper/deliveryguard/t.txt]
+  block (9,1,2) DELIVERY-GUARD: pending slice 4 (lvl 3) has no delivery arm at the discharge plane 2 (tracked anchor 2, held feet 2)
+      slice 4 lvl=3 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+FAIL tamper-deliveryguard-raised [diagnostic_traces/tamper/deliveryguardraised/t.txt]
+  block (8,1,2) DELIVERY-GUARD: pending slice 6 (lvl 5) has no delivery arm at the discharge plane 4 (tracked anchor 2, held feet 4)
+      slice 6 lvl=5 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 7 lvl=1 n=2 gates=true waiting=false elig=true frozen=false reserve=true
+FAIL tamper-entryseal [diagnostic_traces/tamper/entryseal/t.txt]
+  serve 1 (lvl 1) at (2,1,2) ENTRY-SEALED: a begun pending slice owns a schematic gate cell of it, or it begins directly under a begun slice's cells (own-column mirror)
+      slice 0 lvl=0 n=4 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 1 lvl=1 n=1 gates=true waiting=true elig=true frozen=false reserve=true
+FAIL tamper-entrysealburst [diagnostic_traces/tamper/entrysealburst/t.txt]
+  serve 2 (lvl 1) at (10,1,6) ENTRY-SEALED: a begun pending slice owns a schematic gate cell of it, or it begins directly under a begun slice's cells (own-column mirror)
+      slice 0 lvl=0 n=8 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 1 lvl=1 n=1 gates=true waiting=true elig=true frozen=false reserve=true
+      slice 2 lvl=1 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 3 lvl=2 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 4 lvl=2 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 5 lvl=2 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 6 lvl=3 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 7 lvl=3 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 8 lvl=4 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 9 lvl=4 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 10 lvl=4 n=1 gates=false waiting=false elig=true frozen=false reserve=true
+      slice 11 lvl=5 n=1 gates=false waiting=false elig=false frozen=false reserve=true
+      slice 12 lvl=5 n=1 gates=false waiting=false elig=false frozen=false reserve=true
+      slice 13 lvl=5 n=1 gates=false waiting=false elig=false frozen=false reserve=true
+      slice 14 lvl=6 n=1 gates=false waiting=false elig=false frozen=false reserve=true
+      slice 15 lvl=6 n=1 gates=false waiting=false elig=false frozen=false reserve=true
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/escapeaboveefeet/t.txt]
+  MOVEMENT: escape plane 2 is above the feet hint 1 at (7,1,7)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/escapeunreachable/t.txt]
+  MOVEMENT: escape stance (20,0,20) not reachable from (7,0,7)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/escapeunreachableburst/t.txt]
+  MOVEMENT: escape stance (20,0,20) not reachable from (9,1,6)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/floorless/t.txt]
+  MOVEMENT: unscaffolding (9,2,7) out from under the player at (9,3,7)
+FAIL tamper-reserveburst [diagnostic_traces/tamper/reserveburst/t.txt]
+  block (1,2,3) of slice 3 (lvl 2) traps a dangered ring: no unbuilt direct support left in an untouched pending slice (reserve must survive in unbegun work)
+      slice 2 lvl=1 n=1 gates=true waiting=false elig=true frozen=false reserve=true
+      slice 4 lvl=2 n=2 gates=true waiting=false elig=true frozen=true reserve=false
+      slice 5 lvl=3 n=24 gates=false waiting=false elig=false frozen=false reserve=true
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/truncated/t.txt]
+  MOVEMENT: the finished plan leaves scaffolding standing
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twocolumn/t.txt]
+  scaffold (8,6,7) advances the column serving (9,6,7) inside the burst on the column serving (8,6,6): a bundle raises ONE column
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twoplace/t.txt]
+  the burst on the column serving (8,6,6) WALKS after serving that block: a bundle vanishes its column from the perch the placement left the player on
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twoplacefeet/t.txt]
+  block (8,7,6) is a SECOND schematic placement inside the burst on the column serving (8,6,6): a bundle grows the build by exactly one block
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/walkafterserve/t.txt]
+  the burst on the column serving (8,6,6) WALKS after serving that block: a bundle vanishes its column from the perch the placement left the player on
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/wrongtarget/t.txt]
+  block (9,6,7) is placed mid-burst but is not (8,6,6), the target the burst's own pillar column was committed for
+== conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 19 fail (22 traces)

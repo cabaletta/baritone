@@ -199,6 +199,39 @@ leanrun sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 The driver replays traces on every core (chunks of 512 spawned as pool tasks, verdicts
 printed in file order), so a whole-corpus sweep is minutes, not hours.
 
+### The tamper suite (`diagnostic_traces/`)
+
+The checker's negative tests live in the repo: 22 fixtures under
+`diagnostic_traces/tamper/`, each one accepted-trace-shaped with a single targeted
+mutation (a moved placement, a forged certificate, a violated reserve, a deleted
+unscaffold, …). Nineteen must FAIL — with the exact reasons byte-pinned — and three are
+benign controls that must PASS (`baseline`, the untouched trace; `braidok` and
+`braidokbase`, legal reorderings that exercise the retained arm). The whole contract is
+one file, `diagnostic_traces/expected.txt`:
+
+```sh
+leanrun sh -c "./.lake/build/bin/conformance diagnostic_traces/tamper/* \
+    | diff - diagnostic_traces/expected.txt"
+```
+
+An empty diff is the suite passing: verdicts AND reasons, byte for byte (the summary
+line pins the 3 pass / 19 fail split). `expected.txt` is the checker's behavioral twin —
+it is re-recorded only in a deliberate checker round, next to the corpus sweep and the
+new pin, and a diff outside such a round means the checker's behavior moved when it
+should not have.
+
+### The pin, and what a checker change owes
+
+`Conformance.lean` is pinned: `md5sum Conformance.lean` =
+`cb7aa05f4eb5047947d08409241fca43`. A change to it is a *checker round* and owes, before
+the new md5 is recorded here: the full library rebuild (stale-artifact note below), the
+axiom audit, the tamper suite above, and the corpus sweep — both corpora (~182k traces,
+machine-local under `/var/tmp/baritone-traces*`), strongest form: run the pinned binary
+and the new one over the same trees and byte-compare the sorted per-trace verdict lines
+(drop the `== conformance:` summaries, `sort`, `cmp`). The sweep is what makes a checker
+change verdict-neutral by measurement rather than by argument; a fixture or corpus trace
+that legitimately moves gets its own explanation next to the new pin.
+
 Operational notes that have bitten before:
 
 * `Conformance` is only a `lean_exe` root, and `Reflect`'s module trace does not record
@@ -207,11 +240,6 @@ Operational notes that have bitten before:
   `.lake/build/lib/lean/Reflect.*` (olean/trace/ilean and their `.hash` stamps), then
   `lake build conformance && lake build`, or `Reflect` verifies against a stale
   `Conformance`.
-* A change to `Conformance.lean` invalidates the recorded sweep: re-run the full corpus
-  (both corpora, verdict lines byte-compared against the recorded bar — strongest form:
-  sweep with the pinned binary and the new one on the same machine and byte-compare the
-  sorted verdict lines) and the tamper suite (22 mutated traces/certificates; the 19
-  tampered ones must fail, the 3 benign ones pass) before recording a new pin.
 
 ## Boundaries
 
