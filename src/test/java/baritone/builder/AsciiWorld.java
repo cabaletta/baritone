@@ -166,4 +166,33 @@ final class AsciiWorld {
         }
         return at.get(0);
     }
+
+    /**
+     * A copy with every '{@code from}' cell redrawn as '{@code to}': a letter to relabel (merging into a letter
+     * already in use is fine - that is how a grouping is loosened), or '.' to delete those blocks outright. This
+     * world is untouched. The buildplate carries over verbatim rather than being re-derived, so the ground and
+     * the navmesh bounds stay identical across variants even when the replaced letter held an extreme column.
+     */
+    AsciiWorld replace(char from, char to) {
+        if (!letters.containsKey(from)) {
+            throw new IllegalArgumentException("no '" + from + "' drawn in this world");
+        }
+        if (to != '.' && (to < 'A' || to > 'Z')) {
+            throw new IllegalArgumentException("replacement must be 'A'..'Z' or '.', got '" + to + "'");
+        }
+        AsciiWorld copy = new AsciiWorld();
+        copy.start = start;
+        for (BetterBlockPos pos : schematic) {
+            char c = letterByPos.get(pos.toLong());
+            if (c == from) {
+                if (to == '.') {
+                    continue;
+                }
+                c = to;
+            }
+            copy.consume(c, pos);
+        }
+        copy.terrain.addAll(terrain);
+        return copy;
+    }
 }

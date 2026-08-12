@@ -59,4 +59,29 @@ public class AsciiWorldTest {
     public void rejectsMissingPlayerStart() {
         AsciiWorld.parse("A");
     }
+
+    @Test
+    public void replaceRedrawsImmutably() {
+        AsciiWorld world = AsciiWorld.parse(
+                "..B",
+                "@AB");
+
+        AsciiWorld deleted = world.replace('A', '.');
+        assertEquals(2, deleted.schematic.size());
+        assertTrue(!deleted.schematic.contains(world.pos('A')));
+
+        AsciiWorld merged = world.replace('A', 'B'); // merging into a letter in use loosens the grouping
+        assertEquals('B', merged.letterAt(world.pos('A')));
+        assertEquals(3, merged.schematic.size());
+
+        assertEquals('A', world.letterAt(world.pos('A'))); // the original is untouched
+        assertEquals(new ArrayList<>(world.schematic), new ArrayList<>(merged.schematic)); // block order carries over
+        assertEquals(world.start, deleted.start);
+        assertTrue(deleted.buildNavmesh().hasBlock(new BetterBlockPos(2, 0, 0))); // buildplate carries over verbatim
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void replaceRefusesALetterNotDrawn() {
+        AsciiWorld.parse("@A").replace('B', '.');
+    }
 }

@@ -34,7 +34,7 @@ import java.util.function.Predicate;
  * plus a support-face frontier within the unlocked slices, seeded at each proximity unlock by the freed blocks in
  * direct contact with the just-completed slice ({@link #handleProximityUnlock} - the connection is forced from where
  * the player already stands, no reachability scoring) and advanced by each placement. A proximity slice with no
- * direct contact gets the pillar its diagonal gate-box contact dictates ({@link #diagonalPillar}); a peel slice with
+ * direct contact gets the pillar its diagonal gate-box contact dictates ({@link #offerDiagonalPillars}); a peel slice with
  * no imprintable stance runs the pillar search ({@link #scaffoldOnto}); bridging to disconnected footholds stays out
  * of scope and fails loudly.
  */
@@ -1182,7 +1182,7 @@ public class Planner {
      * re-unlocked this one - and imprints on a stance over the completed surface the player already walks, live by
      * construction. Only when no block touches directly does the slice sit diagonal or gapped in the gate box; then
      * the FIRST diagonal contact, in fixed scan order, gets the one- or two-tall pillar up from the completed slice
-     * ({@link #diagonalPillar}), and the slice suspends behind the commitment
+     * ({@link #offerDiagonalPillars}), and the slice suspends behind the commitment
      * ({@link SliceManager#pillarCommitted}), re-admitted - in direct contact this time - when the pillar
      * lands. Anything else - no contact at all, a touching block that fails to imprint connected, a pillar base that
      * does not come up connected - is a broken forcing and fails loudly.
@@ -1216,28 +1216,34 @@ public class Planner {
                     + " slice at " + justCompleted + " but no touching block imprinted on a stance connected to the"
                     + " player at " + playerSuperposition);
         }
+        // every shortest viable contact, in discovery order: production commits to the first, and the fuzzed mode
+        // picks uniformly - the contact-with-justCompleted requirement and the shortest-column rank are the rule,
+        // WHICH qualifying block carries the pillar is not
+        List<BetterBlockPos[]> tiedPillars = new ArrayList<>();
+        List<BetterBlockPos> tiedBlocks = new ArrayList<>();
         for (BetterBlockPos block : freed.blocks) {
-            BetterBlockPos[] pillar = diagonalPillar(block, justCompleted);
-            if (pillar == null) {
-                continue;
-            }
-            if (TRACE)
-                System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via forced pillar " + java.util.Arrays.toString(pillar) + " onto " + justCompleted);
-            recordPillarChoice(block, pillarShape(block, pillar), pillar, true);
-            List<SliceManager.Unlock> shed = sliceManager.pillarCommitted(freed.blocks.get(0), Arrays.asList(pillar));
-            refreshPillarHandles();
-            admitUnlocks(shed, null);
-            // The base must be live: its handle minted (nothing outstanding anywhere in its column) and its cell
-            // connected to the player - the pillar rises from the completed surface the player stands on, not from
-            // some cell serviced eventually, and the whole column runs from here in one stroke. Checked at the END of
-            // the batch, not here: a sibling slice freed by the same completion is routinely what an upper cell of
-            // this very column waits for, and until ITS pillar choice lands (a later turn of this same loop) that
-            // wait reads as an outsider hold on the base. The forcing is a fact about the batch, so judge it there.
-            forcedBases.add(pillar[0]);
-            return;
+            offerDiagonalPillars(block, justCompleted, tiedPillars, tiedBlocks);
         }
-        throw new IllegalStateException("proximity-unlocked slice " + freed.blocks + " has no direct or diagonal"
-                + " contact with the just-completed slice at " + justCompleted + " to force a connection from");
+        if (tiedPillars.isEmpty()) {
+            throw new IllegalStateException("proximity-unlocked slice " + freed.blocks + " has no direct or diagonal"
+                    + " contact with the just-completed slice at " + justCompleted + " to force a connection from");
+        }
+        int pick = testOnlyRandomNearestWork == null ? 0 : testOnlyRandomNearestWork.nextInt(tiedPillars.size());
+        BetterBlockPos[] pillar = tiedPillars.get(pick);
+        BetterBlockPos pillaredBlock = tiedBlocks.get(pick);
+        if (TRACE)
+            System.err.println("SCAFFOLD-ONTO " + freed.blocks + " via forced pillar " + java.util.Arrays.toString(pillar) + " onto " + justCompleted);
+        recordPillarChoice(pillaredBlock, pillarShape(pillaredBlock, pillar), pillar, true);
+        List<SliceManager.Unlock> shed = sliceManager.pillarCommitted(freed.blocks.get(0), Arrays.asList(pillar));
+        refreshPillarHandles();
+        admitUnlocks(shed, null);
+        // The base must be live: its handle minted (nothing outstanding anywhere in its column) and its cell
+        // connected to the player - the pillar rises from the completed surface the player stands on, not from
+        // some cell serviced eventually, and the whole column runs from here in one stroke. Checked at the END of
+        // the batch, not here: a sibling slice freed by the same completion is routinely what an upper cell of
+        // this very column waits for, and until ITS pillar choice lands (a later turn of this same loop) that
+        // wait reads as an outsider hold on the base. The forcing is a fact about the batch, so judge it there.
+        forcedBases.add(pillar[0]);
     }
 
     /**
@@ -1259,30 +1265,43 @@ public class Planner {
     }
 
     /**
-     * The gate-box contact geometries that need a pillar, in fixed scan order: a gap straight below (one scaffold in
-     * the gap, the work jump-placed from atop it), then per cardinal face a diagonal one below (one scaffold beside
-     * the work, sneak-placed from atop) or two below (the same, atop a two-tall pillar). The support must be a block
-     * of the just-completed slice; the pillar cells must be clear (never rise through solid terrain or a schematic
-     * cell, placed or pending) and the base standable for the jump-place that starts it. Null when this block offers
-     * no viable contact.
+     * The gate-box contact geometries that need a pillar, offered to the forced-pillar tie: a gap straight below
+     * (one scaffold in the gap, the work jump-placed from atop it), then per cardinal face a diagonal one below
+     * (one scaffold beside the work, sneak-placed from atop) or two below (the same, atop a two-tall pillar). The
+     * support must be a block of the just-completed slice; the pillar cells must be clear (never rise through solid
+     * terrain or a schematic cell, placed or pending) and the base standable for the jump-place that starts it.
+     * Like {@link #offerPillarCandidate}, a shorter column outranks and equals join the tie.
      */
-    private BetterBlockPos[] diagonalPillar(BetterBlockPos block, BetterBlockPos justCompleted) {
+    private void offerDiagonalPillars(BetterBlockPos block, BetterBlockPos justCompleted,
+                                      List<BetterBlockPos[]> tiedPillars, List<BetterBlockPos> tiedBlocks) {
         BetterBlockPos[] gap = {block.down()};
         if (sliceManager.sameSlice(justCompleted, block.down().down()) && pillarViable(gap)) {
-            return gap;
+            offerForcedPillar(gap, block, tiedPillars, tiedBlocks);
         }
         for (Face face : Face.HORIZONTALS) {
             BetterBlockPos beside = block.offset(face.toMC());
             BetterBlockPos[] d1 = {beside};
             if (sliceManager.sameSlice(justCompleted, beside.down()) && pillarViable(d1)) {
-                return d1;
+                offerForcedPillar(d1, block, tiedPillars, tiedBlocks);
             }
             BetterBlockPos[] d2 = {beside.down(), beside};
             if (sliceManager.sameSlice(justCompleted, beside.down().down()) && pillarViable(d2)) {
-                return d2;
+                offerForcedPillar(d2, block, tiedPillars, tiedBlocks);
             }
         }
-        return null;
+    }
+
+    private static void offerForcedPillar(BetterBlockPos[] pillar, BetterBlockPos block,
+                                          List<BetterBlockPos[]> tiedPillars, List<BetterBlockPos> tiedBlocks) {
+        if (!tiedPillars.isEmpty() && pillar.length > tiedPillars.get(0).length) {
+            return;
+        }
+        if (!tiedPillars.isEmpty() && pillar.length < tiedPillars.get(0).length) {
+            tiedPillars.clear();
+            tiedBlocks.clear();
+        }
+        tiedPillars.add(pillar);
+        tiedBlocks.add(block);
     }
 
     private boolean pillarViable(BetterBlockPos[] pillar) {
@@ -1441,7 +1460,9 @@ public class Planner {
      * from a gap straight below (one scaffold, the work jump-placed from atop it), or a face-lateral diagonal one or
      * two below (a one- or two-tall pillar, sneak-placed from atop). Every candidate is ranked by {@link #pillarScore},
      * and the most reachable base wins: the player's component (2), else one the return schedule already visits (1),
-     * else any standable base (0) - a dead base is a last resort, not a refusal. A base whose column can run
+     * else any standable base (0) - a dead base is a last resort, not a refusal. Equally reachable candidates rank
+     * by shortest column; which of the remaining equals carries the pillar is a plain tie, broken by discovery
+     * order (and randomized by the fuzzed mode, which must spell the same order strings without it). A base whose column can run
      * immediately mints its handle now; one staged behind an unfinished schematic slice - in its own open-sky gate
      * box, or in the box of a cell higher up its column - mints when that lands ({@link #refreshPillarHandles}).
      * Only a base that is geometrically impossible everywhere (-1: a corner-diagonal seed over a void, the bridging
@@ -1449,20 +1470,18 @@ public class Planner {
      * ({@link SliceManager#pillarCommitted}), retained by the bundle until it is serviced.
      */
     private void scaffoldOnto(List<BetterBlockPos> blocks) {
-        BetterBlockPos[] bestPillar = null;
-        BetterBlockPos bestBlock = null;
-        String bestShape = null;
+        // every maximal-score candidate, in discovery order: production commits to the first (a deterministic
+        // tie-break, like nearest-work), and the fuzzed mode picks uniformly among them - the score classes are
+        // the rule, WHICH equal-score base carries the pillar is not
+        List<BetterBlockPos[]> tiedPillars = new ArrayList<>();
+        List<BetterBlockPos> tiedBlocks = new ArrayList<>();
+        List<String> tiedShapes = new ArrayList<>();
         int bestScore = -1; // -1 is geometrically impossible; a standable dead base (0) is the last resort
         for (BetterBlockPos block : blocks) {
             // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it
             BetterBlockPos[] gap = {block.down()};
-            int s = pillarScore(block.down().down(), gap);
-            if (s > bestScore) {
-                bestScore = s;
-                bestPillar = gap;
-                bestBlock = block;
-                bestShape = "gap";
-            }
+            bestScore = offerPillarCandidate(pillarScore(block.down().down(), gap), bestScore,
+                    gap, block, "gap", tiedPillars, tiedBlocks, tiedShapes);
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos beside = block.offset(face.toMC());
                 // face-lateral diagonal one below: a single scaffold beside the work, sneak-placed from atop it. The
@@ -1470,26 +1489,24 @@ public class Planner {
                 // it may not sit above the player's feet - only a stale scaffold at the freed slice's level-1 could
                 // even offer such a rooting, and the gap/d2 shapes (bases strictly below the slice) cover it instead.
                 BetterBlockPos[] d1 = {beside};
-                if (beside.y <= playerSuperposition.y && (s = pillarScore(beside.down(), d1)) > bestScore) {
-                    bestScore = s;
-                    bestPillar = d1;
-                    bestBlock = block;
-                    bestShape = "diag1";
+                if (beside.y <= playerSuperposition.y) {
+                    bestScore = offerPillarCandidate(pillarScore(beside.down(), d1), bestScore,
+                            d1, block, "diag1", tiedPillars, tiedBlocks, tiedShapes);
                 }
                 // face-lateral diagonal two below: pillar two, the same sneak-place from atop
                 BetterBlockPos[] d2 = {beside.down(), beside};
-                if ((s = pillarScore(beside.down().down(), d2)) > bestScore) {
-                    bestScore = s;
-                    bestPillar = d2;
-                    bestBlock = block;
-                    bestShape = "diag2";
-                }
+                bestScore = offerPillarCandidate(pillarScore(beside.down().down(), d2), bestScore,
+                        d2, block, "diag2", tiedPillars, tiedBlocks, tiedShapes);
             }
         }
-        if (bestPillar == null) {
+        if (tiedPillars.isEmpty()) {
             throw new IllegalStateException("SANITY: slice " + blocks
                     + " offers no gap/diagonal pillar from any standable base. This exception is thought to be unreachable?");
         }
+        int pick = testOnlyRandomNearestWork == null ? 0 : testOnlyRandomNearestWork.nextInt(tiedPillars.size());
+        BetterBlockPos[] bestPillar = tiedPillars.get(pick);
+        BetterBlockPos bestBlock = tiedBlocks.get(pick);
+        String bestShape = tiedShapes.get(pick);
         if (TRACE)
             System.err.println("SCAFFOLD-ONTO " + blocks + " via pillar " + java.util.Arrays.toString(bestPillar) + " score=" + bestScore);
         PillarChoice committed = recordPillarChoice(bestBlock, bestShape, bestPillar, false);
@@ -1507,6 +1524,32 @@ public class Planner {
                     : "committed pillar base " + base + " has a runnable column but no live handle";
         }
         admitUnlocks(shed, null);
+    }
+
+    /**
+     * One candidate offered to {@link #scaffoldOnto}'s selection, ranked by (score, then FEWEST cells - the
+     * shortest column, the same preference {@link #shortestRunnableChoice} applies at serve time): a strictly
+     * better candidate restarts the tie list, an equal one joins it, a worse one is dropped. Returns the running
+     * best score.
+     */
+    private static int offerPillarCandidate(int score, int bestScore, BetterBlockPos[] pillar, BetterBlockPos block,
+                                            String shape, List<BetterBlockPos[]> tiedPillars,
+                                            List<BetterBlockPos> tiedBlocks, List<String> tiedShapes) {
+        if (score < 0 || score < bestScore) {
+            return bestScore;
+        }
+        if (score == bestScore && pillar.length > tiedPillars.get(0).length) {
+            return bestScore;
+        }
+        if (score > bestScore || pillar.length < tiedPillars.get(0).length) {
+            tiedPillars.clear();
+            tiedBlocks.clear();
+            tiedShapes.clear();
+        }
+        tiedPillars.add(pillar);
+        tiedBlocks.add(block);
+        tiedShapes.add(shape);
+        return score;
     }
 
     /**

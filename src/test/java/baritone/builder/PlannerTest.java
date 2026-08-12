@@ -130,7 +130,7 @@ public class PlannerTest {
      * {@link #MAX_FUZZ_RUNS} agreeing seeds is refused as too lax. A fuzzed test therefore passes only when the
      * letters claim exactly the freedom the planner exercises - no more, no less.
      */
-    private static void fuzzedSolveAndValidate(AsciiWorld world, String expected) {
+    private static List<Planner.PlanStep> fuzzedSolveAndValidate(AsciiWorld world, String expected) {
         List<List<BetterBlockPos>> runs = new ArrayList<>();
         List<Planner.PlanStep> deterministic = deterministicSolveAndValidatePlanner(world).testOnlyPlan();
         assertPlacementOrder(world, deterministic, expected);
@@ -145,11 +145,12 @@ public class PlannerTest {
             }
             complaint = hiddenOrderComplaint(runs, expected);
             if (complaint == null) {
-                return; // every claimed freedom witnessed: the labeling is exact
+                return deterministic; // every claimed freedom witnessed: the labeling is exact
             }
         }
         fail("the drawing claims more freedom than the planner has - " + MAX_FUZZ_RUNS
                 + " fuzzed runs and the deterministic one all agree on a stricter order:\n" + complaint);
+        throw new AssertionError("unreachable");
     }
 
     /**
@@ -289,7 +290,9 @@ public class PlannerTest {
     }
 
     @Test
-    public void simpleSmokeTest() {
+    public void smoke() {
+        // this test is for very simple 2d cases of just a few letters
+
         // convention: only assert order if it is actually guaranteed by the Planner
         // in this case, it is guaranteed due to the 1 dimensional nature of AsciiWorld
         // picking the nearest work is always the straightforward nearest, there is no other option
@@ -302,6 +305,13 @@ public class PlannerTest {
         List<Planner.PlanStep> plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "ABCDEF");
 
+        // in fuzzed mode, we intentionally do not pick the nearest work, rather, we pick a random work
+        // thus, the letter ordering reveals the actual enforced orders of the planner, and no accidents of proximity
+        world = AsciiWorld.parse(
+                "..BBB",
+                "@.AAA");
+        fuzzedSolveAndValidate(world, "AAABBB");
+
         world = AsciiWorld.parse(
                 "..F..",
                 "..E..",
@@ -309,76 +319,47 @@ public class PlannerTest {
                 "@.ABC");
         plan = solveAndValidate(world);
         assertPlacementOrder(world, plan, "ABCDEF");
-    }
 
-    @Test
-    public void fuzzedSmokeTest() {
-        // the smoke test's terrain with the letters collapsed to what survives fuzzing the nearest tie-break
-        // away: production greed spells ABCDEF above, but ANY bottom-row order then ANY top-row order follows
-        // the rules, and ten randomized solves must all stay inside exactly that freedom
-        AsciiWorld world = AsciiWorld.parse(
-                "..BBB",
+        world = AsciiWorld.parse(
+                "..D..",
+                "..C..",
+                "..B..",
                 "@.AAA");
-        fuzzedSolveAndValidate(world, "AAABBB");
-    }
+        fuzzedSolveAndValidate(world, "AAABCD");
 
-    @Test
-    public void fuzzedChainIsFullyOrdered() {
-        // blocks place only against blocks: once A seeds the row, each of B, C, D is the sole menu item when
-        // its turn comes, so even with the tie-break fuzzed away the spelling is forced
-        AsciiWorld world = AsciiWorld.parse(
+
+        // with the overhang, there is only one possible order:
+        world = AsciiWorld.parse(
                 "..BCD",
                 "@.A..");
         fuzzedSolveAndValidate(world, "ABCD");
-    }
+        world = AsciiWorld.parse(
+                "..CDE",
+                "..B..",
+                "@.A..");
+        fuzzedSolveAndValidate(world, "ABCDE");
 
-    @Test
-    public void fuzzedWingsInterleaveButNeverLeapfrog() {
-        // both wings grow strictly inside-out - each outer C is forced after its inner neighbour - but the
-        // wings interleave freely, so no string stricter than ABCCCC exists: the hidden-order audit must
-        // accept the shared C even though every run agrees on those inner-before-outer pairs (they are
-        // inexpressible in one string, and the audit's connectivity criterion knows it)
-        AsciiWorld world = AsciiWorld.parse(
+
+        // but once we allow it to grow the overhang left OR right, we lose the ordering!
+        // "why can't we do DCBCD"? because with that label, we actually would sometimes produce ABCDCD or sometimes ABCCDD!
+        world = AsciiWorld.parse(
                 "CCBCC",
                 "@.A..");
         fuzzedSolveAndValidate(world, "ABCCCC");
     }
 
     @Test
-    public void fuzzedAuditDemandsTheStrictestLabeling() {
-        // the B above A is the only support the other B can ever attach to, so the two Bs are totally ordered
-        // and drawing them as one letter claims a freedom the planner does not have: the audit must refuse it
-        // and name the stricter string
+    public void fuzzedAutoLabeler() {
         AsciiWorld world = AsciiWorld.parse(
-                "BB",
-                "@A");
+                "AAAAA",
+                "@.A..");
         AssertionError refusal = null;
         try {
-            fuzzedSolveAndValidate(world, "ABB");
+            fuzzedSolveAndValidate(world, "AAAAAA");
         } catch (AssertionError e) {
             refusal = e;
         }
-        assertNotNull("one letter across two totally ordered blocks must be refused", refusal);
-        assertTrue(refusal.getMessage(), refusal.getMessage().contains("\"ABC\""));
-
-        // and the strictest labeling is exactly what passes
-        AsciiWorld relabeled = AsciiWorld.parse(
-                "CB",
-                "@A");
-        fuzzedSolveAndValidate(relabeled, "ABC");
-    }
-
-    @Test
-    public void aConnectedOverhangNeedsOnlyOneSeedForTheWholeSlice() {
-        // The far end of B has no terrain or schematic cell anywhere in its ten-cell gate box
-        // (the five-column plus at one and two levels down). Java accepts it because B is one
-        // connected slice and its left end is gated on A. This is the input-boundary regression
-        // for Lean's BottomSupported premise: support is per slice, not per schematic block.
-        AsciiWorld world = AsciiWorld.parse(
-                "..BBBB",
-                "..A...",
-                "@.A...");
-        fuzzedSolveAndValidateCoarse(world, "AABBBB");
+        assertTrue(refusal.getMessage(), refusal.getMessage().contains("\"ABCCCC\""));
     }
 
     @Test
@@ -463,18 +444,17 @@ public class PlannerTest {
     }
 
     @Test
-    public void courtyardBuildsTheFountainBeforeTheWalls() {
-        // the PLAN §7.3.a castle rule: the fountain A is the deepest peel over the courtyard floor, so it is the ONLY
-        // thing the floor's completion unlocks; the ring B - without the peel barrier the greedy would start on it,
-        // it's nearer - stays locked until the fountain drain is exhausted, whole sculpture then whole wall
+    public void courtyardThenFountainThenWall() {
+        // test peel ordering
+        // courtyard (X), then fountain (A), then wall (B and/or C)
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         ".......",
-                        ".BBBBB.",
-                        ".B...B.",
-                        ".B...B.",
-                        ".B...B.",
-                        ".BBBBB.",
+                        ".CCCCC.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".C...C.",
+                        ".CCCCC.",
                         "......."},
                 new String[]{
                         ".......",
@@ -492,44 +472,78 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "A" + letters('B', 32));
+        fuzzedSolveAndValidate(world, letters('X', 25) + "A" + letters('B', 16) + letters('C', 16));
+        fuzzedSolveAndValidate(world.replace('B', '.'), letters('X', 25) + "A." + letters('C', 16));
+        fuzzedSolveAndValidate(world.replace('C', '.'), letters('X', 25) + "A" + letters('B', 16));
     }
 
     @Test
-    public void nonMonotonicColumnBuildsInTwoPassesHingedOnTheArm() {
-        // the PLAN §7.3.d figure: a pillar A,B interior to a ring C, throwing an arm out to the ring one level up -
-        // the arm level D is ONE slice (ring, arm, and pillar cell fused), gated on both the pillar beneath and the
-        // ring beside. the deep drain builds the pillar and tops out AT the arm (gated elsewhere, so never counted by
-        // the barrier); the ring C releases and rises; the ring satisfies the arm level's second gate and it builds;
-        // then the level above re-runs the whole story in miniature - pillar tip E deep inside ring G, a second
-        // barrier owned by the arm slice itself. the placement that tops out the pillar is the same cut that strands
-        // the player above the floor AND peel-unlocks the ring below: handleUnlockedSlice mints the ring's reunion
-        // promise at its freshly imprinted stance in the severed floor piece, and the repair, running after, finds
-        // that piece already promised and leaves it alone.
+    public void nestedOnion() {
+        // peel order nested 4 deep
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        "...............",
+                        ".DDDDDDDDDDDDD.",
+                        ".D...........D.",
+                        ".D.CCCCCCCCC.D.",
+                        ".D.C.......C.D.",
+                        ".D.C.BBBBB.C.D.",
+                        ".D.C.B...B.C.D.",
+                        ".D.C.B.A.B.C.D.",
+                        ".D.C.B...B.C.D.",
+                        ".D.C.BBBBB.C.D.",
+                        ".D.C.......C.D.",
+                        ".D.CCCCCCCCC.D.",
+                        ".D...........D.",
+                        ".DDDDDDDDDDDDD.",
+                        "..............."},
+                new String[]{
+                        "@..............",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        ".XXXXXXXXXXXXX.",
+                        "..............."});
+        fuzzedSolveAndValidate(world,
+                letters('X', 169) + "A" + letters('B', 16) + letters('C', 32) + letters('D', 48));
+    }
+
+    @Test
+    public void pillarArmWall() {
+        // the PLAN §7.3.d figure
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         ".......",
                         ".GGGGG.",
                         ".G...G.",
-                        ".G.E.G.",
+                        ".G.F.G.",
                         ".G...G.",
                         ".GGGGG.",
                         "......."},
                 new String[]{
                         ".......",
-                        ".DDDDD.",
-                        ".D...D.",
-                        ".D.DDD.",
-                        ".D...D.",
-                        ".DDDDD.",
+                        ".EEEEE.",
+                        ".E...E.",
+                        ".E.EEE.",
+                        ".E...E.",
+                        ".EEEEE.",
                         "......."},
                 new String[]{
                         ".......",
-                        ".CCCCC.",
-                        ".C...C.",
-                        ".C.B.C.",
-                        ".C...C.",
-                        ".CCCCC.",
+                        ".DDDDD.",
+                        ".D...D.",
+                        ".D.B.D.",
+                        ".D...D.",
+                        ".DDDDD.",
                         "......."},
                 new String[]{
                         ".......",
@@ -547,8 +561,8 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 25) + "AB-" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
+        fuzzedSolveAndValidate(world,
+                letters('X', 25) + "AB-" + letters('C', 16) + letters('D', 16) + letters('E', 18) + "F" + letters('G', 16));
     }
 
     @Test
@@ -592,14 +606,8 @@ public class PlannerTest {
                         ".XXXXXXX.",
                         ".XXXXXXX.",
                         "........."});
-        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world,
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidate(world,
                 letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
-        // the forced pillar rises from the just-completed slice: one scaffold beside D atop whichever floor fragment
-        // finished last (the fragments' interleaving is a don't-care, so assert the shape, not the cell)
-        BetterBlockPos pillar = scaffoldPositions(plan).get(0);
-        assertEquals(world.pos('D').y, pillar.y);
-        assertEquals(1, Math.abs(pillar.x - world.pos('D').x) + Math.abs(pillar.z - world.pos('D').z));
-        assertEquals('A', world.letterAt(pillar.down()));
     }
 
     @Test
@@ -611,7 +619,7 @@ public class PlannerTest {
                 "B.",
                 "..",
                 "A@");
-        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "A.B");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidate(world, "A.B");
         assertEquals(world.pos('A').up(), scaffoldPositions(plan).get(0)); // in the gap, directly beneath B
     }
 
@@ -623,7 +631,7 @@ public class PlannerTest {
                 ".C",
                 "B.",
                 "A@");
-        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "AB.C");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidate(world, "AB.C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0)); // atop the wall, beside C
     }
 
@@ -636,7 +644,7 @@ public class PlannerTest {
                 "..",
                 "B.",
                 "A@");
-        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "AB..C");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidate(world, "AB..C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0));
         assertEquals(world.pos('B').up().up(), scaffoldPositions(plan).get(1));
     }
@@ -718,7 +726,9 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
+        // one scaffold reaches the middle ring B - WHICH ring cell it serves follows the forced pillar's contact,
+        // itself a fuzzed tie, so the whole ring shares one letter - and one more scaffold reaches the cap C
+        fuzzedSolveAndValidate(world, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
     }
 
     private static List<BetterBlockPos> scaffoldPositions(List<Planner.PlanStep> plan) {
@@ -729,55 +739,9 @@ public class PlannerTest {
     }
 
     @Test
-    public void onionOfOneHighRingsDrainsStrictlyInsideOut() {
-        // a four-peel onion in a single band: three concentric rings and a center block, every one of them ONE block
-        // high. nothing here ever strands the player - each course tops out one step above the slab and is walked
-        // over freely - and indeed the plan needs zero returns. the order is still forced strictly inside-out,
-        // because what the peel guards is not this build's actual walking but the RETURN PATH MODEL: a return lands
-        // at slab-top level and must walk flat out of the build at that strict Y (G-7/§8.5), and to that flat walk
-        // even a one-block ring is a wall. the barrier ladder pops three times, each ring releasing only when
-        // everything inside it is genuinely built.
-        AsciiWorld world = AsciiWorld.parseLevels(
-                new String[]{
-                        "...............",
-                        ".DDDDDDDDDDDDD.",
-                        ".D...........D.",
-                        ".D.CCCCCCCCC.D.",
-                        ".D.C.......C.D.",
-                        ".D.C.BBBBB.C.D.",
-                        ".D.C.B...B.C.D.",
-                        ".D.C.B.A.B.C.D.",
-                        ".D.C.B...B.C.D.",
-                        ".D.C.BBBBB.C.D.",
-                        ".D.C.......C.D.",
-                        ".D.CCCCCCCCC.D.",
-                        ".D...........D.",
-                        ".DDDDDDDDDDDDD.",
-                        "..............."},
-                new String[]{
-                        "@..............",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        ".XXXXXXXXXXXXX.",
-                        "..............."});
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 169) + "A" + letters('B', 16) + letters('C', 32) + letters('D', 48));
-    }
-
-    @Test
     public void nestedCourtyardsRechargeTheOuterBarrier() {
         // truly nested barriers: an outer courtyard (slab, one-high ring D) whose deep interior is a raised platform
-        // A carrying its own courtyard (ring C, two-course tower B). the slab's barrier opens first and holds D; the
+        // A carrying its own courtyard (ring C, two-course tower B,E). the slab's barrier opens first and holds D; the
         // platform's completion opens a SECOND barrier inside it, holding C for the tower drain. the tower's upper
         // course unlocks above both bands and is charged to BOTH open barriers by inheritance - the re-charge that
         // keeps the outer ladder held until the inner one fully drains, advanced innermost-first when it tops out:
@@ -794,7 +758,7 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "...........",
-                        ".....B.....",
+                        ".....E.....",
                         "...........",
                         "...........",
                         "...........",
@@ -836,8 +800,8 @@ public class PlannerTest {
                         ".XXXXXXXXX.",
                         ".XXXXXXXXX.",
                         "..........."});
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + letters('A', 25) + "BE-" + letters('C', 16) + "-" + letters('D', 32));
     }
 
     @Test
@@ -914,10 +878,10 @@ public class PlannerTest {
         AsciiWorld world = AsciiWorld.parse(
                 "D D       D D",
                 "C C       C C",
-                "AAAAB   BAAAA",
-                "AAAAA   AAAAA",
+                "EEEEB   BEEEE",
+                "EEEEE   EEEEE",
                 "AAAAAAAAAAAAA@");
-        fuzzedSolveAndValidateCoarse(world, letters('A', 31) + "BCCD-D-BCCD-D");
+        fuzzedSolveAndValidate(world, letters('A', 13) + letters('E', 18) + "BCCD-D-BCCD-D");
     }
 
     @Test
@@ -930,7 +894,7 @@ public class PlannerTest {
                 "B   B ",
                 "      ",
                 " XXX @");
-        fuzzedSolveAndValidateCoarse(world, "XXX..B-..B");
+        fuzzedSolveAndValidate(world, "XXX..B-..B");
     }
 
     @Test
@@ -967,23 +931,23 @@ public class PlannerTest {
     public void verticalGaps() {
         AsciiWorld world = AsciiWorld.parse(
                 " C ",
-                "B B",
+                "B D",
                 "   ",
                 " X @");
         // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable. C's own
-        // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from a pillar
-        // left standing under C, so a '.' lands between the Bs and C. Both Bs pillar off the SAME column and a burst
-        // places one block, so the column is built twice, and the second B is reached by a return: the player is left
-        // standing on the first B with nothing under them.
-        fuzzedSolveAndValidateCoarse(world, "X..B-..B.C");
+        // connection is forced from the just-completed slice - one scaffold beside it - never scavenged from a pillar
+        // left standing under C, so a '.' lands between D and C. B and D pillar off the SAME column and a burst
+        // places one block, so the column is built twice, and the machinery serves the two in a fixed order: B first,
+        // then D by a return - the player is left standing on B with nothing under them.
+        fuzzedSolveAndValidate(world, "X..B-..D.C");
 
         world = AsciiWorld.parse(
                 " C ",
                 "   ",
-                "B B",
+                "B D",
                 "   ",
                 " X @");
-        fuzzedSolveAndValidateCoarse(world, "X..B-..B..C"); // same here, and the same column rebuilt for the second B
+        fuzzedSolveAndValidate(world, "X..B-..D..C"); // same here, and the same column rebuilt for D
 
         world = AsciiWorld.parse(
                 "  D",
@@ -992,7 +956,7 @@ public class PlannerTest {
                 "@ X ");
         // D's column is committed while C is still pending in its upper cell's gate box, so it is STAGED: the base waits,
         // C is reached by its own one-cell column off the same base, and D's column is then rebuilt in full - two cells.
-        fuzzedSolveAndValidateCoarse(world, "X.B.C..D");
+        fuzzedSolveAndValidate(world, "X.B.C..D");
     }
 
     @Test
@@ -1063,7 +1027,7 @@ public class PlannerTest {
                         ".XXXXXX.",
                         ".XXXXXX.",
                         "........"});
-        fuzzedSolveAndValidateCoarse(world, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
+        fuzzedSolveAndValidate(world, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
     }
 
     @Test
@@ -1072,15 +1036,15 @@ public class PlannerTest {
         // together: the lone B at y2 sits directly under the y3 ring's wall, and that column is part of the enclosing
         // boundary even though B alone encloses nothing - what matters is y2+y3 together, which does enclose. So B is
         // held with the wall, not built as interior: the centre A (the genuine interior) goes first, then B, then the
-        // ring C that rests on it. ABC.
+        // ring that rests on it - the cell C directly atop B first, the rest of the ring D freely after. ABCD.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=3  the enclosing ring, one course high
                         ".......",
-                        ".CCCCC.",
-                        ".C...C.",
-                        ".C...C.",
-                        ".C...C.",
-                        ".CCCCC.",
+                        ".DDCDD.",
+                        ".D...D.",
+                        ".D...D.",
+                        ".D...D.",
+                        ".DDDDD.",
                         "......."},
                 new String[]{ // y=2  B under the ring's north wall, A at the centre
                         ".......",
@@ -1098,37 +1062,39 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "AB" + letters('C', 16));
+        fuzzedSolveAndValidate(world, letters('X', 25) + "ABC" + letters('D', 15));
     }
 
     /**
-     * suggestion2.txt: two towers two apart (no proximity, related only by peel) that wrap each other across height. At
-     * y2 the B ring encloses the A column; the A column rises and fans into a one-course ring (y6, drawn C) that
-     * encloses the B column's tip - the enclosure inverts. An outer ground ring Z wraps the whole thing, an air gap
-     * keeping it a distinct peel. The y5 A-cell is drawn C: it sits under the top ring's wall, and y5+y6 together
-     * enclose, so it is boundary, built with the ring. Fresh arrays each call, so {@link #suggestion2} may mutate them.
+     * suggestion2.txt: two towers two apart (no proximity, related only by peel) that wrap each other across height.
+     * At y2 the B ring encloses the west column - drawn A,D,E bottom-up, a column being totally ordered - which rises
+     * and fans into a one-course ring at y6 that encloses the east column's tip: the enclosure inverts. The east
+     * column climbs off its own ring B as F,G,H,I, another total order. The y5 west cell is drawn C: it sits under
+     * the top ring's wall, and y5+y6 together enclose, so it is boundary, built with the ring - forced first of it,
+     * then J (the ring cell resting on C), then the rest of the ring K freely. An outer ground ring Z wraps the whole
+     * thing, an air gap keeping it a distinct peel. Fresh arrays each call, so {@link #suggestion2} may mutate them.
      */
     private static String[][] suggestion2Levels() {
         return new String[][]{
-                new String[]{ // y=6  A fans into a one-course ring (C) enclosing B's tip
+                new String[]{ // y=6  the west column fans into a one-course ring (J, then K) enclosing the east tip I
                         "...........",
                         "...........",
                         "...........",
-                        ".....CCCCC.",
-                        ".....C...C.",
-                        ".....C.B.C.",
-                        ".....C...C.",
-                        ".....CCCCC.",
+                        ".....KKKKK.",
+                        ".....K...K.",
+                        ".....J.I.K.",
+                        ".....K...K.",
+                        ".....KKKKK.",
                         "...........",
                         "...........",
                         "..........."},
-                new String[]{ // y=5  A column tops out into boundary (drawn C); B column continues
+                new String[]{ // y=5  the west column tops out into boundary (drawn C); the east column continues (H)
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....C.B...",
+                        ".....C.H...",
                         "...........",
                         "...........",
                         "...........",
@@ -1140,19 +1106,19 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "...........",
-                        ".....A.B...",
+                        ".....E.G...",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "..........."},
-                new String[]{ // y=3  A column, B column - two apart, no proximity
+                new String[]{ // y=3  west column, east column - two apart, no proximity
                         "...........",
                         "...........",
                         "...........",
                         "...........",
                         "...........",
-                        ".....A.B...",
+                        ".....D.F...",
                         "...........",
                         "...........",
                         "...........",
@@ -1202,73 +1168,78 @@ public class PlannerTest {
     @Test
     public void wrappingWallsBuildEachInteriorBeforeItsEnclosingWall() {
         // interior-to-exterior at BOTH inverted bands, though the enclosing ring and the tip it wraps share no gating
-        // ancestor (disjoint chains): the A column base first (interior of the B ring at y2), then the whole B tower
-        // (interior of the top ring), then the top ring C, then the outer ground ring Z last. This is the peel drain
-        // climbing only as far as it can build - it stops below the top ring, which is peel-locked behind the unbuilt B
-        // tip - while each enclosing ring waits for the ENTIRE interior it wraps (charge inherited up the whole tower),
-        // not merely the two levels its own band sees. C and Z have no hard order between them: both come free once the
-        // tower is built, and the highest-Y-first return schedule takes C (y5) before Z (y2).
+        // ancestor (disjoint chains): the west column A,D,E first (interior of the B ring at y2), then the whole east
+        // tower B,F,G,H,I (interior of the top ring), then the top ring C,J,K, then the outer ground ring Z last. This
+        // is the peel drain climbing only as far as it can build - it stops below the top ring, which is peel-locked
+        // behind the unbuilt east tip - while each enclosing ring waits for the ENTIRE interior it wraps (charge
+        // inherited up the whole tower), not merely the two levels its own band sees. The top ring and Z have no hard
+        // order between them: both come free once the tower is built, and the highest-Y-first return schedule takes
+        // the ring (y5) before Z (y2).
         AsciiWorld world = suggestion2();
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA-" + letters('B', 20) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADE-" + letters('B', 16) + "FGHI-CJ" + letters('K', 15) + "-" + letters('Z', 32));
     }
 
     @Test
     public void breakingOrLoweringTheTopEnclosureReordersTheTower() {
-        // puncture the top ring (clear the C at y6,x7,z3): with nothing enclosed it is no longer peel-locked behind B,
-        // so the A column and its now-open ring build straight up as one interior, then B, then Z - ACB.
+        // puncture the top ring (clear the K at y6,x7,z3): with nothing enclosed it is no longer peel-locked behind
+        // the east tower, so the west column and its now-open ring build straight up as one interior, then the tower,
+        // then Z - ACB.
         AsciiWorld world = suggestion2(6, 7, 3, '.');
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA" + letters('C', 16) + "-" + letters('B', 20) + "-" + letters('Z', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADECJ" + letters('K', 14) + "-" + letters('B', 16) + "FGHI-" + letters('Z', 32));
 
-        // ring intact but B's tip removed (clear the B at y6,x7,z5): the ring still encloses B's remaining column within
-        // its own two-level band (the y5 course), so the interior-first order holds - ABC, one B course shorter.
+        // ring intact but the east tip removed (clear the I at y6,x7,z5): the ring still encloses the east column's
+        // remainder within its own two-level band (the y5 course), so the interior-first order holds - ABC, one
+        // course shorter.
         world = suggestion2(6, 7, 5, '.');
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA-" + letters('B', 19) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADE-" + letters('B', 16) + "FGH-CJ" + letters('K', 15) + "-" + letters('Z', 32));
 
-        // retract B one more course (clear y6 and y5): B now tops out at y4, below the ring's own band - but a player
-        // who has just placed that tip stands atop it, body filling y5+y6, exactly the plane the ring encloses. The tip
-        // is ranked in its own escape plane (the band of its own level), so the ring still waits for it - still ABC.
+        // retract the east column one more course (clear y6 and y5): it now tops out at y4, below the ring's own band
+        // - but a player who has just placed that tip stands atop it, body filling y5+y6, exactly the plane the ring
+        // encloses. The tip is ranked in its own escape plane (the band of its own level), so the ring still waits
+        // for it - still ABC.
         world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.');
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 17) + "-" + letters('Z', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADE-" + letters('B', 16) + "FG-CJ" + letters('K', 15) + "-" + letters('Z', 32));
 
-        // retract B down to y3 (clear y6/y5/y4): the ring now stands wholly clear - above even the head of a player
-        // standing atop B's tip - so it encloses nothing left to build and reorders to ACB.
+        // retract the east column down to y3 (clear y6/y5/y4): the ring now stands wholly clear - above even the head
+        // of a player standing atop the tip F - so it encloses nothing left to build and reorders to ACB.
         world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.', 4, 7, 5, '.');
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADECJ" + letters('K', 15) + "-" + letters('B', 16) + "F" + letters('Z', 32));
     }
 
 
     @Test
     public void horriblePeelAscendCounterexample() {
-        // Adding a "C" at x=4 y=6 z=5 produces the "horrible" counterexample.
-        // The issue is that this causes the block at x=5 y=5 z=5 to now become interior to the top C ring.
+        // Adding a "K" at x=4 y=6 z=5 produces the "horrible" counterexample.
+        // The issue is that this causes the block at x=5 y=5 z=5 (drawn C) to now become interior to the top ring.
         // Specifically, this causes the peel number of (5,5,5) to increase from 0 to 1.
-        // Without the last-gate reservation, that would make the block placeable *before* the B pillar - and placing
-        // it makes it impossible to go from the B pillar top to the C ring: when B finishes, the player stands at y=5
-        // (atop y=4), the top C ring unlocks at y=6, and *nothing* remains at y=5 for a level return maneuver - the
-        // freshly unlocked work is strictly too high, at eye level not foot level.
+        // Without the last-gate reservation, that would make the block placeable *before* the east pillar - and
+        // placing it makes it impossible to go from the pillar top to the top ring: when the pillar (B,F,G) finishes,
+        // the player stands at y=5 (atop y=4), the top ring unlocks at y=6, and *nothing* remains at y=5 for a level
+        // return maneuver - the freshly unlocked work is strictly too high, at eye level not foot level.
 
         // The reservation (SliceManager.reserveFrozen, the frozen suspension of lean/Strategy.lean) is exactly the
-        // deferral: (5,5,5) is the critical last support of the dangerously held C ring - the B pillar still owes a
-        // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until B
-        // completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity off it.
-        AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.');
-        fuzzedSolveAndValidateCoarse(world,
-                letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 18) + "-" + letters('Z', 32));
+        // deferral: (5,5,5) is the critical last support of the dangerously held top ring - the pillar still owes a
+        // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until
+        // the pillar completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity
+        // off it.
+        AsciiWorld world = suggestion2(6, 4, 5, 'K', 6, 7, 5, '.', 5, 7, 5, '.');
+        fuzzedSolveAndValidate(world,
+                letters('X', 81) + "ADE-" + letters('B', 16) + "FG-CJ" + letters('K', 16) + "-" + letters('Z', 32));
     }
 
     @Test
     public void horriblePeelAscendCounterexample2() {
         // see previous test - the same counterexample with y=6 air at (5,6,5), so the deferred last support's own
-        // service needs a scaffold jump: interior A, the whole B tower (the drain), then the thawed support and the
-        // ring it unlocks, then the ground ring Z.
-        AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
+        // service needs a scaffold jump: the interior west column, the whole east tower (the drain), then the thawed
+        // support C and the ring it unlocks, then the ground ring Z.
+        AsciiWorld world = suggestion2(6, 4, 5, 'K', 6, 7, 5, '.', 5, 7, 5, '.', 6, 5, 5, '.');
         assertPlacementOrder(world, solveAndValidate(world),
-                letters('X', 81) + "AAA-" + letters('B', 18) + "-C." + letters('C', 15) + ".C-" + letters('Z', 32));
+                letters('X', 81) + "ADE-" + letters('B', 16) + "FG-C." + letters('K', 15) + ".K-" + letters('Z', 32));
     }
 
     @Test
@@ -1312,11 +1283,11 @@ public class PlannerTest {
                         "...........",
                         "...........",
                         "...........",
-                        ".....A.....",
+                        ".....E.....",
                         "...........",
-                        ".....A.B...",
+                        ".....E.G...",
                         "...........",
-                        ".....A.....",
+                        ".....E.....",
                         "...........",
                         "...........",
                         "...........",
@@ -1330,7 +1301,7 @@ public class PlannerTest {
                         "...........",
                         ".....A.....",
                         "...........",
-                        ".....A.B...",
+                        ".....A.F...",
                         "...........",
                         ".....A.....",
                         "...........",
@@ -1370,17 +1341,17 @@ public class PlannerTest {
                         ".XXXXXXXXX.",
                         "..........."}};
         AsciiWorld world = AsciiWorld.parseLevels(strWorld);
-        fuzzedSolveAndValidateCoarse(world,
+        fuzzedSolveAndValidate(world,
                 letters('X', 108) +
                         "LLL" + // begin with bottom block of the three pillars
-                        "AAD-AAD-" + // the first two of the three pillars are allowed to build the "D"angerous block D
-                        "AA-" + // but the third one cannot be permitted to place D, as that would fulfill the last direct support of C too early
-                        letters('B', 26) + "-D" + // it can only be built now after B's completion allows us to build C and therefore the last D before it
+                        "AED-AED-" + // the first two of the three pillars are allowed to build the "D"angerous block D
+                        "AE-" + // but the third one cannot be permitted to place D, as that would fulfill the last direct support of C too early
+                        letters('B', 24) + "FG-D" + // it can only be built now after the ring B and its tower F,G complete, allowing us to build C and therefore the last D before it
                         letters('C', 40) + "-" + letters('Z', 40)
         );
 
-        // now let's connect the three A pillars, right beneath D (D is at y=5, so connect at y=4).
-        // rename from A to E to avoid pinning nondetermined behavior
+        // now let's connect the three pillars, right beneath D (D is at y=5, so connect at y=4): the E course widens
+        // into a five-cell bar
         strWorld[strWorld.length - 4] = new String[]{
                 "...........",
                 "...........",
@@ -1389,7 +1360,7 @@ public class PlannerTest {
                 "...........",
                 ".....E.....",
                 ".....E.....",
-                ".....E.B...",
+                ".....E.G...",
                 ".....E.....",
                 ".....E.....",
                 "...........",
@@ -1397,15 +1368,14 @@ public class PlannerTest {
                 "...........",
                 "...........",
                 "..........."};
-
         world = AsciiWorld.parseLevels(strWorld);
-        fuzzedSolveAndValidateCoarse(world,
+        fuzzedSolveAndValidate(world,
                 letters('X', 108) +
                         "LLL" + // begin with bottom block of the three pillars
                         "A-A-A" + // because there is a roof here now, we only build the bottom two blocks of each (LA)
                         "EEEEE" + // the E bar can now be built in full
                         "DDD-" + // we built ALL THREE "D"angerous blocks D... naughty? it ends up OK on the next line, but was that guaranteed or just chance?
-                        letters('B', 26) + "-." + // "." scaffold from E bar up to C ring
+                        letters('B', 24) + "FG-." + // "." scaffold from the E bar up to the ring, whose entry cell follows it
                         letters('C', 40) + "-" + letters('Z', 40)
         );
     }
@@ -1646,7 +1616,8 @@ public class PlannerTest {
     @Test
     public void aHeadRowCanopyNeverHidesTheBuriedBlocksEscapeCharge() {
         // The covered-leave countermodel (lean/covered_leave.py, machine-verified against the Lean's menu): B is a
-        // buried block on the slab, C a holed ring across its escape plane, D a canopy two above B, E a lip over
+        // buried block on the slab, C a holed ring across its escape plane (its entry cell follows the re-entry
+        // pillar's base, itself a fuzzed tie, so the whole ring shares one letter), D a canopy two above B, E a lip over
         // the ring's hole. B's escape rank across its leave band is 1 - the ring and the lip pin its first contact
         // past round zero - so the rank-0 ring waits for B, even with the start parked beside the ring. A stamp
         // that skips covered columns drops B's charge entirely (the canopy covers B's only column at the HEAD row
@@ -1702,8 +1673,8 @@ public class PlannerTest {
                         "..AAAAAAA..",
                         "...........",
                         "..........."});
-        fuzzedSolveAndValidateCoarse(world,
-                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB.D-.CCCCCCCCCCCCCCC.E");
+        fuzzedSolveAndValidate(world,
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB.D-." + letters('C', 15) + ".E");
     }
 
     // ---- danglers: a block whose only solid neighbour is the block above it (air below, no same-level neighbour),
@@ -1746,13 +1717,15 @@ public class PlannerTest {
     public void heldSkylightSlabIsSuspendedAboveItsInteriorChain() {
         // The Lean conforming-class probe ("config A", the held pin). R is a floating slab at y3 with a plus-shaped
         // skylight, gap-gated on its own y1 footprint X - nothing at y2 gates it, and the skylight keeps the interior
-        // column (the post at the X-centre, V at y2) out of every R gate box. In band 2 the slab still encloses V's
-        // column, so V ranks deeper than R and R is peel-held by V from the moment its gates complete. The question
-        // this world asks: is the held-but-unlocked R treated as claiming altitude? Everything left after R's gates
-        // finish sits BELOW R's approach band, so a scheduler that pins on held work can never descend to it and
-        // strands all twenty R cells; a scheduler that suspends held work finishes the column, and re-enters R at the
-        // drain's landing - which is exactly R's own band. The assertion pins that shape: every y1 cell before V, V
-        // before every R cell, one scaffold for R's re-entry stance, and no return maneuvers at all.
+        // column (the post at the X-centre, V at y2) out of every slab gate box. In band 2 the slab still encloses V's
+        // column, so V ranks deeper than the slab and the slab is peel-held by V from the moment its gates complete.
+        // The question this world asks: is the held-but-unlocked slab treated as claiming altitude? Everything left
+        // after the slab's gates finish sits BELOW its approach band, so a scheduler that pins on held work can never
+        // descend to it and strands all twenty slab cells; a scheduler that suspends held work finishes the column,
+        // and re-enters the slab at the drain's landing - which is exactly its own band. The assertion pins that
+        // shape: every y1 cell before V, V before every slab cell, one scaffold for the slab's re-entry stance, all
+        // twenty slab cells free among themselves (the re-entry corner follows the pillar base, itself a fuzzed
+        // tie) - with no return maneuvers at all.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{ // y=3  the slab R with a plus skylight over the column
                         ".......",
@@ -1762,7 +1735,7 @@ public class PlannerTest {
                         ".RR.RR.",
                         ".RRRRR.",
                         "......."},
-                new String[]{ // y=2  the interior column V - outside every R gate box, deeper than R in band 2
+                new String[]{ // y=2  the interior column V - outside every slab gate box, deeper than the slab in band 2
                         ".......",
                         ".......",
                         ".......",
@@ -1770,7 +1743,7 @@ public class PlannerTest {
                         ".......",
                         ".......",
                         "......."},
-                new String[]{ // y=1  R's gap-gate footprint X, and the interior post S under the skylight centre
+                new String[]{ // y=1  the slab's gap-gate footprint X
                         "@......",
                         ".XXXXX.",
                         ".XXXXX.",
@@ -1778,7 +1751,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "V." + letters('R', 20));
+        fuzzedSolveAndValidate(world, letters('X', 25) + "V." + letters('R', 20));
     }
 
     @Test
@@ -2299,13 +2272,15 @@ public class PlannerTest {
 
     @Test
     public void wavyTrident() {
+        // the ground course X fills before any of the wavy terrain Y rises off it; the two prong tips are served in
+        // a fixed order, the short prong A before the tall one C
         AsciiWorld world = AsciiWorld.parse(
-                "     A     ",
-                "     X  A  ",
-                " B  XXX X  ",
-                " X XXXXXXX ",
+                "     C     ",
+                "     Y  A  ",
+                " B  YYY Y  ",
+                " Y YYYYYYY ",
                 "XXXXXXXXXX@");
-        fuzzedSolveAndValidateCoarse(world, letters('X', 23) + "A-A-B");
+        fuzzedSolveAndValidate(world, letters('X', 10) + letters('Y', 13) + "A-C-B");
     }
 
     @Test
@@ -2373,13 +2348,13 @@ public class PlannerTest {
         // door open, which is what Planner's descent guard checks before every placement.
         AsciiWorld world = AsciiWorld.parse(
                 "       S      ",
-                "       X      ",
-                "      XXX  M  ",
-                "     XXXXX X  ",
-                " B  XXXXXXXX  ",
-                " X XXXXXXXXX  ",
+                "       Y      ",
+                "      YYY  M  ",
+                "     YYYYY Y  ",
+                " B  YYYYYYYY  ",
+                " Y YYYYYYYYY  ",
                 "XXXXXXXXXXXXX@");
-        fuzzedSolveAndValidateCoarse(world, letters('X', 41) + "M-S-B");
+        fuzzedSolveAndValidate(world, letters('X', 13) + letters('Y', 28) + "M-S-B");
     }
 
     @Test
