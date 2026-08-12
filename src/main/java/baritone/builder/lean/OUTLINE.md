@@ -196,16 +196,22 @@ leanrun lake env lean AxiomCheck.lean   # the axiom audit (see README)
 leanrun sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
 
+The driver replays traces on every core (chunks of 512 spawned as pool tasks, verdicts
+printed in file order), so a whole-corpus sweep is minutes, not hours.
+
 Operational notes that have bitten before:
 
 * `Conformance` is only a `lean_exe` root, and `Reflect`'s module trace does not record
-  it as a dependency. After editing `Conformance.lean`, delete
-  `.lake/build/lib/lean/Reflect.olean` (and its `.trace`/`.ilean` siblings) before
-  `lake build`, or `Reflect` verifies against a stale `Conformance`.
+  it as a dependency — in fact `Conformance.olean` itself goes stale the same way. After
+  editing `Conformance.lean`, delete `.lake/build/lib/lean/Conformance.*` AND
+  `.lake/build/lib/lean/Reflect.*` (olean/trace/ilean and their `.hash` stamps), then
+  `lake build conformance && lake build`, or `Reflect` verifies against a stale
+  `Conformance`.
 * A change to `Conformance.lean` invalidates the recorded sweep: re-run the full corpus
-  (both corpora, verdict lines byte-compared against the recorded bar) and the tamper
-  suite (22 mutated traces/certificates; the 19 tampered ones must fail, the 3 benign
-  ones pass) before recording a new pin.
+  (both corpora, verdict lines byte-compared against the recorded bar — strongest form:
+  sweep with the pinned binary and the new one on the same machine and byte-compare the
+  sorted verdict lines) and the tamper suite (22 mutated traces/certificates; the 19
+  tampered ones must fail, the 3 benign ones pass) before recording a new pin.
 
 ## Boundaries
 
@@ -224,5 +230,5 @@ Operational notes that have bitten before:
 * **Scaffolding is transient by design, on both sides.** The model's pillars live and
   die inside one placement run, and the Java planner executes a committed pillar as one
   atomic bundle (`placePillarBundle`). The checker still verifies scaffolds standing
-  *mid-burst* (footing for the guard's climbs, the burst-atom shape) — that is exactly
+  *mid-burst* (footing for the guard's moves, the burst-atom shape) — that is exactly
   what makes the burst one act, not a relic of persistent scaffolding.

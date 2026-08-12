@@ -16,21 +16,29 @@ clean shape below the feet that preserves every other unlocked slice's reach (th
 preemption guard) with a live entry corridor (return, continuation, or the gap wake).
 The LEDGER menu — gates complete, peel-eligible (no deeper pending charge), respecting
 the direct-support reservation — is rechecked at EVERY block against the current
-built-set. Gates and eligibility persist by `menu_mono` (the ledger menu never shrinks —
-proven), so their per-block recheck is a formality; the reservation — the one designed
+built-set. Gates and eligibility persist (the ledger menu never shrinks), so their
+per-block recheck is a formality; the reservation — the one designed
 non-monotone rule, `Frozen` being exactly the hand-off of a ring's last direct supports
 to a begun slice — is the substantive per-block guarantee (the span audit only rechecked
 it at completions). A slice's within-slice order is unconstrained; a trace whose slices
 interleave (blocks of different slices interspersed) is flagged `INTERLEAVED`.
 
-This file is the fast, UNVERIFIED twin of the trust-chain core: the ledger menu is
-decidable outright (`Progress.lean`'s final section — `Decidable (LedgerStep …)`,
-`Decidable (ReserveFor …)`, and `replayB_sound`: a passing span replay is a
-ledger-conforming completion order of the proven menu), while this exe computes the
-same ledger semantics over hash sets, fast enough for whole corpora, and adds the
-positional diagnostics (shapes, guard, entry) the certificate deliberately omits — the
-Δ3 axis. Its verdicts have screening standing; certificates come from `decide`-ing the
-menu itself.
+**What a pass means is a theorem, not a reading.** `proof/Reflect.lean` writes this
+file's two loops out as structural recursions (`mbody`/`movementReplay_eq` for the
+movement pass, `obody`/`orderReplay_eq` for the order pass — the same computations,
+equated case by case by `rfl`), and the tower through `proof/Composition.lean`
+concludes, from acceptance alone (`TraceSoundness.lean`): an accepted trace renders as
+a legal, walk-justified run of `Rules.lean`'s physics from the trace's own start that
+builds EXACTLY the schematic and leaves no scaffold standing
+(`accepted_trace_builds_the_schematic`); every schematic placement, mid-burst included,
+is a `BlockItem` of the proven menu at a state the run visits
+(`accepted_trace_on_the_menu`); and from every placement's state the rest of the
+schematic is still completable by the proven strategy (`accepted_trace_never_stuck`).
+The ingestion contract in front of the replay (`ingestOk`: one terrain plate on the
+ground row, the start standing on it) is what puts every accepted trace inside those
+theorems' domain — a violation is `.skip`ped as an input-contract failure, never
+judged. Editing this file invalidates that reading along with the recorded corpus
+sweep: re-run both, per `OUTLINE.md`'s operational notes, before recording a new pin.
 
 **Soundness only.** Every check here answers "was this ACTION on the proven menu"; nothing
 answers "did Java offer everything it could have". Completeness is a claim about Java's
@@ -43,34 +51,20 @@ and the checker's verdict never depends on Java's bookkeeping being faithful —
 world, the recorded actions, and the model's rules. Every judgment below is reconstructed
 from the built set: what is legal is decided here, not read off Java's word for it.
 
-Persistent scaffolding is included as an explicit two-stage trace. A `K` line is
-the historical `scaffoldOnto` or forced-proximity commitment (target block, exact
-shape, bottom-up cells) emitted at selection time; later `C` lines must consume those
-cells in order. Selection and each cell's own gate are checked against Java's staged
-commitment protocol. At each actual scaffold placement the checker separately tests
-the readily executable fields of `Braid.HistoricalPillarMenu`: target gates,
-peel/reserve state, the current cell's staged gate, low-cell order, entry seal, and
-the shared post-work accessibility guarantee. Whole-shape cleanliness remains required
-for its ordinary arm; the
-historical arm admits a dirty `diag2` lower cell and later recognizes the exact
-residual `diag1`. The checker also treats every active historical residual as a real
-gate of its target and runs the anchored no-strand check after scaffold placements,
-not only schematic blocks. `PillarHistory` and
-`BraidSched.executeHistoricalPillar` prove the corresponding history-bearing menu and
-transition for re-based cases; `executeRetainedHistoricalPillar` proves the cross-level
-case preserves history, the complete `WorkPost`, and every structural scheduler field
-unconditionally. `WorkPost` now separates `ResidencyPost` from
-`WorkAccess`, matching the two executable checks instead of calling the residency
-certificate alone accessibility. This executable is still not a soundness theorem for the
-full record: its boolean guard/residency checks need equivalence proofs to the propositions,
-and the history-derived owed filter needs a refinement to `WorkAccess`'s ready population.
+Scaffolding arrives as an explicit two-stage record and is judged as ONE act. A `K`
+line is the `scaffoldOnto` or forced-proximity commitment (target block, exact shape,
+bottom-up cells) emitted at selection time; an `A` line abandons a committed column.
+Java executes a committed pillar as one atomic bundle (`placePillarBundle`), and the
+checker enforces exactly that shape — the burst atom: the scaffold cells rise
+bottom-up through their staged gates on the burst's OWN column, the burst serves
+exactly its column's target, nothing moves the player between the serve and the
+closing vanishings, and every cell is broken again before the next act. The whole act
+is judged at its opening state — where the held no-strand guard, the delivery window
+and the braid anchor rule discharge — and the menu questions a scaffold-free serve
+answers (the entry seal, the untouched reserve) are asked of a burst's served block at
+that same state.
 
-Trace mapping notes (the honest gaps, PLAN §13):
-* Block-by-block: the built set carries partial slices exactly as they occur, and the
-  ledger is judged against them per block. The proof-side twin (`replayB_sound`) still
-  certifies a slice-atomic completion order; reconciling it to the block granularity is
-  the remaining Lean work (PLAN §13, the block-granular lift), of which the physics
-  (`Step.placeBlock`) and the within-slice refinement (`fill_slice`) are done.
+Trace mapping notes (PLAN §13):
 * Terrain: the model's ground is the infinite plane below `y = 0`. A trace maps iff
   every terrain cell lies strictly below every schematic cell (shift by terrain top
   + 1); anything else is `SKIP`ped with a reason. The infinite plane can only widen
@@ -78,7 +72,7 @@ Trace mapping notes (the honest gaps, PLAN §13):
 * Feet: each placement line carries the Java superposition's honest level - the max of
   the escape guarantee and the highest owed work's approach - TOGETHER WITH its escape
   certificate, the witness chain (exit stance whose plane floods to the exterior,
-  landing corridor at or below it and itself open, climb by walk connectivity, at-feet
+  landing corridor at or below it and itself open, move by walk connectivity, at-feet
   jump bonuses) that the movement pass verifies link by link against the built world
   of that instant. The checker judges its positional side-conditions at that plane,
   which is therefore a verified fact, not a declaration.
@@ -116,6 +110,21 @@ def C3.gateCells (b : C3) : List C3 :=
 
 def intRange (a b : Int) : List Int :=
   (List.range (b - a + 1).toNat).map fun k => a + (k : Int)
+
+/-- The minimum of a projection over a NON-EMPTY array, seeded at the first element — a
+true minimum, never a sentinel bound. Every caller sits behind a non-emptiness guard
+(the checker skips an empty schematic, and a terrain fold runs only under its own
+`isEmpty` test), so the 0 of the empty arm is never consulted. -/
+def minProj (a : Array C3) (f : C3 → Int) : Int :=
+  match a[0]? with
+  | some c => a.foldl (fun m x => min m (f x)) (f c)
+  | none => 0
+
+/-- `minProj`'s max twin: the maximum of a projection over a non-empty array. -/
+def maxProj (a : Array C3) (f : C3 → Int) : Int :=
+  match a[0]? with
+  | some c => a.foldl (fun m x => max m (f x)) (f c)
+  | none => 0
 
 structure Wld where
   schem : Std.HashSet C3
@@ -605,7 +614,7 @@ pending slice must stay walk-reachable at the superposition plane - the trace's 
 hint, `max(escape guarantee, highest owed approach)`, which the Java descent invariant
 maintains as attainable at every step. Judging at the landing row instead would model
 a single-band player; the superposition legitimately serves below higher serviceable
-work because it is entitled to climb back. -/
+work because it is entitled to move back. -/
 def Data.preemptOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat)
     (feetY : Int) : Bool :=
   pending.all fun j =>
@@ -761,7 +770,7 @@ stand exactly one higher. `direct`: the stance `w` is walk-reachable from the pl
 right now, claiming `w.y + j`. `maneuver`: walk to the exit stance `b`, whose plane at
 `b.y + bj` must flood flat to the exterior; descend outside; enter at the landing
 `c`'s corridor (level `c.y + cf`, at or below the exit level, itself flat-open to the
-exterior); climb from `c` to `w` by walk connectivity; claim `w.y + j`. -/
+exterior); move from `c` to `w` by walk connectivity; claim `w.y + j`. -/
 inductive Cert where
   | direct (w : C3) (j : Bool)
   | maneuver (b : C3) (bj : Bool) (c : C3) (cf : Bool) (w : C3) (j : Bool)
@@ -905,7 +914,7 @@ def parseTrace (text : String) : Except String Trace := Id.run do
   | some s =>
     if terrain.isEmpty then
       return .ok ⟨name, s, terrain, blocks, steps⟩
-    let top : Int := terrain.foldl (fun a c => max a c.y) (-1000000)
+    let top : Int := maxProj terrain (·.y)
     let d : Int := -(1 + top)
     return .ok ⟨name, shiftC3 d s, terrain.map (shiftC3 d), blocks.map (shiftC3 d),
       steps.map (shiftStep d)⟩
@@ -935,7 +944,7 @@ the same shape as `floodScan`, `bandScan` and `compScan`, and for the same reaso
 hands the reflection proof an induction principle and equation lemmas for free, and it
 compiles to the same loop. Their FUEL BOUNDS come in two kinds. `flatEscapes` and
 `openRegion` are 2-D and bounded geometrically, by the plane region their pushes can
-reach. `walkConnected` and `climbSet` roam 3-D with no box at all, and are bounded
+reach. `walkConnected` and `moveSet` roam 3-D with no box at all, and are bounded
 SEMANTICALLY: `canStand` guards every push and demands a solid cell one below, and
 `c ↦ c.down` is injective, so the queue injects into `solid` and can never be longer than
 `solid.size`. -/
@@ -965,7 +974,7 @@ def walkAbsorb (solid : Std.HashSet C3) (to_ : C3) (a : C3)
       else some (s.1.insert b, s.2.push b)) (some st)
 
 /-- Absorb one scanned stance's twelve moves, with no target to stop at. -/
-def climbAbsorb (solid : Std.HashSet C3) (a : C3)
+def moveAbsorb (solid : Std.HashSet C3) (a : C3)
     (st : Std.HashSet C3 × Array C3) : Std.HashSet C3 × Array C3 :=
   walkMoves.foldl (fun s m =>
     let b := MC3 a m.1 m.2.1 m.2.2
@@ -997,22 +1006,22 @@ def walkConnected (solid : Std.HashSet C3) (from_ to_ : C3) : Bool :=
   else walkScan solid to_ (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
 
 /-- The same scan, accumulating the reachable set instead of hunting a target. -/
-def climbScan (solid : Std.HashSet C3) :
+def moveScan (solid : Std.HashSet C3) :
     Nat → Std.HashSet C3 → Array C3 → Nat → Std.HashSet C3
   | 0, seen, _, _ => seen
   | fuel + 1, seen, queue, i =>
     if h : i < queue.size then
-      let (seen', queue') := climbAbsorb solid queue[i] (seen, queue)
-      climbScan solid fuel seen' queue' (i + 1)
+      let (seen', queue') := moveAbsorb solid queue[i] (seen, queue)
+      moveScan solid fuel seen' queue' (i + 1)
     else seen
 
-/-- The climb-reachable stance set: `walkConnected`'s BFS as a set - the navmesh component
+/-- The move-reachable stance set: `walkConnected`'s BFS as a set - the navmesh component
 of a stance, by the exact 12-move repertoire over the literal post-placement solids.
 Unlike the withdrawn virtual-footing experiment, every path this computes is directly
-executable by Lean's `Climb`; no owed block or hypothetical pillar is assumed built. -/
-def climbSet (solid : Std.HashSet C3) (from_ : C3) : Std.HashSet C3 :=
+executable by Lean's `Move`; no owed block or hypothetical pillar is assumed built. -/
+def moveSet (solid : Std.HashSet C3) (from_ : C3) : Std.HashSet C3 :=
   if !canStand solid from_ then ∅
-  else climbScan solid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
+  else moveScan solid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_) #[from_] 0
 
 /-- Absorb one scanned column's four neighbours into the flat flood: unguarded by the
 bounds, because a column outside them ends the flood on the next scan. -/
@@ -1152,9 +1161,9 @@ the blocks the imprinted-work registry can hold and therefore the blocks
 slice becomes a domain block when the placement that supports it lands, stanced by that
 very placement (the neighbor-sweep induction the DEFEF pin exhibits). Each domain block
 must remain reachable by a certificate-shaped chain: a navmesh CLIMB from the perch (the
-12-move BFS); or the RETURN maneuver - exit at a climb-reachable stance whose FLAT
+12-move BFS); or the RETURN maneuver - exit at a move-reachable stance whose FLAT
 corridor (its own plane; the maintained escape guarantee's plane is RETAINED while its
-stance stays climb-reachable from this perch,
+stance stays move-reachable from this perch,
 `imagineDescentThreatIfPlacedAt`'s escapeAfter) reaches the exterior, descend outside,
 and enter at the target's own approach corridor (`approachOf` = the work's plane + 1,
 its stance repertoire's uniform entry band), at or below the exit plane, open to the
@@ -1162,12 +1171,12 @@ exterior, and backed by a standable stance; or the FLAT LEAP
 (`Navmesh.descentThreat`'s `stance == blockPos && escapeY == blockPos.y` arm,
 `claimNow`'s certificate shape `c = w, cf = 0`) - land ON the block's own standable
 jump stance through the flat corridor at the block's own plane and column, one below
-the entry band; or land either way at ANY domain block and climb from that landing to
+the entry band; or land either way at ANY domain block and move from that landing to
 the target by connectivity (the reunion: the low door of the target's component). This
 is `Navmesh.descentThreat` / `imagineDescentThreatIfPlacedAt` in per-work form over the
 imprintable domain: the Java plans under exactly this invariant, so real placements
 pass; a placement that would strand the player below owed work (the low block of a
-reunion pair, say) is off the menu, the stranded work the reason. Every climb, stance,
+reunion pair, say) is off the menu, the stranded work the reason. Every move, stance,
 and reunion landing uses the literal post-placement solid set. The caller filters out
 work still re-locked behind a recorded pillar residual or born above the verified feet
 hint; that work becomes owed when its deliverer lands. -/
@@ -1176,7 +1185,7 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
   let owed := owedAll.filter (imprintable solid)
   if owed.isEmpty then
     return none
-  let R := climbSet solid perch
+  let R := moveSet solid perch
   -- the open regions at every plane in play, computed once each
   let mut planes : List Int := [ey]
   for s in R.toList do
@@ -1190,27 +1199,27 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
   for p in planes do
     regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
   let openAt (p : Int) (c : Col) : Bool := ((regions.get? p).map (·.contains c)).getD false
-  -- the best exit plane: a climb-reachable stance whose FLAT corridor reaches the
+  -- the best exit plane: a move-reachable stance whose FLAT corridor reaches the
   -- exterior - and the maintained escape guarantee, RETAINED only while its stance stays
-  -- climb-reachable from this perch (`imagineDescentThreatIfPlacedAt`'s escapeAfter:
+  -- move-reachable from this perch (`imagineDescentThreatIfPlacedAt`'s escapeAfter:
   -- severance re-bases to the perch)
-  let mut exitPlane : Int := -1000000
+  let mut exitPlane : Option Int := none -- none = no flood-open exit stance found at all
   for s in R.toList do
-    if exitPlane < s.y && openAt s.y (s.x, s.z) then
-      exitPlane := s.y
-  if exitPlane < ey && R.contains es && openAt ey (es.x, es.z) then
-    exitPlane := ey
+    if exitPlane.all (· < s.y) && openAt s.y (s.x, s.z) then
+      exitPlane := some s.y
+  if exitPlane.all (· < ey) && R.contains es && openAt ey (es.x, es.z) then
+    exitPlane := some ey
   -- a work's approach corridor is open AND stance-backed: its plane + 1, at its own or
   -- a cardinal column, with a standable stance to land for
   let corridorOpen (w : C3) : Bool :=
-    w.y + 1 ≤ exitPlane &&
+    exitPlane.any (w.y + 1 ≤ ·) &&
       ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1)) &&
       (stancesOf w).any (canStand solid)
-  -- the flat leap (`Navmesh.java:914`): the block's own jump stance is standable and the
-  -- corridor at the STANCE plane, in the block's own column, reaches the exterior at or
-  -- below the exit
+  -- the flat leap (`Navmesh.descentThreat`'s flat-leap arm): the block's own jump stance
+  -- is standable and the corridor at the STANCE plane, in the block's own column, reaches
+  -- the exterior at or below the exit
   let leapOk (w : C3) : Bool :=
-    canStand solid w && w.y ≤ exitPlane && openAt w.y (w.x, w.z)
+    canStand solid w && exitPlane.any (w.y ≤ ·) && openAt w.y (w.x, w.z)
   -- the reunion landings: a domain block with a stance-backed corridor contributes every
   -- standable stance; a flat-leap landing contributes its jump stance alone
   let mut L : Std.HashSet C3 := ∅
@@ -1218,11 +1227,11 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
     if corridorOpen l then
       for sl in stancesOf l do
         if canStand solid sl && !L.contains sl then
-          for r in (climbSet solid sl).toList do
+          for r in (moveSet solid sl).toList do
             L := L.insert r
     else if leapOk l then
       if !L.contains l then
-        for r in (climbSet solid l).toList do
+        for r in (moveSet solid l).toList do
           L := L.insert r
   for w in owed do
     if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
@@ -1235,7 +1244,8 @@ reachability by the exact move rules, corridor openness by the exterior flood, t
 arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a pending
 schematic cell. The DELIVERY plane carries its own corridor: the claimed stance's column, flooded
 at the feet the certificate delivers rather than at the stance's own level, is open to the exterior
-(Java maintains it at `Planner.java:496-517` and repairs it at `:724-735`). The flood is taken at
+(Java maintains it in `Planner`'s `escapeStance`/`escapeY` refresh and repairs it in
+`scaffoldOnto`'s deferral arm). The flood is taken at
 the delivery plane ALONE - the stance's own level is a strictly different fact, and a mid-burst
 walled room is a witness that it can be false while this one holds. -/
 def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
@@ -1272,11 +1282,12 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     return none
 
 /-- **The emitted escape guarantee, as five checkable facts about the world that chose the
-placement.** The stance is standable and the player of that instant can actually climb to it;
+placement.** The stance is standable and the player of that instant can actually move to it;
 the plane is the stance's own level or one above it, and never above the feet the placement
 claims; and the corridor at that plane, over the stance's column, reaches the exterior. The
-whole guarantee is Java's (`Planner.PlanStep`, maintained at `Planner.java:496-517` and
-repaired at `:724-735`) and nothing of it is taken on Java's word here.
+whole guarantee is Java's (`Planner.PlanStep`, maintained by `Planner`'s
+`escapeStance`/`escapeY` refresh and repaired in `scaffoldOnto`'s deferral arm) and nothing
+of it is taken on Java's word here.
 
 A NAMED checker rather than five inline tests in each arm, for the same reason `checkCert`
 is one: both placement arms run exactly this, so writing it once is what makes "the two arms
@@ -1488,10 +1499,10 @@ def movementReplay (t : Trace) : Option String := Id.run do
   for c in t.terrain do
     solid := solid.insert c
     sealing := sealing.insert c
-  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
-  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
-  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
-  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+  let minX := minProj t.blocks (·.x)
+  let maxX := maxProj t.blocks (·.x)
+  let minZ := minProj t.blocks (·.z)
+  let maxZ := maxProj t.blocks (·.z)
   let mut player := t.start
   let mut scafStanding : Std.HashSet C3 := ∅ -- pillar cells solid RIGHT NOW, not ever-placed
   -- The world and the player as the burst's chosen state left them. Every placement of a burst
@@ -1606,8 +1617,8 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
     return .skip "empty schematic"
   if let some reason := movementReplay t then
     return .fail [s!"MOVEMENT: {reason}"]
-  let tmax : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
-  let smin : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+  let tmax : Int := maxProj t.terrain (·.y)
+  let smin : Int := minProj t.blocks (·.y)
   if !t.terrain.isEmpty && tmax ≥ smin then
     return .skip s!"terrain (top {tmax}) not strictly below schematic (bottom {smin})"
   let shift : Int := if t.terrain.isEmpty then min smin 0 else tmax + 1
@@ -1626,10 +1637,10 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
   -- guarantee the span audit only rechecked at completions - and the full positional serve
   -- check (a fitting shape below the feet, the guard, the entry corridor, at the feet hint)
   -- at each slice's first block, the moment it is served.
-  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
-  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
-  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
-  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+  let minX := minProj t.blocks (·.x)
+  let maxX := maxProj t.blocks (·.x)
+  let minZ := minProj t.blocks (·.z)
+  let maxZ := maxProj t.blocks (·.z)
   let mut built : Std.HashSet C3 := ∅
   let mut solidLive : Std.HashSet C3 := ∅ -- shifted terrain + schematic AND scaffold cells
   let mut sealingLive : Std.HashSet C3 := ∅ -- shifted terrain + schematic cells only
@@ -1659,7 +1670,8 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
   -- untouched (`stepBlockRetained`), and a burst's served target applies the same rule
   -- at the burst's closing vanish (`stepPillar` re-bases, `stepPillarRetained` retains).
   -- Seeded at the walk-in: Java's escape guarantee starts at the player start
-  -- (`Planner.java:233-234`). The anchor-vs-feetHint census (2026-08-03, both corpora)
+  -- (`Planner`'s constructor seeds `escapeStance` there). The anchor-vs-feetHint census
+  -- (2026-08-03, both corpora)
   -- measures this serve-derived pair against Java's published plane: exact at 97.1% of
   -- scaffold-free placements; hint ABOVE at 2.6% (the escape guarantee ratchets where
   -- an at-or-above serve re-bases down - Java's plane is then strictly higher than the
@@ -1683,13 +1695,13 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
   -- which a vanishing takes the cell back out of. Conflating the two would read every column as
   -- unplaced the instant it is broken, and every rebuild as already done.
   let mut pillarChoices : List (RecordedPillarChoice × Nat) := []
-  -- The columns this burst declined, still holding their targets locked. Java's re-lock is a gate
-  -- edge out of the pillar cell's own slice (`dependSliceOnScaffold`), and the un-commitment that
-  -- deletes it runs only once the served block is in - so between the abandonment record and the
-  -- burst's first vanishing, an abandoned column's target is exactly as locked as a live one's.
-  -- When the running column shares the cells (two targets, one base, one shape), placing them
-  -- completes the edge and releases the target right there; otherwise the release is the
-  -- un-commitment, which Java runs immediately before the top-down vanishing.
+  -- The columns this burst declined, still holding their targets locked. Java's re-lock is the
+  -- slice's pillar suspension (`Slice.pillared`, set at `SliceManager.pillarCommitted`), and the
+  -- `pillarAbandoned` that lifts it runs only once the served block is in - so between the
+  -- abandonment record and the burst's first vanishing, an abandoned column's target is exactly
+  -- as locked as a live one's. When the running column shares the cells (two targets, one base,
+  -- one shape), placing them lands the pillar and releases the target right there; otherwise
+  -- the release is `pillarAbandoned`, which Java runs immediately before the top-down vanishing.
   let mut abandonedLocks : List (RecordedPillarChoice × Nat) := []
   let mut scafLive : Std.HashSet C3 := ∅ -- cells a burst is standing on right now
   -- THE BURST'S SHAPE, verified rather than assumed. A burst is not a stretch of plan the checker
@@ -1777,7 +1789,7 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
           match gslice with
           | some i =>
             let mut lines := [s!"block {gname} of slice {i} STRANDS the player: owed block " ++
-              s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
+              s!"{ws.str} is unreachable from the forced perch (no move, no descending " ++
               "return whose landing covers it)"]
             for j in pending do
               lines := lines ++ [D.statusLine built pending j]
@@ -1879,13 +1891,14 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
       | none =>
         pillarChoices := (⟨target', name, forced, cells'⟩, 0) :: pillarChoices
     | .scaffold b f pes pey _ =>
-      -- the addScaffold gate: never in a schematic cell, and every schematic cell in the
-      -- scaffold's own gate box already built (the model's `Step.scaffold` preconditions)
+      -- the scaffold gate (Java's `cellGateBoxClear`): never in a schematic cell, and every
+      -- schematic cell in the scaffold's own gate box already built (the model's
+      -- `Step.scaffold` preconditions)
       let c := sh b
       if w.schem.contains c then
         return .fail [s!"scaffold {b.str} placed in a schematic cell"]
       if !(c.gateCells.all fun q => !w.schem.contains q || built.contains q) then
-        return .fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
+        return .fail [s!"scaffold {b.str} violates the cellGateBoxClear gate (a schematic " ++
           "cell in its gate box is unbuilt)"]
       let some pair := pillarChoices.find? fun choice => pillarNext choice == some c
         | return .fail [
@@ -2111,16 +2124,16 @@ chose under), and the anchored no-strand guard per candidate block. This is the
 counterfactual reading the replay gate cannot see: the replay checks the block Java
 chose; this enumerates what the menu offered and why the rest was off it. -/
 partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
-  let tmax : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
-  let smin : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+  let tmax : Int := maxProj t.terrain (·.y)
+  let smin : Int := minProj t.blocks (·.y)
   let shift : Int := if t.terrain.isEmpty then min smin 0 else tmax + 1
   let sh (c : C3) : C3 := ⟨c.x, c.y - shift, c.z⟩
   let w := mkWld (t.blocks.map sh)
   let D := mkData w
-  let minX := t.blocks.foldl (fun a c => min a c.x) 1000000
-  let maxX := t.blocks.foldl (fun a c => max a c.x) (-1000000)
-  let minZ := t.blocks.foldl (fun a c => min a c.z) 1000000
-  let maxZ := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+  let minX := minProj t.blocks (·.x)
+  let maxX := maxProj t.blocks (·.x)
+  let minZ := minProj t.blocks (·.z)
+  let maxZ := maxProj t.blocks (·.z)
   let mut built : Std.HashSet C3 := ∅
   let mut solidLive : Std.HashSet C3 := ∅
   let mut sealingLive : Std.HashSet C3 := ∅
@@ -2131,15 +2144,14 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
   let mut pending : List Nat := List.range w.slices.size
   let mut begun : Std.HashSet Nat := ∅
   let mut last : Option Nat := none
-  let mut feetY : Int := 1000000
-  let mut esNow : C3 := ⟨0, 1000000, 0⟩
-  let mut eyNow : Int := -1000000
+  -- the instant's (feet plane, escape stance, escape plane), found when the k-th
+  -- placement is reached; `none` while still replaying toward it
+  let mut instant : Option (Int × C3 × Int) := none
   let mut nP := 0
-  let mut stopped := false
   let mut unlockSeen : Std.HashSet Nat := ∅
   let mut bornAbove : Std.HashSet Nat := ∅
   for step in t.steps do
-    if !stopped then
+    if instant.isNone then
       match step with
       | .scaffold b _ _ _ _ =>
         solidLive := solidLive.insert (sh b)
@@ -2148,10 +2160,7 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
       | .pillarChoice _ _ _ _ => pure ()
       | .place p f pes pey _ =>
         if nP == k then
-          feetY := f - shift
-          esNow := sh pes
-          eyNow := pey - shift
-          stopped := true
+          instant := some (f - shift, sh pes, pey - shift)
         else
           nP := nP + 1
           let c := sh p
@@ -2172,6 +2181,8 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
                 if w.lvl[j]! + 1 > f - shift then
                   bornAbove := bornAbove.insert j
       | _ => pure ()
+  let some (feetY, esNow, eyNow) := instant
+    | return [s!"MENU {t.name}: instant {k} is beyond the trace ({nP} placements)"]
   let mut lines := [s!"MENU {t.name} @ instant {nP} (feet plane {feetY}, shifted):"]
   for j in pending do
     let serve := if begun.contains j then "mid-span (begun)"
@@ -2226,39 +2237,54 @@ partial def main (args : List String) : IO UInt32 := do
           files := files.push e.path
     else
       files := files.push p
+  -- Replay on every core. The traces are independent and `replay` is pure, so each
+  -- chunk of files is read on the main thread and its parse+replay spawned as pool
+  -- tasks (the Lean task pool sizes itself to the machine; chunking bounds how many
+  -- trace texts are in memory at once). Verdicts drain in file order, so the output
+  -- is byte-identical to the sequential driver's.
   let mut nPass := 0
   let mut nInter := 0
   let mut nRetained := 0
   let mut nSkip := 0
   let mut nFail := 0
-  for f in files do
-    let text ← IO.FS.readFile f
-    match parseTrace text with
-    | .error e =>
-      nFail := nFail + 1
-      IO.println s!"FAIL {f} parse: {e}"
-    | .ok t =>
-      match replay t with
-      -- The verdict collapse (owner-ruled, 2026-08-07): one pass category. The
-      -- interleaved/retained distinctions are dispatch bookkeeping of PROVEN tiers,
-      -- not verdict grades, so they live on the summary line only; every passing
-      -- trace prints one file-keyed PASS line, which is what makes the collapse
-      -- auditable (the pass-line set must be the union of the old three buckets).
-      | .pass interleaved retained n =>
-        nPass := nPass + 1
-        if retained > 0 then
-          nRetained := nRetained + 1
-        else if interleaved then
-          nInter := nInter + 1
-        IO.println s!"PASS {t.name} [{f}] ({n} slices)"
-      | .skip r =>
-        nSkip := nSkip + 1
-        IO.println s!"SKIP {t.name}: {r}"
-      | .fail lines =>
+  let chunk := 512
+  let mut i := 0
+  while i < files.size do
+    let mut spawned : Array (System.FilePath × Task (Except String (String × Verdict))) := #[]
+    for f in files.extract i (min files.size (i + chunk)) do
+      let text ← IO.FS.readFile f
+      spawned := spawned.push (f, Task.spawn fun _ =>
+        match parseTrace text with
+        | .error e => .error e
+        | .ok t => .ok (t.name, replay t))
+    for (f, tk) in spawned do
+      match tk.get with
+      | .error e =>
         nFail := nFail + 1
-        IO.println s!"FAIL {t.name} [{f}]"
-        for l in lines do
-          IO.println s!"  {l}"
+        IO.println s!"FAIL {f} parse: {e}"
+      | .ok (name, v) =>
+        match v with
+        -- The verdict collapse (owner-ruled, 2026-08-07): one pass category. The
+        -- interleaved/retained distinctions are dispatch bookkeeping of PROVEN tiers,
+        -- not verdict grades, so they live on the summary line only; every passing
+        -- trace prints one file-keyed PASS line, which is what makes the collapse
+        -- auditable (the pass-line set must be the union of the old three buckets).
+        | .pass interleaved retained n =>
+          nPass := nPass + 1
+          if retained > 0 then
+            nRetained := nRetained + 1
+          else if interleaved then
+            nInter := nInter + 1
+          IO.println s!"PASS {name} [{f}] ({n} slices)"
+        | .skip r =>
+          nSkip := nSkip + 1
+          IO.println s!"SKIP {name}: {r}"
+        | .fail lines =>
+          nFail := nFail + 1
+          IO.println s!"FAIL {name} [{f}]"
+          for l in lines do
+            IO.println s!"  {l}"
+    i := i + chunk
   IO.println (s!"== conformance: {nPass} pass ({nInter} interleaved, {nRetained} retained), " ++
     s!"{nSkip} skip, {nFail} fail ({files.size} traces)")
   return if nFail == 0 then 0 else 1

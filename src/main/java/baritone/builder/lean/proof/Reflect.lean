@@ -4861,7 +4861,7 @@ theorem liveReach_iff_escape_end (cells : Array C3) {built : Std.HashSet C3} {σ
       ext_not_built (mkWld_pad cells) hbs he (y + 1)⟩
   exact (liveReach_iff_escape c hbuilt hin hy hext).trans (escape_ext_iff cells c hy hbs hext)
 
-/-! ## The navmesh: `climbSet` against `Move`
+/-! ## The navmesh: `moveSet` against `Move`
 
 The fourth BFS-computes-an-inductive-closure row, after the band flood, the erasure scan
 and the slicer. What is new is the *step relation*: the flood steps on one negative guard
@@ -4884,7 +4884,7 @@ checker's twelve-move guard chain implies `Move.step`'s side conditions, cell fo
 The two conditional guards are the interesting entries: the checker states them as
 *conjunctions with the Δy test*, the model as *implications from the Δy fact*, and those
 agree only because the destination's Δy is determined by the move — which is why the
-correspondence is a theorem and not a reading. `walkAbsorb` and `climbAbsorb` apply the
+correspondence is a theorem and not a reading. `walkAbsorb` and `moveAbsorb` apply the
 identical chain (`walkAbsorb` adds only the early exit on hitting its target before the
 push), so both loops walk this same graph.
 
@@ -4920,7 +4920,7 @@ theorem mem_walkMoves {m : Int × Int × Int} :
 
 /-- The checker's one-move relation: `b` is one legal navmesh move from `a` — a move of
 the twelve-move table whose destination is standable and whose vertical variants pass the
-two headroom guards, exactly the guard chain `walkAbsorb`/`climbAbsorb` apply. -/
+two headroom guards, exactly the guard chain `walkAbsorb`/`moveAbsorb` apply. -/
 def MoveOK (solid : Std.HashSet C3) (a b : C3) : Prop :=
   ∃ m ∈ Conformance.walkMoves, b = Conformance.MC3 a m.1 m.2.1 m.2.2 ∧
     Conformance.canStand solid b = true ∧
@@ -4944,7 +4944,7 @@ air queries — the destination's cell and head, the two headroom cells at `+2` 
 
 The converse is `canStand`'s converse and dies with it: a
 model step onto the ground plane asks the checker to hold a ground cell it need not have.
-Nothing consumes it — `climbSet` and `walkConnected` are read only in the sound direction
+Nothing consumes it — `moveSet` and `walkConnected` are read only in the sound direction
 by every row downstream. -/
 theorem moveOK_sound {solid : Std.HashSet C3} {σ : State}
     (hsolid : SolidCorr solid σ) (a b : C3) (h : MoveOK solid a b) :
@@ -4973,11 +4973,11 @@ theorem moveOK_sound {solid : Std.HashSet C3} {σ : State}
 
 /-! ### The absorb step
 
-`climbIns` names the guard chain so the twelve moves can be folded over; the `hit` lemma
+`moveIns` names the guard chain so the twelve moves can be folded over; the `hit` lemma
 is the one that matters downstream — a legal move's destination is in `seen` after the
 absorb, whether it was already there or the guards let it through. -/
 
-def climbIns (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
+def moveIns (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
     (m : Int × Int × Int) : Std.HashSet C3 × Array C3 :=
   let b := Conformance.MC3 a m.1 m.2.1 m.2.2
   if s.1.contains b then s
@@ -4986,13 +4986,13 @@ def climbIns (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
   else if m.2.1 == (1 : Int) && solid.contains (Conformance.MC3 a 0 2 0) then s
   else (s.1.insert b, s.2.push b)
 
-theorem climbAbsorb_eq (solid : Std.HashSet C3) (a : C3) (st : Std.HashSet C3 × Array C3) :
-    Conformance.climbAbsorb solid a st = Conformance.walkMoves.foldl (climbIns solid a) st := rfl
+theorem moveAbsorb_eq (solid : Std.HashSet C3) (a : C3) (st : Std.HashSet C3 × Array C3) :
+    Conformance.moveAbsorb solid a st = Conformance.walkMoves.foldl (moveIns solid a) st := rfl
 
-theorem climbIns_mono {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
+theorem moveIns_mono {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
     {m : Int × Int × Int} {q : C3} (h : s.1.contains q = true) :
-    (climbIns solid a s m).1.contains q = true := by
-  unfold climbIns
+    (moveIns solid a s m).1.contains q = true := by
+  unfold moveIns
   dsimp only
   split
   · exact h
@@ -5004,18 +5004,18 @@ theorem climbIns_mono {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × A
         · exact h
         · simp [Std.HashSet.contains_insert, h]
 
-theorem foldl_climbIns_mono {solid : Std.HashSet C3} {a : C3} :
+theorem foldl_moveIns_mono {solid : Std.HashSet C3} {a : C3} :
     ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3) (q : C3),
-      s.1.contains q = true → (l.foldl (climbIns solid a) s).1.contains q = true := by
+      s.1.contains q = true → (l.foldl (moveIns solid a) s).1.contains q = true := by
   intro l
   induction l with
   | nil => intro s q h; exact h
-  | cons b t ih => intro s q h; exact ih _ q (climbIns_mono h)
+  | cons b t ih => intro s q h; exact ih _ q (moveIns_mono h)
 
-theorem climbIns_prefix (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
+theorem moveIns_prefix (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 × Array C3)
     (m : Int × Int × Int) :
-    ∃ t : List C3, (climbIns solid a s m).2.toList = s.2.toList ++ t := by
-  unfold climbIns
+    ∃ t : List C3, (moveIns solid a s m).2.toList = s.2.toList ++ t := by
+  unfold moveIns
   dsimp only
   split
   · exact ⟨[], by simp⟩
@@ -5027,27 +5027,27 @@ theorem climbIns_prefix (solid : Std.HashSet C3) (a : C3) (s : Std.HashSet C3 ×
         · exact ⟨[], by simp⟩
         · exact ⟨[Conformance.MC3 a m.1 m.2.1 m.2.2], by simp⟩
 
-theorem foldl_climbIns_prefix {solid : Std.HashSet C3} {a : C3} :
+theorem foldl_moveIns_prefix {solid : Std.HashSet C3} {a : C3} :
     ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3),
-      ∃ t : List C3, (l.foldl (climbIns solid a) s).2.toList = s.2.toList ++ t := by
+      ∃ t : List C3, (l.foldl (moveIns solid a) s).2.toList = s.2.toList ++ t := by
   intro l
   induction l with
   | nil => intro s; exact ⟨[], by simp⟩
   | cons b t ih =>
     intro s
-    obtain ⟨t1, h1⟩ := climbIns_prefix solid a s b
-    obtain ⟨t2, h2⟩ := ih (climbIns solid a s b)
+    obtain ⟨t1, h1⟩ := moveIns_prefix solid a s b
+    obtain ⟨t2, h2⟩ := ih (moveIns solid a s b)
     exact ⟨t1 ++ t2, by rw [List.foldl_cons, h2, h1, List.append_assoc]⟩
 
 /-- The guard chain fires exactly on a legal move. -/
-theorem climbIns_self {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
+theorem moveIns_self {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × Array C3}
     {m : Int × Int × Int}
     (hst : Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) = true)
     (hd : m.2.1 = -1 →
       solid.contains (Conformance.MC3 (Conformance.MC3 a m.1 m.2.1 m.2.2) 0 2 0) = false)
     (ha : m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false) :
-    (climbIns solid a s m).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
-  unfold climbIns
+    (moveIns solid a s m).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
+  unfold moveIns
   dsimp only
   split
   · next h => exact h
@@ -5068,47 +5068,47 @@ theorem climbIns_self {solid : Std.HashSet C3} {a : C3} {s : Std.HashSet C3 × A
           exact absurd h.2 (by simp)
         · simp [Std.HashSet.contains_insert]
 
-theorem foldl_climbIns_hit {solid : Std.HashSet C3} {a : C3} :
+theorem foldl_moveIns_hit {solid : Std.HashSet C3} {a : C3} :
     ∀ (l : List (Int × Int × Int)) (s : Std.HashSet C3 × Array C3) (m : Int × Int × Int),
       m ∈ l → Conformance.canStand solid (Conformance.MC3 a m.1 m.2.1 m.2.2) = true →
       (m.2.1 = -1 →
         solid.contains (Conformance.MC3 (Conformance.MC3 a m.1 m.2.1 m.2.2) 0 2 0) = false) →
       (m.2.1 = 1 → solid.contains (Conformance.MC3 a 0 2 0) = false) →
-      (l.foldl (climbIns solid a) s).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
+      (l.foldl (moveIns solid a) s).1.contains (Conformance.MC3 a m.1 m.2.1 m.2.2) = true := by
   intro l
   induction l with
   | nil => intro s m hm; simp at hm
   | cons b t ih =>
     intro s m hm hst hd ha
     rcases List.mem_cons.mp hm with rfl | hm
-    · exact foldl_climbIns_mono t _ _ (climbIns_self hst hd ha)
+    · exact foldl_moveIns_mono t _ _ (moveIns_self hst hd ha)
     · exact ih _ m hm hst hd ha
 
-theorem climbAbsorb_hit {solid : Std.HashSet C3} {a b : C3} {st : Std.HashSet C3 × Array C3}
-    (h : MoveOK solid a b) : (Conformance.climbAbsorb solid a st).1.contains b = true := by
+theorem moveAbsorb_hit {solid : Std.HashSet C3} {a b : C3} {st : Std.HashSet C3 × Array C3}
+    (h : MoveOK solid a b) : (Conformance.moveAbsorb solid a st).1.contains b = true := by
   obtain ⟨m, hm, rfl, hst, hd, ha⟩ := h
-  rw [climbAbsorb_eq]
-  exact foldl_climbIns_hit _ st m hm hst hd ha
+  rw [moveAbsorb_eq]
+  exact foldl_moveIns_hit _ st m hm hst hd ha
 
 /-! ### The invariant and the semantic fuel
 
-`ClimbFix` is `CompFix` with the connectivity carried by `Move` instead of `sliceAdj`,
+`MoveFix` is `CompFix` with the connectivity carried by `Move` instead of `sliceAdj`,
 and without an `old` parameter: there is no outer loop here, so `seen` is *exactly* the
 queue's content. -/
 
-structure ClimbFix (solid : Std.HashSet C3) (σ : State) (from_ : C3)
+structure MoveFix (solid : Std.HashSet C3) (σ : State) (from_ : C3)
     (st : Std.HashSet C3 × Array C3) : Prop where
   stand : ∀ q ∈ st.2, Conformance.canStand solid q = true
   conn : ∀ q ∈ st.2, Move σ (toPos from_) (toPos q)
   seenEq : ∀ q : C3, st.1.contains q = true ↔ q ∈ st.2
   nd : st.2.toList.Nodup
 
-theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+theorem moveIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
     (hsolid : SolidCorr solid σ)
     {st : Std.HashSet C3 × Array C3} {m : Int × Int × Int} (hm : m ∈ Conformance.walkMoves)
-    (hcon : Move σ (toPos from_) (toPos a)) (h : ClimbFix solid σ from_ st) :
-    ClimbFix solid σ from_ (climbIns solid a st m) := by
-  unfold climbIns
+    (hcon : Move σ (toPos from_) (toPos a)) (h : MoveFix solid σ from_ st) :
+    MoveFix solid σ from_ (moveIns solid a st m) := by
+  unfold moveIns
   dsimp only
   split
   · exact h
@@ -5176,26 +5176,26 @@ theorem climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
             intro hxy
             exact hnc (Array.mem_toList_iff.mp (hxy ▸ hx))
 
-theorem foldl_climbIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+theorem foldl_moveIns_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
     (hsolid : SolidCorr solid σ)
     (hcon : Move σ (toPos from_) (toPos a)) :
     ∀ (l : List (Int × Int × Int)) (st : Std.HashSet C3 × Array C3),
-      (∀ m ∈ l, m ∈ Conformance.walkMoves) → ClimbFix solid σ from_ st →
-      ClimbFix solid σ from_ (l.foldl (climbIns solid a) st) := by
+      (∀ m ∈ l, m ∈ Conformance.walkMoves) → MoveFix solid σ from_ st →
+      MoveFix solid σ from_ (l.foldl (moveIns solid a) st) := by
   intro l
   induction l with
   | nil => intro st _ h; exact h
   | cons b t ih =>
     intro st hl h
     exact ih _ (fun m hm => hl m (List.mem_cons_of_mem _ hm))
-      (climbIns_fix hsolid (hl b (List.mem_cons_self ..)) hcon h)
+      (moveIns_fix hsolid (hl b (List.mem_cons_self ..)) hcon h)
 
-theorem climbAbsorb_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
+theorem moveAbsorb_fix {solid : Std.HashSet C3} {σ : State} {from_ a : C3}
     (hsolid : SolidCorr solid σ)
-    {st : Std.HashSet C3 × Array C3} (ha : a ∈ st.2) (h : ClimbFix solid σ from_ st) :
-    ClimbFix solid σ from_ (Conformance.climbAbsorb solid a st) := by
-  rw [climbAbsorb_eq]
-  exact foldl_climbIns_fix hsolid (h.conn a ha) _ st (fun _ hm => hm) h
+    {st : Std.HashSet C3 × Array C3} (ha : a ∈ st.2) (h : MoveFix solid σ from_ st) :
+    MoveFix solid σ from_ (Conformance.moveAbsorb solid a st) := by
+  rw [moveAbsorb_eq]
+  exact foldl_moveIns_fix hsolid (h.conn a ha) _ st (fun _ hm => hm) h
 
 /-! ### The semantic fuel bound -/
 
@@ -5210,9 +5210,9 @@ stance has had its twelve moves absorbed. -/
 /-- The seed state both scans start from — the queue is the seed alone, `seen` is exactly
 that queue, and the seed moves to itself by `Move.refl`. The only thing it wants is
 standability, which is what the callers' first guard establishes. -/
-theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
+theorem moveFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
     (hfrom : Conformance.canStand solid from_ = true) :
-    ClimbFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) := by
+    MoveFix solid σ from_ ((∅ : Std.HashSet C3).insert from_, #[from_]) := by
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro q hq; rw [show q = from_ from by simpa using hq]; exact hfrom
   · intro q hq; rw [show q = from_ from by simpa using hq]; exact Move.refl
@@ -5230,7 +5230,7 @@ theorem climbFix_seed {solid : Std.HashSet C3} {σ : State} {from_ : C3}
 
 /-! ## `walkConnected` against `Move`
 
-The same graph, hunted instead of enumerated. `walkAbsorb` is `climbAbsorb` with one
+The same graph, hunted instead of enumerated. `walkAbsorb` is `moveAbsorb` with one
 clause spliced in *after* the four guards — a move that lands on `to_` answers `none`
 rather than pushing — and the fold's `match acc with | none => none` head carries that
 verdict past every later move. So the two absorbs are not merely similar: whenever the
@@ -5241,7 +5241,7 @@ exactly `MoveOK`'s, so `walkAbsorb_none` hands back a legal move onto `to_`
 the hit, the semantic fuel bound — is therefore reusable verbatim, and only two facts are
 new. Both are about the exit clause.
 
-The invariant gains one bit, carried as a hypothesis rather than as a fifth `ClimbFix`
+The invariant gains one bit, carried as a hypothesis rather than as a fifth `MoveFix`
 field because the structure is shared with the move row: `to_ ∉ seen`. It is what makes a
 `false` verdict mean something, and it survives every absorb for a reason the exit clause
 supplies for free — the push is unreachable for `to_`, since the exit fires first. At the
@@ -5257,7 +5257,7 @@ One shape correction to record, since the branch order is easy to misread: the
 the standability test, so it is not free of `hfrom`. At a non-standable seed the checker
 answers `false` where the model answers `Move.refl`, so the row carries `hfrom`. -/
 
-/-- One move of the walk BFS's fold: `climbIns` with the early exit spliced in after the
+/-- One move of the walk BFS's fold: `moveIns` with the early exit spliced in after the
 four guards, and the `none` verdict propagated past every later move. -/
 def walkIns (solid : Std.HashSet C3) (to_ a : C3)
     (acc : Option (Std.HashSet C3 × Array C3)) (m : Int × Int × Int) :
@@ -5292,11 +5292,11 @@ inserted is one the clause just declared different from `to_` — or it did, and
 predecessors are `MoveOK`'s guards at `to_`. -/
 theorem walkIns_cases (solid : Std.HashSet C3) (to_ a : C3)
     (s : Std.HashSet C3 × Array C3) (m : Int × Int × Int) :
-    (walkIns solid to_ a (some s) m = some (climbIns solid a s m) ∧
-        (s.1.contains to_ = false → (climbIns solid a s m).1.contains to_ = false)) ∨
+    (walkIns solid to_ a (some s) m = some (moveIns solid a s m) ∧
+        (s.1.contains to_ = false → (moveIns solid a s m).1.contains to_ = false)) ∨
       (walkIns solid to_ a (some s) m = none ∧
         (m ∈ Conformance.walkMoves → MoveOK solid a to_)) := by
-  unfold walkIns climbIns
+  unfold walkIns moveIns
   dsimp only
   split_ifs with g1 g2 g3 g4 g5
   · exact Or.inl ⟨rfl, fun h => h⟩
@@ -5327,9 +5327,9 @@ theorem walkIns_cases (solid : Std.HashSet C3) (to_ a : C3)
 theorem foldl_walkIns_cases (solid : Std.HashSet C3) (to_ a : C3) :
     ∀ (l : List (Int × Int × Int)), (∀ m ∈ l, m ∈ Conformance.walkMoves) →
       ∀ s : Std.HashSet C3 × Array C3,
-        (l.foldl (walkIns solid to_ a) (some s) = some (l.foldl (climbIns solid a) s) ∧
+        (l.foldl (walkIns solid to_ a) (some s) = some (l.foldl (moveIns solid a) s) ∧
             (s.1.contains to_ = false →
-              (l.foldl (climbIns solid a) s).1.contains to_ = false)) ∨
+              (l.foldl (moveIns solid a) s).1.contains to_ = false)) ∨
           (l.foldl (walkIns solid to_ a) (some s) = none ∧ MoveOK solid a to_) := by
   intro l
   induction l with
@@ -5337,7 +5337,7 @@ theorem foldl_walkIns_cases (solid : Std.HashSet C3) (to_ a : C3) :
   | cons b t ih =>
     intro hl s
     rcases walkIns_cases solid to_ a s b with ⟨he, hkeep⟩ | ⟨he, hmove⟩
-    · rcases ih (fun m hm => hl m (List.mem_cons_of_mem _ hm)) (climbIns solid a s b) with
+    · rcases ih (fun m hm => hl m (List.mem_cons_of_mem _ hm)) (moveIns solid a s b) with
         ⟨he', hkeep'⟩ | ⟨he', hmove'⟩
       · refine Or.inl ⟨by simp only [List.foldl_cons]; rw [he, he'], fun hto => ?_⟩
         simp only [List.foldl_cons]
@@ -5350,13 +5350,13 @@ theorem foldl_walkIns_cases (solid : Std.HashSet C3) (to_ a : C3) :
 theorem walkAbsorb_some {solid : Std.HashSet C3} {to_ a : C3}
     {st st' : Std.HashSet C3 × Array C3}
     (h : Conformance.walkAbsorb solid to_ a st = some st') :
-    st' = Conformance.climbAbsorb solid a st ∧
+    st' = Conformance.moveAbsorb solid a st ∧
       (st.1.contains to_ = false → st'.1.contains to_ = false) := by
   rcases foldl_walkIns_cases solid to_ a Conformance.walkMoves (fun _ hm => hm) st with
     ⟨he, hkeep⟩ | ⟨he, _⟩
   · rw [walkAbsorb_eq, he] at h
-    have hst : st' = Conformance.walkMoves.foldl (climbIns solid a) st := (Option.some.inj h).symm
-    exact ⟨by rw [hst, climbAbsorb_eq], fun hto => by rw [hst]; exact hkeep hto⟩
+    have hst : st' = Conformance.walkMoves.foldl (moveIns solid a) st := (Option.some.inj h).symm
+    exact ⟨by rw [hst, moveAbsorb_eq], fun hto => by rw [hst]; exact hkeep hto⟩
   · rw [walkAbsorb_eq, he] at h
     exact absurd h (by simp)
 
@@ -5373,7 +5373,7 @@ theorem walkAbsorb_none {solid : Std.HashSet C3} {to_ a : C3}
 theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
     (hsolid : SolidCorr solid σ) :
     ∀ (fuel : ℕ) (seen : Std.HashSet C3) (queue : Array C3) (i : ℕ),
-      ClimbFix solid σ from_ (seen, queue) →
+      MoveFix solid σ from_ (seen, queue) →
       seen.contains from_ = true →
       seen.contains to_ = false →
       (∀ (k : ℕ) (hk : k < queue.size), k < i → ∀ b, MoveOK solid (queue[k]'hk) b →
@@ -5398,24 +5398,24 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
       · exact fun _ => move_of_step (hfix.conn _ hmem)
           (moveOK_sound hsolid _ _ (walkAbsorb_none hab))
       · obtain ⟨heq, hkeep⟩ := walkAbsorb_some hab
-        have hfix' : ClimbFix solid σ from_ (seen', queue') := by
-          rw [heq]; exact climbAbsorb_fix hsolid hmem hfix
-        obtain ⟨t, hpre0⟩ := foldl_climbIns_prefix (solid := solid) (a := queue[i]'hlt)
+        have hfix' : MoveFix solid σ from_ (seen', queue') := by
+          rw [heq]; exact moveAbsorb_fix hsolid hmem hfix
+        obtain ⟨t, hpre0⟩ := foldl_moveIns_prefix (solid := solid) (a := queue[i]'hlt)
           Conformance.walkMoves (seen, queue)
         have hpre : queue'.toList = queue.toList ++ t := by
-          rw [show queue' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).2 from
-            congrArg Prod.snd heq, climbAbsorb_eq]
+          rw [show queue' = (Conformance.moveAbsorb solid (queue[i]'hlt) (seen, queue)).2 from
+            congrArg Prod.snd heq, moveAbsorb_eq]
           exact hpre0
         have hmono : ∀ m : C3, seen.contains m = true → seen'.contains m = true := by
           intro m hm
-          rw [show seen' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
-            congrArg Prod.fst heq, climbAbsorb_eq]
-          exact foldl_climbIns_mono _ (seen, queue) m hm
+          rw [show seen' = (Conformance.moveAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
+            congrArg Prod.fst heq, moveAbsorb_eq]
+          exact foldl_moveIns_mono _ (seen, queue) m hm
         have hhit : ∀ b, MoveOK solid (queue[i]'hlt) b → seen'.contains b = true := by
           intro b hb
-          rw [show seen' = (Conformance.climbAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
+          rw [show seen' = (Conformance.moveAbsorb solid (queue[i]'hlt) (seen, queue)).1 from
             congrArg Prod.fst heq]
-          exact climbAbsorb_hit hb
+          exact moveAbsorb_hit hb
         have hproc' : ∀ (k : ℕ) (hk : k < queue'.size), k < i + 1 → ∀ b,
             MoveOK solid (queue'[k]'hk) b → seen'.contains b = true := by
           intro k hk hki b hmove
@@ -5435,7 +5435,7 @@ theorem walkScan_spec {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
       exact fun h => absurd h (by simp)
 
 /-- **`walkConnected ⇒ Move`.** The target-hunting BFS answers `true` only when the
-model's navmesh connects the two stances. Same graph as `climbSet`, same fuel, one extra
+model's navmesh connects the two stances. Same graph as `moveSet`, same fuel, one extra
 branch — and sound-only: the converse is `canStand`'s converse. -/
 theorem walkConnected_sound {solid : Std.HashSet C3} {σ : State} {from_ to_ : C3}
     (hsolid : SolidCorr solid σ)
@@ -5448,7 +5448,7 @@ theorem walkConnected_sound {solid : Std.HashSet C3} {σ : State} {from_ to_ : C
   · subst heq; exact Move.refl
   · rw [if_neg (show ¬((from_ == to_) = true) by simpa using heq)] at h
     refine walkScan_spec hsolid (solid.size + 1) ((∅ : Std.HashSet C3).insert from_)
-      #[from_] 0 (climbFix_seed hfrom) (by simp [Std.HashSet.contains_insert]) ?_
+      #[from_] 0 (moveFix_seed hfrom) (by simp [Std.HashSet.contains_insert]) ?_
       (fun k _ hk0 => absurd hk0 (Nat.not_lt_zero k)) (by omega) h
     simp only [Std.HashSet.contains_insert, Std.HashSet.contains_empty, Bool.or_false]
     exact bool_of_not (by simpa using heq)
@@ -6576,7 +6576,7 @@ part is**. That single asymmetry decides every reader.
 | `checkPillarChoice:616` (support) | `solidLive.contains sh.supp` | inclusion | **all `y`** |
 | `checkPillarChoice:618` (cells air) | `!solidLive.contains c` | equality | **only `0 ≤ c.y`** |
 | `strandReason`'s `canStand` | mixed | inclusion below, equality above | `0 ≤ stance.y` |
-| `strandReason`'s `climbSet` | the BFS | equality at every cell touched | `0 ≤ y` throughout |
+| `strandReason`'s `moveSet` | the BFS | equality at every cell touched | `0 ≤ y` throughout |
 | `menuAt:1593` | counterfactual | — | diagnostic only |
 
 The good news first: the reader this program most recently came to depend on — `:616`, the
@@ -6586,14 +6586,14 @@ therefore safe, and the mixed case `strandReason`'s
 stances want packages as: footing by inclusion (the cell below a stance may legitimately be ground),
 clearance by equality (the stance and its head are above ground).
 
-**And the finding, which is where the quiet risk actually lives.** `:618` and the `climbSet`
+**And the finding, which is where the quiet risk actually lives.** `:618` and the `moveSet`
 BFS both need the direction that fails below ground, and neither carries a `y` bound.
 Pillar cells sit at `y ≥ b.y - 1` for a schematic target `b` with `b.y ≥ 0`, so the exposed
 case is exactly `y = -1` under a bottom-level block. With a synthesized slab that case is
 closed — the slab is at `y = -1` and the support one lower is then absent, so `:616` rejects
 first — but with *real* terrain it is open: a trace whose terrain has a cave or an uneven
 top leaves a below-ground cell that the checker reads as air and the model reads as rock.
-The same asymmetry lets `climbSet` over `solidLive` walk a stance the model's `Move` cannot
+The same asymmetry lets `moveSet` over `solidLive` walk a stance the model's `Move` cannot
 occupy, and `strandReason` reads that BFS *positively*, so the over-approximation is in the
 permissive direction.
 
@@ -6973,11 +6973,97 @@ terrain — it is a snapshot, and no burst has begun. -/
 def minit (t : Conformance.Trace) : MSt :=
   ⟨none, t.start, ∅, ∅, t.start, ∅, (mterr t).fst, (mterr t).snd⟩
 
+theorem foldl_minProj_le (g : C3 → ℤ) :
+    ∀ (l : List C3) (a : ℤ), l.foldl (fun a c => min a (g c)) a ≤ a := by
+  intro l
+  induction l with
+  | nil => intro a; exact le_refl a
+  | cons b tl ih => intro a; exact le_trans (ih (min a (g b))) (min_le_left a (g b))
+
+theorem foldl_minProj_le_of_mem (g : C3 → ℤ) :
+    ∀ (l : List C3) (a : ℤ) (q : C3), q ∈ l →
+      l.foldl (fun a c => min a (g c)) a ≤ g q := by
+  intro l
+  induction l with
+  | nil => intro a q hq; simp at hq
+  | cons b tl ih =>
+    intro a q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact le_trans (foldl_minProj_le g tl (min a (g q))) (min_le_right a (g q))
+    · exact ih (min a (g b)) q hq
+
+theorem le_foldl_maxProj (g : C3 → ℤ) :
+    ∀ (l : List C3) (a : ℤ), a ≤ l.foldl (fun a c => max a (g c)) a := by
+  intro l
+  induction l with
+  | nil => intro a; exact le_refl a
+  | cons b tl ih => intro a; exact le_trans (le_max_left a (g b)) (ih (max a (g b)))
+
+theorem le_foldl_maxProj_of_mem (g : C3 → ℤ) :
+    ∀ (l : List C3) (a : ℤ) (q : C3), q ∈ l →
+      g q ≤ l.foldl (fun a c => max a (g c)) a := by
+  intro l
+  induction l with
+  | nil => intro a q hq; simp at hq
+  | cons b tl ih =>
+    intro a q hq
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact le_trans (le_max_right a (g q)) (le_foldl_maxProj g tl (max a (g q)))
+    · exact ih (max a (g b)) q hq
+
+/-- On a non-empty array `minProj` is the fold from the first element — the checker's
+seedless minimum, opened for the lemmas below. -/
+theorem minProj_pos {a : Array C3} (g : C3 → ℤ) (hsz : 0 < a.size) :
+    Conformance.minProj a g = a.foldl (fun m x => min m (g x)) (g (a[0]'hsz)) := by
+  unfold Conformance.minProj
+  rw [Array.getElem?_eq_getElem hsz]
+
+/-- `minProj_pos`'s max twin. -/
+theorem maxProj_pos {a : Array C3} (g : C3 → ℤ) (hsz : 0 < a.size) :
+    Conformance.maxProj a g = a.foldl (fun m x => max m (g x)) (g (a[0]'hsz)) := by
+  unfold Conformance.maxProj
+  rw [Array.getElem?_eq_getElem hsz]
+
+/-- A member of the array bounds `minProj` from above. The seed is the first element —
+itself a member — so no sentinel case survives the fold. -/
+theorem minProj_le_of_mem {a : Array C3} (g : C3 → ℤ) {q : C3} (hq : q ∈ a) :
+    Conformance.minProj a g ≤ g q := by
+  have hsz : 0 < a.size := by
+    rw [← Array.length_toList]
+    exact List.length_pos_of_mem (Array.mem_toList_iff.mpr hq)
+  rw [minProj_pos g hsz, ← Array.foldl_toList]
+  exact foldl_minProj_le_of_mem g a.toList _ q (Array.mem_toList_iff.mpr hq)
+
+/-- `minProj_le_of_mem`'s max twin. -/
+theorem le_maxProj_of_mem {a : Array C3} (g : C3 → ℤ) {q : C3} (hq : q ∈ a) :
+    g q ≤ Conformance.maxProj a g := by
+  have hsz : 0 < a.size := by
+    rw [← Array.length_toList]
+    exact List.length_pos_of_mem (Array.mem_toList_iff.mpr hq)
+  rw [maxProj_pos g hsz, ← Array.foldl_toList]
+  exact le_foldl_maxProj_of_mem g a.toList _ q (Array.mem_toList_iff.mpr hq)
+
+/-- A bound on every member bounds `maxProj` of a non-empty array — the seed is the
+first element, covered by the same bound. -/
+theorem maxProj_le {a : Array C3} (g : C3 → ℤ) {b : ℤ} (hsz : 0 < a.size)
+    (hb : ∀ q ∈ a, g q ≤ b) : Conformance.maxProj a g ≤ b := by
+  rw [maxProj_pos g hsz, ← Array.foldl_toList]
+  have hall : ∀ (l : List C3) (s : ℤ), s ≤ b → (∀ q ∈ l, g q ≤ b) →
+      l.foldl (fun m x => max m (g x)) s ≤ b := by
+    intro l
+    induction l with
+    | nil => intro s hs _; exact hs
+    | cons c tl ih =>
+      intro s hs hl
+      exact ih _ (max_le hs (hl c (by simp))) fun q hq => hl q (List.mem_cons_of_mem _ hq)
+  exact hall a.toList _ (hb _ (Array.getElem_mem hsz))
+    fun q hq => hb q (Array.mem_toList_iff.mp hq)
+
 /-- The schematic's horizontal extents, the four `let`s the loop body reads as constants. -/
-def minXOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.x) 1000000
-def maxXOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => max a c.x) (-1000000)
-def minZOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.z) 1000000
-def maxZOf (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => max a c.z) (-1000000)
+def minXOf (t : Conformance.Trace) : Int := Conformance.minProj t.blocks (·.x)
+def maxXOf (t : Conformance.Trace) : Int := Conformance.maxProj t.blocks (·.x)
+def minZOf (t : Conformance.Trace) : Int := Conformance.minProj t.blocks (·.z)
+def maxZOf (t : Conformance.Trace) : Int := Conformance.maxProj t.blocks (·.z)
 
 /-- `forIn_id_step` with the body as its own step function: unconditional, so `simp` can
 fire it under binders. -/
@@ -7725,7 +7811,7 @@ extra conclusions that sandwich `σ.built` between `SchemOf t.blocks` and
 
 **★ The ingestion hypothesis, in the form its two readers consume.** The model's ground is
 the whole half-space `p.y < 0`; the checker's is whatever `solidLive`'s ground part holds.
-soundness needs nothing, but the air readings and the `climbSet` BFS need
+soundness needs nothing, but the air readings and the `moveSet` BFS need
 the converse, which is false unless the ground part is total below zero. So the hypothesis
 is exactly the ground part being *complete*:
 
@@ -8057,8 +8143,8 @@ def oDeliv (r : OSt) : Option ((List (Nat × Bool) × List Nat) × Int × String
 def oWoken (r : OSt) : Nat :=
   r.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd.snd
 
-def oTop (t : Conformance.Trace) : Int := t.terrain.foldl (fun a c => max a c.y) (-1000000)
-def oBot (t : Conformance.Trace) : Int := t.blocks.foldl (fun a c => min a c.y) 1000000
+def oTop (t : Conformance.Trace) : Int := Conformance.maxProj t.terrain (·.y)
+def oBot (t : Conformance.Trace) : Int := Conformance.minProj t.blocks (·.y)
 def oShift (t : Conformance.Trace) : Int := oTop t + 1
 def oSh (t : Conformance.Trace) (c : C3) : C3 := ⟨c.x, c.y - oShift t, c.z⟩
 def oW (t : Conformance.Trace) : Wld := Conformance.mkWld (t.blocks.map (oSh t))
@@ -8158,16 +8244,11 @@ theorem oShift_eq_zero {t : Conformance.Trace} {σ₀ : State}
     · exact hz
   obtain ⟨c, hc⟩ : ∃ c, c ∈ t.terrain := ⟨t.terrain[0]'hsz, Array.getElem_mem hsz⟩
   have htop : oTop t = -1 := by
-    unfold oTop
-    rw [← Array.foldl_toList, foldl_maxY_eq]
-    refine le_antisymm (foldl_max_le _ _ (-1) (by omega) ?_) ?_
-    · intro x hx
-      obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
-      exact le_of_eq (hrow q (Array.mem_toList_iff.mp hq))
-    · have hle := le_foldl_max_of_mem (t.terrain.toList.map Conformance.C3.y) (-1000000) c.y
-        (List.mem_map.mpr ⟨c, Array.mem_toList_iff.mpr hc, rfl⟩)
-      rw [hrow c hc] at hle
-      exact hle
+    rw [oTop]
+    refine le_antisymm (maxProj_le (·.y) hsz fun q hq => le_of_eq (hrow q hq)) ?_
+    have hle := le_maxProj_of_mem (·.y) hc
+    rw [hrow c hc] at hle
+    exact hle
   unfold oShift
   omega
 
@@ -8445,7 +8526,7 @@ def oarms (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
     if (oW t).schem.contains c then
       oFail r (.fail [s!"scaffold {b.str} placed in a schematic cell"])
     else if !(c.gateCells.all fun q => !(oW t).schem.contains q || (oBuilt r).contains q) then
-      oFail r (.fail [s!"scaffold {b.str} violates the addScaffold gate (a schematic " ++
+      oFail r (.fail [s!"scaffold {b.str} violates the cellGateBoxClear gate (a schematic " ++
         "cell in its gate box is unbuilt)"])
     else
       match (oChoices r).find? fun choice => Conformance.pillarNext choice == some c with
@@ -8563,7 +8644,7 @@ def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
         | some i =>
           oFail r' (.fail (oStatusLines t (oBuilt r) (oPending r)
             [s!"block {gname} of slice {i} STRANDS the player: owed block " ++
-              s!"{ws.str} is unreachable from the forced perch (no climb, no descending " ++
+              s!"{ws.str} is unreachable from the forced perch (no move, no descending " ++
               "return whose landing covers it)"]))
         | none =>
           oFail r' (.fail [s!"scaffold {gname} STRANDS the player: owed block {ws.str} " ++
@@ -14869,44 +14950,6 @@ theorem obody_done_not_pass (t : Conformance.Trace) :
   rw [otail_of_fail hd'] at hx
   exact absurd hx (by simp)
 
-theorem foldl_minProj_le (g : C3 → ℤ) :
-    ∀ (l : List C3) (a : ℤ), l.foldl (fun a c => min a (g c)) a ≤ a := by
-  intro l
-  induction l with
-  | nil => intro a; exact le_refl a
-  | cons b tl ih => intro a; exact le_trans (ih (min a (g b))) (min_le_left a (g b))
-
-theorem foldl_minProj_le_of_mem (g : C3 → ℤ) :
-    ∀ (l : List C3) (a : ℤ) (q : C3), q ∈ l →
-      l.foldl (fun a c => min a (g c)) a ≤ g q := by
-  intro l
-  induction l with
-  | nil => intro a q hq; simp at hq
-  | cons b tl ih =>
-    intro a q hq
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact le_trans (foldl_minProj_le g tl (min a (g q))) (min_le_right a (g q))
-    · exact ih (min a (g b)) q hq
-
-theorem le_foldl_maxProj (g : C3 → ℤ) :
-    ∀ (l : List C3) (a : ℤ), a ≤ l.foldl (fun a c => max a (g c)) a := by
-  intro l
-  induction l with
-  | nil => intro a; exact le_refl a
-  | cons b tl ih => intro a; exact le_trans (le_max_left a (g b)) (ih (max a (g b)))
-
-theorem le_foldl_maxProj_of_mem (g : C3 → ℤ) :
-    ∀ (l : List C3) (a : ℤ) (q : C3), q ∈ l →
-      g q ≤ l.foldl (fun a c => max a (g c)) a := by
-  intro l
-  induction l with
-  | nil => intro a q hq; simp at hq
-  | cons b tl ih =>
-    intro a q hq
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact le_trans (le_max_right a (g q)) (le_foldl_maxProj g tl (max a (g q)))
-    · exact ih (max a (g b)) q hq
-
 /-- The block extents bound the schematic, at the shifted frame — `oSh` moves `y` only. -/
 theorem schemOf_extents (t : Conformance.Trace) :
     ∀ q ∈ SchemOf (t.blocks.map (oSh t)),
@@ -14914,16 +14957,15 @@ theorem schemOf_extents (t : Conformance.Trace) :
   intro q hq
   obtain ⟨cc, hcc, rfl⟩ := exists_of_mem_SchemOf hq
   obtain ⟨a, ha, rfl⟩ := Array.mem_map.mp hcc
-  have ha' : a ∈ t.blocks.toList := Array.mem_toList_iff.mpr ha
   refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [minXOf, ← Array.foldl_toList]
-    exact foldl_minProj_le_of_mem (·.x) t.blocks.toList 1000000 a ha'
-  · rw [maxXOf, ← Array.foldl_toList]
-    exact le_foldl_maxProj_of_mem (·.x) t.blocks.toList (-1000000) a ha'
-  · rw [minZOf, ← Array.foldl_toList]
-    exact foldl_minProj_le_of_mem (·.z) t.blocks.toList 1000000 a ha'
-  · rw [maxZOf, ← Array.foldl_toList]
-    exact le_foldl_maxProj_of_mem (·.z) t.blocks.toList (-1000000) a ha'
+  · rw [minXOf]
+    exact minProj_le_of_mem (·.x) (q := a) ha
+  · rw [maxXOf]
+    exact le_maxProj_of_mem (·.x) (q := a) ha
+  · rw [minZOf]
+    exact minProj_le_of_mem (·.z) (q := a) ha
+  · rw [maxZOf]
+    exact le_maxProj_of_mem (·.z) (q := a) ha
 
 /-- **The exterior bridge, unconditional.** The movement pass's `OutOfBounds` exterior is
 inside the model's `extOf` — no ingestion premise, because the extents are folds over the
@@ -18378,9 +18420,8 @@ theorem hpos_of_pass {t : Conformance.Trace} {x : Bool} {k n : ℕ}
     exact hskip (decide_eq_true (not_lt.mp hc))
   intro p hp
   have hle : oBot t ≤ p.y := by
-    unfold oBot
-    rw [← Array.foldl_toList]
-    exact foldl_minProj_le_of_mem (·.y) t.blocks.toList 1000000 p (Array.mem_toList_iff.mpr hp)
+    rw [oBot]
+    exact minProj_le_of_mem (·.y) hp
   omega
 
 /-- One plate cell, one block on it, the player standing. -/
