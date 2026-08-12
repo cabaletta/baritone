@@ -128,9 +128,6 @@ test {
     if (System.getProperty('builder.traceDump') != null) {
         systemProperty 'builder.traceDump', System.getProperty('builder.traceDump') // PlanValidator dumps conformance traces here (PLAN 13, lean/Conformance.lean)
     }
-    if (System.getProperty('builder.escapeAudit') != null) {
-        systemProperty 'builder.escapeAudit', System.getProperty('builder.escapeAudit') // PlanValidator appends escape-invariant audit events here (experiment)
-    }
     if (System.getProperty('builder.unlockAudit') != null) {
         systemProperty 'builder.unlockAudit', System.getProperty('builder.unlockAudit') // Planner appends unlock-level census events here (experiment)
     }

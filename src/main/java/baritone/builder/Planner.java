@@ -20,6 +20,7 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * The greedy planner of plan_pseudocode.txt: repeatedly place the nearest minimum-penalty work, deferring splitters
@@ -196,6 +197,10 @@ public class Planner {
     // Non-null only in tests. This deliberately scans the component and ignores every
     // ordering/cost hint so the black-box menu contract is exercised independently.
     private final Random testOnlyArbitraryChoices;
+    // Non-null only in tests, and a much milder intervention than the above: the production loop runs in full -
+    // every guard, the splitter gauntlet, the forced phase - and ONLY the nearest-work selection is replaced by a
+    // uniformly random work satisfying the very same predicate. Randomizes exactly the distance tie-break, nothing else.
+    private final Random testOnlyRandomNearestWork;
     // The schematic's x/z bounds, the exit test of the audit's exterior flood. Immutable, so it is computed once here
     // instead of per flood - the flood runs per reunion work per step, and re-deriving it there made the audit O(n)
     // in the schematic on every single call.
@@ -216,20 +221,26 @@ public class Planner {
     private BetterBlockPos auditCurrentPlacement; // the placement whose completion transitively produced the unlocks being admitted
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
-        this(navmesh, schematic, playerStart, null);
+        this(navmesh, schematic, playerStart, null, null);
     }
 
     static Planner testOnlyBlackBoxStrategy(Navmesh navmesh, Set<BetterBlockPos> schematic,
                                             BetterBlockPos playerStart, long seed) {
-        return new Planner(navmesh, schematic, playerStart, new Random(seed));
+        return new Planner(navmesh, schematic, playerStart, new Random(seed), null);
+    }
+
+    static Planner testOnlyFuzzedNearestWork(Navmesh navmesh, Set<BetterBlockPos> schematic,
+                                             BetterBlockPos playerStart, long seed) {
+        return new Planner(navmesh, schematic, playerStart, null, new Random(seed));
     }
 
     private Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart,
-                    Random testOnlyArbitraryChoices) {
+                    Random testOnlyArbitraryChoices, Random testOnlyRandomNearestWork) {
         this.navmesh = navmesh;
         this.schematic = new LinkedHashSet<>(schematic);
         this.sliceManager = new SliceManager(this.schematic); // rejects air-gapped or multi-bottomed schematics
         this.testOnlyArbitraryChoices = testOnlyArbitraryChoices;
+        this.testOnlyRandomNearestWork = testOnlyRandomNearestWork;
         this.testOnlyFloodBounds = testOnlyArbitraryChoices == null ? null : xzBounds(this.schematic);
         this.playerSuperposition = playerStart;
         this.start = playerStart;
@@ -319,10 +330,9 @@ public class Planner {
                 // geometry the return maneuver (a descent) needs. Fuzzing confirms this ordering is load-bearing:
                 // abandoning lowest-Y-first, or in arbitrary order, both reintroduce sealed-reunion failures at 100k.
                 int highestWorkY = area.maxWorkY;
-                work = navmesh.nearestWork(playerSuperposition, summary -> summary.maxWorkY == highestWorkY);
+                work = chooseWork(summary -> summary.maxWorkY == highestWorkY);
             } else {
-                work = navmesh.nearestWork(playerSuperposition,
-                        summary -> summary.hasWork() && summary.minPenalty == minPenalty);
+                work = chooseWork(summary -> summary.hasWork() && summary.minPenalty == minPenalty);
             }
             if (work.pillarBase && navmesh.hasBlock(work.blockPos.up().up())) {
                 // a committed pillar base's landing cell has been capped, so opening the bundle would strand the
@@ -815,6 +825,22 @@ public class Planner {
             }
             pillarUpTo(sliceManager.sliceBlocks(work.blockPos));
         }
+    }
+
+    /**
+     * The strategy's work selection: the nearest work satisfying {@code menu}. The predicate IS the menu - distance
+     * is only the tie-break among its members - so the fuzzed mode swaps the tie-break for a uniformly random member
+     * and everything downstream must still hold.
+     */
+    private Work chooseWork(Predicate<Navmesh.SubtreeSummary> menu) {
+        if (testOnlyRandomNearestWork == null) {
+            return navmesh.nearestWork(playerSuperposition, menu);
+        }
+        List<Work> choices = navmesh.testOnlyAllMatchingWorks(playerSuperposition, menu);
+        if (choices.isEmpty()) {
+            throw new IllegalStateException("current area reports work but no reachable work satisfied the menu predicate");
+        }
+        return choices.get(testOnlyRandomNearestWork.nextInt(choices.size()));
     }
 
     /**

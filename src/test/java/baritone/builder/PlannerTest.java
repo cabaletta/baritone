@@ -20,9 +20,13 @@ package baritone.builder;
 import baritone.api.utils.BetterBlockPos;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -44,8 +48,25 @@ public class PlannerTest {
 
     /**
      * {@link #solveAndValidate}, returning the planner itself so a test can also pin its test-only counters.
+     * Beyond the deterministic solve, every call clears the fuzz floor: {@link #MIN_FUZZ_RUNS} nearest-work-
+     * randomized solves ({@link Planner#testOnlyFuzzedNearestWork}) that must each validate. No ordering is
+     * asserted on the fuzzed runs here - that is the coarse and strict tiers' job
+     * ({@link #fuzzedSolveAndValidateCoarse}, {@link #fuzzedSolveAndValidate}) - so every world in the suite
+     * proves the rules hold under EVERY menu tie-break, and pins its order only as tightly as its tier claims.
      */
     private static Planner solveAndValidatePlanner(AsciiWorld world) {
+        Planner planner = deterministicSolveAndValidatePlanner(world);
+        for (long seed = 0; seed < MIN_FUZZ_RUNS; seed++) {
+            fuzzedSolveOnce(world, seed);
+        }
+        return planner;
+    }
+
+    /**
+     * The deterministic solve, its replay validation, and the black-box strategy audit - no fuzz floor. The
+     * fuzz tiers build on this directly so their seeded runs are not duplicated.
+     */
+    private static Planner deterministicSolveAndValidatePlanner(AsciiWorld world) {
         Planner planner = new Planner(world.buildNavmesh(), world.schematic, world.start);
         List<Planner.PlanStep> plan = planner.solve();
         PlanValidator.validate(world, plan);
@@ -58,6 +79,17 @@ public class PlannerTest {
     }
 
     /**
+     * One nearest-work-randomized solve, replay-validated (and dumped to the conformance corpus like any other
+     * validated plan - fuzzed schedules are menu-following, so the frozen checker owns them too).
+     */
+    private static List<Planner.PlanStep> fuzzedSolveOnce(AsciiWorld world, long seed) {
+        List<Planner.PlanStep> plan = Planner.testOnlyFuzzedNearestWork(
+                world.buildNavmesh(), world.schematic, world.start, seed).solve();
+        PlanValidator.validate(world, plan);
+        return plan;
+    }
+
+    /**
      * The whole schedule as a string: the drawn letters of the schematic blocks in the order placed, with a '.' for
      * each scaffold placement and a '-' for each return maneuver - one string pins the letters, the scaffolds, and
      * every abandonment, exactly where they happen. Blocks whose relative order is a don't-care share a letter - all
@@ -66,6 +98,10 @@ public class PlannerTest {
      * letter choice.
      */
     private static void assertPlacementOrder(AsciiWorld world, List<Planner.PlanStep> plan, String expected) {
+        assertEquals(expected, orderStringOf(world, plan));
+    }
+
+    private static String orderStringOf(AsciiWorld world, List<Planner.PlanStep> plan) {
         StringBuilder order = new StringBuilder();
         for (Planner.PlanStep step : plan) {
             if (step.type == Planner.PlanStep.Type.PLACE_AT) {
@@ -78,7 +114,178 @@ public class PlannerTest {
                 order.append("-");
             }
         }
-        assertEquals(expected, order.toString());
+        return order.toString();
+    }
+
+    private static final int MIN_FUZZ_RUNS = 10;
+    private static final int MAX_FUZZ_RUNS = 100;
+
+    /**
+     * {@link #solveAndValidate} with the nearest-work tie-break fuzzed away: the deterministic solve, then seeded
+     * solves where every menu selection picks a uniformly random work satisfying the production predicate
+     * ({@link Planner#testOnlyFuzzedNearestWork}) - no rule is relaxed, only the distance tie-break, so every run
+     * must validate AND spell the same order string. The observed runs are simultaneously audited for hidden order
+     * ({@link #hiddenOrderComplaint}), adaptively: after {@link #MIN_FUZZ_RUNS} seeds the harness stops as soon as
+     * the runs have witnessed every claimed freedom, and only a drawing still unwitnessed after
+     * {@link #MAX_FUZZ_RUNS} agreeing seeds is refused as too lax. A fuzzed test therefore passes only when the
+     * letters claim exactly the freedom the planner exercises - no more, no less.
+     */
+    private static void fuzzedSolveAndValidate(AsciiWorld world, String expected) {
+        List<List<BetterBlockPos>> runs = new ArrayList<>();
+        List<Planner.PlanStep> deterministic = deterministicSolveAndValidatePlanner(world).testOnlyPlan();
+        assertPlacementOrder(world, deterministic, expected);
+        runs.add(placementsOf(deterministic));
+        String complaint = null;
+        for (long seed = 0; seed < MAX_FUZZ_RUNS; seed++) {
+            List<Planner.PlanStep> plan = fuzzedSolveOnce(world, seed);
+            assertPlacementOrder(world, plan, expected);
+            runs.add(placementsOf(plan));
+            if (seed < MIN_FUZZ_RUNS - 1) {
+                continue;
+            }
+            complaint = hiddenOrderComplaint(runs, expected);
+            if (complaint == null) {
+                return; // every claimed freedom witnessed: the labeling is exact
+            }
+        }
+        fail("the drawing claims more freedom than the planner has - " + MAX_FUZZ_RUNS
+                + " fuzzed runs and the deterministic one all agree on a stricter order:\n" + complaint);
+    }
+
+    /**
+     * The middle fuzz tier: every nearest-work tie-break must validate AND spell {@code expected} - but the
+     * letters may be coarser than the planner's true freedom (no hidden-order audit). Prefer the strict
+     * {@link #fuzzedSolveAndValidate} where the letters are meant to be exact; fall back to a plain
+     * deterministic {@link #assertPlacementOrder} only where the string itself pins the nearest-first
+     * tie-break (the tridents, the comb, manyGaps, the smoke test, horriblePeelAscendCounterexample2's
+     * wandering scaffolds, the flat leap's seam schedule).
+     */
+    private static List<Planner.PlanStep> fuzzedSolveAndValidateCoarse(AsciiWorld world, String expected) {
+        List<Planner.PlanStep> deterministic = deterministicSolveAndValidatePlanner(world).testOnlyPlan();
+        assertPlacementOrder(world, deterministic, expected);
+        for (long seed = 0; seed < MIN_FUZZ_RUNS; seed++) {
+            assertPlacementOrder(world, fuzzedSolveOnce(world, seed), expected);
+        }
+        return deterministic; // the deterministic plan, for follow-up asserts that inspect its steps
+    }
+
+    private static List<BetterBlockPos> placementsOf(List<Planner.PlanStep> plan) {
+        List<BetterBlockPos> placements = new ArrayList<>();
+        for (Planner.PlanStep step : plan) {
+            if (step.type == Planner.PlanStep.Type.PLACE_AT) {
+                placements.add(step.pos);
+            }
+        }
+        return placements;
+    }
+
+    /**
+     * The strictness audit of {@link #fuzzedSolveAndValidate}: sharing a letter claims those blocks may fill that
+     * letter's slots in ANY order. Across the observed runs, connect each block to every slot (placement ordinal)
+     * it was seen to fill; if a letter's occupancy graph falls into two or more connected components, some blocks
+     * always keep some slots to themselves, so the letter hides an order the drawing should declare - complain,
+     * naming the stricter string (null when every letter's graph is connected, i.e. all claimed freedom was
+     * witnessed). Connectivity, not pairwise agreement, is the criterion on purpose: two wings growing inside-out
+     * have forced pairs (each outer block always after its inner one) yet interleave freely, so no single string
+     * is stricter - and exactly then the occupancy graph stays connected and the letter passes.
+     */
+    private static String hiddenOrderComplaint(List<List<BetterBlockPos>> runs, String expected) {
+        StringBuilder letterOf = new StringBuilder(); // the k-th placement's letter
+        List<Integer> expectedIndexOf = new ArrayList<>(); // ... and its index in the expected string
+        for (int i = 0; i < expected.length(); i++) {
+            if (Character.isLetter(expected.charAt(i))) {
+                letterOf.append(expected.charAt(i));
+                expectedIndexOf.add(i);
+            }
+        }
+        Set<Character> usedLetters = new HashSet<>();
+        for (char c : expected.toCharArray()) {
+            usedLetters.add(c);
+        }
+        StringBuilder relabeled = new StringBuilder(expected);
+        StringBuilder complaint = new StringBuilder();
+        Set<Character> audited = new HashSet<>();
+        for (int k = 0; k < letterOf.length(); k++) {
+            char letter = letterOf.charAt(k);
+            if (!audited.add(letter)) {
+                continue;
+            }
+            List<Integer> slots = new ArrayList<>();
+            for (int j = 0; j < letterOf.length(); j++) {
+                if (letterOf.charAt(j) == letter) {
+                    slots.add(j);
+                }
+            }
+            if (slots.size() < 2) {
+                continue;
+            }
+            // union-find over the letter's slots: a block bridges every slot it was ever observed to fill
+            int[] parent = new int[slots.size()];
+            for (int i = 0; i < parent.length; i++) {
+                parent[i] = i;
+            }
+            Map<BetterBlockPos, Integer> anchorSlot = new HashMap<>();
+            for (List<BetterBlockPos> run : runs) {
+                for (int i = 0; i < slots.size(); i++) {
+                    Integer anchor = anchorSlot.putIfAbsent(run.get(slots.get(i)), i);
+                    if (anchor != null) {
+                        union(parent, anchor, i);
+                    }
+                }
+            }
+            Map<Integer, List<Integer>> components = new LinkedHashMap<>(); // in slot order, so first-come keeps the letter
+            for (int i = 0; i < slots.size(); i++) {
+                components.computeIfAbsent(find(parent, i), r -> new ArrayList<>()).add(i);
+            }
+            if (components.size() == 1) {
+                continue;
+            }
+            complaint.append("letter '").append(letter).append("' splits into ").append(components.size())
+                    .append(" groups that never trade slots:\n");
+            boolean keepsTheLetter = true;
+            for (Map.Entry<Integer, List<Integer>> component : components.entrySet()) {
+                char name = keepsTheLetter ? letter : freshLetter(usedLetters, letter);
+                List<BetterBlockPos> members = new ArrayList<>();
+                for (Map.Entry<BetterBlockPos, Integer> e : anchorSlot.entrySet()) {
+                    if (find(parent, e.getValue()) == component.getKey()) {
+                        members.add(e.getKey());
+                    }
+                }
+                complaint.append("  '").append(name).append("' <- placements ");
+                for (int i : component.getValue()) {
+                    complaint.append(slots.get(i)).append(' ');
+                    relabeled.setCharAt(expectedIndexOf.get(slots.get(i)), name);
+                }
+                complaint.append("filled only by ").append(members).append('\n');
+                keepsTheLetter = false;
+            }
+        }
+        if (complaint.length() == 0) {
+            return null;
+        }
+        return complaint + "declare the stricter order: expected \"" + relabeled + "\"";
+    }
+
+    private static char freshLetter(Set<Character> usedLetters, char after) {
+        for (int i = 1; i <= 26; i++) { // scan upward from the letter being split, so the relabeling reads forward
+            char c = (char) ('A' + (after - 'A' + i) % 26);
+            if (usedLetters.add(c)) {
+                return c;
+            }
+        }
+        throw new IllegalStateException("out of fresh letters for the stricter relabeling");
+    }
+
+    private static int find(int[] parent, int i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    }
+
+    private static void union(int[] parent, int a, int b) {
+        parent[find(parent, a)] = find(parent, b);
     }
 
     @Test
@@ -105,6 +312,63 @@ public class PlannerTest {
     }
 
     @Test
+    public void fuzzedSmokeTest() {
+        // the smoke test's terrain with the letters collapsed to what survives fuzzing the nearest tie-break
+        // away: production greed spells ABCDEF above, but ANY bottom-row order then ANY top-row order follows
+        // the rules, and ten randomized solves must all stay inside exactly that freedom
+        AsciiWorld world = AsciiWorld.parse(
+                "..BBB",
+                "@.AAA");
+        fuzzedSolveAndValidate(world, "AAABBB");
+    }
+
+    @Test
+    public void fuzzedChainIsFullyOrdered() {
+        // blocks place only against blocks: once A seeds the row, each of B, C, D is the sole menu item when
+        // its turn comes, so even with the tie-break fuzzed away the spelling is forced
+        AsciiWorld world = AsciiWorld.parse(
+                "..BCD",
+                "@.A..");
+        fuzzedSolveAndValidate(world, "ABCD");
+    }
+
+    @Test
+    public void fuzzedWingsInterleaveButNeverLeapfrog() {
+        // both wings grow strictly inside-out - each outer C is forced after its inner neighbour - but the
+        // wings interleave freely, so no string stricter than ABCCCC exists: the hidden-order audit must
+        // accept the shared C even though every run agrees on those inner-before-outer pairs (they are
+        // inexpressible in one string, and the audit's connectivity criterion knows it)
+        AsciiWorld world = AsciiWorld.parse(
+                "CCBCC",
+                "@.A..");
+        fuzzedSolveAndValidate(world, "ABCCCC");
+    }
+
+    @Test
+    public void fuzzedAuditDemandsTheStrictestLabeling() {
+        // the B above A is the only support the other B can ever attach to, so the two Bs are totally ordered
+        // and drawing them as one letter claims a freedom the planner does not have: the audit must refuse it
+        // and name the stricter string
+        AsciiWorld world = AsciiWorld.parse(
+                "BB",
+                "@A");
+        AssertionError refusal = null;
+        try {
+            fuzzedSolveAndValidate(world, "ABB");
+        } catch (AssertionError e) {
+            refusal = e;
+        }
+        assertNotNull("one letter across two totally ordered blocks must be refused", refusal);
+        assertTrue(refusal.getMessage(), refusal.getMessage().contains("\"ABC\""));
+
+        // and the strictest labeling is exactly what passes
+        AsciiWorld relabeled = AsciiWorld.parse(
+                "CB",
+                "@A");
+        fuzzedSolveAndValidate(relabeled, "ABC");
+    }
+
+    @Test
     public void aConnectedOverhangNeedsOnlyOneSeedForTheWholeSlice() {
         // The far end of B has no terrain or schematic cell anywhere in its ten-cell gate box
         // (the five-column plus at one and two levels down). Java accepts it because B is one
@@ -114,8 +378,7 @@ public class PlannerTest {
                 "..BBBB",
                 "..A...",
                 "@.A...");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "AABBBB");
+        fuzzedSolveAndValidateCoarse(world, "AABBBB");
     }
 
     @Test
@@ -229,8 +492,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 25) + "A" + letters('B', 32));
+        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "A" + letters('B', 32));
     }
 
     @Test
@@ -285,8 +547,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan,
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 25) + "AB-" + letters('C', 32) + letters('D', 18) + "E" + letters('G', 16));
     }
 
@@ -331,8 +592,8 @@ public class PlannerTest {
                         ".XXXXXXX.",
                         ".XXXXXXX.",
                         "........."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world,
+                letters('X', 49) + letters('A', 42) + ".D" + letters('C', 24));
         // the forced pillar rises from the just-completed slice: one scaffold beside D atop whichever floor fragment
         // finished last (the fragments' interleaving is a don't-care, so assert the shape, not the cell)
         BetterBlockPos pillar = scaffoldPositions(plan).get(0);
@@ -350,8 +611,7 @@ public class PlannerTest {
                 "B.",
                 "..",
                 "A@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "A.B");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "A.B");
         assertEquals(world.pos('A').up(), scaffoldPositions(plan).get(0)); // in the gap, directly beneath B
     }
 
@@ -363,8 +623,7 @@ public class PlannerTest {
                 ".C",
                 "B.",
                 "A@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "AB.C");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "AB.C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0)); // atop the wall, beside C
     }
 
@@ -377,8 +636,7 @@ public class PlannerTest {
                 "..",
                 "B.",
                 "A@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "AB..C");
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidateCoarse(world, "AB..C");
         assertEquals(world.pos('B').up(), scaffoldPositions(plan).get(0));
         assertEquals(world.pos('B').up().up(), scaffoldPositions(plan).get(1));
     }
@@ -460,8 +718,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
+        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + letters('A', 16) + "." + letters('B', 8) + "." + letters('C', 1));
     }
 
     private static List<BetterBlockPos> scaffoldPositions(List<Planner.PlanStep> plan) {
@@ -513,8 +770,7 @@ public class PlannerTest {
                         ".XXXXXXXXXXXXX.",
                         ".XXXXXXXXXXXXX.",
                         "..............."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan,
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 169) + "A" + letters('B', 16) + letters('C', 32) + letters('D', 48));
     }
 
@@ -580,8 +836,7 @@ public class PlannerTest {
                         ".XXXXXXXXX.",
                         ".XXXXXXXXX.",
                         "..........."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan,
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + letters('A', 25) + "BB-" + letters('C', 16) + "-" + letters('D', 32));
     }
 
@@ -662,8 +917,7 @@ public class PlannerTest {
                 "AAAAB   BAAAA",
                 "AAAAA   AAAAA",
                 "AAAAAAAAAAAAA@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('A', 31) + "BCCD-D-BCCD-D");
+        fuzzedSolveAndValidateCoarse(world, letters('A', 31) + "BCCD-D-BCCD-D");
     }
 
     @Test
@@ -676,8 +930,7 @@ public class PlannerTest {
                 "B   B ",
                 "      ",
                 " XXX @");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "XXX..B-..B");
+        fuzzedSolveAndValidateCoarse(world, "XXX..B-..B");
     }
 
     @Test
@@ -717,13 +970,12 @@ public class PlannerTest {
                 "B B",
                 "   ",
                 " X @");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
         // C cannot come before B, because the jump place abandons the scaffolding, making B unreachable. C's own
         // connection is forced from the just-completed B slice - one scaffold beside it - never scavenged from a pillar
         // left standing under C, so a '.' lands between the Bs and C. Both Bs pillar off the SAME column and a burst
         // places one block, so the column is built twice, and the second B is reached by a return: the player is left
         // standing on the first B with nothing under them.
-        assertPlacementOrder(world, plan, "X..B-..B.C");
+        fuzzedSolveAndValidateCoarse(world, "X..B-..B.C");
 
         world = AsciiWorld.parse(
                 " C ",
@@ -731,18 +983,16 @@ public class PlannerTest {
                 "B B",
                 "   ",
                 " X @");
-        plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, "X..B-..B..C"); // same here, and the same column rebuilt for the second B
+        fuzzedSolveAndValidateCoarse(world, "X..B-..B..C"); // same here, and the same column rebuilt for the second B
 
         world = AsciiWorld.parse(
                 "  D",
                 "C  ",
                 " B ",
                 "@ X ");
-        plan = solveAndValidate(world);
         // D's column is committed while C is still pending in its upper cell's gate box, so it is STAGED: the base waits,
         // C is reached by its own one-cell column off the same base, and D's column is then rebuilt in full - two cells.
-        assertPlacementOrder(world, plan, "X.B.C..D");
+        fuzzedSolveAndValidateCoarse(world, "X.B.C..D");
     }
 
     @Test
@@ -813,8 +1063,7 @@ public class PlannerTest {
                         ".XXXXXX.",
                         ".XXXXXX.",
                         "........"});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
+        fuzzedSolveAndValidateCoarse(world, letters('X', 30) + "A.B" + letters('C', 18) + ".D");
     }
 
     @Test
@@ -849,8 +1098,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 25) + "AB" + letters('C', 16));
+        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "AB" + letters('C', 16));
     }
 
     /**
@@ -961,8 +1209,7 @@ public class PlannerTest {
         // not merely the two levels its own band sees. C and Z have no hard order between them: both come free once the
         // tower is built, and the highest-Y-first return schedule takes C (y5) before Z (y2).
         AsciiWorld world = suggestion2();
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan,
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA-" + letters('B', 20) + "-" + letters('C', 17) + "-" + letters('Z', 32));
     }
 
@@ -971,26 +1218,26 @@ public class PlannerTest {
         // puncture the top ring (clear the C at y6,x7,z3): with nothing enclosed it is no longer peel-locked behind B,
         // so the A column and its now-open ring build straight up as one interior, then B, then Z - ACB.
         AsciiWorld world = suggestion2(6, 7, 3, '.');
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA" + letters('C', 16) + "-" + letters('B', 20) + "-" + letters('Z', 32));
 
         // ring intact but B's tip removed (clear the B at y6,x7,z5): the ring still encloses B's remaining column within
         // its own two-level band (the y5 course), so the interior-first order holds - ABC, one B course shorter.
         world = suggestion2(6, 7, 5, '.');
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA-" + letters('B', 19) + "-" + letters('C', 17) + "-" + letters('Z', 32));
 
         // retract B one more course (clear y6 and y5): B now tops out at y4, below the ring's own band - but a player
         // who has just placed that tip stands atop it, body filling y5+y6, exactly the plane the ring encloses. The tip
         // is ranked in its own escape plane (the band of its own level), so the ring still waits for it - still ABC.
         world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.');
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 17) + "-" + letters('Z', 32));
 
         // retract B down to y3 (clear y6/y5/y4): the ring now stands wholly clear - above even the head of a player
         // standing atop B's tip - so it encloses nothing left to build and reorders to ACB.
         world = suggestion2(6, 7, 5, '.', 5, 7, 5, '.', 4, 7, 5, '.');
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA" + letters('C', 17) + "-" + letters('B', 17) + letters('Z', 32));
     }
 
@@ -1010,7 +1257,7 @@ public class PlannerTest {
         // leave across the ring's underside plane deeper than the ring's own rank there - so it stays locked until B
         // completes, whose landing plane (y=5) covers its approach; the ring then unlocks by proximity off it.
         AsciiWorld world = suggestion2(6, 4, 5, 'C', 6, 7, 5, '.', 5, 7, 5, '.');
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 81) + "AAA-" + letters('B', 18) + "-" + letters('C', 18) + "-" + letters('Z', 32));
     }
 
@@ -1123,7 +1370,7 @@ public class PlannerTest {
                         ".XXXXXXXXX.",
                         "..........."}};
         AsciiWorld world = AsciiWorld.parseLevels(strWorld);
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 108) +
                         "LLL" + // begin with bottom block of the three pillars
                         "AAD-AAD-" + // the first two of the three pillars are allowed to build the "D"angerous block D
@@ -1152,7 +1399,7 @@ public class PlannerTest {
                 "..........."};
 
         world = AsciiWorld.parseLevels(strWorld);
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 letters('X', 108) +
                         "LLL" + // begin with bottom block of the three pillars
                         "A-A-A" + // because there is a roof here now, we only build the bottom two blocks of each (LA)
@@ -1455,7 +1702,7 @@ public class PlannerTest {
                         "..AAAAAAA..",
                         "...........",
                         "..........."});
-        assertPlacementOrder(world, solveAndValidate(world),
+        fuzzedSolveAndValidateCoarse(world,
                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB.D-.CCCCCCCCCCCCCCC.E");
     }
 
@@ -1531,7 +1778,7 @@ public class PlannerTest {
                         ".XXXXX.",
                         ".XXXXX.",
                         "......."});
-        assertPlacementOrder(world, solveAndValidate(world), letters('X', 25) + "V." + letters('R', 20));
+        fuzzedSolveAndValidateCoarse(world, letters('X', 25) + "V." + letters('R', 20));
     }
 
     @Test
@@ -2058,8 +2305,7 @@ public class PlannerTest {
                 " B  XXX X  ",
                 " X XXXXXXX ",
                 "XXXXXXXXXX@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 23) + "A-A-B");
+        fuzzedSolveAndValidateCoarse(world, letters('X', 23) + "A-A-B");
     }
 
     @Test
@@ -2083,22 +2329,36 @@ public class PlannerTest {
     @Test
     public void flatLeapLandsOnAJumpTipExactlyAtTheEscape() {
         // The descent invariant's exact-equality seam, exercised deliberately. Prong tops here go SHORTEST FIRST
-        // (B3, M4, then climbing to S5) - "shortest last" is not a law; the law is that every return's landing plane
-        // sits at or below the escape guarantee. After B the perch (and escape) is 4; the return targets M, a
-        // jump-place tip whose block is EXACTLY 4: its descend-onto approach (5) is one above the escape, and what
-        // makes the return legal is the flat leap - land flat on M's own stance at level 4, no altitude bump, the
-        // level leap from one pillar to the adjacent one. Navmesh.descentThreat crosses the same seam when it judges
-        // this state at the loop top: without the flat-leap arm, the invariant check would (wrongly) reject this
-        // world. The far tall prong needs no return at all: its body cells are climb-splitters serviced last,
-        // bottom-up, from the final residency.
+        // (B3, M4, then climbing to S5) - "shortest last" is not a law; the law is that every return's landing
+        // plane sits at or below the escape guarantee. M's pillar walls the 1D floor west|east, so its jump tip
+        // parks as a genuine 3-splitter; the forced phase abandons B, whose completion drains M's east prong and
+        // WAKES it; and the return then targets M, a jump-place tip whose block is EXACTLY at the escape (4): its
+        // descend-onto approach (5) is one above, and the landing is the flat leap - flat onto M's own stance at
+        // level 4, no altitude bump, the level leap from one pillar to the adjacent one. Navmesh.descentThreat
+        // crosses the same seam when it judges this state at B's guard and at the loop top. The ORDER STRING CANNOT
+        // PIN THE ARM, though: waking M costs a first drained prong, whose perch sets the escape at M's own level -
+        // so at every such state the OTHER side's remaining low work (here the S prong's, approach 4 <= escape 4)
+        // also satisfies the reunion arm, and the schedule survives the arm's deletion unchanged. That shadowing is
+        // intrinsic to the park/wake choreography, not a flaw of this world. Hence the direct pin: descentThreat
+        // evaluates the flat leap first (the two arms are both accepts, so their order is free), and the counter
+        // must witness the seam state actually deciding. Deleting or breaking the arm zeroes the counter here even
+        // though the spelling would not move.
         AsciiWorld world = AsciiWorld.parse(
                 " S         ",
                 " X   M     ",
                 " X   X   B ",
                 " X  XXX  X ",
                 "XXXXXXXXXX@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
+        Navmesh navmesh = world.buildNavmesh();
+        Planner planner = new Planner(navmesh, world.schematic, world.start);
+        List<Planner.PlanStep> plan = planner.solve();
+        PlanValidator.validate(world, plan);
         assertPlacementOrder(world, plan, letters('X', 16) + "B-M-XXS");
+        assertTrue("the exact-equality seam never decided a descent judgment",
+                navmesh.testOnlyFlatLeapAccepts() > 0);
+        for (long seed = 0; seed < MIN_FUZZ_RUNS; seed++) {
+            fuzzedSolveOnce(world, seed); // the ORDER relies on nearest-first (fuzz spells S-M-B and friends); the rules do not
+        }
     }
 
     @Test
@@ -2119,8 +2379,7 @@ public class PlannerTest {
                 " B  XXXXXXXX  ",
                 " X XXXXXXXXX  ",
                 "XXXXXXXXXXXXX@");
-        List<Planner.PlanStep> plan = solveAndValidate(world);
-        assertPlacementOrder(world, plan, letters('X', 41) + "M-S-B");
+        fuzzedSolveAndValidateCoarse(world, letters('X', 41) + "M-S-B");
     }
 
     @Test
@@ -2191,16 +2450,18 @@ public class PlannerTest {
         //
         // The world, phase by phase (implicit superflat terrain at y0, schematic y>=1, player @ on the floor):
         //  - X: the FLOOR slab at y1, the single bottommost slice; the player @ steps east onto it.
-        //  - A: three pillars (prongs) at x=6, z=9/11/13, rising y2..y3, each carrying one cap.
+        //  - A/F: three pillars (prongs) at x=6, z=9/11/13 - bases A at y2, tips F at y3; a base always precedes
+        //    its tip, so the two courses cannot share a letter - each carrying one cap.
         //  - E: the connector at y4 - a COMB. From each pillar-top (6,4,z) a tooth reaches east (7,4,z),(8,4,z) to a
         //    shared spine at x=8, z9..13. It is ONE slice, so its single completion is the LAST gate of all three
         //    caps at once. Crucially the teeth cross into the DEEP interior (x=8, two cells off the ring's inner
         //    wall at x=6), OUT of the ring's plus-dilated footprint - which is what keeps the ring UNSEEDED.
         //  - D: three caps at y5 on the pillar-tops (6,5,9/11/13) - the ring's three direct supports. They are two
         //    z apart, hence three SEPARATE slices, all gating on E.
-        //  - F: the parapet at y5, one cell east of each cap (7,5,9/11/13). It caps the only E-teeth cells that DO
+        //  - D, again: the parapet at y5, one cell east of each cap (7,5,9/11/13), drawn with the caps' own letter
+        //    (see the note at the assert). It caps the only E-teeth cells that DO
         //    lie under the ring's plus (the wall-adjacent x=7 column), erasing the last would-be seed columns. Each
-        //    F cell is cardinally beside its cap, so it MERGES into that cap's slice - three caps still, never fewer.
+        //    parapet cell is cardinally beside its cap, so it MERGES into that cap's slice - three caps still, never fewer.
         //    (Covering the seeds by MERGING all supports into one slice would make unstartedDirectGates==1 and the
         //    freeze would bind at that single gate's own unlock test. The comb + local parapet dodges that merge
         //    while still killing every seed, keeping three separate direct gates so the count runs down past the
@@ -2209,7 +2470,8 @@ public class PlannerTest {
         //    onion-peel 0; the caps, under the inner course, read peel 1 - one layer deeper than the ring wall.
         //    That gap is the trick: band 4's floor (held at peel 1 by the caps' reach + E's leave + B's leave) sits
         //    BELOW the caps but ABOVE the ring, so the caps are peel-eligible while the ring stays peel-locked.
-        //  - B: the danger. A tower topping at y4 (10,4,11), deep in the interior, owing a leave across the ring's
+        //  - B/H: the danger. A tower topping at y4 (10,4,11; base B, top H - the base always precedes it), deep in
+        //    the interior, owing a leave across the ring's
         //    underside plane (y4) ranked deeper than the ring's own rank there - so dangerousBeyond(ring) holds and
         //    the ring must not come gates-complete while B pends. B rises from a box - the girdle G at y2 - that
         //    ENCLOSES the cap-pillars, so G is peel-locked behind them; the greedy builds the pillars and climbs UP
@@ -2227,14 +2489,14 @@ public class PlannerTest {
         // (10,4,11) drops band 4's floor and the ring peel-releases at y6 with the player at feet y5, ABOVE it, where
         // every serve shape is dead, one clause each:
         //   - register: the freed slice's first block is at y6 > player feet y5 (the ring is above the feet).
-        //   - seed:     the ring is unseeded - no plus-column is free at y5 over schematic at y4 walked early (F
-        //               caps the wall-adjacent E, the spine is out of the plus, the caps fill their own columns) -
+        //   - seed:     the ring is unseeded - no plus-column is free at y5 over schematic at y4 walked early (the
+        //               parapet caps the wall-adjacent E, the spine is out of the plus, the caps fill their own columns) -
         //               so the reservation is not waived by design and no gap base roots.
         //   - gap:      under every ring block the support two-straight-below is absent, or (over E, at x=6) the gap
         //               cell at y5 is a cap - a pillar never rises through schematic.
         //   - d1:       beside-at-ring-level is dead by the mint invariant gate beside.y <= player feet (y6 > y5).
         //   - d2:       for every ring block and cardinal beside, the y4 support is absent or the y5 mid is
-        //               schematic (a cap or the parapet F).
+        //               schematic (a cap or the parapet).
         // Holding the last cap frozen keeps it as the ring's proximity surface. When B drains, dangerousBeyond(ring)
         // goes false, the reserve thaws (a peel unlock, its gates long complete, registering at the drain's landing
         // plane - its own level - so y <= feet passes), and the ring unlocks by PROXIMITY off the frozen cap the
@@ -2260,7 +2522,7 @@ public class PlannerTest {
                         ".....CCCCCCCCC.",
                         ".....CCCCCCCCC.",
                         "..............."},
-                new String[]{ // y5  the three caps D on the pillar-tops; the parapet F fills the two wall-adjacent gaps over E
+                new String[]{ // y5  the three caps D on the pillar-tops; the parapet (also D) fills the wall-adjacent gaps over E
                         "...............",
                         "...............",
                         "...............",
@@ -2270,17 +2532,17 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "...............",
-                        "......DF.......",
+                        "......DD.......",
                         "...............",
-                        "......DF.......",
+                        "......DD.......",
                         "...............",
-                        "......DF.......",
+                        "......DD.......",
                         "...............",
                         "...............",
                         "...............",
                         "...............",
                         "..............."},
-                new String[]{ // y4  E, the comb connector: teeth from each pillar-top out to a spine in the DEEP interior; B's top
+                new String[]{ // y4  E, the comb connector: teeth from each pillar-top out to a spine in the DEEP interior; B's top H
                         "...............",
                         "...............",
                         "...............",
@@ -2292,7 +2554,7 @@ public class PlannerTest {
                         "...............",
                         "......EEE......",
                         "........E......",
-                        "......EEE.B....",
+                        "......EEE.H....",
                         "........E......",
                         "......EEE......",
                         "...............",
@@ -2300,7 +2562,7 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "..............."},
-                new String[]{ // y3  the pillars continue; the danger tower B rises from the girdle's east wall
+                new String[]{ // y3  the pillar tips F; the danger tower B rises from the girdle's east wall
                         "...............",
                         "...............",
                         "...............",
@@ -2310,11 +2572,11 @@ public class PlannerTest {
                         "...............",
                         "...............",
                         "...............",
-                        "......A........",
+                        "......F........",
                         "...............",
-                        "......A...B....",
+                        "......F...B....",
                         "...............",
-                        "......A........",
+                        "......F........",
                         "...............",
                         "...............",
                         "...............",
@@ -2360,16 +2622,18 @@ public class PlannerTest {
                         ".XXXXXXXXXXXXX.",
                         ".XXXXXXXXXXXXX.",
                         "..............."});
-        List<Planner.PlanStep> plan = solveAndValidate(world);
         // The RESERVE SPLIT, read straight off the order: the comb E unlocks all three caps, two build early at foot
-        // level (DFFD), then the girdle G rises and the danger tower B drains; only then does the thawed reserve cap
-        // (FD) ride in by proximity, and the ring C builds last. The '-' after DFFD and the return in front of FD
-        // bracket the drain - the held cap is served AFTER B, which is the whole point. (D and F are the cap and its
-        // abutting parapet, distinct letters so the order pins which of the pair builds first; the returns thread the
-        // pillars, the cap phase, and the descent to the girdle.)
-        assertPlacementOrder(world, plan,
-                letters('X', 221) + "AAAA-A-A" + letters('E', 11) + "DFFD-" + letters('G', 28)
-                        + letters('B', 2) + "-FD" + letters('C', 76));
+        // level (DDDD), then the girdle G rises and the danger tower drains (BH); only then does the thawed reserve
+        // cap (the DD after the return) ride in by proximity, and the ring C builds last. The '-' after DDDD and the
+        // return in front of the final DD bracket the drain - the held cap is served AFTER the tower, which is the
+        // whole point. (A cap and its abutting parapet share the letter D: the pair is one slice, and which of the
+        // two builds first is only the nearest-work tie-break, not a rule - the fuzzed tie-break spells the pair
+        // both ways - so what the string pins is the 4-then-2 reserve split, not the pair's interior order. The
+        // fuzzed harness holds this string to be EXACT: every menu-conforming tie-break spells it, and the letters
+        // grant no freedom the planner does not use.)
+        fuzzedSolveAndValidate(world,
+                letters('X', 221) + "AAAF-F-F" + letters('E', 11) + "DDDD-" + letters('G', 28)
+                        + "BH-DD" + letters('C', 76));
     }
 
     @Test

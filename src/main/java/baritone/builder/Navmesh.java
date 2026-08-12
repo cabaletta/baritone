@@ -383,6 +383,23 @@ public class Navmesh {
     }
 
     /**
+     * The complete set {@link #nearestWork} resolves the nearest member of: every work reachable from {@code from}
+     * whose own singleton summary satisfies {@code filter}, judged exactly as nearestWork's per-work resolution
+     * judges it. O(works) by design - it exists so a fuzz test can substitute a uniformly random member for the
+     * nearest one without touching the predicate.
+     */
+    List<Work> testOnlyAllMatchingWorks(BetterBlockPos from, Predicate<SubtreeSummary> filter) {
+        List<Work> matching = new ArrayList<>();
+        for (Work work : testOnlyImprintedWorks()) {
+            if (connected(work.playerStance, from)
+                    && filter.test(summarize(work.playerStance, Collections.singletonList(work), false))) {
+                matching.add(work);
+            }
+        }
+        return matching;
+    }
+
+    /**
      * Re-publish a work's stance summary after its penalty changed (no block moved).
      */
     public void propagateUpdatedAttachmentFrom(Work work) {
@@ -906,15 +923,26 @@ public class Navmesh {
         if (approachOf(highest) <= escapeY) {
             return null;
         }
+        if (highest.playerStance.equals(highest.blockPos) && escapeY == highest.blockPos.y) {
+            // the flat leap. Checked before the reunion arm - both are accepts, so the order is semantically
+            // free - so that the counter below witnesses every state whose landing is the leap itself, even
+            // when a low reunion landing happens to exist too (PlannerTest.flatLeapLandsOnAJumpTipExactlyAtTheEscape
+            // pins the arm through the counter; the string alone cannot, exactly because of that shadowing).
+            testOnlyFlatLeapAccepts++;
+            return null;
+        }
         int lowestWorkY = component.minWorkY;
         Work low = nearestWork(highest.playerStance, summary -> summary.minWorkY == lowestWorkY);
         if (approachOf(low) <= escapeY) {
             return null;
         }
-        if (highest.playerStance.equals(highest.blockPos) && escapeY == highest.blockPos.y) {
-            return null; // the flat leap
-        }
         return highest;
+    }
+
+    private int testOnlyFlatLeapAccepts;
+
+    int testOnlyFlatLeapAccepts() {
+        return testOnlyFlatLeapAccepts;
     }
 
     static int approachOf(Work work) {
