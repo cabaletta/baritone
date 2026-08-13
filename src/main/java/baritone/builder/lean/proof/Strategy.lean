@@ -161,7 +161,7 @@ theorem Step.standing {schematic : Finset Pos} {σ σ' : State} {e : Event}
     (hstep : Step schematic σ e σ') (hsky : OpenSky schematic σ)
     (h : stanceOK σ σ.feet) : stanceOK σ' σ'.feet := by
   cases hstep with
-  | returnManeuver hdesc hcell hhead hstand => exact ⟨hstand, hcell, hhead⟩
+  | returnManeuver hdesc hcell hhead hstand hscaf => exact ⟨hstand, hcell, hhead⟩
   | move hadj hy hstand hcell hhead hdesc hasc => exact ⟨hstand, hcell, hhead⟩
   | scaffold hcell hschem hstand hhead1 hhead2 hgate =>
     refine ⟨?_, ?_, ?_⟩

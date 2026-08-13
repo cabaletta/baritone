@@ -379,8 +379,27 @@ def shapes (b : C3) : List Shp :=
      ⟨"diag1", (b.side d).down 1, [b.side d], b.y⟩,
      ⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩]
 
+/-- May a gap scaffold under `b` ever be broken again (`Planner.gapEverBreakable`)? The
+burst buries it - the served block lands on top of it, its base is solid below - so the
+only breaking stance is the sneak off the block's own top, which needs one cardinal
+direction air at the block's side and at that side's down. Both cells are decidable here:
+anything solid now stays solid, a same-level schematic side is a slice-mate the burst
+never sees placed, and a schematic side-down sits in the block's own gate box and is BUILT
+by the time the block places - so it is the SIDE-DOWN that carries the schematic conjunct.
+A gap with no such direction is entombed the instant it is stood on, so Java never offers
+it and the diagonal shapes carry the slice instead. -/
+def gapBreakable (w : Wld) (built : Std.HashSet C3) (b : C3) : Bool :=
+  dirs.any fun d =>
+    !solid built (b.side d) && !solid built (b.side d).down &&
+      !w.schem.contains (b.side d).down
+
+/-- The shape is available at `b`: its support solid, its pillar cells free of the built
+world and of the schematic, and - for the buried `gap` cell alone - a breaking stance that
+still exists. The other four shapes stand beside their block and vanish through its own
+open sky, so they owe nothing; the gap record's block is the cell two above its support. -/
 def fits (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
-  solid built sh.supp && sh.cells.all fun c => !solid built c && !w.schem.contains c
+  solid built sh.supp && (sh.cells.all fun c => !solid built c && !w.schem.contains c) &&
+    (sh.name != "gap" || gapBreakable w built (sh.supp.down (-2)))
 
 def cleanSh (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
   sh.cells.all fun c => c.gateCells.all fun q => !w.schem.contains q || built.contains q
@@ -738,6 +757,11 @@ def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
     return some s!"shape support {sh.supp.str} is not solid in Java's live world"
   if !(sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) then
     return some "a committed pillar cell is solid or schematic"
+  -- the gap's buried cell owes a breaking stance (`fits`'s own arm, at the shape the
+  -- commitment names); the choice is recorded before the burst raises anything, so the
+  -- blocks-and-ground reading is the live one
+  if sh.name == "gap" && !gapBreakable D.w built (sh.supp.down (-2)) then
+    return some s!"the gap under {target.str} can never be broken again"
   if requireClean then
     for c in sh.cells do
       for q in c.gateCells do

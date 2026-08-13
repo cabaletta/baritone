@@ -7,7 +7,9 @@ The Lean mirror of the Java `PlanValidator`: the physics plus THE constraint, wi
 strategy content — nothing in this file names an order, a rank, or a menu.
 
 * `Step`: the legal events. A return maneuver (`returnManeuver`, the planner's
-  `RETURN_MANEUVER_TO`) goes only level or down; a move is one navmesh step —
+  `RETURN_MANEUVER_TO`) goes only level or down, and launches only with no scaffolding
+  standing — a maneuver abandons where the player stands, so a pillar left up across
+  one is a pillar nothing will ever come back to break; a move is one navmesh step —
   a cardinal step, at most one level up or down, onto a standable landing — the only
   ascent over existing terrain; a scaffold is jump-placed at the
   feet — solid support below, two cells of headroom, never in a schematic cell — under
@@ -30,12 +32,23 @@ strategy content — nothing in this file names an order, a rank, or a menu.
   `assertOpenToTheOutside` flood, as a path witness rather than an assertion.
 * `WalkRun`: a `Run` whose every `returnManeuver` is `Justified` by a `Maneuver` — the
   honest, on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
+* `BurstShape`: the validator's burst-discipline state machine as a shape of the event
+  list — scaffolding appears only inside the atomic burst `S [S] P U [U]`, nothing
+  interleaved.
 
-One deliberate difference from the Java: the validator *asserts* openness to the
-outside at every return and rest, whereas here openness is never assumed — the escape
-walks are constructed, so a `WalkRun` carries its own witnesses. Placement granularity
-matches the validator: `Step.placeBlock` is its block-by-block form (one cell, jump or
-perch stance, feet ending atop the block), and `proof/Strategy.lean`'s
+Two deliberate differences from the Java. First, the validator also rejects a return to
+a walk-connected target (`!replay.connected(player, pos)` — a return must be a *real*
+return); the model states no such negative-reachability hypothesis, because a
+walk-connected target's post-state is already reachable by a chain of `Step.move`
+events — omitting the check widens no state space — and the checker enforces Java's form
+on every trace. Second, the validator *asserts* openness to the outside at every return
+and rest, whereas here openness is never assumed: for the returns that is literally
+witness-carrying — the escape walks are constructed, so a `WalkRun` justifies each
+maneuver with its own `Maneuver` — while the rest-atop-a-placement openness witnesses
+live one layer up, in the strategy tower's escape certificates (`proof/Braid.lean`'s
+`EscapeCert`/`ResidentCert`) and in the checker's floods on traces. Placement
+granularity matches the validator: `Step.placeBlock` is its block-by-block form (one
+cell, jump or perch stance, feet ending atop the block), and `proof/Strategy.lean`'s
 `placed_against_solid` makes the placement physics explicit — every block lands against
 an existing solid face, the cell below or a cardinal neighbour, ground included.
 
@@ -73,7 +86,10 @@ def BreakSight (σ : State) (c : Pos) : Prop :=
 
 /-- The physics plus THE constraint. A return maneuver may only go to the same height or
 lower — the idealized, descent-only reading of the planner's `RETURN_MANEUVER_TO`; its
-actual movement is what `Justified` below demands. A move is one navmesh step — a cardinal
+actual movement is what `Justified` below demands — and it launches scaffold-free
+(`hscaf`, the validator's `scaffolds.isEmpty()` at every `RETURN_MANEUVER_TO`): a
+maneuver is the one action that abandons where the player stands, so a pillar left up
+across one is a pillar nothing will ever come back to break. A move is one navmesh step — a cardinal
 step to a standable stance one level down, level, or one level up (the plain Minecraft
 jump), with the extra headroom cell a descent needs at the destination and an ascent
 needs over the source. It is the single-step form of `Move` below, and the only event
@@ -92,7 +108,8 @@ imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
   | returnManeuver {σ : State} {t : Pos}
       (hdesc : t.y ≤ σ.feet.y)
-      (hcell : ¬ σ.solid t) (hhead : ¬ σ.solid t.up) (hstand : σ.solid t.down) :
+      (hcell : ¬ σ.solid t) (hhead : ¬ σ.solid t.up) (hstand : σ.solid t.down)
+      (hscaf : σ.scaf = ∅) :
       Step schematic σ (.returnManeuver t) ⟨σ.built, σ.scaf, t⟩
   | move {σ : State} {t : Pos}
       (hadj : colAdj σ.feet.col t.col)
@@ -170,11 +187,16 @@ descending step off the corridor into the landing stance — the validator's
 `descendOntoWork` arrival (travel the work's `(y + 1, y + 2)` plane, drop onto it). The
 drop is terminal by construction — no constructor extends a `Maneuver` — so a justified
 returnManeuver can never staircase down through the interior: its descent happens outside
-(`Walk.free`) or in this one last step. -/
+(`Walk.free`) or in this one last step. The drop carries the corridor's own row: Java
+seeds the descend-onto flood at `pos.up` with body `(pos.up, pos.up.up)`, so the landing
+column is open both at its own plane (`hopen` — the target and head cells) and one above
+(`hopen1` — the corridor row, whose lower cell restates the landing's head cell and whose
+upper cell is the corridor's own headroom). -/
 inductive Maneuver (Ext : ℤ × ℤ → Prop) (σ : State) : Pos → Pos → Prop
   | walk {p q : Pos} (h : Walk Ext σ p q) : Maneuver Ext σ p q
   | drop {p q r : Pos} (h : Walk Ext σ p q) (hadj : colAdj q.col r.col)
-      (hy : r.y = q.y - 1) (hopen : openCol σ r.y r.col) : Maneuver Ext σ p r
+      (hy : r.y = q.y - 1) (hopen : openCol σ r.y r.col)
+      (hopen1 : openCol σ (r.y + 1) r.col) : Maneuver Ext σ p r
 
 /-! ## Walk-justified runs -/
 
@@ -193,6 +215,32 @@ inductive WalkRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : Stat
   | cons {σ σ' σ'' : State} {e : Event} {es : List Event} (h : I σ)
       (hstep : Step schematic σ e σ') (hj : Justified Ext σ e)
       (hrest : WalkRun Ext schematic I σ' es σ'') : WalkRun Ext schematic I σ (e :: es) σ''
+
+/-! ## The burst grammar
+
+The validator's burst-discipline state machine (`validateInner`'s `burstPhase`):
+scaffolding exists only inside the atomic burst, whose exact step shape is `S [S] P U [U]`
+with nothing interleaved — one or two scaffold cells jump-placed back to back, the one
+block they serve, then every raised cell broken again before anything else happens.
+`BurstShape` is that machine as a shape of the event list: a `.scaffold` can enter a list
+only through a whole burst atom. The `skip` arm admits any non-scaffold event — a bare
+`.unscaffold` included, exactly as the machine's idle phase does: idle never consults the
+burst discipline for an `UNSCAFFOLD_AT`, leaving its rejection to the standing-scaffold
+membership check (`Step.unscaffold`'s `hc`, unsatisfiable at the scaffold-free states
+idle describes). -/
+
+/-- The burst grammar: the event list factors into non-scaffold events and whole burst
+atoms — `scaffold`, an optional second `scaffold`, the served `placeBlock`, then one
+`unscaffold` per raised cell, adjacent and in this order. -/
+inductive BurstShape : List Event → Prop
+  | nil : BurstShape []
+  | skip {e : Event} {es : List Event} (he : e ≠ .scaffold) (h : BurstShape es) :
+      BurstShape (e :: es)
+  | burst1 {b c : Pos} {es : List Event} (h : BurstShape es) :
+      BurstShape (.scaffold :: .placeBlock b :: .unscaffold c :: es)
+  | burst2 {b c₁ c₂ : Pos} {es : List Event} (h : BurstShape es) :
+      BurstShape (.scaffold :: .scaffold :: .placeBlock b :: .unscaffold c₁ ::
+        .unscaffold c₂ :: es)
 
 /-! ## The navmesh move
 

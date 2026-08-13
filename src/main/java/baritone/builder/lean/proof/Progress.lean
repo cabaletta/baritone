@@ -116,7 +116,7 @@ cell is sound by its own step precondition; old cells only see `built` grow. -/
 theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
     (hI : Inv schematic σ) (hs : Step schematic σ e σ') : Inv schematic σ' := by
   cases hs with
-  | returnManeuver hdesc hcell hhead hstand =>
+  | returnManeuver hdesc hcell hhead hstand hscaf =>
     exact ⟨fun s hs q hq hgq => hI.gateSound s hs q hq hgq, fun p hp => hI.scafFree p hp⟩
   | move hadj hy hstand hcell hhead hdesc hasc =>
     exact ⟨fun s hs q hq hgq => hI.gateSound s hs q hq hgq, fun p hp => hI.scafFree p hp⟩
@@ -1025,8 +1025,10 @@ its own sky box, top cell first, and the gap cell by the sneak the fit's
 `gapEverBreakable` direction holds open — the window is scaffold-blind, so the burst
 re-checks its scaffold part here, against its own state (`hsneakscaf`: the fit's window
 directions carry no standing scaffold; every caller reads it off its own suspension
-exclusions, or off scaffold-freeness outright). The run's head is
-the entry returnManeuver. -/
+exclusions, or off scaffold-freeness outright — with `hscaf` in hand it is vacuous,
+kept as the burst's own named re-check). The run's head is
+the entry returnManeuver — launched scaffold-free (`hscaf`), which is also why the run's
+event list is one whole burst atom of the burst grammar (`BurstShape`). -/
 theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos}
     {sh : Shape} (hfit : ShapeFits schematic σ b sh)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
@@ -1035,11 +1037,12 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
     (hsneakscaf : ∀ d ∈ dirs, b.side d ∉ σ.built → (b.side d).down ∉ schematic →
       b.side d ∉ σ.scaf ∧ (b.side d).down ∉ σ.scaf)
-    (hI : Inv schematic σ)
+    (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (hdesc : (sh.support b).y < σ.feet.y) :
     ∃ (es : List Event) (σ' : State),
       Run schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
+      BurstShape es ∧
       ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧
         ∀ t, Event.returnManeuver t ∉ es₀ := by
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
@@ -1049,13 +1052,13 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have hsupp : σ.solid b.down := hfit.hsupp
     have hdesc' : b.y ≤ σ.feet.y := by simp only [Shape.support, Pos.down_y] at hdesc; omega
     have s₁ : Step schematic σ (.returnManeuver b) ⟨σ.built, σ.scaf, b⟩ :=
-      .returnManeuver hdesc' hairb (hsky _ (skyBox_up b)) hsupp
+      .returnManeuver hdesc' hairb (hsky _ (skyBox_up b)) hsupp hscaf
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgateb
     exact ⟨[.returnManeuver b, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
-      rfl, rfl, rfl,
+      rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
       [.placeBlock b], by simp [Shape.support], by simp⟩
   | lateral d =>
     have hd : d ∈ dirs := hfit.hdir
@@ -1065,14 +1068,15 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       simp only [Pos.up_y, Pos.side_y]; omega
     have hstand : σ.solid ((b.side d).up.down) := by rw [Pos.up_down]; exact hsupp
     have s₁ : Step schematic σ (.returnManeuver (b.side d).up) ⟨σ.built, σ.scaf, (b.side d).up⟩ :=
-      .returnManeuver hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd)) hstand
+      .returnManeuver hdesc' (hsky _ (skyBox_side_up b hd)) (hsky _ (skyBox_side_upUp b hd))
+        hstand hscaf
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).up⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inr ⟨d, hd, rfl⟩) hstand
         (hsky _ (skyBox_side_upUp b hd)) hgateb
     exact ⟨[.returnManeuver (b.side d).up, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
-      rfl, rfl, rfl,
+      rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
       [.placeBlock b], by simp [Shape.support], by simp⟩
   | gap =>
     have hsupp : σ.solid b.down.down := hfit.hsupp
@@ -1093,7 +1097,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       exact not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y]; omega))
         (hsky _ (skyBox_up b))
     have s₁ : Step schematic σ (.returnManeuver b.down) ⟨σ.built, σ.scaf, b.down⟩ :=
-      .returnManeuver hdesc' hcair hbair hsupp
+      .returnManeuver hdesc' hcair hbair hsupp hscaf
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.down⟩ .scaffold
         ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ :=
       .scaffold hcair hcsch hsupp hbair hbup (hcgate b.down (by simp [Shape.cells]))
@@ -1162,7 +1166,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
-      rfl, rfl, Finset.erase_insert hnotin,
+      rfl, rfl, Finset.erase_insert hnotin, .skip nofun (.burst1 .nil),
       [.scaffold, .placeBlock b, .unscaffold b.down], by simp [Shape.support], by simp⟩
   | diag1 d =>
     have hd : d ∈ dirs := hfit.hdir
@@ -1183,7 +1187,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ((b.side d).up.up) :=
       not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup
     have s₁ : Step schematic σ (.returnManeuver (b.side d)) ⟨σ.built, σ.scaf, b.side d⟩ :=
-      .returnManeuver hdesc' hcair hup hsupp
+      .returnManeuver hdesc' hcair hup hsupp hscaf
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b.side d⟩ .scaffold
         ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ :=
       .scaffold hcair hcsch hsupp hup hupup (hcgate (b.side d) (by simp [Shape.cells]))
@@ -1217,7 +1221,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
-      rfl, rfl, Finset.erase_insert hnotin,
+      rfl, rfl, Finset.erase_insert hnotin, .skip nofun (.burst1 .nil),
       [.scaffold, .placeBlock b, .unscaffold (b.side d)], by simp [Shape.support], by simp⟩
   | diag2 d =>
     have hd : d ∈ dirs := hfit.hdir
@@ -1277,7 +1281,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
           (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega)) hupup3)
     have s₁ : Step schematic σ (.returnManeuver (b.side d).down)
         ⟨σ.built, σ.scaf, (b.side d).down⟩ :=
-      .returnManeuver hdesc' h1air h2air' hsupp
+      .returnManeuver hdesc' h1air h2air' hsupp hscaf
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).down⟩ .scaffold
         ⟨σ.built, insert (b.side d).down σ.scaf, (b.side d).down.up⟩ :=
       .scaffold h1air h1sch hsupp h2air' hup'
@@ -1381,9 +1385,34 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
           (.cons ((((hI.step s₁).step s₂).step s₃).step s₄) s₅
             (.cons (((((hI.step s₁).step s₂).step s₃).step s₄).step s₅) s₆
               (.nil ((((((hI.step s₁).step s₂).step s₃).step s₄).step s₅).step s₆))))))),
-      rfl, rfl, hfinal,
+      rfl, rfl, hfinal, .skip nofun (.burst2 .nil),
       [.scaffold, .scaffold, .placeBlock b, .unscaffold (b.side d).down.up,
         .unscaffold ((b.side d).down)], by simp [Shape.support], by simp⟩
+
+/-! ## The burst grammar, satisfied
+
+`BurstShape` (`Rules.lean`) is the validator's burst-discipline state machine as a list
+predicate. `ShapeFits.placeEntryBlock`'s own conclusion carries it burst by burst — each
+emitted list is one burst atom under skips — a scaffold-free event list satisfies it
+vacuously, and the shape composes under concatenation: the burst atoms are explicit
+constructors, so segments never straddle a seam. -/
+
+theorem BurstShape.append {l₁ l₂ : List Event} (h₁ : BurstShape l₁) (h₂ : BurstShape l₂) :
+    BurstShape (l₁ ++ l₂) := by
+  induction h₁ with
+  | nil => exact h₂
+  | skip he _ ih => exact .skip he ih
+  | burst1 _ ih => exact .burst1 ih
+  | burst2 _ ih => exact .burst2 ih
+
+theorem BurstShape.of_no_scaffold {l : List Event} (h : Event.scaffold ∉ l) :
+    BurstShape l := by
+  induction l with
+  | nil => exact .nil
+  | cons e es ih =>
+    refine .skip (fun he => h ?_) (ih fun hm => h (List.mem_cons_of_mem _ hm))
+    rw [he]
+    exact List.mem_cons_self
 
 /-! ## The access route, executed
 
@@ -1442,7 +1471,7 @@ theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ
     | ext hc _ => exact absurd hlsch (hext sl.col hc sl.y)
     | @step c _ hprev hadj hopen =>
       have hwin := hprev.walk_in (p := colPos c₀ ep) hc₀ hl1
-      refine .drop (hwout.trans hwin) hadj (by change sl.y = sl.y + 1 - 1; omega) ?_
+      refine .drop (hwout.trans hwin) hadj (by change sl.y = sl.y + 1 - 1; omega) ?_ hopen
       exact ⟨h0, hlub, hopen.2.1⟩
   · -- the side perch: walk the corridor to the block's column, step level onto it
     have hwin := hescl.walk_in (p := colPos c₀ ep) hc₀ hl1
@@ -1464,7 +1493,7 @@ the returnManeuver ending in the block's own jump stance — the `+1` is consume
 landing's own placement, never by raised travel. -/
 theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {owed : Set Pos} {w : Pos}
-    (hI : Inv schematic σ)
+    (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (howed : ∀ l ∈ owed, l ∈ schematic ∧ l ∉ σ.built)
@@ -1538,7 +1567,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         exact ⟨.walk (hwout.trans hwin), hsOK, hlle⟩
     have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
         ⟨σ.built, σ.scaf, sl⟩ :=
-      .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1
+      .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1 hscaf
     have hrun₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩
         [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
       .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
@@ -1630,7 +1659,7 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     have hcell : freeCell schematic σ bT.down := hfit.hcells _ (by simp [Shape.cells])
     have hstance : (Shape.gap.support bT).up = bT.down := by simp [Shape.support]
     rw [hstance]
-    refine .drop hw hadj ?_ ⟨?_, ?_, ?_⟩
+    refine .drop hw hadj ?_ ⟨?_, ?_, ?_⟩ ?_
     · simp only [Pos.down_y, hby]
     · by_contra h
       exact hcell.1 (Or.inl (by omega))
@@ -1639,6 +1668,9 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     · change bT.down.up ∉ σ.built
       rw [Pos.down_up]
       exact hbun
+    · -- the corridor row over the landing is the block's own open column
+      rw [show bT.down.y + 1 = yT by simp only [Pos.down_y]; omega, Pos.down_col]
+      exact hopenb
   | diag1 d =>
     have hd : d ∈ dirs := hfit.hdir
     have hcell : freeCell schematic σ (bT.side d) := hfit.hcells _ (by simp [Shape.cells])
@@ -1659,7 +1691,7 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     have hstance : ((Shape.diag2 d).support bT).up = (bT.side d).down := by
       simp [Shape.support]
     rw [hstance]
-    refine .drop hwb ?_ ?_ ⟨?_, ?_, ?_⟩
+    refine .drop hwb ?_ ?_ ⟨?_, ?_, ?_⟩ ⟨?_, ?_, ?_⟩
     · rw [Pos.down_col]
       exact colAdj_side bT hd
     · simp only [Pos.down_y, Pos.side_y]
@@ -1670,6 +1702,17 @@ theorem mount {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     · change (bT.side d).down.up ∉ σ.built
       rw [Pos.down_up]
       exact fun h => hcell2.1 (Or.inr (Or.inl h))
+    -- the corridor row over the landing: the pillar's upper free cell under the block's
+    -- own sky box
+    · have h0b := habove bT hbsch
+      simp only [Pos.down_y, Pos.side_y]
+      omega
+    · rw [show colPos (bT.side d).down.col ((bT.side d).down.y + 1) = bT.side d by
+        ext <;> simp [Pos.side, Pos.down]]
+      exact fun h => hcell2.1 (Or.inr (Or.inl h))
+    · rw [show colPos (bT.side d).down.col ((bT.side d).down.y + 1 + 1) = (bT.side d).up by
+        ext <;> simp [Pos.side, Pos.down, Pos.up]]
+      exact fun h => hsky _ (skyBox_side_up bT hd) (Or.inr (Or.inl h))
 
 /-! ## The stance-free approach: both bands are open for a pending slice
 

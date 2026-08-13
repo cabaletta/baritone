@@ -89,9 +89,11 @@ Two layers of foundation, then one tower with a widened class on top:
   (`playerSuperposition`), the retained escape `escY` (`escapeY`, ratcheted at loop
   tops), and the delivery plane `certY` (the entitlement `deliveryPlane`), with
   `atop ≤ escY ≤ certY`. `BraidSchedE` carries all three (`base`, `feetLe`, `escLe`,
-  and a `ResidentCert` at the escape plane); `rebase` trades the plane gap for parking
+  and a `ResidentCert` at the escape plane) plus the loop-top accessibility invariant
+  `access` — Java's per-instant `descentThreat == null` assert, per owed block over the
+  imprintable domain `OwedNow`; `rebase` trades the plane gap for parking
   depth, `progress` re-derives menu non-emptiness at the widened class (the deep branch
-  serves the minimum-level slice at the delivery plane), `step_any` proves ANY menu item
+  serves the minimum-level slice along the invariant's own route), `step_any` proves ANY menu item
   at ANY certified plane preserves the class, and `complete` is the measure induction
   over the two. `any_menu_safe` packages the sentence "you can do anything from the menu
   and maintain all invariants" for the ordinary arm, and `any_retained_safe` packages
@@ -201,13 +203,14 @@ printed in file order), so a whole-corpus sweep is minutes, not hours.
 
 ### The tamper suite (`diagnostic_traces/`)
 
-The checker's negative tests live in the repo: 22 fixtures under
+The checker's negative tests live in the repo: 24 fixtures under
 `diagnostic_traces/tamper/`, each one accepted-trace-shaped with a single targeted
 mutation (a moved placement, a forged certificate, a violated reserve, a deleted
-unscaffold, …). Nineteen must FAIL — with the exact reasons byte-pinned — and three are
-benign controls that must PASS (`baseline`, the untouched trace; `braidok` and
-`braidokbase`, legal reorderings that exercise the retained arm). The whole contract is
-one file, `diagnostic_traces/expected.txt`:
+unscaffold, a two-cell pillar broken bottom-first — `blindlower`, a break relocated
+after a walk — `farbreak`, …). Twenty-one must FAIL — with the exact reasons
+byte-pinned — and three are benign controls that must PASS (`baseline`, the untouched
+trace; `braidok` and `braidokbase`, legal reorderings that exercise the retained arm).
+The whole contract is one file, `diagnostic_traces/expected.txt`:
 
 ```sh
 leanrun sh -c "./.lake/build/bin/conformance diagnostic_traces/tamper/* \
@@ -215,7 +218,7 @@ leanrun sh -c "./.lake/build/bin/conformance diagnostic_traces/tamper/* \
 ```
 
 An empty diff is the suite passing: verdicts AND reasons, byte for byte (the summary
-line pins the 3 pass / 19 fail split). `expected.txt` is the checker's behavioral twin —
+line pins the 3 pass / 21 fail split). `expected.txt` is the checker's behavioral twin —
 it is re-recorded only in a deliberate checker round, next to the corpus sweep and the
 new pin, and a diff outside such a round means the checker's behavior moved when it
 should not have.
@@ -223,14 +226,25 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`cb7aa05f4eb5047947d08409241fca43`. A change to it is a *checker round* and owes, before
+`7f6f69f324fb1af78e7cf3531304dfc5`. A change to it is a *checker round* and owes, before
 the new md5 is recorded here: the full library rebuild (stale-artifact note below), the
-axiom audit, the tamper suite above, and the corpus sweep — both corpora (~182k traces,
-machine-local under `/var/tmp/baritone-traces*`), strongest form: run the pinned binary
-and the new one over the same trees and byte-compare the sorted per-trace verdict lines
-(drop the `== conformance:` summaries, `sort`, `cmp`). The sweep is what makes a checker
-change verdict-neutral by measurement rather than by argument; a fixture or corpus trace
-that legitimately moves gets its own explanation next to the new pin.
+axiom audit, the tamper suite above, and the corpus sweep. The sweep has two forms by
+the change's nature. A **verdict-neutral** change (refactor, plumbing) owes the
+strongest form: run the pinned binary and the new one over the same trees and
+byte-compare the sorted per-trace verdict lines (drop the `== conformance:` summaries,
+`sort`, `cmp`). A **semantic tightening** (the checker learns a rule the planner
+already obeys — this round's unscaffold reach whitelist, start standability, and the
+gap-entombment arm in `fits`) owes instead: regenerate the corpus from the current
+planner (`BUILDER_TRACE_DUMP=<dir> ./gradlew cleanTest test --tests PlannerTest --tests
+PlannerFuzzTest`), gate the NEW binary at 0 skip / 0 fail over the fresh corpus, run
+the PINNED binary over the same fresh corpus for continuity (new traces are
+stricter-legal, so it must also be 0 fail), and sweep the old corpora for information
+only — their failures measure the historical incidence of the newly-checked bug class
+(this round: 26 of 91,004 old traces carry entombed-gap breaks). A fixture or corpus
+trace that legitimately moves gets its own explanation next to the new pin. Corpora are
+machine-local under `/var/tmp/baritone-traces*`; the current gate corpus is
+`/var/tmp/baritone-traces-burst/full` (92,066 traces, from the burst-strict planner —
+vacuous walks unemitted, stale pillar commitments retired, `S [S] P U [U]` validated).
 
 Operational notes that have bitten before:
 

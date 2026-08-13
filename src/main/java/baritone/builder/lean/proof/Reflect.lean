@@ -251,25 +251,41 @@ theorem canStand_sound {solidSet : Std.HashSet C3} {σ : State} (s : C3)
 
 /-! ## Shapes -/
 
-/-- The checker's `Shp` record renders the model's `Shape` at `b`: same support, same
-pillar cells in the same order, same approach band. -/
+/-- The enumeration's name for each model shape. The names are what `fits` keys its
+breakability arm on, so the correspondence carries them. -/
+def shpName : Shape → String
+  | .direct => "direct"
+  | .gap => "gap"
+  | .lateral _ => "lateral"
+  | .diag1 _ => "diag1"
+  | .diag2 _ => "diag2"
+
+/-- Only the `gap` shape answers to `"gap"`. -/
+theorem shpName_eq_gap {S : Shape} (h : shpName S = "gap") : S = Shape.gap := by
+  cases S with
+  | gap => rfl
+  | _ => exact absurd h (by simp [shpName])
+
+/-- The checker's `Shp` record renders the model's `Shape` at `b`: same name, same support,
+same pillar cells in the same order, same approach band. -/
 def ShpOf (b : C3) (s : Shp) (S : Shape) : Prop :=
   S.dirOK ∧ toPos s.supp = S.support (toPos b) ∧
-    s.cells.map toPos = S.cells (toPos b) ∧ s.approach = approachY S (toPos b)
+    s.cells.map toPos = S.cells (toPos b) ∧ s.approach = approachY S (toPos b) ∧
+    s.name = shpName S
 
 /-- Every record the checker enumerates renders some model shape. -/
 theorem shapes_sound (b : C3) {s : Shp} (hs : s ∈ Conformance.shapes b) :
     ∃ S, ShpOf b s S := by
   simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap] at hs
   rcases hs with rfl | rfl | ⟨d, hd, hmem⟩
-  · exact ⟨Shape.direct, trivial, rfl, rfl, rfl⟩
-  · exact ⟨Shape.gap, trivial, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+  · exact ⟨Shape.direct, trivial, rfl, rfl, rfl, rfl⟩
+  · exact ⟨Shape.gap, trivial, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
   · simp only [List.not_mem_nil, or_false] at hmem
     rw [dirs_eq] at hd
     rcases hmem with rfl | rfl | rfl
-    · exact ⟨Shape.lateral d, hd, rfl, rfl, rfl⟩
-    · exact ⟨Shape.diag1 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl⟩
-    · exact ⟨Shape.diag2 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+    · exact ⟨Shape.lateral d, hd, rfl, rfl, rfl, rfl⟩
+    · exact ⟨Shape.diag1 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
+    · exact ⟨Shape.diag2 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
 
 /-- **Every cell of a shape record sits strictly above its support.** With the checker's
 own `solid supp` test and `SolidCorr.floor`, that is what puts a pillar cell inside the
@@ -299,51 +315,105 @@ theorem shapes_complete (b : C3) (S : Shape) (hd : S.dirOK) :
     ∃ s ∈ Conformance.shapes b, ShpOf b s S := by
   cases S with
   | direct =>
-    refine ⟨⟨"direct", b.down 1, [], b.y⟩, ?_, trivial, rfl, rfl, rfl⟩
+    refine ⟨⟨"direct", b.down 1, [], b.y⟩, ?_, trivial, rfl, rfl, rfl, rfl⟩
     simp [Conformance.shapes]
   | gap =>
     refine ⟨⟨"gap", b.down 2, [b.down 1], b.y⟩, ?_, trivial, by simp [Shape.support],
-      by simp [Shape.cells], rfl⟩
+      by simp [Shape.cells], rfl, rfl⟩
     simp [Conformance.shapes]
   | lateral d =>
     have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
-    refine ⟨⟨"lateral", b.side d, [], b.y + 1⟩, ?_, hd, rfl, rfl, rfl⟩
+    refine ⟨⟨"lateral", b.side d, [], b.y + 1⟩, ?_, hd, rfl, rfl, rfl, rfl⟩
     simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
     exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
   | diag1 d =>
     have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
-    refine ⟨⟨"diag1", (b.side d).down 1, [b.side d], b.y⟩, ?_, hd, rfl, rfl, rfl⟩
+    refine ⟨⟨"diag1", (b.side d).down 1, [b.side d], b.y⟩, ?_, hd, rfl, rfl, rfl, rfl⟩
     simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
     exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
   | diag2 d =>
     have hd' : d ∈ Conformance.dirs := by rw [dirs_eq]; exact hd
     refine ⟨⟨"diag2", (b.side d).down 2, [(b.side d).down 1, b.side d], b.y⟩, ?_, hd,
-      by simp [Shape.support], by simp [Shape.cells], rfl⟩
+      by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
     simp only [Conformance.shapes, List.mem_cons, List.mem_flatMap]
     exact Or.inr (Or.inr ⟨d, hd', by simp⟩)
 
-/-- `fits` against `Strategy.lean`'s `ShapeFits`. -/
+/-- The gap record's block is the cell two above the support it names — what `fits`'s
+breakability arm reconstructs, and what makes the arm speak about the served block. -/
+theorem shpOf_gap_supp {b : C3} {s : Shp}
+    (hsupp : toPos s.supp = Shape.gap.support (toPos b)) : s.supp.down (-2) = b := by
+  have h1 : s.supp = b.down 2 := toPos_injective (by rw [hsupp]; simp [Shape.support])
+  rw [h1]
+  cases b
+  simp only [Conformance.C3.down, Conformance.C3.mk.injEq, true_and, and_true]
+  omega
+
+/-- `gapBreakable` against `Shape.everBreakable`'s gap arm — `Planner.gapEverBreakable`,
+conjunct for conjunct. The checker's `solid` reads the ground half-space, and that is
+exactly the model's `0 ≤ (b.side d).down.y` bound: below the ground plane there is no
+window at all, and the side cell's own bound follows from the deeper one. Neither side
+consults a scaffold — the window is decided on blocks, ground and the schematic alone. -/
+theorem gapBreakable_iff {w : Wld} {built : Std.HashSet C3} {σ : State}
+    {schematic : Finset Pos} (b : C3)
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built) :
+    Conformance.gapBreakable w built b = true ↔
+      Shape.gap.everBreakable schematic σ (toPos b) := by
+  have hnb : ∀ c : C3, built.contains c = false ↔ toPos c ∉ σ.built := fun c => by
+    rw [← hbuilt c]; simp
+  have hns : ∀ c : C3, w.schem.contains c = false ↔ toPos c ∉ schematic := fun c => by
+    rw [← hschem c]; simp
+  have hsy : ∀ (c : C3) (d : ℤ × ℤ), (c.side d).y = c.y := fun _ _ => rfl
+  have hdy : ∀ c : C3, (c.down 1).y = c.y - 1 := fun _ => rfl
+  simp only [Conformance.gapBreakable, Shape.everBreakable, List.any_eq_true,
+    Bool.and_eq_true, Bool.not_eq_true', Conformance.solid, Bool.or_eq_false_iff,
+    decide_eq_false_iff_not, not_lt, hnb, hns, toPos_side, toPos_down_one, dirs_eq,
+    hsy, hdy, Pos.down_y, Pos.side_y, toPos_y]
+  constructor
+  · rintro ⟨d, hd, ⟨⟨-, h1⟩, hy, h2⟩, h3⟩
+    exact ⟨d, hd, hy, h1, h2, h3⟩
+  · rintro ⟨d, hd, hy, h1, h2, h3⟩
+    exact ⟨d, hd, ⟨⟨by omega, h1⟩, hy, h2⟩, h3⟩
+
+/-- `fits` against `Strategy.lean`'s `ShapeFits`. The breakability arm is keyed on the
+record's own name, which `ShpOf` pins to its model shape, and the gap record's block is
+the cell two above the support it names — so the arm fires exactly where
+`Shape.everBreakable` is not `True`. -/
 theorem fits_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
     {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
     (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
     (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
     (hscaf : σ.scaf = ∅) :
     Conformance.fits w built s = true ↔ ShapeFits schematic σ (toPos b) S := by
-  obtain ⟨hdir, hsupp, hcells, -⟩ := hcorr
+  obtain ⟨hdir, hsupp, hcells, -, hname⟩ := hcorr
+  have hother : ∀ nm : String, nm ≠ "gap" →
+      ((nm != "gap") || Conformance.gapBreakable w built (s.supp.down (-2))) = true :=
+    fun nm h => by simp [bne_iff_ne, h]
+  have hbrk : (s.name != "gap" ||
+      Conformance.gapBreakable w built (s.supp.down (-2))) = true ↔
+      S.everBreakable schematic σ (toPos b) := by
+    cases S with
+    | gap =>
+      rw [hname, shpOf_gap_supp hsupp]
+      simp only [shpName, bne_self_eq_false, Bool.false_or]
+      exact gapBreakable_iff b hschem hbuilt
+    | _ =>
+      rw [hname]
+      simp only [shpName, Shape.everBreakable, iff_true]
+      exact hother _ (by decide)
+  simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true]
   constructor
-  · intro h
-    simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true] at h
-    refine ⟨hdir, hsupp ▸ (solid_iff _ hbuilt hscaf).mp h.1, ?_⟩
+  · rintro ⟨⟨hsup, hfree⟩, hbk⟩
+    refine ⟨hdir, hsupp ▸ (solid_iff _ hbuilt hscaf).mp hsup, ?_, hbrk.mp hbk⟩
     intro c hc
     rw [← hcells, List.mem_map] at hc
     obtain ⟨c', hc', rfl⟩ := hc
-    have hb := h.2 c' hc'
+    have hb := hfree c' hc'
     simp only [Bool.not_eq_true', Bool.eq_false_iff, ne_eq] at hb
     exact ⟨fun hsl => hb.1 ((solid_iff (built := built) c' hbuilt hscaf).mpr hsl),
       fun hsc => hb.2 ((hschem c').mpr hsc)⟩
-  · rintro ⟨-, hsu, hce⟩
-    simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true]
-    refine ⟨(solid_iff _ hbuilt hscaf).mpr (hsupp ▸ hsu), ?_⟩
+  · rintro ⟨-, hsu, hce, hbk⟩
+    refine ⟨⟨(solid_iff _ hbuilt hscaf).mpr (hsupp ▸ hsu), ?_⟩, hbrk.mpr hbk⟩
     intro c' hc'
     have hc : toPos c' ∈ S.cells (toPos b) := by
       rw [← hcells, List.mem_map]; exact ⟨c', hc', rfl⟩
@@ -351,6 +421,22 @@ theorem fits_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Fi
     simp only [Bool.not_eq_true']
     exact ⟨bool_of_not fun hh => h1 ((solid_iff (built := built) c' hbuilt hscaf).mp hh),
       bool_of_not fun hh => h2 ((hschem c').mp hh)⟩
+
+/-- The breakability arm as the model reads it, from a checker test that fires only at
+the record named `"gap"` — `checkPillarChoice`'s own arm, which owes the same fact
+`fits` does. -/
+theorem everBreakable_of_gapBreakable {w : Wld} {built : Std.HashSet C3} {σ : State}
+    {schematic : Finset Pos} {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
+    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
+    (hgap : s.name = "gap" → Conformance.gapBreakable w built (s.supp.down (-2)) = true) :
+    S.everBreakable schematic σ (toPos b) := by
+  cases S with
+  | gap =>
+    refine (gapBreakable_iff b hschem hbuilt).mp ?_
+    rw [← shpOf_gap_supp hcorr.2.1]
+    exact hgap (by rw [hcorr.2.2.2.2]; rfl)
+  | _ => trivial
 
 /-! ## Cleanliness and gates -/
 
@@ -542,13 +628,13 @@ theorem walkReach_iff {D : Data} {built : Std.HashSet C3} {σ : State} {schemati
   constructor
   · rintro ⟨b, hb, hnb, s, hs, ⟨hfit, hcl⟩, happ⟩
     obtain ⟨S, hcorr⟩ := shapes_sound b hs
-    have hap := hcorr.2.2.2
+    have hap := hcorr.2.2.2.1
     exact ⟨toPos b, ⟨(hslice b).mp hb, fun hcb => hnb ((hbuilt b).mpr hcb)⟩, S,
       (fits_iff hcorr hschem hbuilt hscaf).mp hfit,
       (cleanSh_iff hcorr hschem hbuilt).mp hcl, hap ▸ happ⟩
   · rintro ⟨b, ⟨hbT, hbB⟩, S, hfit, hcl, happ⟩
     obtain ⟨s, hs, hcorr⟩ := shapes_complete (ofPos b) S hfit.hdir
-    have hap := hcorr.2.2.2
+    have hap := hcorr.2.2.2.1
     refine ⟨ofPos b, (hslice (ofPos b)).mpr (by simpa using hbT),
       fun hcb => hbB (by simpa using (hbuilt (ofPos b)).mp hcb), s, hs,
       ⟨(fits_iff hcorr hschem hbuilt hscaf).mpr (by simpa using hfit), ?_⟩, ?_⟩
@@ -6366,10 +6452,13 @@ placement's ambient assert re-establishes the flat form, and
 an end theorem holding a schedule across a `.ret` must therefore either re-derive
 `escape` at the next placement or carry it as an obligation over the arrival.
 
-**Two checker tests are unmatched, and neither is a missing premise.** `!walkConnected solid
+**One checker test is unmatched, and it is not a missing premise.** `!walkConnected solid
 player c` — the "this is a real return" test — has no model counterpart at all: nothing in
-`Justified` asks a returnManeuver to be genuine. And `scafStanding.isEmpty` is a field of
-the schedule rather than a premise of `Step`. Both only narrow the checker. -/
+`Justified` asks a returnManeuver to be genuine; it only narrows the checker (a connected
+target's post-state is reachable by `Step.move` chains already). The arm's
+`scafStanding.isEmpty`, by contrast, IS a premise of `Step.returnManeuver` (`hscaf` — the
+scaffold-free launch), delivered through the live correspondence by
+`scaf_empty_of_isEmpty`. -/
 
 theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
     {minX maxX minZ maxZ : ℤ} {player c corridor : C3}
@@ -6410,23 +6499,25 @@ theorem ret_maneuver {solid sealing : Std.HashSet C3} {σ : State}
       refine Maneuver.walk (Walk.free hw1' he ?_ ?_)
       · exact hExt
       · simp only [toPos_y]; omega
-    | @step prev _ hprev hadj _ =>
+    | @step prev _ hprev hadj hopenTop =>
       refine Maneuver.drop (Walk.trans hw1' (hprev.walk_in (p := colPos e player.y) he ?_))
-        ?_ ?_ ?_
+        ?_ ?_ ?_ ?_
       · omega
       · exact hadj
       · simp only [toPos_y]; omega
       · exact hopenc
+      · exact hopenTop
 
-/-- The `.ret` arm's *physics* half: a returnManeuver's own four premises, all four of them the
-arm's `canStand solid c` plus its no-ascent test. `Step.returnManeuver` and `Justified` together
-are the whole of a `.ret`. -/
+/-- The `.ret` arm's *physics* half: a returnManeuver's own premises — four of them the
+arm's `canStand solid c` plus its no-ascent test, the launch's scaffold-freeness the arm's
+own `scafStanding.isEmpty` through the live correspondence (`scaf_empty_of_isEmpty`).
+`Step.returnManeuver` and `Justified` together are the whole of a `.ret`. -/
 theorem ret_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos} {c : C3}
-    (hsolid : SolidCorr solid σ)
+    (hsolid : SolidCorr solid σ) (hscaf : σ.scaf = ∅)
     (hdesc : (toPos c).y ≤ σ.feet.y) (hstand : Conformance.canStand solid c = true) :
     Step schematic σ (.returnManeuver (toPos c)) ⟨σ.built, σ.scaf, toPos c⟩ := by
   have h := canStand_sound c hsolid hstand
-  exact Step.returnManeuver hdesc h.2.1 h.2.2 h.1
+  exact Step.returnManeuver hdesc h.2.1 h.2.2 h.1 hscaf
 
 /-- `Justified` at a returnManeuver IS `Maneuver` from the feet, so the row above is literally the
 `.ret` arm's obligation. -/
@@ -7184,6 +7275,22 @@ theorem contains_false_of_isEmpty {s : Std.HashSet C3} (h : s.isEmpty = true) (q
   have hq : q ∉ s := Std.HashSet.not_mem_of_isEmpty h
   simpa using hq
 
+/-- With no scaffold standing in the checker, none stands in the model: the live
+correspondence is total on cells (`toPos` hits every position), so an empty
+`scafStanding` empties `σ.scaf` outright — the `.ret` arm's launch fact, in the shape
+`Step.returnManeuver` takes it. -/
+theorem scaf_empty_of_isEmpty {scafStanding : Std.HashSet C3} {σ : State}
+    (hsc : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf)
+    (hemp : scafStanding.isEmpty = true) : σ.scaf = ∅ := by
+  ext p
+  simp only [Finset.notMem_empty, iff_false]
+  intro hp
+  have hp' : toPos (⟨p.x, p.y, p.z⟩ : C3) ∈ σ.scaf := hp
+  have h1 : scafStanding.contains ⟨p.x, p.y, p.z⟩ = true :=
+    (hsc ⟨p.x, p.y, p.z⟩).mpr hp'
+  rw [contains_false_of_isEmpty hemp] at h1
+  exact absurd h1 (by decide)
+
 theorem burstSub_insert {solid burstSolid : Std.HashSet C3} {b : C3}
     (hsub : ∀ q : C3, burstSolid.contains q = true → solid.contains q = true) :
     ∀ q : C3, burstSolid.contains q = true → (solid.insert b).contains q = true :=
@@ -7462,7 +7569,6 @@ theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
   simp only [mbody] at h
   (repeat' split at h) <;>
     first
-      | injection h
       | -- under-feet: the target sits two below the floor's one
         (have hce : c = (mPlayer r).down 2 := (c3_beq_iff _ _).mp (by assumption)
          intro hcon
@@ -7494,6 +7600,7 @@ theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
          simp only [Conformance.C3.side, Conformance.C3.down, Conformance.MC3,
            Conformance.C3.mk.injEq] at hcon
          omega)
+      | injection h
 
 theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
     (hst : MStand r) (hfloor : NoSelfFloor step r)
@@ -7678,7 +7785,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI : I σ)
     (hsub : ∀ q : C3, sealing.contains q = true → solid.contains q = true)
-    (hsolid : SolidCorr solid σ)
+    (hsolid : SolidCorr solid σ) (hscaf : σ.scaf = ∅)
     (hseal : ∀ (col : Col) (yy : ℤ), 0 ≤ yy →
       (sealing.contains ⟨col.1, yy, col.2⟩ = true ↔ colPos col yy ∈ σ.built))
     (hfeet : σ.feet = toPos player) (hpy : 0 ≤ player.y)
@@ -7695,7 +7802,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     rcases hcorr with rfl | rfl
     · exact hle
     · simp only [Conformance.MC3] at hle; omega
-  have hstep := ret_step (schematic := schematic) hsolid hdesc hstand
+  have hstep := ret_step (schematic := schematic) hsolid hscaf hdesc hstand
   have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
   exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj⟩
 
@@ -7809,7 +7916,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
       have hup2 : Conformance.MC3 c 0 2 0 = Conformance.MC3 ((mPlayer r).side d) 0 1 0 := by
         rw [hce]
         simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
-          Conformance.C3.mk.injEq]
+          Conformance.C3.mk.injEq, true_and, and_true]
         omega
       have hgoal : toPos c = (σ.feet.side d).down := by
         rw [hce, toPos_down_one, toPos_side, hft]
@@ -7838,7 +7945,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
       have hup3 : Conformance.MC3 c 0 3 0 = Conformance.MC3 ((mPlayer r).side d) 0 1 0 := by
         rw [hce]
         simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
-          Conformance.C3.mk.injEq]
+          Conformance.C3.mk.injEq, true_and, and_true]
         omega
       have hup1 : Conformance.MC3 c 0 1 0 = ((mPlayer r).side d).down := by
         rw [hce]
@@ -7863,13 +7970,16 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     (repeat' split at h)
     all_goals (first | (injection h with h; subst h) | injection h)
     all_goals
+      have hscafM : σ.scaf = ∅ :=
+        scaf_empty_of_isEmpty hsc (bool_of_not_not (by assumption))
+    all_goals
       first
-        | exact ret_events hpres hI hlive.sealSub hsol hse hft hpy (Or.inr rfl)
+        | exact ret_events hpres hI hlive.sealSub hsol hscafM hse hft hpy (Or.inr rfl)
             (bool_of_not_not (by assumption))
             (by simpa using
               (by assumption : ¬ ((Conformance.MC3 c 0 1 0).y > (mPlayer r).y)))
             (bool_of_not_not (by assumption)) (bool_of_not_not (by assumption))
-        | exact ret_events hpres hI hlive.sealSub hsol hse hft hpy (Or.inl rfl)
+        | exact ret_events hpres hI hlive.sealSub hsol hscafM hse hft hpy (Or.inl rfl)
             (bool_of_not_not (by assumption))
             (by simpa using (by assumption : ¬ (c.y > (mPlayer r).y)))
             (bool_of_not_not (by assumption)) (bool_of_not_not (by assumption))
@@ -7889,7 +7999,7 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
         t.steps.toList (minit t)) := by
-  rw [movementReplay_eq] at h
+  replace h := movementReplay_accept h
   have key := stepRun_accept'
     (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
     (P := fun r => ∃ (es : List Event) (σ : State),
@@ -9753,7 +9863,7 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
   movementReplay_physics hI0 (schemOf_nonneg hpos) h0 hs0
     (along_and _ _
       (along_noSelfFloor _ _
-        (by rw [← movementReplay_eq]; exact (orderReplay_pass hterr h).1))
+        (movementReplay_accept (orderReplay_pass hterr h).1))
       (orderAlong_of_pass hterr hpos h))
     (orderReplay_pass hterr h).1
 
@@ -10335,8 +10445,7 @@ theorem ofull_final {t : Conformance.Trace} {x : Bool} {k n : ℕ} {σ₀ : Stat
     rintro ⟨y, k, m, hx⟩
     rw [otail_of_fail hd'] at hx
     exact absurd hx (by simp)
-  · rw [← movementReplay_eq]
-    exact hmove
+  · exact movementReplay_accept hmove
   · rw [← Array.toList_push]
     exact ⟨x, k, n, htail⟩
 
@@ -10974,12 +11083,14 @@ def cpCleanAll (D : Data) (built : Std.HashSet C3) (sh : Shp) (kc : Option Strin
   | some a => a
 
 def cpShape (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
-    (begun : Std.HashSet Nat) (cells : List C3) (requireClean : Bool) (i : Nat) (sh : Shp) :
-    Option String :=
+    (begun : Std.HashSet Nat) (target : C3) (cells : List C3) (requireClean : Bool)
+    (i : Nat) (sh : Shp) : Option String :=
   if !solidLive.contains sh.supp then
     some s!"shape support {sh.supp.str} is not solid in Java's live world"
   else if !(sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) then
     some "a committed pillar cell is solid or schematic"
+  else if sh.name == "gap" && !Conformance.gapBreakable D.w built (sh.supp.down (-2)) then
+    some s!"the gap under {target.str} can never be broken again"
   else
     if requireClean then cpCleanAll D built sh (cpKc D begun i pending cells)
     else cpKc D begun i pending cells
@@ -11001,7 +11112,7 @@ def cpAt (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
     some s!"target slice {i} is reserve-frozen"
   else
     match Conformance.traceShape target name cells with
-    | some sh => cpShape D built solidLive pending begun cells requireClean i sh
+    | some sh => cpShape D built solidLive pending begun target cells requireClean i sh
     | _ => some s!"{name}{cells.map (·.str)} is not a shape at {target.str}"
 
 /-- **`checkPillarChoice` as a structural recursion.** -/
@@ -11213,10 +11324,12 @@ theorem cpCleanAll_none {D : Data} {built : Std.HashSet C3} {sh : Shp} {kc : Opt
       exact absurd h (Option.some_ne_none _)
 
 theorem cpShape_none {D : Data} {built solidLive : Std.HashSet C3} {pending : List Nat}
-    {begun : Std.HashSet Nat} {cells : List C3} {requireClean : Bool} {i : Nat} {sh : Shp}
-    (h : cpShape D built solidLive pending begun cells requireClean i sh = none) :
+    {begun : Std.HashSet Nat} {target : C3} {cells : List C3} {requireClean : Bool}
+    {i : Nat} {sh : Shp}
+    (h : cpShape D built solidLive pending begun target cells requireClean i sh = none) :
     solidLive.contains sh.supp = true ∧
       (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
+      (sh.name = "gap" → Conformance.gapBreakable D.w built (sh.supp.down (-2)) = true) ∧
       (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
         D.w.schem.contains q = true → built.contains q = true) ∧
       cpKc D begun i pending cells = none := by
@@ -11227,7 +11340,14 @@ theorem cpShape_none {D : Data} {built solidLive : Std.HashSet C3} {pending : Li
   split at h
   · exact absurd h (Option.some_ne_none _)
   rename_i hs2
-  refine ⟨bool_of_not_not hs1, bool_of_not_not hs2, ?_, ?_⟩
+  split at h
+  · exact absurd h (Option.some_ne_none _)
+  rename_i hs3
+  refine ⟨bool_of_not_not hs1, bool_of_not_not hs2, ?_, ?_, ?_⟩
+  · intro hgap
+    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, not_and, hgap,
+      forall_const, Bool.not_eq_false] at hs3
+    exact hs3
   · intro hrc
     rw [if_pos hrc] at h
     exact (cpCleanAll_none h).1
@@ -11243,7 +11363,7 @@ theorem cpAt_none {D : Data} {built solidLive : Std.HashSet C3} {pending : List 
       Conformance.gatesOk D.w built i = true ∧ D.eligible i pending = true ∧
       D.frozen built i pending = false ∧
       ∃ sh, Conformance.traceShape target name cells = some sh ∧
-        cpShape D built solidLive pending begun cells requireClean i sh = none := by
+        cpShape D built solidLive pending begun target cells requireClean i sh = none := by
   unfold cpAt at h
   split at h
   · exact absurd h (Option.some_ne_none _)
@@ -11282,6 +11402,7 @@ theorem checkPillarChoice_none {D : Data} {built solidLive : Std.HashSet C3}
       D.eligible i pending = true ∧ D.frozen built i pending = false ∧
       solidLive.contains sh.supp = true ∧
       (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
+      (sh.name = "gap" → Conformance.gapBreakable D.w built (sh.supp.down (-2)) = true) ∧
       (cells.all fun c => first.y ≤ c.y) = true ∧
       (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
         D.w.schem.contains q = true → built.contains q = true) ∧
@@ -11294,9 +11415,9 @@ theorem checkPillarChoice_none {D : Data} {built solidLive : Std.HashSet C3}
   · have hat : cpAt D built solidLive pending begun target name cells requireClean i = none := by
       rw [hsl] at h; exact h
     obtain ⟨h1, h2, h3, h4, h5, h6, sh, hts, hsp⟩ := cpAt_none hat
-    obtain ⟨hsupp, hfree, hclean, hkc⟩ := cpShape_none hsp
+    obtain ⟨hsupp, hfree, hgap, hclean, hkc⟩ := cpShape_none hsp
     obtain ⟨first, hhd, hbot, hseal⟩ := cpKc_none hkc
-    exact ⟨i, sh, first, hsl, hts, hhd, h1, h2, h3, h4, h5, h6, hsupp, hfree, hbot,
+    exact ⟨i, sh, first, hsl, hts, hhd, h1, h2, h3, h4, h5, h6, hsupp, hfree, hgap, hbot,
       hclean, hseal⟩
 
 /-- A named Java commitment is one of the five shapes, with the recorded cells. -/
@@ -11344,8 +11465,8 @@ theorem checkPillarChoice_side (cells : Array C3) {built solidLive : Std.HashSet
       (requireClean = true →
         ∀ cc ∈ S.cells (toPos target), ∀ q ∈ SchemOf cells, gateBox cc q → q ∈ σ.built) := by
   obtain ⟨i, s, first, hsl, hts, hhd, hpend, hbt, hbeg, hgates, helig, -,
-    hsupp, hfree, hbot, hclean, hseal⟩ := checkPillarChoice_none h
-  simp only [mkData_w] at hgates hfree hclean hseal
+    hsupp, hfree, hgap, hbot, hclean, hseal⟩ := checkPillarChoice_none h
+  simp only [mkData_w] at hgates hfree hgap hclean hseal
   obtain ⟨hsm, hcells⟩ := traceShape_sound hts
   obtain ⟨S, hcorr⟩ := shapes_sound target hsm
   have hschem := mkWld_schem cells
@@ -11353,7 +11474,7 @@ theorem checkPillarChoice_side (cells : Array C3) {built solidLive : Std.HashSet
   have hi : i ∈ pending := by simpa using hpend
   have hfirst : first ∈ s.cells := by rw [hcells]; exact List.mem_of_mem_head? hhd
   have hfitm : ShapeFits (SchemOf cells) σ (toPos target) S := by
-    refine ⟨hcorr.1, ?_, ?_⟩
+    refine ⟨hcorr.1, ?_, ?_, everBreakable_of_gapBreakable hcorr hschem hbuilt hgap⟩
     · rw [← hcorr.2.1]; exact hsolid.sound _ hsupp
     · intro c hc
       rw [← hcorr.2.2.1, List.mem_map] at hc
@@ -13065,7 +13186,7 @@ theorem delivered_sound (cells : Array C3) {built : Std.HashSet C3} {σ : State}
       simpa using hpl
   · -- the wake arm: `MintTouch` through the explicit `gap` record
     have hcorrS : ShpOf b ⟨"gap", b.down 2, [b.down 1], b.y⟩ Shape.gap :=
-      ⟨trivial, by simp [Shape.support], by simp [Shape.cells], rfl⟩
+      ⟨trivial, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
     have hbs : toPos b ∈ SchemOf cells :=
       (mkWld_schem cells b).mp (mkWld_slices_sub cells j b hb)
     have hbnb : toPos b ∉ σ.built := fun hin => by
@@ -13412,8 +13533,8 @@ theorem pendingAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
   · cases a
     case place p f pes pey cert => exact fun i hi => oplace_pending hR hy hi
     all_goals trivial
-  · rw [List.append_nil, ← movementReplay_eq]
-    exact hmove
+  · rw [List.append_nil]
+    exact movementReplay_accept hmove
 
 /-- **The composite payload along the whole accepted run**: at every step, the menu
 facts, the burst facts, and the pending fact at once. `MenuSide`'s first named
@@ -13526,8 +13647,8 @@ theorem countAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
     case place p f pes pey cert =>
       exact fun i hi r' ho => oplace_count_arms hR.1 hR.2 hy ho hi
     all_goals trivial
-  · rw [List.append_nil, ← movementReplay_eq]
-    exact hmove
+  · rw [List.append_nil]
+    exact movementReplay_accept hmove
 
 /-! ### The Finset bridge: the count arms as the block item's `post` field
 
@@ -13636,7 +13757,7 @@ theorem maneuver_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c 
     {σ : State} {p q : Pos} (h : Maneuver Ext σ p q) : Maneuver Ext' σ p q := by
   cases h with
   | walk hw => exact .walk (walk_extMono hmono hw)
-  | drop hw hadj hy hopen => exact .drop (walk_extMono hmono hw) hadj hy hopen
+  | drop hw hadj hy hopen hopen1 => exact .drop (walk_extMono hmono hw) hadj hy hopen hopen1
 
 theorem justified_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
     {σ : State} {e : Event} (h : Justified Ext σ e) : Justified Ext' σ e := by
@@ -14946,8 +15067,8 @@ theorem replay_render {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : St
     (minit t) (oinit t)
     ⟨h0, hs0, orender_init hterr hempty h0, obsub_init t, osync_init t (minit t), hI0⟩
     ?_ ⟨x, k, n, ?_⟩
-  · rw [← hsplit, ← movementReplay_eq]
-    exact hmove
+  · rw [← hsplit]
+    exact movementReplay_accept hmove
   · rw [← List.append_assoc, ← hsplit, ← Array.toList_push]
     exact htail
 
@@ -15021,8 +15142,8 @@ theorem serve_site {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
   have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
       (pre ++ .place p f pes pey cert :: post) (minit t)) = none := by
-    rw [← hsplit, ← movementReplay_eq]
-    exact hmove
+    rw [← hsplit]
+    exact movementReplay_accept hmove
   have hoacc : ∃ y m' n', otail t (stepRun (obody t)
       (pre ++ .place p f pes pey cert :: (post ++ [Conformance.TStep.walk t.start]))
       (oinit t)) = .pass y m' n' := by
@@ -16386,7 +16507,7 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
   have hsh := oShift_eq_zero hterr hempty h0
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
   have hmall : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
-      t.steps.toList (minit t)) = none := by rw [← movementReplay_eq]; exact hmove
+      t.steps.toList (minit t)) = none := movementReplay_accept hmove
   have hmdone : ∀ (a : Conformance.TStep) (c c' : MSt),
       mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a c = .done c' → ¬ (mtail c' = none) := by
     intro a c c' hd
