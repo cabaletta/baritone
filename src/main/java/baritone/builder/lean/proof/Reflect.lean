@@ -5901,19 +5901,19 @@ The handler rows below all want facts the handlers do not test locally, and the 
 is to find out where those facts actually come from. Two answers, and neither is quite the
 one the scouting note guessed.
 
-**The standing invariant is not a loop invariant.** Round 14's scout said standability at
-the feet is maintained by `movementReplay`'s loop. Reading the arms, it very nearly is —
-`.walk` tests `canStand solid c` before moving, `.place` and `.scaffold` both close with
-`canStand solid player` at the new perch, `.ret` tests `canStand solid c` — but there are
-two holes. The loop never tests it at `t.start`, and **`.unscaffold` can break it**: the
-erase removes `c` from `solid`, and if `c` was the block under the player's feet the first
-`canStand` conjunct dies with it. The other two conjuncts only get easier, so the exact
-repair is a side condition and not a new test: `canStand_erase` below asks only
-`c ≠ player.down`.
+**The standing invariant is checked wherever the feet move.** The pass opens by testing
+`canStand` at `t.start` (the `start … is not standable` gate), `.walk` tests
+`canStand solid c` before moving, `.place` and `.scaffold` both close with
+`canStand solid player` at the new perch, `.ret` tests `canStand solid c`. The one arm
+that could still break it is `.unscaffold`: the erase removes `c` from `solid`, and if `c`
+were the block under the player's feet the first `canStand` conjunct would die with it.
+The reach whitelist rules that out — none of its three cells is the player's own floor —
+so the exact repair stays a side condition and not a new test: `canStand_erase` below asks
+only `c ≠ player.down`, and `mbody_noSelfFloor` reads that inequality off whichever
+whitelist arm accepted the cell.
 
-That hole is reachable — `scaffold b` (the player ends at `b.up`), `unscaffold b`, and the
-player is standing on nothing — but it is not exploitable in the direction that matters,
-and the reason is worth recording. Every arm that *consumes* standability re-derives it:
+Even so, the rows below do not lean on the carried fact alone, and the reason is worth
+recording. Every arm that *consumes* standability re-derives it:
 `.walk` through `walkConnected`, whose first act is `canStand solid from_`; `.place` and
 `.scaffold` through their certificate, since both `Cert` arms open with
 `walkConnected vSolid vPlayer …` and so force `canStand vSolid vPlayer`. Only `.ret`
@@ -6094,6 +6094,7 @@ The premise split, by constructor:
 | `scaffold.hschem` | **order pass**, `Conformance.lean:1387` |
 | `scaffold.hgate` | **order pass**, `Conformance.lean:1389` |
 | `unscaffold.hc` | movement `if !scafStanding.contains c` |
+| `unscaffold.hsight` | movement's reach whitelist — the arm's three sight tests |
 
 Two entries deserve their own note. `placeBlock`'s support-face test — the checker's
 `faces.any solid.contains` — has **no premise to discharge**: `Rules.lean` derives it from
@@ -6158,9 +6159,9 @@ theorem scaffold_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset 
 
 theorem unscaffold_step {σ : State} {schematic : Finset Pos} {scafStanding : Std.HashSet C3}
     {c : C3} (hscaf : ∀ q : C3, scafStanding.contains q = true ↔ toPos q ∈ σ.scaf)
-    (hc : scafStanding.contains c = true) :
+    (hc : scafStanding.contains c = true) (hsight : BreakSight σ (toPos c)) :
     Step schematic σ (.unscaffold (toPos c)) ⟨σ.built, σ.scaf.erase (toPos c), σ.feet⟩ :=
-  Step.unscaffold ((hscaf c).mp hc)
+  Step.unscaffold ((hscaf c).mp hc) hsight
 
 /-! ### The set updates, carried across the handlers
 
@@ -6916,12 +6917,34 @@ def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : For
     if !scafStanding.contains c then
       .done ⟨some (some s!"unscaffolding {c.str} which is no standing scaffold of ours"),
         burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
-    else if c == Conformance.MC3 player 0 (-1) 0 then
-      .done ⟨some (some s!"unscaffolding {c.str} out from under the player at {player.str}"),
-        burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
     else
-      .yield ⟨none, burstPlayer, burstSealing, burstSolid, player, scafStanding.erase c, sealing,
-        solid.erase c⟩
+      let k : ForInStep MSt := .yield ⟨none, burstPlayer, burstSealing, burstSolid, player,
+        scafStanding.erase c, sealing, solid.erase c⟩
+      if c == player.down 2 then
+        let peek (d : Int × Int) : Bool :=
+          let s := player.side d
+          !solid.contains s && !solid.contains (Conformance.MC3 s 0 1 0) &&
+            !solid.contains s.down && !solid.contains (s.down 2)
+        if !Conformance.dirs.any peek then
+          .done ⟨some (some s!"unscaffolding {c.str} without a sightline from {player.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else k
+      else if Conformance.dirs.any (fun d => c == (player.side d).down) then
+        if solid.contains (Conformance.MC3 c 0 1 0) ||
+            solid.contains (Conformance.MC3 c 0 2 0) then
+          .done ⟨some (some s!"unscaffolding {c.str} without a sightline from {player.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else k
+      else if Conformance.dirs.any (fun d => c == (player.side d).down 2) then
+        if solid.contains (Conformance.MC3 c 0 1 0) ||
+            solid.contains (Conformance.MC3 c 0 2 0) ||
+            solid.contains (Conformance.MC3 c 0 3 0) then
+          .done ⟨some (some s!"unscaffolding {c.str} without a sightline from {player.str}"),
+            burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+        else k
+      else
+        .done ⟨some (some s!"unscaffolding {c.str} out of reach from {player.str}"),
+          burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
   | .pillarChoice _ _ _ _ =>
     .yield ⟨none, burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
   | .pillarAbandon _ _ =>
@@ -7086,15 +7109,20 @@ theorem stepRun_congr {α β : Type} {f g : α → β → ForInStep β} (h : ∀
     | yield r => exact ih r
 
 /-- **The movement pass is a structural recursion over its step list.** The whole `do`
-block — terrain prefix, seven-arm loop with early returns, closing check — is
-`mtail (stepRun mbody …)`, with nothing left of the elaborator's join points. -/
+block — terrain prefix, the start-standability gate, seven-arm loop with early returns,
+closing check — is the gate in front of `mtail (stepRun mbody …)`, with nothing left of
+the elaborator's join points. -/
 theorem movementReplay_eq (t : Conformance.Trace) :
     Conformance.movementReplay t =
-      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
-        (minit t)) := by
+      if !Conformance.canStand (mterr t).snd t.start then
+        some s!"start {t.start.str} is not standable"
+      else
+        mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+          (minit t)) := by
   unfold Conformance.movementReplay
   simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
   simp only [forIn_id_step']
+  refine ite_congr rfl (fun _ => rfl) (fun _ => ?_)
   refine congrArg mtail (stepRun_congr ?_ t.steps.toList (minit t))
   intro a b
   cases a
@@ -7105,6 +7133,18 @@ theorem movementReplay_eq (t : Conformance.Trace) :
   · rfl
   · rfl
   · rfl
+
+/-- Acceptance passes the start gate, so a `none` verdict is the loop's own `none` — the
+form every fold-back below consumes. -/
+theorem movementReplay_accept {t : Conformance.Trace}
+    (h : Conformance.movementReplay t = none) :
+    mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+      (minit t)) = none := by
+  rw [movementReplay_eq] at h
+  by_cases hc : (!Conformance.canStand (mterr t).snd t.start) = true
+  · rw [if_pos hc] at h
+    exact absurd h (by simp)
+  · rwa [if_neg hc] at h
 
 /-! ## The loop state, read as a model state
 
@@ -7374,33 +7414,35 @@ stance (`player == b`) the head cell IS recovered — the arm's closing
 side stance neither conjunct is recovered. So standability is a carried fact, not a derived
 one, and the arm's-own-tests route is refuted rather than merely unattempted.
 
-**And the loop maintains it only because the `.unscaffold` arm is asked to.** `MStand` is
-established by every arm that moves the player — `.walk` and `.ret` test `canStand` at the
-destination, `.place` and `.scaffold` close with `canStand` at the new perch — and can be
-broken by exactly one: `.unscaffold` erases a cell that may be the floor. `NoSelfFloor`
-names the side condition, `canStand_erase` discharges it, and `mstand_yield` is the
-preservation it buys.
+**And the loop maintains it because the reach whitelist forbids the one break that could
+end it.** `MStand` is established by every arm that moves the player — `.walk` and `.ret`
+test `canStand` at the destination, `.place` and `.scaffold` close with `canStand` at the
+new perch — and can be broken by exactly one: `.unscaffold` erases a cell that may be the
+floor. `NoSelfFloor` names the side condition, `canStand_erase` discharges it, and
+`mstand_yield` is the preservation it buys.
 
-That side condition is now the arm's own second test (`c == MC3 player 0 (-1) 0` ⇒ reject),
-so `mbody_noSelfFloor` reads it off any accepted arm and `along_noSelfFloor` lifts it to the
-run under the loop's acceptance — a `.done` anywhere carries a message and `mtail` returns
-it, so an accepting run yielded throughout and every state on it satisfies `NoSelfFloor`.
-The end theorems therefore take no `hfloor`. The test is exactly the missing conjunct and
-nothing more: it does NOT re-derive standability in general, and it must not be strengthened
-into one, because at a side stance neither `canStand` conjunct is recoverable from the arm's
-own tests (that is the refutation two paragraphs up, and it still stands).
+That side condition is a corollary of the arm's reach whitelist: the three breakable cells
+sit beside-below, beside-two-below, or two straight below the feet, and none of those is
+`MC3 player 0 (-1) 0`. `mbody_noSelfFloor` reads the inequality off whichever whitelist
+test the accepted arm passed — a y-mismatch for the two shapes a level deeper, a
+side-column mismatch (`side_ne_self`) for the beside-below one — and `along_noSelfFloor`
+lifts it to the run under the loop's acceptance: a `.done` anywhere carries a message and
+`mtail` returns it, so an accepting run yielded throughout and every state on it satisfies
+`NoSelfFloor`. The end theorems therefore take no `hfloor`. The whitelist is still not a
+re-derivation of standability in general — at a side stance neither `canStand` conjunct is
+recoverable from the arm's own tests (that is the refutation two paragraphs up, and it
+still stands); the whitelist pins where a break may REACH, and the floor's safety is one
+consequence.
 
-**What the corpus says, and why the guard still had to exist.** The test changes no verdict:
-the 91,004-trace sweep is byte-identical across it. Nor is that corpus luck — the player
-stands on a scaffold only in order to place from it, and the stance repertoire makes that
-scaffold a FACE of the block being placed (a side stance is `(b.side d).up`, so the floor is
-`b.side d`; a jump stance is `b`, so the floor is `b.down`; both are in the arm's `faces`).
-So every trace that unscaffolds its own floor was already refused before the test existed —
-but downstream, and by whichever of `walk target not standable` / `cert: claimed stance not
-reachable` / `no support face` the geometry happened to trip first. Three accidents are not
-a premise. The test is what makes the refusal the premise, and `tamper/floorless` is the
-trace that shows the swap: `no support face at (9,3,8)` becomes `unscaffolding (9,3,7) out
-from under the player at (9,4,7)`. -/
+**What the corpus says.** The whitelist is the validator's `assertUnscaffoldSight`
+rendered exactly, and the whitelist-clean corpus passes it wholesale; the older corpora
+fail only where an entombed-gap burst broke bottom-first or blind — the `without a
+sightline` refusal. The floor consequence keeps what matters for `MStand`: the player
+stands on a scaffold only in order to place from it, the stance repertoire makes that
+scaffold a FACE of the block being placed (a side stance is `(b.side d).up`, so the floor
+is `b.side d`; a jump stance is `b`, so the floor is `b.down`; both are in the arm's
+`faces`), and `tamper/floorless` pins the refusal a floor-break earns:
+`unscaffolding (9,2,7) out of reach from (9,3,7)`. -/
 
 /-- Standability at the LIVE feet: what `place_step`, `scaffold_step` and the `.ret` rows all
 consume, and the one thing no arm's own certificate delivers. It is CARRIED across the loop
@@ -7410,8 +7452,9 @@ def MStand (r : MSt) : Prop := Conformance.canStand (mSolid r) (mPlayer r) = tru
 def NoSelfFloor (step : Conformance.TStep) (r : MSt) : Prop :=
   ∀ c : C3, step = .unscaffold c → c ≠ Conformance.MC3 (mPlayer r) 0 (-1) 0
 
-/-- **The gap, read off the arm.** The `.unscaffold` arm's second test IS `NoSelfFloor`, so
-an accepted arm supplies it; every other arm supplies it vacuously. -/
+/-- **The floor is off the whitelist, read off the arm.** Every cell the `.unscaffold`
+arm accepts is two below the feet, beside-below, or beside-two-below — never the cell
+under the player's feet; every other arm supplies the condition vacuously. -/
 theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
     (h : mbody minX maxX minZ maxZ step r = .yield r') : NoSelfFloor step r := by
   intro c hc
@@ -7419,9 +7462,38 @@ theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
   simp only [mbody] at h
   (repeat' split at h) <;>
     first
-      | (simpa using (by assumption :
-          ¬ ((c == Conformance.MC3 (mPlayer r) 0 (-1) 0) = true)))
       | injection h
+      | -- under-feet: the target sits two below the floor's one
+        (have hce : c = (mPlayer r).down 2 := (c3_beq_iff _ _).mp (by assumption)
+         intro hcon
+         rw [hce] at hcon
+         simp only [Conformance.C3.down, Conformance.MC3, Conformance.C3.mk.injEq] at hcon
+         omega)
+      | -- beside-below: the target's column is a cardinal side step, never the feet's own
+        (have hany : (Conformance.dirs.any fun d => c == ((mPlayer r).side d).down) = true :=
+           by assumption
+         rw [List.any_eq_true] at hany
+         obtain ⟨d, hd, hcd⟩ := hany
+         have hcd' : (c == ((mPlayer r).side d).down) = true := hcd
+         have hce : c = ((mPlayer r).side d).down := (c3_beq_iff _ _).mp hcd'
+         intro hcon
+         have hcp : toPos c = toPos (Conformance.MC3 (mPlayer r) 0 (-1) 0) := by rw [hcon]
+         rw [toPos_MC3_down, hce, toPos_down_one, toPos_side] at hcp
+         have h2 := congrArg Pos.up hcp
+         rw [Pos.down_up, Pos.down_up] at h2
+         exact side_ne_self (by rw [← dirs_eq]; exact hd) h2)
+      | -- beside-two-below: two below the floor's one again
+        (have hany : (Conformance.dirs.any fun d => c == ((mPlayer r).side d).down 2) = true :=
+           by assumption
+         rw [List.any_eq_true] at hany
+         obtain ⟨d, hd, hcd⟩ := hany
+         have hcd' : (c == ((mPlayer r).side d).down 2) = true := hcd
+         have hce : c = ((mPlayer r).side d).down 2 := (c3_beq_iff _ _).mp hcd'
+         intro hcon
+         rw [hce] at hcon
+         simp only [Conformance.C3.side, Conformance.C3.down, Conformance.MC3,
+           Conformance.C3.mk.injEq] at hcon
+         omega)
 
 theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
     (hst : MStand r) (hfloor : NoSelfFloor step r)
@@ -7685,11 +7757,104 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     simp only [mbody] at h
     (repeat' split at h)
     all_goals (first | (injection h with h; subst h) | injection h)
+    -- each surviving branch owes `unscaffold_step` its `BreakSight` witness, read off the
+    -- branch's own whitelist test and sight cells through the solid correspondence
     all_goals
         (
            have hc : (mScaf r).contains c = true := bool_of_not_not (by assumption)
-           have hstep := unscaffold_step (schematic := schematic) hsc hc
-           exact ⟨[.unscaffold (toPos c)], walkRun_single hpres hI hstep trivial⟩)
+           have h0c : (0:ℤ) ≤ c.y := hpos c hc
+           refine ⟨[.unscaffold (toPos c)],
+             walkRun_single hpres hI
+               (unscaffold_step (schematic := schematic) hsc hc ?_) trivial⟩)
+    -- under-feet: sneak off the edge `d` whose whole four-cell sight column is open
+    · rename_i hunder hpeek
+      have hce : c = (mPlayer r).down 2 := (c3_beq_iff _ _).mp hunder
+      have hpk := bool_of_not_not hpeek
+      rw [List.any_eq_true] at hpk
+      obtain ⟨d, hd, hdp⟩ := hpk
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hdp
+      obtain ⟨⟨⟨hs1, hs2⟩, hs3⟩, hs4⟩ := hdp
+      have hpy : (0:ℤ) ≤ (mPlayer r).y - 2 := by
+        rw [hce] at h0c
+        simpa only [Conformance.C3.down] using h0c
+      have hgoal : toPos c = σ.feet.down.down := by rw [hce, toPos_down_two, hft]
+      rw [hgoal]
+      refine BreakSight.under (by rw [← dirs_eq]; exact hd) ?_ ?_ ?_ ?_
+      · rw [hft, ← toPos_side]
+        exact solidCorr_air hsol (by simp only [Conformance.C3.side]; omega) hs1
+      · rw [hft, ← toPos_side, ← toPos_MC3_up]
+        exact solidCorr_air hsol
+          (by simp only [Conformance.MC3, Conformance.C3.side]; omega) hs2
+      · rw [hft, ← toPos_side, ← toPos_down_one]
+        exact solidCorr_air hsol
+          (by simp only [Conformance.C3.down, Conformance.C3.side]; omega) hs3
+      · rw [hft, ← toPos_side, ← toPos_down_two]
+        exact solidCorr_air hsol
+          (by simp only [Conformance.C3.down, Conformance.C3.side]; omega) hs4
+    -- beside-below: the side cell is the target's own head cell, and its head one higher
+    · rename_i hbeside hor
+      rw [List.any_eq_true] at hbeside
+      obtain ⟨d, hd, hcd⟩ := hbeside
+      have hcd' : (c == ((mPlayer r).side d).down) = true := hcd
+      have hce : c = ((mPlayer r).side d).down := (c3_beq_iff _ _).mp hcd'
+      have hor' : ((mSolid r).contains (Conformance.MC3 c 0 1 0) ||
+          (mSolid r).contains (Conformance.MC3 c 0 2 0)) = false := bool_of_not hor
+      simp only [Bool.or_eq_false_iff] at hor'
+      obtain ⟨hs1, hs2⟩ := hor'
+      have hup1 : Conformance.MC3 c 0 1 0 = (mPlayer r).side d := by
+        rw [hce]
+        simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
+          Conformance.C3.mk.injEq]
+        omega
+      have hup2 : Conformance.MC3 c 0 2 0 = Conformance.MC3 ((mPlayer r).side d) 0 1 0 := by
+        rw [hce]
+        simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
+          Conformance.C3.mk.injEq]
+        omega
+      have hgoal : toPos c = (σ.feet.side d).down := by
+        rw [hce, toPos_down_one, toPos_side, hft]
+      rw [hgoal]
+      refine BreakSight.beside (by rw [← dirs_eq]; exact hd) ?_ ?_
+      · rw [hft, ← toPos_side, ← hup1]
+        exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs1
+      · rw [hft, ← toPos_side, ← toPos_MC3_up, ← hup2]
+        exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs2
+    -- beside-two-below: the same look one deeper, the cell above the target open as well
+    · rename_i hbt hor
+      rw [List.any_eq_true] at hbt
+      obtain ⟨d, hd, hcd⟩ := hbt
+      have hcd' : (c == ((mPlayer r).side d).down 2) = true := hcd
+      have hce : c = ((mPlayer r).side d).down 2 := (c3_beq_iff _ _).mp hcd'
+      have hor' : (((mSolid r).contains (Conformance.MC3 c 0 1 0) ||
+          (mSolid r).contains (Conformance.MC3 c 0 2 0)) ||
+            (mSolid r).contains (Conformance.MC3 c 0 3 0)) = false := bool_of_not hor
+      simp only [Bool.or_eq_false_iff] at hor'
+      obtain ⟨⟨hs1, hs2⟩, hs3⟩ := hor'
+      have hup2 : Conformance.MC3 c 0 2 0 = (mPlayer r).side d := by
+        rw [hce]
+        simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
+          Conformance.C3.mk.injEq]
+        omega
+      have hup3 : Conformance.MC3 c 0 3 0 = Conformance.MC3 ((mPlayer r).side d) 0 1 0 := by
+        rw [hce]
+        simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
+          Conformance.C3.mk.injEq]
+        omega
+      have hup1 : Conformance.MC3 c 0 1 0 = ((mPlayer r).side d).down := by
+        rw [hce]
+        simp only [Conformance.MC3, Conformance.C3.side, Conformance.C3.down,
+          Conformance.C3.mk.injEq]
+        omega
+      have hgoal : toPos c = (σ.feet.side d).down.down := by
+        rw [hce, toPos_down_two, toPos_side, hft]
+      rw [hgoal]
+      refine BreakSight.besideTwo (by rw [← dirs_eq]; exact hd) ?_ ?_ ?_
+      · rw [hft, ← toPos_side, ← hup2]
+        exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs2
+      · rw [hft, ← toPos_side, ← toPos_MC3_up, ← hup3]
+        exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs3
+      · rw [hft, ← toPos_side, ← toPos_down_one, ← hup1]
+        exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs1
   | pillarChoice tg shp fo ce => exact ⟨[], .nil hI⟩
   | pillarAbandon tg ce => exact ⟨[], .nil hI⟩
   | ret c descend =>

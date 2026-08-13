@@ -11,7 +11,9 @@ it trivializes every corridor argument and is not a build order the mod could sh
 
 * **The five delivery shapes** (`Shape`, `ShapeFits`): `direct`/`lateral`
   (`Planner.touchesSlice`) and `gap`/`diag1`/`diag2` (`Planner.diagonalPillar`), read
-  uniformly — the player enters on the support, the pillar is jump-placed feet by feet.
+  uniformly — the player enters on the support, the pillar is jump-placed feet by feet
+  and broken again within the burst's own reach (`Shape.everBreakable`, the Java
+  `gapEverBreakable` gate on the gap candidate).
   `Reach` is a clean shape entered at or below the feet (the preventive maxY guard);
   `Waiting` is suspension on a pillar blocker (the Java `dependSliceOnScaffold`).
 * **The band flood** (`FloodReach`, the Java G-7 flood): per feet height, over columns,
@@ -42,7 +44,9 @@ Java counterpart: `SliceManager` (bands, peels, charges, floors, reservations) a
 `Planner`'s serve loop.
 
 The file opens with the derived facts about `Rules.lean`'s relations themselves —
-`placed_against_solid`, move composition and transport — and the
+`placed_against_solid`, move composition and transport, the break-reach geometry
+(`BreakSight.stance_clear`) and its payoff `Step.standing` (a legal step never breaks
+the player's own stance) — and the
 arithmetic model of the Java planner's descent guard (`ImprintedWork`, `WorkCell`):
 everything is derived, nothing adds a rule.
 -/
@@ -93,6 +97,124 @@ theorem Move.of_fields {σ σ' : State} (hb : σ'.built = σ.built)
     exact .step ih hadj hy ((hsol _).mpr hstand) (fun hc => hcell ((hsol _).mp hc))
       (fun hc => hhead ((hsol _).mp hc)) (fun hyy hc => hdesc hyy ((hsol _).mp hc))
       (fun hyy hc => hasc hyy ((hsol _).mp hc))
+
+/-! ## The break reach: what `BreakSight` pins down -/
+
+/-- A cardinal side step never returns to its own column. -/
+theorem side_ne_self {p : Pos} {d : ℤ × ℤ} (hd : d ∈ dirs) : p.side d ≠ p := by
+  have hmem : d = (1, 0) ∨ d = (-1, 0) ∨ d = (0, 1) ∨ d = (0, -1) := by
+    simpa [dirs] using hd
+  rcases hmem with rfl | rfl | rfl | rfl <;>
+    · intro h
+      simp [Pos.side, Pos.ext_iff] at h
+
+/-- Arm one, introduced: the cell beside and one below the feet, broken by looking down
+over the edge — the side and its head cell open. -/
+theorem BreakSight.beside {σ : State} {d : ℤ × ℤ} (hd : d ∈ dirs)
+    (hcell : ¬ σ.solid (σ.feet.side d)) (hhead : ¬ σ.solid (σ.feet.side d).up) :
+    BreakSight σ ((σ.feet.side d).down) :=
+  Or.inl ⟨d, hd, rfl, hcell, hhead⟩
+
+/-- Arm two, introduced: the cell beside and two below, the same look one deeper — the
+cell above the target open as well, which is why a two-tall column vanishes top first. -/
+theorem BreakSight.besideTwo {σ : State} {d : ℤ × ℤ} (hd : d ∈ dirs)
+    (hcell : ¬ σ.solid (σ.feet.side d)) (hhead : ¬ σ.solid (σ.feet.side d).up)
+    (hmid : ¬ σ.solid (σ.feet.side d).down) :
+    BreakSight σ ((σ.feet.side d).down.down) :=
+  Or.inr (Or.inl ⟨d, hd, rfl, hcell, hhead, hmid⟩)
+
+/-- Arm three, introduced: the cell two directly below, broken by sneaking off an edge
+and looking under the very block being stood on — one cardinal direction open at all
+four sight cells. -/
+theorem BreakSight.under {σ : State} {d : ℤ × ℤ} (hd : d ∈ dirs)
+    (hcell : ¬ σ.solid (σ.feet.side d)) (hhead : ¬ σ.solid (σ.feet.side d).up)
+    (hmid : ¬ σ.solid (σ.feet.side d).down)
+    (hlow : ¬ σ.solid (σ.feet.side d).down.down) :
+    BreakSight σ (σ.feet.down.down) :=
+  Or.inr (Or.inr ⟨rfl, d, hd, hcell, hhead, hmid, hlow⟩)
+
+/-- **The break target is never a stance cell.** Every whitelisted cell sits below the
+feet plane, and the one that shares the footing's plane sits in a side column — so the
+footing, the feet cell, and the head cell all survive the break. -/
+theorem BreakSight.stance_clear {σ : State} {c : Pos} (h : BreakSight σ c) :
+    c ≠ σ.feet.down ∧ c ≠ σ.feet ∧ c ≠ σ.feet.up := by
+  rcases h with ⟨d, hd, rfl, -, -⟩ | ⟨d, hd, rfl, -, -, -⟩ | ⟨rfl, -⟩
+  · refine ⟨?_, Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega),
+      Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y, Pos.up_y]; omega)⟩
+    intro hc
+    have h2 := congrArg Pos.up hc
+    rw [Pos.down_up, Pos.down_up] at h2
+    exact side_ne_self hd h2
+  · exact ⟨Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega),
+      Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega),
+      Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y, Pos.up_y]; omega)⟩
+  · exact ⟨Pos.ne_of_y (by simp only [Pos.down_y]; omega),
+      Pos.ne_of_y (by simp only [Pos.down_y]; omega),
+      Pos.ne_of_y (by simp only [Pos.down_y, Pos.up_y]; omega)⟩
+
+/-- **A legal step never breaks the player's own standing.** Return maneuvers and moves
+carry their target's stance; a scaffold jump-place stands the player on the fresh cell;
+a placement stands it atop the fresh block, whose two-cell headroom is the block's own
+open sky; and a scaffold break's target is out of the stance by `BreakSight.stance_clear`
+— the reach whitelist is exactly what makes standing a step invariant. -/
+theorem Step.standing {schematic : Finset Pos} {σ σ' : State} {e : Event}
+    (hstep : Step schematic σ e σ') (hsky : OpenSky schematic σ)
+    (h : stanceOK σ σ.feet) : stanceOK σ' σ'.feet := by
+  cases hstep with
+  | returnManeuver hdesc hcell hhead hstand => exact ⟨hstand, hcell, hhead⟩
+  | move hadj hy hstand hcell hhead hdesc hasc => exact ⟨hstand, hcell, hhead⟩
+  | scaffold hcell hschem hstand hhead1 hhead2 hgate =>
+    refine ⟨?_, ?_, ?_⟩
+    · change (⟨σ.built, insert σ.feet σ.scaf, σ.feet.up⟩ : State).solid σ.feet.up.down
+      rw [Pos.up_down]
+      exact Or.inr (Or.inr (Finset.mem_insert_self _ _))
+    · rintro (h1 | h1 | h1)
+      · exact hhead1 (Or.inl h1)
+      · exact hhead1 (Or.inr (Or.inl h1))
+      · rcases Finset.mem_insert.mp h1 with h1 | h1
+        · exact absurd h1 (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hhead1 (Or.inr (Or.inr h1))
+    · rintro (h1 | h1 | h1)
+      · exact hhead2 (Or.inl h1)
+      · exact hhead2 (Or.inr (Or.inl h1))
+      · rcases Finset.mem_insert.mp h1 with h1 | h1
+        · exact absurd h1 (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hhead2 (Or.inr (Or.inr h1))
+  | @unscaffold c hc hsight =>
+    obtain ⟨hnd, hnf, hnu⟩ := hsight.stance_clear
+    refine ⟨?_, ?_, ?_⟩
+    · rcases h.1 with h1 | h1 | h1
+      · exact Or.inl h1
+      · exact Or.inr (Or.inl h1)
+      · exact Or.inr (Or.inr (Finset.mem_erase.mpr ⟨fun he => hnd he.symm, h1⟩))
+    · rintro (h1 | h1 | h1)
+      · exact h.2.1 (Or.inl h1)
+      · exact h.2.1 (Or.inr (Or.inl h1))
+      · exact h.2.1 (Or.inr (Or.inr (Finset.mem_of_mem_erase h1)))
+    · rintro (h1 | h1 | h1)
+      · exact h.2.2 (Or.inl h1)
+      · exact h.2.2 (Or.inr (Or.inl h1))
+      · exact h.2.2 (Or.inr (Or.inr (Finset.mem_of_mem_erase h1)))
+  | @placeBlock b hb hair hstance hstand hhead hgate =>
+    have hunb : b ∉ σ.built := fun h1 => hair (Or.inr (Or.inl h1))
+    have hup : ¬ σ.solid b.up := hsky b hb hunb b.up ⟨b, Or.inl rfl, Or.inl rfl⟩
+    have hupup : ¬ σ.solid b.up.up := hsky b hb hunb b.up.up ⟨b, Or.inl rfl, Or.inr rfl⟩
+    refine ⟨?_, ?_, ?_⟩
+    · change (⟨insert b σ.built, σ.scaf, b.up⟩ : State).solid b.up.down
+      rw [Pos.up_down]
+      exact Or.inr (Or.inl (Finset.mem_insert_self _ _))
+    · rintro (h1 | h1 | h1)
+      · exact hup (Or.inl h1)
+      · rcases Finset.mem_insert.mp h1 with h1 | h1
+        · exact absurd h1 (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hup (Or.inr (Or.inl h1))
+      · exact hup (Or.inr (Or.inr h1))
+    · rintro (h1 | h1 | h1)
+      · exact hupup (Or.inl h1)
+      · rcases Finset.mem_insert.mp h1 with h1 | h1
+        · exact absurd h1 (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+        · exact hupup (Or.inr (Or.inl h1))
+      · exact hupup (Or.inr (Or.inr h1))
 
 /-! ## The descent guard's arithmetic -/
 
@@ -214,6 +336,95 @@ def dirOK (sh : Shape) : Prop :=
   | .diag1 d => d ∈ dirs
   | .diag2 d => d ∈ dirs
 
+/-- The shape's cells can be broken again from the stances its burst really occupies —
+the Java `gapEverBreakable`, per shape. A `diag1`/`diag2` column stands beside its block
+and vanishes from atop the fresh block through its own sky box, so those shapes owe
+nothing here. A `gap` cell is buried — served block above, support below — and its only
+breaking stance is the sneak off the block's top, which needs one cardinal direction
+fully open at the block's side and that side's down; the side's down must moreover be
+non-schematic, or it is in the block's own gate box and hence built (solid) by the time
+the block places. A gap with no such direction would be entombed the instant it is stood
+on, so Java never offers it, and the menu here is narrowed the same way. The window is
+decided on blocks, ground, and the schematic alone — scaffold-blind, like `openCol` —
+because it is only ever consulted at scaffold-free scheduler states: Java evaluates
+`gapEverBreakable` at commit, where every burst has already vanished its cells, and the
+burst that finally spends the window re-checks the scaffold part against its own state
+(`ShapeFits.placeEntryBlock`'s gap arm). -/
+def everBreakable (sh : Shape) (schematic : Finset Pos) (σ : State) (b : Pos) : Prop :=
+  match sh with
+  | .gap => ∃ d ∈ dirs, 0 ≤ (b.side d).down.y ∧ (b.side d) ∉ σ.built ∧
+      (b.side d).down ∉ σ.built ∧ (b.side d).down ∉ schematic
+  | _ => True
+
+/-- A shape with no pillar cells owes no breaking stance at all. -/
+theorem everBreakable_of_cells_nil {sh : Shape} {schematic : Finset Pos} {σ : State}
+    {b : Pos} (h : sh.cells b = []) : sh.everBreakable schematic σ b := by
+  cases sh with
+  | gap => simp [Shape.cells] at h
+  | direct => trivial
+  | lateral d => trivial
+  | diag1 d => trivial
+  | diag2 d => trivial
+
+/-- Breakability survives any state whose built set only shrinks — a feet move, any
+scaffold change, a projection back onto the pre-placement fields. -/
+theorem everBreakable.anti_built {sh : Shape} {schematic : Finset Pos} {σ σ' : State}
+    {b : Pos} (hb : σ'.built ⊆ σ.built)
+    (hbr : sh.everBreakable schematic σ b) : sh.everBreakable schematic σ' b := by
+  cases sh with
+  | gap =>
+    obtain ⟨d, hd, hy, h1, h2, h3⟩ := hbr
+    exact ⟨d, hd, hy, fun h => h1 (hb h), fun h => h2 (hb h), h3⟩
+  | direct => trivial
+  | lateral d => trivial
+  | diag1 d => trivial
+  | diag2 d => trivial
+
+/-- The window is scaffold-blind: any state sharing the built set carries it verbatim —
+every mid-burst scaffold insertion or break, every feet move. -/
+theorem everBreakable.of_built_eq {sh : Shape} {schematic : Finset Pos} {σ σ' : State}
+    {b : Pos} (hb : σ'.built = σ.built)
+    (hbr : sh.everBreakable schematic σ b) : sh.everBreakable schematic σ' b :=
+  hbr.anti_built (fun _ hp => hb ▸ hp)
+
+/-- Breakability survives any growth whose fresh blocks land off the block's own
+sides: the lower sight cell is non-schematic by the condition itself, and the side
+cell is excluded per fresh block. -/
+theorem everBreakable.mono_new {sh : Shape} {schematic : Finset Pos} {σ σ' : State}
+    {w : Pos}
+    (hnew : ∀ p ∈ σ'.built, p ∈ σ.built ∨ (p ∈ schematic ∧ ∀ d ∈ dirs, p ≠ w.side d))
+    (hbr : sh.everBreakable schematic σ w) : sh.everBreakable schematic σ' w := by
+  cases sh with
+  | gap =>
+    obtain ⟨d, hd, hy, h1, h2, h3⟩ := hbr
+    refine ⟨d, hd, hy, ?_, ?_, h3⟩
+    · intro h0
+      rcases hnew _ h0 with h0 | ⟨-, hne⟩
+      · exact h1 h0
+      · exact hne d hd rfl
+    · intro h0
+      rcases hnew _ h0 with h0 | ⟨hsch, -⟩
+      · exact h2 h0
+      · exact h3 hsch
+  | direct => trivial
+  | lateral d => trivial
+  | diag1 d => trivial
+  | diag2 d => trivial
+
+/-- Breakability survives a schematic placement that lands in none of the block's side
+cells: the lower sight cell is non-schematic by the condition itself, and the side cell
+is excluded by hypothesis — at every use, because a same-level cardinal schematic
+neighbour would be a slice-mate of a pending slice the placement is not in. -/
+theorem everBreakable.insert_built {sh : Shape} {schematic : Finset Pos} {σ : State}
+    {w b f : Pos} {S : Finset Pos} (hbs : b ∈ schematic)
+    (hne : ∀ d ∈ dirs, w.side d ≠ b)
+    (hbr : sh.everBreakable schematic σ w) :
+    sh.everBreakable schematic (⟨insert b σ.built, S, f⟩ : State) w := by
+  refine hbr.mono_new (fun p hp => ?_)
+  rcases Finset.mem_insert.mp hp with rfl | hp
+  · exact Or.inr ⟨hbs, fun d hd he => hne d hd he.symm⟩
+  · exact Or.inl hp
+
 theorem cells_y_le {sh : Shape} {b c : Pos} (hc : c ∈ sh.cells b) : c.y ≤ b.y := by
   cases sh with
   | direct => simp [cells] at hc
@@ -258,12 +469,14 @@ theorem cells_mem_pillarBox {b c : Pos} {sh : Shape} (hdir : sh.dirOK)
     · exact Or.inr ⟨d, hdir, Or.inr rfl⟩
     · exact Or.inr ⟨d, hdir, Or.inl rfl⟩
 
-/-- The shape is available at `b` in state `σ`: its support is solid and its pillar cells
-are genuinely free. -/
+/-- The shape is available at `b` in state `σ`: its support is solid, its pillar cells
+are genuinely free, and its cells can be broken again from the burst's own stances
+(`Shape.everBreakable` — the Java `gapEverBreakable` gate on the gap candidate). -/
 structure ShapeFits (schematic : Finset Pos) (σ : State) (b : Pos) (sh : Shape) : Prop where
   hdir : sh.dirOK
   hsupp : σ.solid (sh.support b)
   hcells : ∀ c ∈ sh.cells b, freeCell schematic σ c
+  hbreak : sh.everBreakable schematic σ b
 
 /-- Slice `T` is *reachable* at height `h`: some block admits a clean shape — the pillar
 cells' own gate boxes all built — whose support top sits at or below `h`, so the entry
@@ -565,7 +778,7 @@ can genuinely go there now — and `access_place` executes it. -/
 def AccessAll (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
     (T : Finset Pos) : Prop :=
   ∀ w ∈ T, w ∉ σ.built →
-    AccessibleFrom Ext schematic σ {q | q ∈ schematic ∧ q ∉ σ.built} σ.feet w
+    AccessibleFrom Ext σ {q | q ∈ schematic ∧ q ∉ σ.built} σ.feet w
 
 /-- A conforming choice — one entry of the menu the black-box strategy picks from.
 Exactly the Java's rules; nothing here may be strengthened to ease a proof. The two

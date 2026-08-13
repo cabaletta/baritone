@@ -11,9 +11,13 @@ strategy content — nothing in this file names an order, a rank, or a menu.
   a cardinal step, at most one level up or down, onto a standable landing — the only
   ascent over existing terrain; a scaffold is jump-placed at the
   feet — solid support below, two cells of headroom, never in a schematic cell — under
-  the `cellGateBoxClear` gate; a block is placed from a jump or side stance with every
+  the `cellGateBoxClear` gate; a scaffold is broken only at a `BreakSight` cell — the
+  in-game reach whitelist of the validator's `assertUnscaffoldSight`, three cells below
+  the feet, each with its stance's real line of sight; a block is placed from a jump or
+  side stance with every
   schematic cell in its own gate box already built, the player ending atop it.
-  These are `PLACE_AT`/`PLACE_SCAFFOLD_AT` with their stance, support, and headroom checks.
+  These are `PLACE_AT`/`PLACE_SCAFFOLD_AT`/`UNSCAFFOLD_AT` with their stance, support,
+  sight, and headroom checks.
 * `Run`: a step sequence whose every state satisfies a given invariant. `Inv` is the one
   the validator re-derives from physics — gate soundness (`GateSound`) plus scaffolds
   never sitting in schematic cells — and `OpenSky` is its transposed reading
@@ -48,6 +52,25 @@ inductive Event where
   | unscaffold (c : Pos)
   | placeBlock (b : Pos)
 
+/-- The in-game reach for breaking a scaffold cell — the validator's
+`assertUnscaffoldSight`. The breaker stands at `σ.feet` (a burst breaks its column right
+after serving its block, standing atop that block) and may break exactly three cells,
+each with the line of sight that stance really has: a cell beside and one below (look
+down over the edge — the side and its head cell open), a cell beside and two below (the
+same look one deeper — additionally the cell above the target open, which is why a
+two-tall column vanishes top cell first), or the cell two directly below (sneak off some
+edge and look under the very block being stood on — some cardinal direction open at all
+four cells). -/
+def BreakSight (σ : State) (c : Pos) : Prop :=
+  (∃ d ∈ dirs, c = (σ.feet.side d).down ∧
+    ¬ σ.solid (σ.feet.side d) ∧ ¬ σ.solid (σ.feet.side d).up) ∨
+  (∃ d ∈ dirs, c = (σ.feet.side d).down.down ∧
+    ¬ σ.solid (σ.feet.side d) ∧ ¬ σ.solid (σ.feet.side d).up ∧
+    ¬ σ.solid (σ.feet.side d).down) ∨
+  (c = σ.feet.down.down ∧ ∃ d ∈ dirs,
+    ¬ σ.solid (σ.feet.side d) ∧ ¬ σ.solid (σ.feet.side d).up ∧
+    ¬ σ.solid (σ.feet.side d).down ∧ ¬ σ.solid (σ.feet.side d).down.down)
+
 /-- The physics plus THE constraint. A return maneuver may only go to the same height or
 lower — the idealized, descent-only reading of the planner's `RETURN_MANEUVER_TO`; its
 actual movement is what `Justified` below demands. A move is one navmesh step — a cardinal
@@ -60,8 +83,10 @@ cell, and — the plus constraint, the Java `cellGateBoxClear` gate — every sc
 in its own gate box already built. A block is placed from a jump stance (feet at the
 block's own cell) or a side stance (feet one above a cardinal neighbour), with its *own*
 gate box built, the player ending atop the fresh block — the movement replay's exact
-semantics, and the tower's placement form. A scaffold may be broken again at any time —
-scaffolds are transient, unwanted, and removed behind the player.
+semantics, and the tower's placement form. A scaffold is broken only within the player's
+in-game reach: the target must be one of `BreakSight`'s three whitelisted cells relative
+to the feet, with that stance's real line of sight open — the validator's
+`assertUnscaffoldSight`.
 Dependencies are the plus shape and nothing else; no ordering between unrelated blocks is
 imposed anywhere. -/
 inductive Step (schematic : Finset Pos) : State → Event → State → Prop
@@ -83,7 +108,7 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hgate : ∀ q ∈ schematic, gateBox σ.feet q → q ∈ σ.built) :
       Step schematic σ .scaffold ⟨σ.built, insert σ.feet σ.scaf, σ.feet.up⟩
   | unscaffold {σ : State} {c : Pos}
-      (hc : c ∈ σ.scaf) :
+      (hc : c ∈ σ.scaf) (hsight : BreakSight σ c) :
       Step schematic σ (.unscaffold c) ⟨σ.built, σ.scaf.erase c, σ.feet⟩
   | placeBlock {σ : State} {b : Pos}
       (hb : b ∈ schematic)
@@ -204,25 +229,28 @@ judged from the perch a placement forces against an owed set that may include bl
 without a current standable stance. The block `w` stays spatially available when a
 certificate-shaped chain exists: a `Move` from
 the perch to one of its stances, or the return maneuver — move to an exit stance whose
-flat corridor reaches the exterior, descend outside, land at some owed block's own
-approach corridor (`l.y + 1`, at or below the exit plane and itself open to the
-exterior), and move from the landing stance to a stance of `w`. Landing at `w` itself
-is the direct arm; landing lower in its component and moving is the reunion — the low
-door. The exit corridor runs at the exit stance's own plane or one above — the at-feet
-jump; the raised form carries exactly what its execution by a transient feet scaffold
-requires (a non-schematic, gate-clean feet cell with jump headroom), so every arm of the
-predicate is realizable movement (`access_place`). The landing stance is standable where
-it is used (`stanceOK`; the exit's standability is the move's own conclusion).
+flat corridor reaches the exterior at its own plane, descend outside, land at some owed
+block `l`, and move from the landing stance to a stance of `w`. The landing takes one
+of two forms. Ordinarily the walk comes in along `l`'s approach corridor (`l.y + 1`, at
+or below the exit plane and itself open to the exterior) and ends in a standable stance
+of `l`. The second form is Java's flat leap (`Navmesh.descentThreat`'s
+`stance == blockPos && escapeY == blockPos.y` arm; the checker's `leapOk`): land ON the
+block's own standable jump stance through the flat corridor at the block's own plane
+and column, one below the ordinary entry band — the `+1` is consumed by the landing's
+jump-place, never by raised travel. Landing at `w` itself is the direct arm; landing
+lower in its component and moving is the reunion — the low door. Every arm of the
+predicate is realizable movement (`access_place`). The landing stance is standable
+where it is used (`stanceOK`; the exit's standability is the move's own conclusion).
 `strandReason` computes this conservative all-future-block diagnostic; Java's
 `Navmesh.descentThreat` itself ranges only over currently imprinted work. -/
-def AccessibleFrom (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State)
+def AccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State)
     (owed : Set Pos) (perch w : Pos) : Prop :=
   (∃ s, workStance w s ∧ Move σ perch s) ∨
-  (∃ e ep, Move σ perch e ∧
-    (ep = e.y ∨ (ep = e.y + 1 ∧ e ∉ schematic ∧ ¬ σ.solid e.up.up ∧
-      ∀ q ∈ schematic, gateBox e q → q ∈ σ.built)) ∧
-    Escape Ext σ ep e.col ∧
-    ∃ l ∈ owed, l.y + 1 ≤ ep ∧ Escape Ext σ (l.y + 1) l.col ∧
-      ∃ sl sw, workStance l sl ∧ stanceOK σ sl ∧ workStance w sw ∧ Move σ sl sw)
+  (∃ e, Move σ perch e ∧ Escape Ext σ e.y e.col ∧
+    ∃ l ∈ owed, ∃ sl,
+      ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l sl ∧
+          stanceOK σ sl) ∨
+        (sl = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
+      ∃ sw, workStance w sw ∧ Move σ sl sw)
 
 end Builder

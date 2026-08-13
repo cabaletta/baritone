@@ -1504,6 +1504,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
   let minZ := minProj t.blocks (·.z)
   let maxZ := maxProj t.blocks (·.z)
   let mut player := t.start
+  if !canStand solid player then
+    return some s!"start {player.str} is not standable"
   let mut scafStanding : Std.HashSet C3 := ∅ -- pillar cells solid RIGHT NOW, not ever-placed
   -- The world and the player as the burst's chosen state left them. Every placement of a burst
   -- publishes the claim taken THERE - the plane the player was entitled to when the burst was
@@ -1568,14 +1570,30 @@ def movementReplay (t : Trace) : Option String := Id.run do
     | .unscaffold c =>
       if !scafStanding.contains c then
         return some s!"unscaffolding {c.str} which is no standing scaffold of ours"
-      -- The model's `Step` premises are about the LIVE player: `placeBlock` and `scaffold`
-      -- both demand `solid feet.down`, and this is the one arm that shrinks `solid`. At a
-      -- side stance nothing downstream recovers that footing — the placement arms re-test
-      -- clearance and the stance's own shape, never the floor — so either the erase refuses
-      -- the player's own support here or the premise is never checked at all. Exactly that
-      -- missing conjunct and nothing more; this is not a general "the player still stands".
-      if c == MC3 player 0 (-1) 0 then
-        return some s!"unscaffolding {c.str} out from under the player at {player.str}"
+      -- The in-game reach model for breaking a scaffold cell, judged at the live feet
+      -- against the occupancy of this exact instant, the target cell still solid. Exactly
+      -- three cells are breakable, each with a concrete line of sight of open cells:
+      -- beside-below over an edge (the side cell and its head cell open), the same one
+      -- deeper (the side cell's floor too, so a two-tall column vanishes top cell first),
+      -- and straight under the feet by sneaking over SOME edge whose whole four-cell sight
+      -- column is open. Nothing on the whitelist is the player's own floor, feet or head
+      -- cell, so the erase never disturbs the live stance the placement arms rely on.
+      if c == player.down 2 then
+        let peek (d : Int × Int) : Bool :=
+          let s := player.side d
+          !solid.contains s && !solid.contains (MC3 s 0 1 0) &&
+            !solid.contains s.down && !solid.contains (s.down 2)
+        if !dirs.any peek then
+          return some s!"unscaffolding {c.str} without a sightline from {player.str}"
+      else if dirs.any (fun d => c == (player.side d).down) then
+        if solid.contains (MC3 c 0 1 0) || solid.contains (MC3 c 0 2 0) then
+          return some s!"unscaffolding {c.str} without a sightline from {player.str}"
+      else if dirs.any (fun d => c == (player.side d).down 2) then
+        if solid.contains (MC3 c 0 1 0) || solid.contains (MC3 c 0 2 0) ||
+            solid.contains (MC3 c 0 3 0) then
+          return some s!"unscaffolding {c.str} without a sightline from {player.str}"
+      else
+        return some s!"unscaffolding {c.str} out of reach from {player.str}"
       solid := solid.erase c
       scafStanding := scafStanding.erase c
     | .pillarChoice _ _ _ _ => pure ()

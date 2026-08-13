@@ -132,7 +132,7 @@ theorem Inv.step {schematic : Finset Pos} {σ σ' : State} {e : Event}
       rcases Finset.mem_insert.mp hp with rfl | hp
       · exact hschem
       · exact hI.scafFree p hp
-  | unscaffold hc =>
+  | unscaffold hc hsight =>
     constructor
     · intro s hs q hq hgq
       rcases hs with h | h
@@ -164,12 +164,30 @@ theorem Inv.openSky {schematic : Finset Pos} {σ : State}
   · exact hqb (hI.gateSound p (Or.inl h) q hq (gateBox_of_skyBox hp))
   · exact hqb (hI.gateSound p (Or.inr h) q hq (gateBox_of_skyBox hp))
 
+/-- **Standing is an invariant of `Run`.** From a standable stance, every state a
+gate-respecting run visits — the endpoint included — leaves the player standing: each
+step preserves the stance (`Step.standing`), with the open sky each visited state's own
+invariant supplies (`Inv.openSky`). This is the model twin of the validator's
+`canStand(player)` checks — standing holds from step zero and is re-checked at every
+placement, scaffold, and break. -/
+theorem Run.standing {schematic : Finset Pos} {σ σ' : State} {es : List Event}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (h : Run schematic (Inv schematic) σ es σ')
+    (hst : stanceOK σ σ.feet) : stanceOK σ' σ'.feet := by
+  induction h with
+  | nil _ => exact hst
+  | cons hI hstep _ ih => exact ih (hstep.standing (hI.openSky habove) hst)
+
 /-- **Exhaustiveness of the shape search, from the plus gate alone.** If any block of the
 slice has anything solid in its gate box, some block of the slice admits a shape with
 genuinely free pillar cells. The case promotions are the point: a pillar cell that turns
 out solid is itself a support for a closer shape, and a pillar cell that turns out to be
 schematic is either in the slice's own gate box — hence already built, contradiction — or,
-by same-level closure, a block of this very slice with a better contact of its own. This
+by same-level closure, a block of this very slice with a better contact of its own. The
+gap arm carries `gapEverBreakable`, and its failure promotes the same way: with no sneak
+direction ever open, the probed direction's own cells serve — a solid side is a lateral
+contact, a solid side-down is the diag1 footing, and a schematic side over that footing
+is a slice-mate resting directly on it. This
 is why the Java scan (`touchesSlice` first, then `diagonalPillar` with `pillarViable`)
 cannot run out of candidates. -/
 theorem shape_exists (schematic : Finset Pos) (σ : State) (S : Finset Pos)
@@ -177,45 +195,71 @@ theorem shape_exists (schematic : Finset Pos) (σ : State) (S : Finset Pos)
     (hclosed : ∀ a ∈ S, ∀ q ∈ schematic, q.y = a.y → (∃ d ∈ dirs, q = a.side d) → q ∈ S)
     (hseed : ∃ b ∈ S, ∃ q, gateBox b q ∧ σ.solid q) :
     ∃ b ∈ S, ∃ sh, ShapeFits schematic σ b sh := by
-  have own : ∀ b ∈ S, σ.solid b.down.down → ∃ sh, ShapeFits schematic σ b sh := by
+  have own : ∀ b ∈ S, σ.solid b.down.down →
+      ∃ b' ∈ S, ∃ sh, ShapeFits schematic σ b' sh := by
     intro b hb hsupp
     by_cases h1 : σ.solid b.down
-    · exact ⟨.direct, trivial, h1, by intro c hc; simp [Shape.cells] at hc⟩
-    · refine ⟨.gap, trivial, hsupp, ?_⟩
+    · exact ⟨b, hb, .direct, trivial, h1, by intro c hc; simp [Shape.cells] at hc, trivial⟩
+    by_cases hbr : ∃ d ∈ dirs, 0 ≤ (b.side d).down.y ∧ (b.side d) ∉ σ.built ∧
+        (b.side d).down ∉ σ.built ∧ (b.side d).down ∉ schematic
+    · refine ⟨b, hb, .gap, trivial, hsupp, ?_, hbr⟩
       intro c hc
       simp [Shape.cells] at hc
       subst hc
       exact ⟨h1, fun hmem => h1 (Or.inr (Or.inl (hgate b hb _ hmem (gateBox_down b))))⟩
+    · -- no sneak direction ever opens: the probed direction's cells promote instead
+      have hd0 : ((1 : ℤ), (0 : ℤ)) ∈ dirs := by simp [dirs]
+      by_cases hside : σ.solid (b.side (1, 0))
+      · exact ⟨b, hb, .lateral (1, 0), hd0, hside,
+          by intro c hc; simp [Shape.cells] at hc, trivial⟩
+      · have hsd : σ.solid (b.side (1, 0)).down := by
+          by_contra hnsd
+          by_cases hmem : (b.side (1, 0)).down ∈ schematic
+          · exact hnsd (Or.inr (Or.inl (hgate b hb _ hmem (gateBox_side_down b hd0))))
+          · refine hbr ⟨(1, 0), hd0, ?_, fun h => hside (Or.inr (Or.inl h)),
+              fun h => hnsd (Or.inr (Or.inl h)), hmem⟩
+            by_contra h0
+            exact hnsd (Or.inl (by omega))
+        by_cases hmem : b.side (1, 0) ∈ schematic
+        · -- the side cell is a slice-mate resting directly on the diag1 footing
+          exact ⟨b.side (1, 0), hclosed b hb _ hmem rfl ⟨(1, 0), hd0, rfl⟩, .direct,
+            trivial, hsd, by intro c hc; simp [Shape.cells] at hc, trivial⟩
+        · refine ⟨b, hb, .diag1 (1, 0), hd0, hsd, ?_, trivial⟩
+          intro c hc
+          simp [Shape.cells] at hc
+          subst hc
+          exact ⟨hside, hmem⟩
   obtain ⟨b, hb, q, ⟨c, hc, hq⟩, hqs⟩ := hseed
   rcases hc with hcb | ⟨d, hd, rfl⟩
   · -- own column
     rw [hcb] at hq
     rcases hq with rfl | rfl
-    · exact ⟨b, hb, .direct, trivial, hqs, by intro c hc; simp [Shape.cells] at hc⟩
-    · exact ⟨b, hb, own b hb hqs⟩
+    · exact ⟨b, hb, .direct, trivial, hqs, by intro c hc; simp [Shape.cells] at hc, trivial⟩
+    · exact own b hb hqs
   · -- side column
     by_cases hcs : σ.solid (b.side d)
-    · exact ⟨b, hb, .lateral d, hd, hcs, by intro c hc; simp [Shape.cells] at hc⟩
+    · exact ⟨b, hb, .lateral d, hd, hcs, by intro c hc; simp [Shape.cells] at hc, trivial⟩
     by_cases hcm : b.side d ∈ schematic
     · -- the side cell is schematic: by closure it is a block of this slice, with the
       -- support in its own column — promote to that block's own shape
       have hcS : b.side d ∈ S := hclosed b hb _ hcm rfl ⟨d, hd, rfl⟩
       rcases hq with rfl | rfl
-      · exact ⟨b.side d, hcS, .direct, trivial, hqs, by intro c hc; simp [Shape.cells] at hc⟩
-      · exact ⟨b.side d, hcS, own _ hcS hqs⟩
+      · exact ⟨b.side d, hcS, .direct, trivial, hqs,
+          by intro c hc; simp [Shape.cells] at hc, trivial⟩
+      · exact own _ hcS hqs
     · rcases hq with rfl | rfl
-      · refine ⟨b, hb, .diag1 d, hd, hqs, ?_⟩
+      · refine ⟨b, hb, .diag1 d, hd, hqs, ?_, trivial⟩
         intro c hc
         simp [Shape.cells] at hc
         subst hc
         exact ⟨hcs, hcm⟩
       · by_cases hc2 : σ.solid ((b.side d).down)
-        · refine ⟨b, hb, .diag1 d, hd, hc2, ?_⟩
+        · refine ⟨b, hb, .diag1 d, hd, hc2, ?_, trivial⟩
           intro c hc
           simp [Shape.cells] at hc
           subst hc
           exact ⟨hcs, hcm⟩
-        · refine ⟨b, hb, .diag2 d, hd, hqs, ?_⟩
+        · refine ⟨b, hb, .diag2 d, hd, hqs, ?_, trivial⟩
           intro c hc
           simp [Shape.cells] at hc
           rcases hc with rfl | rfl
@@ -224,7 +268,8 @@ theorem shape_exists (schematic : Finset Pos) (σ : State) (S : Finset Pos)
           · exact ⟨hcs, hcm⟩
 
 /-- **The fresh-unlock shape, support pinned to the seed.** When nothing solid has the
-seed in its gate box (true the instant the seed's slice completes), the shape search never promotes away from the
+seed in its gate box (true the instant the seed's slice completes), the shape search
+never promotes away from the
 seed: it returns a shape resting exactly on it. This is the forced connection: entry =
 the top of the just-completed slice = the player's feet. -/
 theorem shape_fresh {schematic : Finset Pos} {σ : State} {S : Finset Pos} {s b₀ : Pos}
@@ -233,15 +278,36 @@ theorem shape_fresh {schematic : Finset Pos} {σ : State} {S : Finset Pos} {s b�
     (hshield : ∀ c, gateBox c s → ¬ σ.solid c)
     (hb₀ : b₀ ∈ S) (hs : σ.solid s) (hseed : gateBox b₀ s) :
     ∃ b ∈ S, ∃ sh, ShapeFits schematic σ b sh ∧ sh.support b = s := by
+  -- the shield opens every sneak direction of a gap resting on the seed: both lower
+  -- sight cells hold the seed in their own gate boxes, and a schematic side-down would
+  -- be solid by the slice's gates — `gapEverBreakable`, for free
+  have hbr : ∀ b' ∈ S, s = b'.down.down → Shape.gap.everBreakable schematic σ b' := by
+    intro b' hb'S hs_eq
+    subst hs_eq
+    have hd0 : ((1 : ℤ), (0 : ℤ)) ∈ dirs := by simp [dirs]
+    obtain ⟨d', hd', hinv⟩ := dirs_neg hd0
+    have h1 : ¬ σ.solid (b'.side (1, 0)) := by
+      refine hshield _ ⟨(b'.side (1, 0)).side d', Or.inr ⟨d', hd', rfl⟩, Or.inr ?_⟩
+      rw [hinv b']
+    have h2 : ¬ σ.solid ((b'.side (1, 0)).down) := by
+      refine hshield _ ⟨((b'.side (1, 0)).down).side d', Or.inr ⟨d', hd', rfl⟩, Or.inl ?_⟩
+      rw [show ((b'.side (1, 0)).down).side d' = ((b'.side (1, 0)).side d').down from rfl,
+        hinv b']
+    refine ⟨(1, 0), hd0, ?_, fun h => h1 (Or.inr (Or.inl h)),
+      fun h => h2 (Or.inr (Or.inl h)), fun hmem =>
+      h2 (hgate b' hb'S _ hmem (gateBox_side_down b' hd0))⟩
+    by_contra h0
+    exact h2 (Or.inl (by simp only [Pos.down_y, Pos.side_y] at h0 ⊢; omega))
   obtain ⟨c, hc, hq⟩ := hseed
   rcases hc with hcb | ⟨d, hd, rfl⟩
   · -- own column
     rw [hcb] at hq
     rcases hq with rfl | rfl
-    · exact ⟨b₀, hb₀, .direct, ⟨trivial, hs, by intro c hc; simp [Shape.cells] at hc⟩, rfl⟩
+    · exact ⟨b₀, hb₀, .direct,
+        ⟨trivial, hs, by intro c hc; simp [Shape.cells] at hc, trivial⟩, rfl⟩
     · have hns : ¬ σ.solid b₀.down := hshield _ (gateBox_down b₀.down)
       have hnm : b₀.down ∉ schematic := fun hmem => hns (hgate b₀ hb₀ _ hmem (gateBox_down b₀))
-      refine ⟨b₀, hb₀, .gap, ⟨trivial, hs, ?_⟩, rfl⟩
+      refine ⟨b₀, hb₀, .gap, ⟨trivial, hs, ?_, hbr b₀ hb₀ rfl⟩, rfl⟩
       intro c hc
       simp [Shape.cells] at hc
       subst hc
@@ -252,8 +318,8 @@ theorem shape_fresh {schematic : Finset Pos} {σ : State} {S : Finset Pos} {s b�
       by_cases hcm : b₀.side d ∈ schematic
       · have hcS : b₀.side d ∈ S := hclosed b₀ hb₀ _ hcm rfl ⟨d, hd, rfl⟩
         exact ⟨b₀.side d, hcS, .direct,
-          ⟨trivial, hs, by intro c hc; simp [Shape.cells] at hc⟩, rfl⟩
-      · refine ⟨b₀, hb₀, .diag1 d, ⟨hd, hs, ?_⟩, rfl⟩
+          ⟨trivial, hs, by intro c hc; simp [Shape.cells] at hc, trivial⟩, rfl⟩
+      · refine ⟨b₀, hb₀, .diag1 d, ⟨hd, hs, ?_, trivial⟩, rfl⟩
         intro c hc
         simp [Shape.cells] at hc
         subst hc
@@ -264,12 +330,12 @@ theorem shape_fresh {schematic : Finset Pos} {σ : State} {S : Finset Pos} {s b�
       have hns2 : ¬ σ.solid (b₀.side d) := hshield _ (gateBox_downDown (b₀.side d))
       by_cases hcm : b₀.side d ∈ schematic
       · have hcS : b₀.side d ∈ S := hclosed b₀ hb₀ _ hcm rfl ⟨d, hd, rfl⟩
-        refine ⟨b₀.side d, hcS, .gap, ⟨trivial, hs, ?_⟩, rfl⟩
+        refine ⟨b₀.side d, hcS, .gap, ⟨trivial, hs, ?_, hbr _ hcS rfl⟩, rfl⟩
         intro c hc
         simp [Shape.cells] at hc
         subst hc
         exact ⟨hns1, hnm1⟩
-      · refine ⟨b₀, hb₀, .diag2 d, ⟨hd, hs, ?_⟩, rfl⟩
+      · refine ⟨b₀, hb₀, .diag2 d, ⟨hd, hs, ?_, trivial⟩, rfl⟩
         intro c hc
         simp [Shape.cells] at hc
         rcases hc with rfl | rfl
@@ -339,97 +405,77 @@ theorem dirt_bound {schematic : Finset Pos} {σ : State}
       simp only [Pos.down_y, Pos.side_y] at hqy ⊢
       omega
 
-/-- **Reachability is monotone.** Growing the world can only *promote* a reachable
-slice's shape, never strand it below the same height bound: the only cells a shape needs
-free are non-schematic, so only a fresh scaffold (below `h`) can occupy one — and the
-promoted shape (gap→direct, diag1→lateral, diag2→diag1 or lateral) rests on that very
-scaffold, with fewer cells, all still clean. Whoever raises your entry is standing at
-the raised entry. -/
+/-- **Reachability is monotone across placements.** Between scheduler states the
+scaffold set is unchanged and the built set grows only by blocks standing strictly below
+the bound: a shape's free cells are non-schematic and stay free, so every shape keeps
+fitting verbatim — except the sneak direction of a gap, whose side cell a fresh
+slice-mate can fill, and that mate is itself a lateral contact at the height the new
+block supplies. Whoever raises your entry is standing at the raised entry. -/
 theorem Reach.mono {schematic : Finset Pos} {σ σ' : State} {T : Finset Pos} {h : ℤ}
-    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ.scaf ⊆ σ'.scaf)
+    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ'.scaf = σ.scaf)
     (hbs : σ'.built ⊆ schematic)
-    (hnewscaf : ∀ p ∈ σ'.scaf, p ∉ σ.scaf → p.y < h)
+    (hnewbuilt : ∀ p ∈ σ'.built, p ∉ σ.built → p.y < h)
     (hd : Reach schematic σ T h) : Reach schematic σ' T h := by
   obtain ⟨b, hb, sh, hfit, hclean, hy⟩ := hd
-  have hblocked : ∀ c, freeCell schematic σ c → σ'.solid c → c.y < h := by
-    intro c hfree hsol
-    rcases hsol with h0 | h0 | h0
-    · exact absurd (Or.inl h0) hfree.1
-    · exact absurd (hbs h0) hfree.2
-    · by_cases hc : c ∈ σ.scaf
-      · exact absurd (Or.inr (Or.inr hc)) hfree.1
-      · exact hnewscaf c h0 hc
+  have hscafsub : σ.scaf ⊆ σ'.scaf := by rw [hscaf]
+  have hstable : ∀ c, freeCell schematic σ c → ¬ σ'.solid c := by
+    intro c hfree
+    rintro (h0 | h0 | h0)
+    · exact hfree.1 (Or.inl h0)
+    · exact hfree.2 (hbs h0)
+    · rw [hscaf] at h0
+      exact hfree.1 (Or.inr (Or.inr h0))
   cases sh with
   | direct =>
-    exact ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp,
-      by intro c hc; simp [Shape.cells] at hc⟩,
+    exact ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      by intro c hc; simp [Shape.cells] at hc, trivial⟩,
       by intro c hc; simp [Shape.cells] at hc, hy⟩
   | lateral d =>
-    exact ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp,
-      by intro c hc; simp [Shape.cells] at hc⟩,
+    exact ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      by intro c hc; simp [Shape.cells] at hc, trivial⟩,
       by intro c hc; simp [Shape.cells] at hc, hy⟩
   | gap =>
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid b.down
-    · refine ⟨b, hb, .direct, ⟨trivial, hsol, ?_⟩, ?_, ?_⟩
-      · intro c hc; simp [Shape.cells] at hc
-      · intro c hc; simp [Shape.cells] at hc
-      · change (b.down).y < h
-        exact hblocked _ hcell hsol
-    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_, hy⟩
+    obtain ⟨d₀, hd₀, hb0, hb1, hb2, hb3⟩ := hfit.hbreak
+    by_cases hside : b.side d₀ ∈ σ'.built
+    · -- the sneak side filled: a fresh slice-mate, standing below `h` — lateral contact
+      have hylat := hnewbuilt _ hside hb1
+      refine ⟨b, hb, .lateral d₀, ⟨hd₀, Or.inr (Or.inl hside),
+        by intro c hc; simp [Shape.cells] at hc, trivial⟩,
+        by intro c hc; simp [Shape.cells] at hc, ?_⟩
+      change (b.side d₀).y < h
+      omega
+    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+        ⟨d₀, hd₀, hb0, hside, fun h0 => hb3 (hbs h0), hb3⟩⟩, ?_, hy⟩
       · intro c hc
         simp [Shape.cells] at hc
         subst hc
-        exact ⟨hsol, hcell.2⟩
+        exact ⟨hstable _ hcell, hcell.2⟩
       · intro c hc q hq hgq
         exact hbuilt (hclean c hc q hq hgq)
   | diag1 d =>
     have hcell : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid (b.side d)
-    · refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hsol, ?_⟩, ?_, ?_⟩
-      · intro c hc; simp [Shape.cells] at hc
-      · intro c hc; simp [Shape.cells] at hc
-      · change (b.side d).y < h
-        exact hblocked _ hcell hsol
-    · refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩,
-        ?_, hy⟩
-      · intro c hc
-        simp [Shape.cells] at hc
-        subst hc
-        exact ⟨hsol, hcell.2⟩
-      · intro c hc q hq hgq
-        exact hbuilt (hclean c hc q hq hgq)
+    refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+      trivial⟩, ?_, hy⟩
+    · intro c hc
+      simp [Shape.cells] at hc
+      subst hc
+      exact ⟨hstable _ hcell, hcell.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
   | diag2 d =>
     have hcell1 : freeCell schematic σ ((b.side d).down) :=
       hfit.hcells _ (by simp [Shape.cells])
     have hcell2 : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hs2 : σ'.solid (b.side d)
-    · refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hs2, ?_⟩, ?_, ?_⟩
-      · intro c hc; simp [Shape.cells] at hc
-      · intro c hc; simp [Shape.cells] at hc
-      · change (b.side d).y < h
-        exact hblocked _ hcell2 hs2
-    · by_cases hs1 : σ'.solid ((b.side d).down)
-      · refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, hs1, ?_⟩, ?_, ?_⟩
-        · intro c hc
-          simp [Shape.cells] at hc
-          subst hc
-          exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          simp [Shape.cells] at hc
-          subst hc
-          exact hbuilt (hclean _ (by simp [Shape.cells]) q hq hgq)
-        · change ((b.side d).down).y < h
-          exact hblocked _ hcell1 hs1
-      · refine ⟨b, hb, .diag2 d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩,
-          ?_, hy⟩
-        · intro c hc
-          simp [Shape.cells] at hc
-          rcases hc with rfl | rfl
-          · exact ⟨hs1, hcell1.2⟩
-          · exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          exact hbuilt (hclean c hc q hq hgq)
+    refine ⟨b, hb, .diag2 d, ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+      trivial⟩, ?_, hy⟩
+    · intro c hc
+      simp [Shape.cells] at hc
+      rcases hc with rfl | rfl
+      · exact ⟨hstable _ hcell1, hcell1.2⟩
+      · exact ⟨hstable _ hcell2, hcell2.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
 
 /-! ## Executing a shape -/
 
@@ -444,6 +490,17 @@ theorem not_solid_insert {built scaf : Finset Pos} {c p : Pos} (hne : p ≠ c)
   · rcases Finset.mem_insert.mp h with rfl | h
     · exact absurd rfl hne
     · exact h0 (Or.inr (Or.inr h))
+
+/-- The built-set twin of `not_solid_insert`, for the block a burst has just served. -/
+theorem not_solid_insert_built {built scaf : Finset Pos} {b p : Pos} (hne : p ≠ b)
+    (h0 : ¬ (p.y < 0 ∨ p ∈ built ∨ p ∈ scaf)) :
+    ¬ (p.y < 0 ∨ p ∈ insert b built ∨ p ∈ scaf) := by
+  rintro (h | h | h)
+  · exact h0 (Or.inl h)
+  · rcases Finset.mem_insert.mp h with rfl | h
+    · exact absurd rfl hne
+    · exact h0 (Or.inr (Or.inl h))
+  · exact h0 (Or.inr (Or.inr h))
 
 theorem solid_insert_self (built scaf : Finset Pos) (c : Pos) :
     c.y < 0 ∨ c ∈ built ∨ c ∈ insert c scaf :=
@@ -962,7 +1019,13 @@ theorem frontier_edge {S P : Finset Pos} (hconn : SliceConn S) (hPS : P ⊆ S)
 
 /-- **Placing a slice's entry block.** The per-shape entry
 (returnManeuver onto the support, jump-place
-the pillar, break it behind), the block landing via `Step.placeBlock`. The run's head is
+the pillar, break it behind), the block landing via `Step.placeBlock`. Every break has
+its stance's real sight: the diagonal pillars vanish from atop the fresh block through
+its own sky box, top cell first, and the gap cell by the sneak the fit's
+`gapEverBreakable` direction holds open — the window is scaffold-blind, so the burst
+re-checks its scaffold part here, against its own state (`hsneakscaf`: the fit's window
+directions carry no standing scaffold; every caller reads it off its own suspension
+exclusions, or off scaffold-freeness outright). The run's head is
 the entry returnManeuver. -/
 theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos}
     {sh : Shape} (hfit : ShapeFits schematic σ b sh)
@@ -970,12 +1033,15 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     (hbschem : b ∈ schematic) (hairb : ¬ σ.solid b)
     (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hsneakscaf : ∀ d ∈ dirs, b.side d ∉ σ.built → (b.side d).down ∉ schematic →
+      b.side d ∉ σ.scaf ∧ (b.side d).down ∉ σ.scaf)
     (hI : Inv schematic σ)
     (hdesc : (sh.support b).y < σ.feet.y) :
     ∃ (es : List Event) (σ' : State),
       Run schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
-      ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧ ∀ t, Event.returnManeuver t ∉ es₀ := by
+      ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧
+        ∀ t, Event.returnManeuver t ∉ es₀ := by
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
     hI.openSky habove b hbschem (fun h => hairb (Or.inr (Or.inl h)))
   cases sh with
@@ -1035,10 +1101,62 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb2 (Or.inl (by simp)) hstand2 hhead2 hgateb
     have hnotin : b.down ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
+    -- the sneak sight: atop the fresh block, the fit's `gapEverBreakable` direction is
+    -- open at the two lower cells — the burst's own scaffold re-check closing the
+    -- window's scaffold-blind half — and the two upper ones are the block's own sky box
+    obtain ⟨d₀, hd₀, hbs0, hbs1', hbs2', hbs3⟩ := hfit.hbreak
+    obtain ⟨hns1, hns2⟩ := hsneakscaf d₀ hd₀ hbs1' hbs3
+    have hbs1 : ¬ σ.solid (b.side d₀) := by
+      rintro (h | h | h)
+      · simp only [Pos.down_y, Pos.side_y] at hbs0
+        simp only [Pos.side_y] at h
+        omega
+      · exact hbs1' h
+      · exact hns1 h
+    have hbs2 : ¬ σ.solid (b.side d₀).down := by
+      rintro (h | h | h)
+      · simp only [Pos.down_y, Pos.side_y] at hbs0 h
+        omega
+      · exact hbs2' h
+      · exact hns2 h
+    have hsight₄ : BreakSight (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State)
+        b.down := by
+      refine Or.inr (Or.inr ⟨?_, d₀, hd₀, ?_, ?_, ?_, ?_⟩)
+      · change b.down = b.up.down.down
+        rw [Pos.up_down]
+      · change ¬ (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State).solid
+          ((b.side d₀).up)
+        exact not_solid_insert
+          (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y, Pos.down_y]; omega))
+          (not_solid_insert_built
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+            (hsky _ (skyBox_side_up b hd₀)))
+      · change ¬ (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State).solid
+          ((b.side d₀).up.up)
+        exact not_solid_insert
+          (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y, Pos.down_y]; omega))
+          (not_solid_insert_built
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+            (hsky _ (skyBox_side_upUp b hd₀)))
+      · change ¬ (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State).solid
+          ((b.side d₀).up.down)
+        rw [Pos.up_down]
+        exact not_solid_insert
+          (Pos.ne_of_y (by simp only [Pos.side_y, Pos.down_y]; omega))
+          (not_solid_insert_built (side_ne_self hd₀) hbs1)
+      · change ¬ (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State).solid
+          ((b.side d₀).up.down.down)
+        rw [Pos.up_down]
+        refine not_solid_insert ?_ (not_solid_insert_built
+          (Pos.ne_of_y (by simp only [Pos.side_y, Pos.down_y]; omega)) hbs2)
+        intro he
+        have h2 := congrArg Pos.up he
+        rw [Pos.down_up, Pos.down_up] at h2
+        exact side_ne_self hd₀ h2
     have s₄ : Step schematic ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩
         (.unscaffold b.down)
         ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩ :=
-      .unscaffold (Finset.mem_insert_self _ _)
+      .unscaffold (Finset.mem_insert_self _ _) hsight₄
     exact ⟨[.returnManeuver b.down, .scaffold, .placeBlock b, .unscaffold b.down],
       ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
@@ -1073,10 +1191,27 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (.placeBlock b) ⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb2 (Or.inr ⟨d, hd, rfl⟩) hstand2 hhead2 hgateb
     have hnotin : b.side d ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
+    -- the edge sight: the pillar stands beside the fresh block, one below the feet, and
+    -- both sight cells over it are the block's own sky box
+    have hsight₄ : BreakSight (⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ : State)
+        (b.side d) := by
+      refine Or.inl ⟨d, hd, ?_, ?_, ?_⟩
+      · change b.side d = (b.up.side d).down
+        ext <;> simp [Pos.side, Pos.up, Pos.down]
+      · change ¬ (⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ : State).solid
+          ((b.side d).up)
+        exact not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+          (not_solid_insert_built
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hup)
+      · change ¬ (⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ : State).solid
+          ((b.side d).up.up)
+        exact not_solid_insert (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+          (not_solid_insert_built
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup)
     have s₄ : Step schematic ⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩
         (.unscaffold (b.side d))
         ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩ :=
-      .unscaffold (Finset.mem_insert_self _ _)
+      .unscaffold (Finset.mem_insert_self _ _) hsight₄
     exact ⟨[.returnManeuver (b.side d), .scaffold, .placeBlock b, .unscaffold (b.side d)],
       ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
@@ -1166,12 +1301,39 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have hscafA : (insert (b.side d).down.up
         (insert (b.side d).down σ.scaf)).erase (b.side d).down.up
         = insert (b.side d).down σ.scaf := Finset.erase_insert hnotinA
+    -- the two-tall column vanishes top cell first, each break with the edge sight the
+    -- fresh block's sky box holds open — the lower break's extra cell is the upper
+    -- cell's own spot, just erased
+    have hsight₅ : BreakSight (⟨insert b σ.built,
+        insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩ : State)
+        ((b.side d).down.up) := by
+      refine Or.inl ⟨d, hd, ?_, ?_, ?_⟩
+      · change (b.side d).down.up = (b.up.side d).down
+        ext <;> simp [Pos.side, Pos.up, Pos.down]
+      · change ¬ (⟨insert b σ.built,
+            insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩ : State).solid
+          ((b.side d).up)
+        exact not_solid_insert
+          (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+          (not_solid_insert
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+            (not_solid_insert_built
+              (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hup))
+      · change ¬ (⟨insert b σ.built,
+            insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩ : State).solid
+          ((b.side d).up.up)
+        exact not_solid_insert
+          (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+          (not_solid_insert
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+            (not_solid_insert_built
+              (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup))
     have s₅ : Step schematic
         ⟨insert b σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩
         (.unscaffold (b.side d).down.up)
         ⟨insert b σ.built, (insert (b.side d).down.up
           (insert (b.side d).down σ.scaf)).erase (b.side d).down.up, b.up⟩ :=
-      .unscaffold (Finset.mem_insert_self _ _)
+      .unscaffold (Finset.mem_insert_self _ _) hsight₅
     have s₆ : Step schematic
         ⟨insert b σ.built, (insert (b.side d).down.up
           (insert (b.side d).down σ.scaf)).erase (b.side d).down.up, b.up⟩
@@ -1179,9 +1341,31 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ⟨insert b σ.built, ((insert (b.side d).down.up
           (insert (b.side d).down σ.scaf)).erase (b.side d).down.up).erase
             ((b.side d).down), b.up⟩ := by
-      refine .unscaffold ?_
-      rw [hscafA]
-      exact Finset.mem_insert_self _ _
+      refine .unscaffold ?_ ?_
+      · rw [hscafA]
+        exact Finset.mem_insert_self _ _
+      · rw [hscafA]
+        refine Or.inr (Or.inl ⟨d, hd, ?_, ?_, ?_, ?_⟩)
+        · change (b.side d).down = (b.up.side d).down.down
+          ext <;> simp [Pos.side, Pos.up, Pos.down]
+        · change ¬ (⟨insert b σ.built, insert (b.side d).down σ.scaf, b.up⟩ : State).solid
+            ((b.side d).up)
+          exact not_solid_insert
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+            (not_solid_insert_built
+              (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hup)
+        · change ¬ (⟨insert b σ.built, insert (b.side d).down σ.scaf, b.up⟩ : State).solid
+            ((b.side d).up.up)
+          exact not_solid_insert
+            (Pos.ne_of_y (by simp only [Pos.up_y, Pos.down_y, Pos.side_y]; omega))
+            (not_solid_insert_built
+              (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega)) hupup)
+        · change ¬ (⟨insert b σ.built, insert (b.side d).down σ.scaf, b.up⟩ : State).solid
+            ((b.side d).up.down)
+          rw [Pos.up_down]
+          exact not_solid_insert
+            (Pos.ne_of_y (by simp only [Pos.down_y, Pos.side_y]; omega))
+            (not_solid_insert_built (side_ne_self hd) h2air)
     have hfinal : ((insert (b.side d).down.up
         (insert (b.side d).down σ.scaf)).erase (b.side d).down.up).erase
           ((b.side d).down) = σ.scaf := by
@@ -1205,10 +1389,11 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
 
 `AccessibleFrom` (Rules.lean) is the anchored no-strand guard's reachability condition:
 a move to a stance of the owed block, or the full return maneuver — exit, escape,
-descend outside, land at an owed approach corridor, move. The theorems here realize
+descend outside, land at an owed block (its approach corridor, or its own jump stance
+through the flat leap), move. The theorems here realize
 every arm of that predicate as an actual `WalkRun`: moves become `Step.move` events,
-the maneuver becomes one walk-justified returnManeuver (the at-feet jump raised by a transient
-feet scaffold, broken again behind), and the final stance places the block. This is what
+the maneuver becomes one walk-justified returnManeuver, and the final stance places the
+block. This is what
 lets the widened menu — reunion-served slices whose approach sits *above* the landing
 band — keep the tower's conclusions honest: accessible means placeable. -/
 
@@ -1268,12 +1453,15 @@ theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ
     · exact fun hb => hsOK.2.2 (Or.inr (Or.inl hb))
 
 /-- **Accessible means placeable.** An `AccessibleFrom` route from the current feet to
-an owed block `w` executes as a walk run: moves are move events; the return maneuver
-is one walk-justified returnManeuver — out along the exit corridor (raised one plane by a
-transient feet scaffold when the route uses the at-feet jump, broken again behind),
-descending freely outside, in along the landing corridor, into the landing stance —
-followed by the move to a stance of `w`; and the stance places the block, the player
-ending atop it. The run adds exactly `w` and leaves the scaffolds unchanged. -/
+an owed block `w` executes as a walk run, scaffold-neutral end to end. The move arm and
+the collapsed landing place the block outright: moves are move events, the return
+maneuver is one walk-justified returnManeuver — out along the exit corridor at the exit
+stance's own plane, descending freely outside, in along the landing corridor, into the
+landing stance — then the move to a stance of `w`, and the stance places the block, the
+player ending atop it with the scaffolds unchanged. The flat-leap landing is the same
+walk one band lower: in along the corridor at the owed block's own plane and column,
+the returnManeuver ending in the block's own jump stance — the `+1` is consumed by the
+landing's own placement, never by raised travel. -/
 theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {owed : Set Pos} {w : Pos}
     (hI : Inv schematic σ)
@@ -1283,7 +1471,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     (hfs : σ.solid σ.feet.down) (hfc : ¬ σ.solid σ.feet) (hfh : ¬ σ.solid σ.feet.up)
     (hw : w ∈ schematic) (hairw : ¬ σ.solid w)
     (hgatew : ∀ q ∈ schematic, gateBox w q → q ∈ σ.built)
-    (hacc : AccessibleFrom Ext schematic σ owed σ.feet w) :
+    (hacc : AccessibleFrom Ext σ owed σ.feet w) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf := by
@@ -1311,102 +1499,49 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     rcases hcl.endpoint with rfl | h
     · exact ⟨hfs, hfc, hfh⟩
     · exact h
-  rcases hacc with ⟨s, hws, hcl⟩ | ⟨e, ep, hce, hep, hesc, l, hl, hl1, hescl, sl, sw,
-    hwsl, hsOK, hwsw, hclsw⟩
+  rcases hacc with ⟨s, hws, hcl⟩ | ⟨e, hce, hesc, l, hl, sl, hland, sw, hwsw, hclsw⟩
   · -- the move arm
     obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hcl
     obtain ⟨hstand, -, hhead⟩ := hend hcl
     obtain ⟨es₂, σ', hrun₂, hb, hf, hs⟩ := hplace s hws hstand hhead
     exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs⟩
-  by_cases hsle : sl = e
-  · -- landing where the exit stands: the return collapses to the composed move
-    subst hsle
-    have hcl := hce.trans hclsw
-    obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hcl
-    obtain ⟨hstand, -, hhead⟩ := hend hcl
-    obtain ⟨es₂, σ', hrun₂, hb, hf, hs⟩ := hplace sw hwsw hstand hhead
-    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs⟩
-  · -- the genuine return: exit move, one maneuver returnManeuver, landing move, place
-    obtain ⟨hse, hce', hhe⟩ := hend hce
+  · -- the return: exit move, one maneuver returnManeuver, land, move, place
     obtain ⟨hlsch, hlub⟩ := howed l hl
     have h0l : 0 ≤ l.y := habove l hlsch
-    have hsly : sl.y ≤ l.y + 1 := by
-      rcases hwsl with rfl | ⟨d, hd, rfl⟩
-      · omega
-      · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
     obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hce
     have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
-    -- both exit forms deliver the player to the landing stance
-    have hmid : ∃ mid, WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ mid
-        (⟨σ.built, σ.scaf, sl⟩ : State) := by
-      rcases hep with hepA | ⟨hepB, hens, hehr, hegate⟩
-      · -- the corridor runs at the exit stance's own plane
-        subst hepA
-        have hwalk : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl :=
-          walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
-            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
-            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl) hwsl hsOK
-        have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
-            ⟨σ.built, σ.scaf, sl⟩ :=
-          .returnManeuver (by change sl.y ≤ e.y; omega) hsOK.2.1 hsOK.2.2 hsOK.1
-        exact ⟨[.returnManeuver sl],
-          .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)⟩
-      · -- the at-feet jump: a transient feet scaffold raises the corridor one plane
-        subst hepB
-        have hstepS : Step schematic ⟨σ.built, σ.scaf, e⟩ .scaffold
-            ⟨σ.built, insert e σ.scaf, e.up⟩ :=
-          .scaffold hce' hens hse hhe hehr hegate
-        have hIσ₂ : Inv schematic (⟨σ.built, insert e σ.scaf, e.up⟩ : State) :=
-          hIσ₁.step hstepS
-        have hslup_ne : sl.up ≠ e := by
-          intro hupe
-          refine hsOK.2.1 ?_
-          rw [← hupe, Pos.up_down] at hse
-          exact hse
-        have hcell₂ : ¬ (⟨σ.built, insert e σ.scaf, e.up⟩ : State).solid sl := by
-          rintro (h | h | h)
-          · exact hsOK.2.1 (Or.inl h)
-          · exact hsOK.2.1 (Or.inr (Or.inl h))
-          · rcases Finset.mem_insert.mp h with h | h
-            · exact hsle h
-            · exact hsOK.2.1 (Or.inr (Or.inr h))
-        have hhead₂ : ¬ (⟨σ.built, insert e σ.scaf, e.up⟩ : State).solid sl.up := by
-          rintro (h | h | h)
-          · exact hsOK.2.2 (Or.inl h)
-          · exact hsOK.2.2 (Or.inr (Or.inl h))
-          · rcases Finset.mem_insert.mp h with h | h
-            · exact hslup_ne h
-            · exact hsOK.2.2 (Or.inr (Or.inr h))
-        have hstand₂ : (⟨σ.built, insert e σ.scaf, e.up⟩ : State).solid sl.down := by
-          rcases hsOK.1 with h | h | h
-          · exact Or.inl h
-          · exact Or.inr (Or.inl h)
-          · exact Or.inr (Or.inr (Finset.mem_insert_of_mem h))
-        have hwalk : Maneuver Ext (⟨σ.built, insert e σ.scaf, e.up⟩ : State) e.up sl :=
-          walk_to_landing (σ := ⟨σ.built, insert e σ.scaf, e.up⟩) hext hlsch hlub h0l
-            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, insert e σ.scaf, e.up⟩) rfl hesc)
-            hl1
-            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, insert e σ.scaf, e.up⟩) rfl hescl)
-            hwsl ⟨hstand₂, hcell₂, hhead₂⟩
-        have hstept : Step schematic ⟨σ.built, insert e σ.scaf, e.up⟩ (.returnManeuver sl)
-            ⟨σ.built, insert e σ.scaf, sl⟩ :=
-          .returnManeuver (by change sl.y ≤ e.up.y; simp only [Pos.up_y]; omega)
-            hcell₂ hhead₂ hstand₂
-        have hIσ₃ : Inv schematic (⟨σ.built, insert e σ.scaf, sl⟩ : State) :=
-          hIσ₂.step hstept
-        have hstepU : Step schematic ⟨σ.built, insert e σ.scaf, sl⟩ (.unscaffold e)
-            ⟨σ.built, (insert e σ.scaf).erase e, sl⟩ :=
-          .unscaffold (Finset.mem_insert_self e σ.scaf)
-        have herase : (⟨σ.built, (insert e σ.scaf).erase e, sl⟩ : State)
-            = ⟨σ.built, σ.scaf, sl⟩ := by
-          rw [Finset.erase_insert fun h => hce' (Or.inr (Or.inr h))]
-        refine ⟨[.scaffold, .returnManeuver sl, .unscaffold e],
-          .cons hIσ₁ hstepS trivial (.cons hIσ₂ hstept hwalk
-            (.cons hIσ₃ hstepU trivial ?_))⟩
-        rw [herase]
-        exact .nil ⟨hI.gateSound, hI.scafFree⟩
-    obtain ⟨mid, hrun₂⟩ := hmid
+    -- the landing maneuver and the stance facts, per landing form
+    obtain ⟨hwalk, hsOK, hsley⟩ :
+        Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl ∧ stanceOK σ sl ∧
+          sl.y ≤ e.y := by
+      rcases hland with ⟨hl1, hescl, hwsl, hsOK⟩ | ⟨rfl, hlle, hescl, hsOK⟩
+      · -- the ordinary landing: in along the approach corridor one above the block
+        have hsly : sl.y ≤ l.y + 1 := by
+          rcases hwsl with rfl | ⟨d, hd, rfl⟩
+          · omega
+          · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
+        exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
+          (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
+          (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
+          hwsl hsOK, hsOK, by omega⟩
+      · -- the flat leap: in along the corridor at the block's own plane and column,
+        -- the returnManeuver landing in its jump stance — the `+1` is consumed by the
+        -- landing's own placement
+        obtain ⟨c₀, hc₀, hwout⟩ :=
+          (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl
+            hesc).walk_out
+        have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₀ e.y)
+            (colPos sl.col sl.y) :=
+          (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl
+            hescl).walk_in hc₀ hlle
+        exact ⟨.walk (hwout.trans hwin), hsOK, hlle⟩
+    have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
+        ⟨σ.built, σ.scaf, sl⟩ :=
+      .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1
+    have hrun₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩
+        [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
+      .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
     -- move from the landing stance to the work stance, and place
     have hclsw₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl sw :=
       Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hclsw
@@ -1418,7 +1553,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       · exact ⟨hsOK.1, hsOK.2.2⟩
       · exact ⟨h.1, h.2.2⟩
     obtain ⟨es₄, σ', hrun₄, hb, hf, hs⟩ := hplace sw hwsw hstw.1 hstw.2
-    exact ⟨es₁ ++ (mid ++ (es₃ ++ es₄)), σ',
+    exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
       hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb, hf, hs⟩
 
 /-! ## The mount: from the contact to the shape's entry stance -/
@@ -1665,117 +1800,96 @@ theorem GoodSlice.lvl_lev {schematic S : Finset Pos} (h : GoodSlice schematic S)
 
 @[simp] theorem approachY_diag2 (d : ℤ × ℤ) (b : Pos) : approachY (.diag2 d) b = b.y := rfl
 
-/-- **Walk-reachability is monotone in band form.** Growing the world promotes a
-reachable slice's shape; the only promotion that *raises* the approach band
-(diag→lateral) rests on the intruding scaffold, whose level the placement bounds — so
-the approach stays at or below the landing band. `h ≤ H` covers the untouched shapes,
-`L + 1 ≤ H` the promoted ones. -/
+/-- **Walk-reachability is monotone across placements, in band form.** Between
+scheduler states the scaffold set is unchanged and the built set grows only by blocks
+at or below `L`: every shape's free cells are non-schematic and stay free, so the fit
+and its approach transport verbatim — except the sneak direction of a gap, whose side
+cell a fresh slice-mate can fill, and that mate is itself a lateral contact whose
+approach the landing band `L + 1 ≤ H` covers. -/
 theorem WalkReach.mono {schematic : Finset Pos} {σ σ' : State} {T : Finset Pos}
     {h H L : ℤ}
-    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ.scaf ⊆ σ'.scaf)
+    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ'.scaf = σ.scaf)
     (hbs : σ'.built ⊆ schematic)
-    (hnewscaf : ∀ p ∈ σ'.scaf, p ∉ σ.scaf → p.y ≤ L)
+    (hnewbuilt : ∀ p ∈ σ'.built, p ∉ σ.built → p.y ≤ L)
     (hh : h ≤ H) (hL : L + 1 ≤ H)
     (hd : WalkReach schematic σ T h) : WalkReach schematic σ' T H := by
   obtain ⟨b, hb, sh, hfit, hclean, hy⟩ := hd
-  have hblocked : ∀ c, freeCell schematic σ c → σ'.solid c → c.y ≤ L := by
-    intro c hfree hsol
-    rcases hsol with h0 | h0 | h0
-    · exact absurd (Or.inl h0) hfree.1
-    · exact absurd (hbs h0) hfree.2
-    · by_cases hc : c ∈ σ.scaf
-      · exact absurd (Or.inr (Or.inr hc)) hfree.1
-      · exact hnewscaf c h0 hc
+  have hscafsub : σ.scaf ⊆ σ'.scaf := by rw [hscaf]
+  have hstable : ∀ c, freeCell schematic σ c → ¬ σ'.solid c := by
+    intro c hfree
+    rintro (h0 | h0 | h0)
+    · exact hfree.1 (Or.inl h0)
+    · exact hfree.2 (hbs h0)
+    · rw [hscaf] at h0
+      exact hfree.1 (Or.inr (Or.inr h0))
   cases sh with
   | direct =>
-    refine ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp,
-      fun c hc => by simp [Shape.cells] at hc⟩,
+    refine ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc, trivial⟩,
       fun c hc => by simp [Shape.cells] at hc, ?_⟩
     simp only [approachY_direct] at hy ⊢
     omega
   | lateral d =>
-    refine ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp,
-      fun c hc => by simp [Shape.cells] at hc⟩,
+    refine ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc, trivial⟩,
       fun c hc => by simp [Shape.cells] at hc, ?_⟩
     simp only [approachY_lateral] at hy ⊢
     omega
   | gap =>
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid b.down
-    · refine ⟨b, hb, .direct, ⟨trivial, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
+    obtain ⟨d₀, hd₀, hbr0, hbr1, hbr2, hbr3⟩ := hfit.hbreak
+    by_cases hside : b.side d₀ ∈ σ'.built
+    · -- the sneak side filled: a fresh slice-mate at or below `L` — lateral contact
+      have hylat := hnewbuilt _ hside hbr1
+      refine ⟨b, hb, .lateral d₀, ⟨hd₀, Or.inr (Or.inl hside),
+        fun c hc => by simp [Shape.cells] at hc, trivial⟩,
         fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      simp only [approachY_gap] at hy
-      simp only [approachY_direct]
+      simp only [Pos.side_y] at hylat
+      simp only [approachY_lateral]
       omega
-    · refine ⟨b, hb, .gap,
-        ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_, ?_⟩
+    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+        ⟨d₀, hd₀, hbr0, hside, fun h0 => hbr3 (hbs h0), hbr3⟩⟩, ?_, ?_⟩
       · intro c hc
         simp only [Shape.cells, List.mem_singleton] at hc
         subst hc
-        exact ⟨hsol, hcell.2⟩
+        exact ⟨hstable _ hcell, hcell.2⟩
       · intro c hc q hq hgq
         exact hbuilt (hclean c hc q hq hgq)
       · simp only [approachY_gap] at hy ⊢
         omega
   | diag1 d =>
     have hcell : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid (b.side d)
-    · refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      have h1 : (b.side d).y ≤ L := hblocked _ hcell hsol
-      simp only [Pos.side_y] at h1
-      simp only [approachY_lateral]
+    refine ⟨b, hb, .diag1 d,
+      ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩, ?_, ?_⟩
+    · intro c hc
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst hc
+      exact ⟨hstable _ hcell, hcell.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
+    · simp only [approachY_diag1] at hy ⊢
       omega
-    · refine ⟨b, hb, .diag1 d,
-        ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_, ?_⟩
-      · intro c hc
-        simp only [Shape.cells, List.mem_singleton] at hc
-        subst hc
-        exact ⟨hsol, hcell.2⟩
-      · intro c hc q hq hgq
-        exact hbuilt (hclean c hc q hq hgq)
-      · simp only [approachY_diag1] at hy ⊢
-        omega
   | diag2 d =>
     have hcell1 : freeCell schematic σ ((b.side d).down) :=
       hfit.hcells _ (by simp [Shape.cells])
     have hcell2 : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hs2 : σ'.solid (b.side d)
-    · refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hs2, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      have h1 : (b.side d).y ≤ L := hblocked _ hcell2 hs2
-      simp only [Pos.side_y] at h1
-      simp only [approachY_lateral]
+    refine ⟨b, hb, .diag2 d,
+      ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩, ?_, ?_⟩
+    · intro c hc
+      simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl
+      · exact ⟨hstable _ hcell1, hcell1.2⟩
+      · exact ⟨hstable _ hcell2, hcell2.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
+    · simp only [approachY_diag2] at hy ⊢
       omega
-    · by_cases hs1 : σ'.solid ((b.side d).down)
-      · refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, hs1, ?_⟩, ?_, ?_⟩
-        · intro c hc
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst hc
-          exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst hc
-          exact hbuilt (hclean _ (by simp [Shape.cells]) q hq hgq)
-        · simp only [approachY_diag2] at hy
-          simp only [approachY_diag1]
-          omega
-      · refine ⟨b, hb, .diag2 d,
-          ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_, ?_⟩
-        · intro c hc
-          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
-          rcases hc with rfl | rfl
-          · exact ⟨hs1, hcell1.2⟩
-          · exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          exact hbuilt (hclean c hc q hq hgq)
-        · simp only [approachY_diag2] at hy ⊢
-          omega
 
-/-- **Waiting slices evolve safely, in band form.** After a placement at level `L`, a
-waiting slice is walk-reachable at the landing band (promoted onto the scaffold that
-blocked its pillar, or woken by its blocker landing with its approach band at or below
-the landing), or its blocker just landed with the approach one above the landing — in
+/-- **Waiting slices evolve safely, in band form.** After a placement of the slice `ST`
+at level `L`, the scaffolds unchanged, a waiting slice is walk-reachable at the landing
+band (woken by its blocker landing with its approach band at or below the landing, or
+its gap's sneak side gained a fresh slice-mate — itself a lateral contact at the
+landing), or its blocker just landed with the approach one above the landing — in
 which case its support stands cardinally beside the landed blocker at level `L` and the
 stance is one step off the fresh slice's top (`Cont`) — or it is still waiting. -/
 theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : Finset Pos}
@@ -1783,8 +1897,7 @@ theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : 
     (hbuiltEq : σ'.built = σ.built ∪ ST)
     (hST : ∀ p ∈ ST, p.y = L)
     (hSTsub : ∀ p ∈ ST, p ∈ schematic)
-    (hscafsub : σ.scaf ⊆ σ'.scaf)
-    (hscafNew : ∀ p ∈ σ'.scaf, p ∈ σ.scaf ∨ (p ∉ schematic ∧ p.y ≤ L))
+    (hscafEq : σ'.scaf = σ.scaf)
     (hW : Waiting schematic σ T'') :
     WalkReach schematic σ' T'' (L + 1) ∨ Cont schematic σ' ST T'' ∨
       Waiting schematic σ' T'' := by
@@ -1792,17 +1905,17 @@ theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : 
   have hbuilt : σ.built ⊆ σ'.built := by
     rw [hbuiltEq]
     exact Finset.subset_union_left
-  have hblocked : ∀ c, freeCell schematic σ c → σ'.solid c → c.y ≤ L := by
-    intro c hfree hsol
-    rcases hsol with h0 | h0 | h0
-    · exact absurd (Or.inl h0) hfree.1
+  have hscafsub : σ.scaf ⊆ σ'.scaf := by rw [hscafEq]
+  have hstable : ∀ c, freeCell schematic σ c → ¬ σ'.solid c := by
+    intro c hfree
+    rintro (h0 | h0 | h0)
+    · exact hfree.1 (Or.inl h0)
     · rw [hbuiltEq] at h0
       rcases Finset.mem_union.mp h0 with h0 | h0
-      · exact absurd (Or.inr (Or.inl h0)) hfree.1
-      · exact absurd (hSTsub c h0) hfree.2
-    · rcases hscafNew c h0 with h1 | h1
-      · exact absurd (Or.inr (Or.inr h1)) hfree.1
-      · exact h1.2
+      · exact hfree.1 (Or.inr (Or.inl h0))
+      · exact hfree.2 (hSTsub c h0)
+    · rw [hscafEq] at h0
+      exact hfree.1 (Or.inr (Or.inr h0))
   have hsupp_ne : ¬ σ.solid q₀ := by
     rintro (h1 | h1 | h1)
     · have := habove q₀ hq₀
@@ -1824,20 +1937,34 @@ theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : 
   | lateral d => simp [Shape.cells] at hc₀
   | gap =>
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid b.down
-    · left
-      refine ⟨b, hb, .direct, ⟨trivial, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      have h1 := hblocked _ hcell hsol
-      simp only [Pos.down_y] at h1
-      simp only [approachY_direct]
-      omega
+    obtain ⟨d₀, hd₀, hbr0, hbr1, hbr2, hbr3⟩ := hfit.hbreak
+    by_cases hside : b.side d₀ ∈ ST
+    · -- the sneak side gained a fresh slice-mate: a lateral contact at the landing band
+      left
+      have hylat : (b.side d₀).y = L := hST _ hside
+      refine ⟨b, hb, .lateral d₀, ⟨hd₀, ?_, fun c hc => by simp [Shape.cells] at hc,
+        trivial⟩, fun c hc => by simp [Shape.cells] at hc, ?_⟩
+      · exact Or.inr (Or.inl (by rw [hbuiltEq]; exact Finset.mem_union_right _ hside))
+      · simp only [Pos.side_y] at hylat
+        simp only [approachY_lateral]
+        omega
     · have hfit' : ShapeFits schematic σ' b .gap := by
-        refine ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_⟩
-        intro c hc
-        simp only [Shape.cells, List.mem_singleton] at hc
-        subst hc
-        exact ⟨hsol, hcell.2⟩
+        refine ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+          ⟨d₀, hd₀, hbr0, ?_, ?_, hbr3⟩⟩
+        · intro c hc
+          simp only [Shape.cells, List.mem_singleton] at hc
+          subst hc
+          exact ⟨hstable _ hcell, hcell.2⟩
+        · intro h0
+          rw [hbuiltEq] at h0
+          rcases Finset.mem_union.mp h0 with h0 | h0
+          · exact hbr1 h0
+          · exact hside h0
+        · intro h0
+          rw [hbuiltEq] at h0
+          rcases Finset.mem_union.mp h0 with h0 | h0
+          · exact hbr2 h0
+          · exact hbr3 (hSTsub _ h0)
       by_cases hcl : ∀ c ∈ (Shape.gap).cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ'.built
       · obtain ⟨hq₀ST, hsy⟩ := hwake hcl
         simp only [Shape.support, Pos.down_y] at hsy
@@ -1879,131 +2006,97 @@ theorem waiting_evolve_walk {schematic : Finset Pos} {σ σ' : State} {T'' ST : 
         exact ⟨b, hb, .gap, hfit', c, hc, q, hq, hgq, hqnb⟩
   | diag1 d =>
     have hcell : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid (b.side d)
-    · left
-      refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      have h1 := hblocked _ hcell hsol
-      simp only [Pos.side_y] at h1
-      simp only [approachY_lateral]
+    have hfit' : ShapeFits schematic σ' b (.diag1 d) := by
+      refine ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩
+      intro c hc
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst hc
+      exact ⟨hstable _ hcell, hcell.2⟩
+    by_cases hcl : ∀ c ∈ (Shape.diag1 d).cells b, ∀ q ∈ schematic,
+        gateBox c q → q ∈ σ'.built
+    · obtain ⟨-, hsy⟩ := hwake hcl
+      refine Or.inl ⟨b, hb, .diag1 d, hfit', hcl, ?_⟩
+      simp only [Shape.support, Pos.down_y, Pos.side_y] at hsy
+      simp only [approachY_diag1]
       omega
-    · have hfit' : ShapeFits schematic σ' b (.diag1 d) := by
-        refine ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_⟩
-        intro c hc
-        simp only [Shape.cells, List.mem_singleton] at hc
-        subst hc
-        exact ⟨hsol, hcell.2⟩
-      by_cases hcl : ∀ c ∈ (Shape.diag1 d).cells b, ∀ q ∈ schematic,
-          gateBox c q → q ∈ σ'.built
-      · obtain ⟨-, hsy⟩ := hwake hcl
-        refine Or.inl ⟨b, hb, .diag1 d, hfit', hcl, ?_⟩
-        simp only [Shape.support, Pos.down_y, Pos.side_y] at hsy
-        simp only [approachY_diag1]
-        omega
-      · right; right
-        push Not at hcl
-        obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
-        exact ⟨b, hb, .diag1 d, hfit', c, hc, q, hq, hgq, hqnb⟩
+    · right; right
+      push Not at hcl
+      obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
+      exact ⟨b, hb, .diag1 d, hfit', c, hc, q, hq, hgq, hqnb⟩
   | diag2 d =>
     have hcell1 : freeCell schematic σ ((b.side d).down) :=
       hfit.hcells _ (by simp [Shape.cells])
     have hcell2 : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hs2 : σ'.solid (b.side d)
-    · left
-      refine ⟨b, hb, .lateral d, ⟨hfit.hdir, hs2, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc, ?_⟩
-      have h1 := hblocked _ hcell2 hs2
-      simp only [Pos.side_y] at h1
-      simp only [approachY_lateral]
-      omega
-    · by_cases hs1 : σ'.solid ((b.side d).down)
-      · have hfit' : ShapeFits schematic σ' b (.diag1 d) := by
-          refine ⟨hfit.hdir, hs1, ?_⟩
-          intro c hc
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst hc
-          exact ⟨hs2, hcell2.2⟩
-        by_cases hcl : ∀ c ∈ (Shape.diag1 d).cells b, ∀ q ∈ schematic,
-            gateBox c q → q ∈ σ'.built
-        · refine Or.inl ⟨b, hb, .diag1 d, hfit', hcl, ?_⟩
-          have h1 := hblocked _ hcell1 hs1
-          simp only [Pos.down_y, Pos.side_y] at h1
-          simp only [approachY_diag1]
-          omega
-        · right; right
-          push Not at hcl
-          obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
-          exact ⟨b, hb, .diag1 d, hfit', c, hc, q, hq, hgq, hqnb⟩
-      · have hfit' : ShapeFits schematic σ' b (.diag2 d) := by
-          refine ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_⟩
-          intro c hc
-          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
-          rcases hc with rfl | rfl
-          · exact ⟨hs1, hcell1.2⟩
-          · exact ⟨hs2, hcell2.2⟩
-        by_cases hcl : ∀ c ∈ (Shape.diag2 d).cells b, ∀ q ∈ schematic,
-            gateBox c q → q ∈ σ'.built
-        · obtain ⟨hq₀ST, hsy⟩ := hwake hcl
-          simp only [Shape.support, Pos.down_y, Pos.side_y] at hsy
-          by_cases hlow : b.y ≤ L + 1
-          · exact Or.inl ⟨b, hb, .diag2 d, hfit', hcl, by simp only [approachY_diag2]; omega⟩
-          · right; left
-            refine ⟨b, hb, .diag2 d, hfit', hcl, Or.inr ?_⟩
-            have hq₀y : q₀.y = L := hST q₀ hq₀ST
-            have hc₀' : c₀ = (b.side d).down ∨ c₀ = b.side d := by
-              have h := hc₀
-              simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at h
-              exact h
-            rcases hc₀' with hc₀' | hc₀' <;> rw [hc₀'] at hgq₀ <;>
-              obtain ⟨c, hcp, hq⟩ := hgq₀
-            · -- the blocker gates the lower pillar cell: it sits in the `c.down` row
-              have hcy : c.y = b.y - 1 := by
-                have h := inPlus_y hcp
-                simp only [Pos.down_y, Pos.side_y] at h
-                omega
-              rcases hq with rfl | rfl
-              · rcases hcp with hcb | ⟨e, he, rfl⟩
-                · exfalso
-                  apply hsupp_ne
-                  have hqe : c.down = (Shape.diag2 d).support b := by
-                    rw [hcb]
-                    rfl
-                  rw [hqe]
-                  exact hfit.hsupp
-                · obtain ⟨e', he', hinv⟩ := dirs_neg he
-                  refine ⟨(((b.side d).down).side e).down, hq₀ST, e', he', ?_⟩
-                  rw [show (((b.side d).down).side e).down
-                        = (((b.side d).down).down).side e from rfl, hinv]
-                  rfl
-              · exfalso
-                simp only [Pos.down_y] at hq₀y
-                omega
-            · -- the blocker gates the upper pillar cell: it sits in the `c.down.down` row
-              have hcy : c.y = b.y := by
-                have h := inPlus_y hcp
-                simp only [Pos.side_y] at h
-                omega
-              rcases hq with rfl | rfl
-              · exfalso
-                simp only [Pos.down_y] at hq₀y
-                omega
-              · rcases hcp with hcb | ⟨e, he, rfl⟩
-                · exfalso
-                  apply hsupp_ne
-                  have hqe : c.down.down = (Shape.diag2 d).support b := by
-                    rw [hcb]
-                    rfl
-                  rw [hqe]
-                  exact hfit.hsupp
-                · obtain ⟨e', he', hinv⟩ := dirs_neg he
-                  refine ⟨((b.side d).side e).down.down, hq₀ST, e', he', ?_⟩
-                  rw [show ((b.side d).side e).down.down
-                        = (((b.side d).down.down)).side e from rfl, hinv]
-                  rfl
-        · right; right
-          push Not at hcl
-          obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
-          exact ⟨b, hb, .diag2 d, hfit', c, hc, q, hq, hgq, hqnb⟩
+    have hfit' : ShapeFits schematic σ' b (.diag2 d) := by
+      refine ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩
+      intro c hc
+      simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl
+      · exact ⟨hstable _ hcell1, hcell1.2⟩
+      · exact ⟨hstable _ hcell2, hcell2.2⟩
+    by_cases hcl : ∀ c ∈ (Shape.diag2 d).cells b, ∀ q ∈ schematic,
+        gateBox c q → q ∈ σ'.built
+    · obtain ⟨hq₀ST, hsy⟩ := hwake hcl
+      simp only [Shape.support, Pos.down_y, Pos.side_y] at hsy
+      by_cases hlow : b.y ≤ L + 1
+      · exact Or.inl ⟨b, hb, .diag2 d, hfit', hcl, by simp only [approachY_diag2]; omega⟩
+      · right; left
+        refine ⟨b, hb, .diag2 d, hfit', hcl, Or.inr ?_⟩
+        have hq₀y : q₀.y = L := hST q₀ hq₀ST
+        have hc₀' : c₀ = (b.side d).down ∨ c₀ = b.side d := by
+          have h := hc₀
+          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at h
+          exact h
+        rcases hc₀' with hc₀' | hc₀' <;> rw [hc₀'] at hgq₀ <;>
+          obtain ⟨c, hcp, hq⟩ := hgq₀
+        · -- the blocker gates the lower pillar cell: it sits in the `c.down` row
+          have hcy : c.y = b.y - 1 := by
+            have h := inPlus_y hcp
+            simp only [Pos.down_y, Pos.side_y] at h
+            omega
+          rcases hq with rfl | rfl
+          · rcases hcp with hcb | ⟨e, he, rfl⟩
+            · exfalso
+              apply hsupp_ne
+              have hqe : c.down = (Shape.diag2 d).support b := by
+                rw [hcb]
+                rfl
+              rw [hqe]
+              exact hfit.hsupp
+            · obtain ⟨e', he', hinv⟩ := dirs_neg he
+              refine ⟨(((b.side d).down).side e).down, hq₀ST, e', he', ?_⟩
+              rw [show (((b.side d).down).side e).down
+                    = (((b.side d).down).down).side e from rfl, hinv]
+              rfl
+          · exfalso
+            simp only [Pos.down_y] at hq₀y
+            omega
+        · -- the blocker gates the upper pillar cell: it sits in the `c.down.down` row
+          have hcy : c.y = b.y := by
+            have h := inPlus_y hcp
+            simp only [Pos.side_y] at h
+            omega
+          rcases hq with rfl | rfl
+          · exfalso
+            simp only [Pos.down_y] at hq₀y
+            omega
+          · rcases hcp with hcb | ⟨e, he, rfl⟩
+            · exfalso
+              apply hsupp_ne
+              have hqe : c.down.down = (Shape.diag2 d).support b := by
+                rw [hcb]
+                rfl
+              rw [hqe]
+              exact hfit.hsupp
+            · obtain ⟨e', he', hinv⟩ := dirs_neg he
+              refine ⟨((b.side d).side e).down.down, hq₀ST, e', he', ?_⟩
+              rw [show ((b.side d).side e).down.down
+                    = (((b.side d).down.down)).side e from rfl, hinv]
+              rfl
+    · right; right
+      push Not at hcl
+      obtain ⟨c, hc, q, hq, hgq, hqnb⟩ := hcl
+      exact ⟨b, hb, .diag2 d, hfit', c, hc, q, hq, hgq, hqnb⟩
 
 /-- A hold survives growing the menu it is stated against. -/
 theorem Held.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -2027,70 +2120,70 @@ theorem not_held_iff_elig {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have h1 := helig y r hr U hU hUT d hch
     omega
 
-/-- Serviceability is monotone: growing the world promotes the shape, and the promoted
-shape's pillar gates are a subset of the old ones. -/
+/-- Serviceability is monotone across placements: between scheduler states the scaffold
+set is unchanged and only schematic blocks land, so every shape's non-schematic free
+cells stay free and the fit transports verbatim — except a gap whose sneak side gained
+the fresh slice-mate, which is itself a lateral contact. -/
 theorem Serviceable.mono {schematic : Finset Pos} {σ σ' : State} {T : Finset Pos}
-    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ.scaf ⊆ σ'.scaf)
+    (hbuilt : σ.built ⊆ σ'.built) (hscaf : σ'.scaf = σ.scaf)
+    (hbs : σ'.built ⊆ schematic)
     (h : Serviceable schematic σ T) : Serviceable schematic σ' T := by
   obtain ⟨b, hb, sh, hfit, hclean⟩ := h
+  have hscafsub : σ.scaf ⊆ σ'.scaf := by rw [hscaf]
+  have hstable : ∀ c, freeCell schematic σ c → ¬ σ'.solid c := by
+    intro c hfree
+    rintro (h0 | h0 | h0)
+    · exact hfree.1 (Or.inl h0)
+    · exact hfree.2 (hbs h0)
+    · rw [hscaf] at h0
+      exact hfree.1 (Or.inr (Or.inr h0))
   cases sh with
   | direct =>
-    exact ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp,
-      fun c hc => by simp [Shape.cells] at hc⟩, fun c hc => by simp [Shape.cells] at hc⟩
+    exact ⟨b, hb, .direct, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc, trivial⟩,
+      fun c hc => by simp [Shape.cells] at hc⟩
   | lateral d =>
-    exact ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp,
-      fun c hc => by simp [Shape.cells] at hc⟩, fun c hc => by simp [Shape.cells] at hc⟩
+    exact ⟨b, hb, .lateral d, ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp,
+      fun c hc => by simp [Shape.cells] at hc, trivial⟩,
+      fun c hc => by simp [Shape.cells] at hc⟩
   | gap =>
     have hcell : freeCell schematic σ b.down := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid b.down
-    · exact ⟨b, hb, .direct, ⟨trivial, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc⟩
-    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
+    obtain ⟨d₀, hd₀, hbr0, hbr1, hbr2, hbr3⟩ := hfit.hbreak
+    by_cases hside : σ'.solid (b.side d₀)
+    · exact ⟨b, hb, .lateral d₀, ⟨hd₀, hside, fun c hc => by simp [Shape.cells] at hc,
+        trivial⟩, fun c hc => by simp [Shape.cells] at hc⟩
+    · refine ⟨b, hb, .gap, ⟨trivial, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_,
+        ⟨d₀, hd₀, hbr0, fun h0 => hside (Or.inr (Or.inl h0)),
+          fun h0 => hbr3 (hbs h0), hbr3⟩⟩, ?_⟩
       · intro c hc
         simp only [Shape.cells, List.mem_singleton] at hc
         subst hc
-        exact ⟨hsol, hcell.2⟩
+        exact ⟨hstable _ hcell, hcell.2⟩
       · intro c hc q hq hgq
         exact hbuilt (hclean c hc q hq hgq)
   | diag1 d =>
     have hcell : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hsol : σ'.solid (b.side d)
-    · exact ⟨b, hb, .lateral d, ⟨hfit.hdir, hsol, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc⟩
-    · refine ⟨b, hb, .diag1 d,
-        ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
-      · intro c hc
-        simp only [Shape.cells, List.mem_singleton] at hc
-        subst hc
-        exact ⟨hsol, hcell.2⟩
-      · intro c hc q hq hgq
-        exact hbuilt (hclean c hc q hq hgq)
+    refine ⟨b, hb, .diag1 d,
+      ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩, ?_⟩
+    · intro c hc
+      simp only [Shape.cells, List.mem_singleton] at hc
+      subst hc
+      exact ⟨hstable _ hcell, hcell.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
   | diag2 d =>
     have hcell1 : freeCell schematic σ ((b.side d).down) :=
       hfit.hcells _ (by simp [Shape.cells])
     have hcell2 : freeCell schematic σ (b.side d) := hfit.hcells _ (by simp [Shape.cells])
-    by_cases hs2 : σ'.solid (b.side d)
-    · exact ⟨b, hb, .lateral d, ⟨hfit.hdir, hs2, fun c hc => by simp [Shape.cells] at hc⟩,
-        fun c hc => by simp [Shape.cells] at hc⟩
-    · by_cases hs1 : σ'.solid ((b.side d).down)
-      · refine ⟨b, hb, .diag1 d, ⟨hfit.hdir, hs1, ?_⟩, ?_⟩
-        · intro c hc
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst hc
-          exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          simp only [Shape.cells, List.mem_singleton] at hc
-          subst hc
-          exact hbuilt (hclean _ (by simp [Shape.cells]) q hq hgq)
-      · refine ⟨b, hb, .diag2 d,
-          ⟨hfit.hdir, State.solid_mono hbuilt hscaf hfit.hsupp, ?_⟩, ?_⟩
-        · intro c hc
-          simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
-          rcases hc with rfl | rfl
-          · exact ⟨hs1, hcell1.2⟩
-          · exact ⟨hs2, hcell2.2⟩
-        · intro c hc q hq hgq
-          exact hbuilt (hclean c hc q hq hgq)
+    refine ⟨b, hb, .diag2 d,
+      ⟨hfit.hdir, State.solid_mono hbuilt hscafsub hfit.hsupp, ?_, trivial⟩, ?_⟩
+    · intro c hc
+      simp only [Shape.cells, List.mem_cons, List.not_mem_nil, or_false] at hc
+      rcases hc with rfl | rfl
+      · exact ⟨hstable _ hcell1, hcell1.2⟩
+      · exact ⟨hstable _ hcell2, hcell2.2⟩
+    · intro c hc q hq hgq
+      exact hbuilt (hclean c hc q hq hgq)
 
 /-- **A fitting shape on pending work is ground or a lateral over a scaffold.** A
 fitting lateral's support beside a pending block cannot be ground (the block sits at or
@@ -2335,15 +2428,17 @@ theorem bottom_thaw {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have h5 := hmin U hU
   omega
 
-/-- **The ground serves the gateless.** In any scaffold-free schematic-built state, a
-pending slice with no schematic gates at all is ground-seeded — level 0 or 1 — and its
-seeded block admits a clean shape off the terrain: the direct shape on the ground, or
-the gap shape over the provably-empty cell one above it. The approach is the slice's
-own level and the support strictly beneath it. -/
+/-- **The ground serves the gateless.** In any scaffold-free schematic-built state, an
+untouched pending slice with no schematic gates at all is ground-seeded — level 0 or
+1 — and its seeded block admits a clean shape off the terrain: the direct shape on the
+ground, or the gap shape over the provably-empty cell one above it, its sneak direction
+open because every side-down cell is gate-box air and every side cell an unbuilt mate or
+free sky. The approach is the slice's own level and the support strictly beneath it. -/
 theorem ground_shape {schematic : Finset Pos} {σ : State} {S : Finset Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbuiltSub : σ.built ⊆ schematic) (hscaf : σ.scaf = ∅)
     (hgoodS : GoodSlice schematic S)
+    (hSun : ∀ q ∈ S, q ∉ σ.built)
     (hnogate : ∀ b ∈ S, ∀ q ∈ schematic, ¬ gateBox b q) :
     lvl S ≤ 1 ∧ ∃ b ∈ S, ∃ sh, ShapeFits schematic σ b sh ∧
       (∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built) ∧
@@ -2360,7 +2455,7 @@ theorem ground_shape {schematic : Finset Pos} {σ : State} {S : Finset Pos}
   refine ⟨hlvl, b, hb, ?_⟩
   by_cases h0 : b.y = 0
   · refine ⟨.direct, ⟨trivial, Or.inl (by simp only [Shape.support, Pos.down_y]; omega),
-      fun c hc => by simp [Shape.cells] at hc⟩,
+      fun c hc => by simp [Shape.cells] at hc, trivial⟩,
       fun c hc => by simp [Shape.cells] at hc, ?_, ?_⟩
     · rw [approachY_direct, hby]
     · simp only [Shape.support, Pos.down_y]
@@ -2375,8 +2470,19 @@ theorem ground_shape {schematic : Finset Pos} {σ : State} {S : Finset Pos}
       · exact hbd (hbuiltSub h)
       · rw [hscaf] at h
         exact absurd h (Finset.notMem_empty _)
-    refine ⟨.gap, ⟨trivial, Or.inl (by simp only [Shape.support, Pos.down_y]; omega), ?_⟩,
-      ?_, ?_, ?_⟩
+    have hd0 : ((1 : ℤ), (0 : ℤ)) ∈ dirs := by simp [dirs]
+    have hsd : (b.side (1, 0)).down ∉ schematic := fun hmem =>
+      hnogate b hb _ hmem (gateBox_side_down b hd0)
+    have hbreak : Shape.gap.everBreakable schematic σ b := by
+      refine ⟨(1, 0), hd0, ?_, ?_, ?_, hsd⟩
+      · simp only [Pos.down_y, Pos.side_y]
+        omega
+      · intro h
+        exact hSun _ (hgoodS.closed b hb _ (hbuiltSub h)
+          (by simp only [Pos.side_y]) ⟨(1, 0), hd0, rfl⟩) h
+      · exact fun h => hsd (hbuiltSub h)
+    refine ⟨.gap, ⟨trivial, Or.inl (by simp only [Shape.support, Pos.down_y]; omega), ?_,
+      hbreak⟩, ?_, ?_, ?_⟩
     · intro c hc
       simp only [Shape.cells, List.mem_singleton] at hc
       subst hc
