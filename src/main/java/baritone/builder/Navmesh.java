@@ -740,6 +740,12 @@ public class Navmesh {
                 anyStance = stance;
             }
             if (playerPos != null && connected(stance, playerPos)) {
+                if (stance.equals(playerPos)) {
+                    // the player is standing AT a stance of this work: the inline serve with no walk at all -
+                    // a pillar burst's landing registers its target from exactly here, atop its own column
+                    connectedStance = stance;
+                    break;
+                }
                 if (connectedStance == null) {
                     connectedStance = stance;
                 }

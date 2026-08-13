@@ -490,7 +490,9 @@ public class Planner {
     private void placeWork(Work work, Claim burstClaim) {
         if (TRACE)
             System.err.println("  PLACE block    " + work.blockPos + " -> player " + work.blockPos.up());
-        plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
+        if (!work.playerStance.equals(playerSuperposition)) { // a walk to where the feet already are is no step at all
+            plan.add(new PlanStep(PlanStep.Type.WALK_TO, work.playerStance));
+        }
         PlanStep place = placementStep(work, burstClaim == null ? claimNow() : burstClaim);
         plan.add(place);
         playerSuperposition = work.blockPos.up(); // the player always ends atop the placed block
@@ -716,6 +718,14 @@ public class Planner {
                     + serving.target + ", is " + (served == null ? "unregistered" : "parked")
                     + " - the landing did not release it onto the pillar we just built");
         }
+        if (!served.playerStance.equals(playerSuperposition)) {
+            // A running burst serves from the stance its own column just created - the cell the player is standing
+            // on. Any other stance means the target could be served without the column, which is exactly the
+            // staleness retireStaleCommitments retires at every placement boundary before a burst can select.
+            throw new IllegalStateException("the landing released " + serving.target + " onto stance "
+                    + served.playerStance + " but the column's own stance is " + playerSuperposition
+                    + " - a stale commitment survived to its burst");
+        }
         placeWork(served, burstClaim);
         // Un-commit every other column rooted here BEFORE the cells vanish: a second served block would be a second
         // unit of build growth inside one step, so the sibling's target goes back on the menu and is pillared to
@@ -787,7 +797,9 @@ public class Planner {
             throw new IllegalStateException("pillar cell " + cell + " is not standable at its jump-place instant"
                     + " - the column cannot be run in one stroke");
         }
-        plan.add(new PlanStep(PlanStep.Type.WALK_TO, cell));
+        if (!cell.equals(playerSuperposition)) { // a walk to where the feet already are is no step at all
+            plan.add(new PlanStep(PlanStep.Type.WALK_TO, cell));
+        }
         plan.add(new PlanStep(PlanStep.Type.PLACE_SCAFFOLD_AT, cell,
                 burstClaim.feet, burstClaim.cert, burstClaim.escapeStance, burstClaim.escapeY));
         playerSuperposition = cell.up(); // the player always ends atop the placed cell
@@ -1452,6 +1464,23 @@ public class Planner {
         if (unplaced.isEmpty() || !sliceManager.readyForPillarCommit(unplaced.get(0))) {
             return;
         }
+        for (BetterBlockPos block : unplaced) {
+            // the retire criterion, asked before committing rather than repaired after: a block whose stance the
+            // ordinary serve can use right now ({@link Navmesh#registerNewlyUnlockedWork}'s connected class) needs
+            // no pillar - register it and let the menu have it. Same test as retireStaleCommitments, so a fresh
+            // commitment is never stale at birth.
+            if (new Work(block).potentialStances().stream()
+                    .anyMatch(s -> navmesh.canStand(s) && navmesh.connected(s, playerSuperposition))) {
+                Work existing = registered.get(block);
+                if (existing != null) {
+                    // a parked work (register no-ops on it): wake it onto the connected stance it just gained
+                    navmesh.registerNewlyUnlockedWork(existing, playerSuperposition, false);
+                } else {
+                    register(block);
+                }
+                return;
+            }
+        }
         scaffoldOnto(unplaced);
     }
 
@@ -1583,6 +1612,61 @@ public class Planner {
     }
 
     /**
+     * A pillar is committed only while its target has no stance, and the suspension it imposes blinds the ordinary
+     * neighbor-sweep registration - so a placement that gives a suspended target a real stance would otherwise go
+     * unnoticed, and the burst would later raise cells nobody needs and serve from a foreign stance. Retire such
+     * commitments at the same boundary that re-reads everything else: any committed column whose target now has a
+     * standable stance is abandoned, and the target goes back to the ordinary serve path (registered on the stance
+     * it just gained). This is what pins the burst to its column: a bundle that actually runs raises cells whose
+     * top IS the serve stance, one or two cells, the block, the cells vanished - never a walk inside.
+     */
+    private void retireStaleCommitments() {
+        List<PillarChoice> stale = new ArrayList<>();
+        for (List<PillarChoice> choices : pillarsByBase.values()) {
+            for (PillarChoice choice : choices) {
+                // the ordinary serve's own preference class ({@link Navmesh#registerNewlyUnlockedWork}: a stance
+                // connected to the player is built inline) - a standable-but-disconnected stance still needs its
+                // pillar, so only a connected one makes the commitment stale
+                if (new Work(choice.target).potentialStances().stream()
+                        .anyMatch(s -> navmesh.canStand(s) && navmesh.connected(s, playerSuperposition))) {
+                    stale.add(choice);
+                }
+            }
+        }
+        for (PillarChoice choice : stale) {
+            BetterBlockPos base = choice.cells.get(0);
+            List<PillarChoice> choices = pillarsByBase.get(base);
+            choices.remove(choice);
+            if (choices.isEmpty()) {
+                pillarsByBase.remove(base);
+                Work handle = pillarHandles.remove(base);
+                if (handle != null) {
+                    navmesh.retractWork(handle);
+                }
+            }
+            for (BetterBlockPos cell : choice.cells) {
+                pillarByCell.remove(cell);
+            }
+            recordPillarAbandon(choice);
+            sliceManager.pillarAbandoned(choice.target);
+            for (BetterBlockPos block : sliceManager.sliceBlocks(choice.target)) {
+                if (placed.contains(block) || !supportable(navmesh, block)) {
+                    continue;
+                }
+                Work existing = registered.get(block);
+                if (existing != null) {
+                    if (existing.playerStance == null) {
+                        // a parked work (register no-ops on it): wake it onto the stance it just gained
+                        navmesh.registerNewlyUnlockedWork(existing, playerSuperposition, false);
+                    }
+                } else {
+                    register(block);
+                }
+            }
+        }
+    }
+
+    /**
      * Re-read every committed bundle against the ledger and put exactly the runnable ones on the menu, each handle
      * pinned to the column its selection would run: a base whose shortest runnable column ({@link #columnRunnable})
      * serves the handle's {@link Work#netBlock} keeps it; a base with no runnable column is STAGED - its handle, if
@@ -1595,6 +1679,7 @@ public class Planner {
      * gate-box slice or a frozen target's drain is the boundary whose refresh mints the handle back.
      */
     private void refreshPillarHandles() {
+        retireStaleCommitments();
         for (Map.Entry<BetterBlockPos, List<PillarChoice>> entry : pillarsByBase.entrySet()) {
             BetterBlockPos base = entry.getKey();
             PillarChoice serving = shortestRunnableChoice(entry.getValue());
@@ -1741,7 +1826,9 @@ public class Planner {
                 throw new IllegalStateException("return corridor " + arrival + " (level " + corridorY
                         + ") is not covered by the escape guarantee " + escapeStance + " - the descent invariant broke");
             }
-            plan.add(new PlanStep(PlanStep.Type.WALK_TO, escapeStance));
+            if (!escapeStance.equals(playerSuperposition)) { // a walk to where the feet already are is no step at all
+                plan.add(new PlanStep(PlanStep.Type.WALK_TO, escapeStance));
+            }
         }
         plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival, descendOntoWork));
         playerSuperposition = arrival;

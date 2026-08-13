@@ -56,8 +56,39 @@ final class PlanValidator {
         BetterBlockPos player = world.start;
         check(replay.canStand(player), "start stance " + player + " is not standable - standing holds from step zero");
         Set<BetterBlockPos> scaffolds = new HashSet<>();
-        assertOpenSkyOverPendingSchematic(replay, world);
+        // Burst discipline: scaffolding exists only inside the atomic burst, whose exact step shape is
+        // S [S] P U [U] with nothing interleaved - one or two scaffold cells jump-placed back to back, the
+        // one block they serve, then every cell broken again before anything else happens. This is the shape
+        // placePillarBundle emits (walks to where the feet already are are not emitted at all), and the rule
+        // that forbids inchworming altitude out of scaffolding: outside a burst the scaffold set is empty.
+        // 0 = idle (no scaffolding standing); 1..2 = raising, counts cells; 3 = block placed, draining.
+        int burstPhase = 0;
         for (Planner.PlanStep step : plan) {
+            switch (burstPhase) {
+                case 0:
+                    if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT) {
+                        burstPhase = 1;
+                    }
+                    break;
+                case 1:
+                case 2:
+                    if (step.type == Planner.PlanStep.Type.PLACE_SCAFFOLD_AT) {
+                        check(burstPhase == 1, "burst discipline: a third scaffold cell " + step.pos
+                                + " - a burst raises at most two");
+                        burstPhase = 2;
+                    } else if (step.type == Planner.PlanStep.Type.PLACE_AT) {
+                        burstPhase = 3;
+                    } else {
+                        check(false, "burst discipline: " + step.type + " " + step.pos + " interrupts a raising"
+                                + " burst - a scaffold is followed by its burst's second cell or its block, nothing else");
+                    }
+                    break;
+                case 3:
+                    check(step.type == Planner.PlanStep.Type.UNSCAFFOLD_AT, "burst discipline: " + step.type
+                            + " " + step.pos + " interrupts a draining burst - after the burst's block, its cells"
+                            + " vanish before anything else happens");
+                    break;
+            }
             switch (step.type) {
                 case WALK_TO:
                     check(replay.canStand(step.pos), "walk target " + step.pos + " not standable");
@@ -104,6 +135,9 @@ final class PlanValidator {
                     replay.testOnlyManualRemove(step.pos);
                     scaffolds.remove(step.pos);
                     check(replay.canStand(player), "unscaffolding " + step.pos + " broke the player's own stance at " + player);
+                    if (scaffolds.isEmpty()) {
+                        burstPhase = 0; // the burst's cells are all down: the world is scaffold-free again
+                    }
                     break;
                 case RETURN_MANEUVER_TO:
                     // The scaffold-free scheduler state, stated where it bites hardest: a maneuver is the one action

@@ -2693,7 +2693,10 @@ public class PlannerTest {
             }
         }
         assertTrue("the minimized world must still select the scored pillar to " + target, chose);
-        assertEquals("the same column is pillared twice, once per placement it serves", 2, rebuilds);
+        // one pillaring, not two: the second block over this base gains a connected stance from the first serve's
+        // landing, so its commitment is retired before birth (the stale-commitment scissor) and it is served
+        // stance-wise - the rebuild property is pinned by the one burst that genuinely needs the column
+        assertEquals("the column is pillared once; the second placement is served from its gained stance", 1, rebuilds);
     }
 
     @Test
