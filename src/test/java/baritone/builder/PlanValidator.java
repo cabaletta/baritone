@@ -54,6 +54,7 @@ final class PlanValidator {
     private static void validateInner(AsciiWorld world, List<Planner.PlanStep> plan) {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
+        check(replay.canStand(player), "start stance " + player + " is not standable - standing holds from step zero");
         Set<BetterBlockPos> scaffolds = new HashSet<>();
         assertOpenSkyOverPendingSchematic(replay, world);
         for (Planner.PlanStep step : plan) {
@@ -67,6 +68,15 @@ final class PlanValidator {
                     check(!replay.hasBlock(step.pos), "placing into solid " + step.pos);
                     check(new Work(step.pos).potentialStances().contains(player), "player at " + player + " is not a stance of " + step.pos);
                     check(Planner.supportable(replay, step.pos), "no support face at " + step.pos);
+                    if (!scaffolds.isEmpty()) {
+                        // mid-burst placement: the pillar exists because this block's whole slice offered no stance,
+                        // and the sight-lines of the unscaffolds below lean on exactly that - a placed slice-mate
+                        // would be a solid cell cardinally beside the block the player is about to stand on
+                        for (BetterBlockPos mate : sameLevelSlice(world, step.pos)) {
+                            check(!replay.hasBlock(mate), "burst-served " + step.pos
+                                    + " already has a placed slice-mate " + mate);
+                        }
+                    }
                     replay.testOnlyManualPlace(step.pos);
                     player = step.pos.up();
                     check(replay.canStand(player), "player stranded unstandable atop " + step.pos);
@@ -89,13 +99,11 @@ final class PlanValidator {
                     assertOpenToTheOutside(replay, world, scaffolds, "ambiently never stuck", player);
                     break;
                 case UNSCAFFOLD_AT:
-                    // Deliberately permissive for now: scaffolding may vanish anywhere, at any time, with no reach,
-                    // position, or line-of-sight test. The physical break happens whenever the player's body next
-                    // contacts the cell - always from a cardinally adjacent cell, so always in reach - and pinning
-                    // exactly when that is belongs to the executor, not to a schedule's legality.
                     check(scaffolds.contains(step.pos), "unscaffolding " + step.pos + " which is no scaffold of ours");
+                    assertUnscaffoldSight(replay, player, step.pos);
                     replay.testOnlyManualRemove(step.pos);
                     scaffolds.remove(step.pos);
+                    check(replay.canStand(player), "unscaffolding " + step.pos + " broke the player's own stance at " + player);
                     break;
                 case RETURN_MANEUVER_TO:
                     // The scaffold-free scheduler state, stated where it bites hardest: a maneuver is the one action
@@ -135,6 +143,72 @@ final class PlanValidator {
             check(!world.schematic.contains(gate) || replay.hasBlock(gate),
                     "placed work " + placed + " precedes schematic gate " + gate);
         }
+    }
+
+    /**
+     * The in-game reach model for breaking a scaffold cell. The player stands at {@code feet} - a burst breaks its
+     * column right after serving its block, standing atop that block - and may break exactly three cells relative
+     * to those feet, each with a concrete line of sight:
+     * <ul>
+     * <li>{@code feet.dir.down} - look down over the edge; needs {@code feet.dir} and {@code feet.dir.up} open;</li>
+     * <li>{@code feet.dir.down.down} - the same look one deeper; additionally needs {@code feet.dir.down} open,
+     * which is why a two-tall column must vanish top cell first;</li>
+     * <li>{@code feet.down.down} - sneak off any edge and look under the very block being stood on; needs some
+     * cardinal direction open at all four of {@code feet.dir}, {@code feet.dir.up}, {@code feet.dir.down},
+     * {@code feet.dir.down.down}.</li>
+     * </ul>
+     * Any other cell, or a whitelisted cell without its sight-line, is out of reach and fails the plan.
+     */
+    private static void assertUnscaffoldSight(Navmesh replay, BetterBlockPos feet, BetterBlockPos target) {
+        if (target.equals(feet.down().down())) {
+            for (Face face : Face.HORIZONTALS) {
+                BetterBlockPos side = feet.offset(face.toMC());
+                if (!replay.hasBlock(side) && !replay.hasBlock(side.up())
+                        && !replay.hasBlock(side.down()) && !replay.hasBlock(side.down().down())) {
+                    return;
+                }
+            }
+            throw new AssertionError("unscaffold " + target + " directly under the player at " + feet
+                    + " with no sneak-peek direction: every cardinal side occludes one of its four sight cells");
+        }
+        for (Face face : Face.HORIZONTALS) {
+            BetterBlockPos side = feet.offset(face.toMC());
+            if (target.equals(side.down())) {
+                check(!replay.hasBlock(side) && !replay.hasBlock(side.up()),
+                        "unscaffold " + target + " beside-below the player at " + feet + " without sight: "
+                                + side + " or " + side.up() + " is solid");
+                return;
+            }
+            if (target.equals(side.down().down())) {
+                check(!replay.hasBlock(side) && !replay.hasBlock(side.up()) && !replay.hasBlock(side.down()),
+                        "unscaffold " + target + " beside-two-below the player at " + feet + " without sight: one of "
+                                + side + ", " + side.up() + ", " + side.down() + " is solid");
+                return;
+            }
+        }
+        throw new AssertionError("unscaffold " + target + " is outside the reach whitelist from feet " + feet
+                + " (feet.dir.down, feet.dir.down.down, or feet.down.down)");
+    }
+
+    /**
+     * The same-level 4-connected schematic component of {@code block} - the slice, recomputed from geometry alone,
+     * because the validator trusts no {@link SliceManager} bookkeeping.
+     */
+    private static Set<BetterBlockPos> sameLevelSlice(AsciiWorld world, BetterBlockPos block) {
+        Set<BetterBlockPos> slice = new HashSet<>();
+        Deque<BetterBlockPos> frontier = new ArrayDeque<>();
+        slice.add(block);
+        frontier.push(block);
+        while (!frontier.isEmpty()) {
+            BetterBlockPos cur = frontier.pop();
+            for (Face face : Face.HORIZONTALS) {
+                BetterBlockPos next = cur.offset(face.toMC());
+                if (world.schematic.contains(next) && slice.add(next)) {
+                    frontier.push(next);
+                }
+            }
+        }
+        return slice;
     }
 
     /**

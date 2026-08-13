@@ -1478,10 +1478,13 @@ public class Planner {
         List<String> tiedShapes = new ArrayList<>();
         int bestScore = -1; // -1 is geometrically impossible; a standable dead base (0) is the last resort
         for (BetterBlockPos block : blocks) {
-            // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it
+            // straight below, one air between: one scaffold in the gap, and the work is jump-placed from atop it -
+            // but only when the buried cell can be broken again ({@link #gapEverBreakable})
             BetterBlockPos[] gap = {block.down()};
-            bestScore = offerPillarCandidate(pillarScore(block.down().down(), gap), bestScore,
-                    gap, block, "gap", tiedPillars, tiedBlocks, tiedShapes);
+            if (gapEverBreakable(block)) {
+                bestScore = offerPillarCandidate(pillarScore(block.down().down(), gap), bestScore,
+                        gap, block, "gap", tiedPillars, tiedBlocks, tiedShapes);
+            }
             for (Face face : Face.HORIZONTALS) {
                 BetterBlockPos beside = block.offset(face.toMC());
                 // face-lateral diagonal one below: a single scaffold beside the work, sneak-placed from atop it. The
@@ -1500,6 +1503,13 @@ public class Planner {
             }
         }
         if (tiedPillars.isEmpty()) {
+            // Unreachable by the seed dichotomy. An above-feet release (the one case that suppresses diag1) fires
+            // at the placement completing its last gate slice, at level-2 under some block's plus - the seeded
+            // wake's landing. The column of that gate cell holds nothing schematic at level-1: a level-1 gate over
+            // it would still be waiting, slice-granularly, on the slice just completed. If the column is a block's
+            // own, that block's gap is standable there and gapEverBreakable passes (a full side-down ring would
+            // likewise still be waiting on this slice); if it is a side column with air at slice level, the
+            // two-tall diagonal rises through it. Foot-level releases keep every shape, diag1 included.
             throw new IllegalStateException("SANITY: slice " + blocks
                     + " offers no gap/diagonal pillar from any standable base. This exception is thought to be unreachable?");
         }
@@ -1524,6 +1534,26 @@ public class Planner {
                     : "committed pillar base " + base + " has a runnable column but no live handle";
         }
         admitUnlocks(shed, null);
+    }
+
+    /**
+     * May a gap scaffold under {@code block} ever be broken again? The burst buries it - the served block lands on
+     * top of it and its base is solid below - so its only exposed faces are the four sides at the block's level-1,
+     * and the breaking stance is atop the block: a sneak off some edge, which needs one cardinal direction fully
+     * air at the block's side and at that side's down. Both cells are decidable at commit time: a same-level
+     * schematic side is a slice-mate of the block (unplaced for as long as the burst runs), anything solid now
+     * stays solid, and a schematic side-down sits in the block's own gate box, so it is BUILT by the time the block
+     * places. A gap with no such direction would be entombed the instant it is stood on, so it is not offered at
+     * all, and the diagonal shapes carry the slice instead.
+     */
+    private boolean gapEverBreakable(BetterBlockPos block) {
+        for (Face face : Face.HORIZONTALS) {
+            BetterBlockPos side = block.offset(face.toMC());
+            if (!navmesh.hasBlock(side) && !navmesh.hasBlock(side.down()) && !schematic.contains(side.down())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

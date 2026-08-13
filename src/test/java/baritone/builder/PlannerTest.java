@@ -650,6 +650,42 @@ public class PlannerTest {
     }
 
     @Test
+    public void fullyRingedCapRefusesTheEntombedGapAndSneakPlacesOffTheRing() {
+        // the entombment geometry: the cap C's four side-down cells are its own gate ring, all schematic, so a gap
+        // scaffold under C would come out of its burst with C on top, the seed A below, and the ring on all four
+        // sides - zero exposed faces, unbreakable forever. gapEverBreakable refuses the shape up front and the cap
+        // is sneak-placed off a ring top instead. The ring cells themselves rise off plain ground gaps whose sneak
+        // window is open. The first ring commitment is serialized by the peel release (readyForPillarCommit), so
+        // the first-released cell is its own letter and the other three interleave; which ring top hosts the cap's
+        // pillar is likewise a fuzzed tie, so the pillar is asserted by shape, not position.
+        AsciiWorld world = AsciiWorld.parseLevels(
+                new String[]{
+                        ".....",
+                        ".....",
+                        "..C..",
+                        ".....",
+                        "....."},
+                new String[]{
+                        ".....",
+                        "..B..",
+                        ".D.D.",
+                        "..D..",
+                        "....."},
+                new String[]{
+                        "@....",
+                        ".....",
+                        "..A..",
+                        ".....",
+                        "....."});
+        List<Planner.PlanStep> plan = fuzzedSolveAndValidate(world, "A.B.D.D.D.C");
+        List<BetterBlockPos> scaffolds = scaffoldPositions(plan);
+        BetterBlockPos pillar = scaffolds.get(scaffolds.size() - 1);
+        assertNotEquals(world.pos('C').down(), pillar); // never the gap the ring would entomb
+        assertEquals(world.pos('C').y, pillar.y);
+        assertEquals(1, Math.abs(pillar.x - world.pos('C').x) + Math.abs(pillar.z - world.pos('C').z));
+    }
+
+    @Test
     public void courtyardWithADiagonalFountainPillarsUpAndRidesInAfterTheRing() {
         // the proximity/peel cycle end to end: fountain B rests only diagonally on ring A, which the peel holds. rather
         // than exempting the ring to build B mid-drain, we delete just the "B before A" peel edge - so the ring releases
