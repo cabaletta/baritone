@@ -896,6 +896,139 @@ theorem frontier_corridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     peel_enter_above hbuiltSub hext h0 hopen (peelSoundBlk_leave_erased hPS hTr hTlev hd) hd.1
   exact fun b hb => escape_along hopen (hconn q hqT b hb) hesc
 
+/-- **§9.5 for the owed set — every owed block's approach corridor is live.** Java's own
+stated guarantee ("the peel order keeps every pending work's plane flat-open until it is
+placed", `Navmesh.commit`'s docstring), probed exact over 81,140,011 loop-top judgments
+(0 fails, both column variants, handles included — the P905 rows): the flood at an owed
+block's approach plane `w.y + 1` reaches the block's own column from the exterior. The
+serve-time corridor is a UNIVERSAL STATE FACT — `BraidSchedE.serveable`'s arms stay bare
+and no flood is ever transported across a placement; whoever holds a bare corridor or
+leap arm re-reads the flood here, at the state it is spent in. The proof is
+`frontier_corridor` at the block's own slice: the leave-band erased set is unbuilt by
+the begun-slice ledger (`PeelSoundBlk`), a pending slice's tops are open (`opensTops`
+plus freshness), and the corridor slides along the slice to the block's column. -/
+theorem pending_corridor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY : ℤ} {σ : State}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop certY σ) :
+    ∀ w ∈ OwedNow Ext schematic slices remaining σ, Escape Ext σ (w.y + 1) w.col := by
+  rintro w ⟨T, hTr, hwT, -, -, -⟩
+  have hTs : T ∈ slices := hW.rsub T hTr
+  have hgoodT := hgood T hTs
+  have hTlev : ∀ q ∈ T, q.y = lvl T := hgoodT.lvl_lev
+  have h0 : 0 ≤ lvl T := by
+    obtain ⟨q, hq⟩ := hgoodT.nonempty
+    have h1 := habove q (hgoodT.sub q hq)
+    have h2 := hTlev q hq
+    omega
+  obtain ⟨d, hd⟩ := hrkL T hTs
+  have hesc := frontier_corridor hW.builtSub hext hW.inv h0 hW.psound hTr hgoodT.sub
+    hTlev (hconnS T hTs)
+    (fun p hp hpb => hW.opensTops T hTr ⟨p, hp, hpb⟩ p hp hpb) hd w hwT
+  rwa [hTlev w hwT]
+
+/-- **§9.5 for the pillar bases — a fitting shape's base keeps its approach corridor.**
+The handle-base analogue of `pending_corridor`, at the form `PillarAccess`'s domain
+supplies: a slice none of whose unbuilt blocks is imprintable is WHOLLY unbuilt — an
+unbuilt cell beside a built slice-mate would be imprintable through that side face, and
+the slice is 4-connected — so both of its band floods are live (`peel_enter` on the
+reach band, `frontier_corridor` on the leave band), and each pillar form's base column
+is one open step off the block's own: `gap` grounds under the block itself, `diag1`
+beside it under the sky box, `diag2` one down through the fit's own free cell. The
+handle's approach plane is `base.y + 1` (`approachOf` = stance.y + 1, jump-only), which
+per shape is the block's reach or leave plane — never anything new. -/
+theorem pending_corridor_base {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop certY : ℤ} {σ : State}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hW : BraidSched Ext schematic slices remaining W atop certY σ)
+    {T : Finset Pos} (hTr : T ∈ remaining)
+    (hnimp : ∀ q ∈ T, q ∉ σ.built → ¬ Imprintable σ q)
+    {b : Pos} (hbT : b ∈ T) (hbnb : b ∉ σ.built)
+    {sh : Shape} (hfit : ShapeFits schematic σ b sh) (hne : sh.cells b ≠ []) :
+    Escape Ext σ ((sh.support b).up.y + 1) (sh.support b).up.col := by
+  have hTs : T ∈ slices := hW.rsub T hTr
+  have hgoodT := hgood T hTs
+  have hconnT := hconnS T hTs
+  have hTlev : ∀ q ∈ T, q.y = lvl T := hgoodT.lvl_lev
+  have hbsch : b ∈ schematic := hgoodT.sub b hbT
+  have h0 : 0 ≤ lvl T := by
+    have h1 := habove b hbsch
+    have h2 := hTlev b hbT
+    omega
+  -- the whole slice is unbuilt: a built slice-mate would imprint its unbuilt neighbour
+  have hTun : ∀ q ∈ T, q ∉ σ.built := by
+    intro q hq
+    have hpath : Relation.ReflTransGen (sliceAdj T) b q := hconnT b hbT q hq
+    clear hq
+    induction hpath with
+    | refl => exact hbnb
+    | @tail m mc hbm hstep ih =>
+      obtain ⟨hmcT, d, hd, rfl⟩ := hstep
+      intro hmcb
+      exact hnimp m (sliceAdj_mem hbm hbT) ih
+        (Or.inr (Or.inr ⟨d, hd, Or.inr (Or.inl hmcb)⟩))
+  -- the reach-band flood, walked along the unbuilt slice to the block's own column
+  have hopenT : ∀ r ∈ T, openCol σ (lvl T) r.col := by
+    intro r hr
+    have h := openCol_of_unbuilt hW.inv.gateSound (hgoodT.sub r hr)
+      (by rw [hTlev r hr]; exact h0) (hTun r hr)
+    rwa [hTlev r hr] at h
+  obtain ⟨p, hp⟩ := hrkP T hTs
+  obtain ⟨q, hqT, hescq⟩ := peel_enter hW.inv.gateSound hW.builtSub hext h0 hgoodT.sub
+    hTlev hTun hp (peelSoundBlk_reach_erased hW.psound hTr hTlev hp)
+  have hreach : Escape Ext σ (lvl T) b.col :=
+    escape_along hopenT (hconnT q hqT b hbT) hescq
+  -- the leave-band flood at the block's own column
+  obtain ⟨dl, hdl⟩ := hrkL T hTs
+  have hleave : Escape Ext σ (lvl T + 1) b.col :=
+    frontier_corridor hW.builtSub hext hW.inv h0 hW.psound hTr hgoodT.sub hTlev hconnT
+      (fun r hr hrb => absurd hrb (hTun r hr)) hdl b hbT
+  have hby : b.y = lvl T := hTlev b hbT
+  rw [← hby] at hreach hleave
+  have hsky := hW.inv.openSky habove b hbsch hbnb
+  have h0b : 0 ≤ b.y := habove b hbsch
+  cases sh with
+  | direct => exact absurd rfl hne
+  | lateral d => exact absurd rfl hne
+  | gap =>
+    have hyq : (Shape.support Shape.gap b).up.y + 1 = b.y := by
+      simp only [Shape.support, Pos.up_y, Pos.down_y]
+      omega
+    rw [hyq]
+    exact hreach
+  | diag1 d =>
+    have hd : d ∈ dirs := hfit.hdir
+    have hyq : (Shape.support (Shape.diag1 d) b).up.y + 1 = b.y + 1 := by
+      simp only [Shape.support, Pos.up_y, Pos.down_y, Pos.side_y]
+      omega
+    rw [hyq]
+    refine .step hleave (colAdj_side b hd) ⟨by omega, ?_, ?_⟩
+    · exact fun h => hsky (b.side d).up ⟨b.side d, Or.inr ⟨d, hd, rfl⟩, Or.inl rfl⟩
+        (Or.inr (Or.inl h))
+    · exact fun h => hsky (b.side d).up.up ⟨b.side d, Or.inr ⟨d, hd, rfl⟩, Or.inr rfl⟩
+        (Or.inr (Or.inl h))
+  | diag2 d =>
+    have hd : d ∈ dirs := hfit.hdir
+    have hfree : freeCell schematic σ (b.side d) :=
+      hfit.hcells (b.side d) (by simp [Shape.cells])
+    have hyq : (Shape.support (Shape.diag2 d) b).up.y + 1 = b.y := by
+      simp only [Shape.support, Pos.up_y, Pos.down_y]
+      omega
+    rw [hyq]
+    refine .step hreach (colAdj_side b hd) ⟨h0b, ?_, ?_⟩
+    · exact fun h => hfree.1 (Or.inr (Or.inl h))
+    · exact fun h => hsky (b.side d).up ⟨b.side d, Or.inr ⟨d, hd, rfl⟩, Or.inl rfl⟩
+        (Or.inr (Or.inl h))
+
 /-! ## The widened menu
 
 `MenuE` is the conclusion shape the progress chain produces. Its first arm is the
