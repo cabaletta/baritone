@@ -226,7 +226,7 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`7f6f69f324fb1af78e7cf3531304dfc5`. A change to it is a *checker round* and owes, before
+`705b51627f45f7b139b6ac33c57c2b40`. A change to it is a *checker round* and owes, before
 the new md5 is recorded here: the full library rebuild (stale-artifact note below), the
 axiom audit, the tamper suite above, and the corpus sweep. The sweep has two forms by
 the change's nature. A **verdict-neutral** change (refactor, plumbing) owes the
@@ -245,6 +245,89 @@ trace that legitimately moves gets its own explanation next to the new pin. Corp
 machine-local under `/var/tmp/baritone-traces*`; the current gate corpus is
 `/var/tmp/baritone-traces-burst/full` (92,066 traces, from the burst-strict planner —
 vacuous walks unemitted, stale pillar commitments retired, `S [S] P U [U]` validated).
+
+**Declared round in flight (the pillar-handle access row).** `strandReason` gains a
+second, slice-granular domain beside the untouched `imprintable` one: the pending
+slices that pass every `owedReady` conjunct EXCEPT `pillarLocked` and whose unbuilt
+cells are all non-imprintable — Java's committed pillar slices, whose minted handle
+(`Work(base, served)`, jump stance = the base cell, `approachOf` = base.y + 1,
+`Navmesh.java:669/914/954`) is what `descentThreat` actually protects for them. The row
+demands, per such slice, some unbuilt block with a pillar-form fit (`fits`, gap arm
+included) whose base cell passes the handle-shaped access test (move-reachable, a
+reunion landing, the approach corridor at base.y + 1 in the base's own column, or the
+flat leap at base.y) — the model mirror is `Rules.lean`'s `HandleAccessibleFrom` and the
+`BraidSchedE.pillarAccess` field discharging the pillar-form route at
+`proof/Planes.lean`. Probe evidence: 8,291,906 loop-top instants, 1,706,959
+minted-handle judgments, 100.0000% on the arithmetic arms and on the dichotomy
+(unlocked all-buried slices do not exist; committed ones show as locked). This is a
+semantic tightening: it owes the 0-fail gate over the burst corpus, the informational
+sweep of the old corpora, one new tamper FAIL fixture (`strandpillar`, moving the split
+to 22 fail / 3 pass), the re-recorded `expected.txt`, and the new pin here when it
+lands. `fits`/`gapBreakable` also move from `Wld` to a bare `schem` parameter
+(verdict-neutral plumbing, covered by the same round).
+
+Landed at pin `705b5162` (2026-08-13). The gate: burst corpus 92,066 / 0 skip / 0 fail
+through the new binary with the row live; old corpora carry ZERO incidence of the new
+failure class (`baritone-traces` and `-regen` show exactly their 26 known sightline
+fails each, `-unscaffold` is clean), so the row — like Claim H predicted — checks a
+discipline Java always maintained. The prior 24 fixtures round-trip byte-identical.
+The row's domain is NOT vacuous: 371 of the first 800 fuzz traces (and 5 of 60 drawn)
+carry a judged pillar group at some discharge instant (instrumented count; most
+committed spans are excused by `Waiting` — the staged split — or `bornAbove`, on both
+sides identically). Model side landed with it: `HandleAccessibleFrom` (Rules.lean), the
+`BraidSchedE.pillarAccess` field + `PillarAccess` (proof/Planes.lean), the
+`handle_place` executor (proof/Progress.lean), and the pillar-form route at
+`progress_park_noperch_top` DISCHARGED — `menu_nonempty` is axiom-clean as of this
+round. The two remaining sorries are `access_landing` and its new twin
+`pillar_landing` (both ESCALATION(item-guard), proof/Planes.lean), the landing
+re-establishment owed by the item-guard round. Pinned binaries for byte-compare live at
+`/var/tmp/baritone-lean/conformance-pin-{7f6f69f3,705b5162}`.
+
+**The `strandpillar` FAIL fixture is UNCONSTRUCTIBLE — first empirically absent, then
+provably absent; ruled 2026-08-13, no fixture owed.** The empirical half: an exhaustive
+tamper campaign over the domain-carrying traces — 30,532 reorder mutants (every
+single-act deletion and move, every contiguous-group move up to 9 acts, burst delays
+over 43 drawn tests besides) plus six batch rounds of escape-guarantee re-aiming (the
+`escape*` fixtures' field class) — produced ZERO traces whose first failure is the
+pillar row: 99.7% die in the movement pass (the per-act certificates re-verify against
+the tampered world), and the repaired remainder either become legal plans or die on
+serve checks. The provable half came from the purpose-built follow-up (a committed
+floater sealed behind a three-course ring, with an interior reunion tower — a drawn
+world the planner solves outright, traced and tampered through both binaries): three
+independent shields make a trace whose first failure is the row, and which the pinned
+binary passes, impossible rather than merely unvisited.
+
+* **The ambient⟺corridor identity.** Every placement's open-to-the-outside check (both
+  binaries; witnessed as `MOVEMENT: ambiently stuck ... cannot walk flat out of the
+  schematic bounds` on the engineered tamper) reads the player's post-placement plane —
+  and a burst's first scaffold stands the player in the base's own column at
+  base.y + 1, the exact two-row flood the row's corridor arm reads. Floods only shrink
+  as blocks land, so a movement-legal burst anywhere later implies the corridor arm was
+  alive at every earlier discharge; a passing trace must eventually serve the committed
+  slice, so the row can never fire first on it.
+* **Peel eligibility.** Dropping the burst instead of delaying it dies earlier still:
+  the first seal serve is rejected `OFF-MENU ... not peel-eligible (deeper pending
+  charge)`, identically on both binaries, so the enclosure can never be legally
+  completed while the commitment pends. The one escape (the deleted proximity edge,
+  `enclosedPillar`'s D) forces the base atop the ring — which reopens the first shield.
+* **`bornAbove` and the gate box.** The alternate setups (fit-transient,
+  terrain-supported, roof-capped) close on verified mechanisms: `bornAbove` excludes
+  exactly `lvl + 1 > feetHint` at the deciding sweep (the precedent's decider carries
+  hint 4 at lvl 3 and escapes; the engineered worlds' deciders carry 3 and show a zero
+  domain count), `gateBoxBelow` is the plus-dilated footprint one and two down so every
+  diagonal support is already a gate provider (unlocked-early-but-unfitting is
+  contradictory), gap keeps its terrain exception through `gapBreakable`, and
+  `exitPlane` cannot be capped (the sky plane is flood-open above any roof).
+
+**What pins the row against regression, then.** Under first-failure semantics its
+rejection power is shadowed by movement, eligibility and `bornAbove`; its value is
+proof-carrying conservatism for the P3 reflection, and that reflection theorem is the
+row's real regression pin — a vacuously-true row could not supply the
+`HandleAccessibleFrom` witnesses the reflection derives — together with the instrumented
+nonempty-domain count above (371 of 800 fuzz, 5 of 60 drawn) pinning non-vacuity, and
+the corpus gate. A both-binaries-FAIL message-contrast fixture was considered and
+rejected: it pins nothing the shields leave reachable. The split stays 3 pass /
+21 fail and `expected.txt` is untouched.
 
 Operational notes that have bitten before:
 

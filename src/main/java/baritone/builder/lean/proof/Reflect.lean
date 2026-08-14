@@ -353,15 +353,15 @@ conjunct for conjunct. The checker's `solid` reads the ground half-space, and th
 exactly the model's `0 ≤ (b.side d).down.y` bound: below the ground plane there is no
 window at all, and the side cell's own bound follows from the deeper one. Neither side
 consults a scaffold — the window is decided on blocks, ground and the schematic alone. -/
-theorem gapBreakable_iff {w : Wld} {built : Std.HashSet C3} {σ : State}
+theorem gapBreakable_iff {schem built : Std.HashSet C3} {σ : State}
     {schematic : Finset Pos} (b : C3)
-    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hschem : ∀ c : C3, schem.contains c = true ↔ toPos c ∈ schematic)
     (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built) :
-    Conformance.gapBreakable w built b = true ↔
+    Conformance.gapBreakable schem built b = true ↔
       Shape.gap.everBreakable schematic σ (toPos b) := by
   have hnb : ∀ c : C3, built.contains c = false ↔ toPos c ∉ σ.built := fun c => by
     rw [← hbuilt c]; simp
-  have hns : ∀ c : C3, w.schem.contains c = false ↔ toPos c ∉ schematic := fun c => by
+  have hns : ∀ c : C3, schem.contains c = false ↔ toPos c ∉ schematic := fun c => by
     rw [← hschem c]; simp
   have hsy : ∀ (c : C3) (d : ℤ × ℤ), (c.side d).y = c.y := fun _ _ => rfl
   have hdy : ∀ c : C3, (c.down 1).y = c.y - 1 := fun _ => rfl
@@ -379,18 +379,18 @@ theorem gapBreakable_iff {w : Wld} {built : Std.HashSet C3} {σ : State}
 record's own name, which `ShpOf` pins to its model shape, and the gap record's block is
 the cell two above the support it names — so the arm fires exactly where
 `Shape.everBreakable` is not `True`. -/
-theorem fits_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
+theorem fits_iff {schem built : Std.HashSet C3} {σ : State} {schematic : Finset Pos}
     {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
-    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hschem : ∀ c : C3, schem.contains c = true ↔ toPos c ∈ schematic)
     (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
     (hscaf : σ.scaf = ∅) :
-    Conformance.fits w built s = true ↔ ShapeFits schematic σ (toPos b) S := by
+    Conformance.fits schem built s = true ↔ ShapeFits schematic σ (toPos b) S := by
   obtain ⟨hdir, hsupp, hcells, -, hname⟩ := hcorr
   have hother : ∀ nm : String, nm ≠ "gap" →
-      ((nm != "gap") || Conformance.gapBreakable w built (s.supp.down (-2))) = true :=
+      ((nm != "gap") || Conformance.gapBreakable schem built (s.supp.down (-2))) = true :=
     fun nm h => by simp [bne_iff_ne, h]
   have hbrk : (s.name != "gap" ||
-      Conformance.gapBreakable w built (s.supp.down (-2))) = true ↔
+      Conformance.gapBreakable schem built (s.supp.down (-2))) = true ↔
       S.everBreakable schematic σ (toPos b) := by
     cases S with
     | gap =>
@@ -425,11 +425,11 @@ theorem fits_iff {w : Wld} {built : Std.HashSet C3} {σ : State} {schematic : Fi
 /-- The breakability arm as the model reads it, from a checker test that fires only at
 the record named `"gap"` — `checkPillarChoice`'s own arm, which owes the same fact
 `fits` does. -/
-theorem everBreakable_of_gapBreakable {w : Wld} {built : Std.HashSet C3} {σ : State}
+theorem everBreakable_of_gapBreakable {schem built : Std.HashSet C3} {σ : State}
     {schematic : Finset Pos} {b : C3} {s : Shp} {S : Shape} (hcorr : ShpOf b s S)
-    (hschem : ∀ c : C3, w.schem.contains c = true ↔ toPos c ∈ schematic)
+    (hschem : ∀ c : C3, schem.contains c = true ↔ toPos c ∈ schematic)
     (hbuilt : ∀ c : C3, built.contains c = true ↔ toPos c ∈ σ.built)
-    (hgap : s.name = "gap" → Conformance.gapBreakable w built (s.supp.down (-2)) = true) :
+    (hgap : s.name = "gap" → Conformance.gapBreakable schem built (s.supp.down (-2)) = true) :
     S.everBreakable schematic σ (toPos b) := by
   cases S with
   | gap =>
@@ -8909,11 +8909,20 @@ def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInSt
               if !(oBuilt r).contains q then .yield (q :: owed) else .yield owed)
               ((oW t).slices[j]!).toList owed)
           else .yield owed) (oPending r) []
+      let owedPillar : List (List C3) :=
+        (oPending r).foldl (fun acc j =>
+          if (oD t).owedReady (oBuilt r) (oPending r) (oBegun r) (oBorn r)
+              (fun _ => false) j then
+            let group := ((oW t).slices[j]!).toList.filter fun q => !(oBuilt r).contains q
+            if !group.isEmpty && group.all (fun q => !Conformance.imprintable (oSolid r) q) then
+              group :: acc
+            else acc
+          else acc) []
       let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, none, oLast r,
         oPending r, oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r,
         oUnlock r, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
       match Conformance.strandReason (oSolid r) (oSealing r) (oW t).schem
-          (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed with
+          (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed owedPillar with
       | some ws =>
         match gslice with
         | some i =>
@@ -9069,8 +9078,13 @@ at the burst's closing state. Then, if a guard is held:
   guard is cleared on the way through.
 * **P2** the owed sweep: `stepRun` over `pending` with `stepRun` over `slices[j]!` inside.
   A pure fold at BOTH levels — the scout expected early returns here; there are none.
-* **P3** `strandReason solidLive sealingLive schem … perch es ey owed`. `some ws` ⇒ `.fail`,
-  in two spellings by whether the guard came from a placement or from a scaffold.
+  Then the PILLAR domain: a `List.foldl` over `pending` (pure on both sides of the
+  bridge, so it rides as a `let`) collecting, per slice that is `owedReady` but for the
+  pillar lock and ALL of whose unbuilt cells are unimprintable, those unbuilt cells as
+  one group.
+* **P3** `strandReason solidLive sealingLive schem … perch es ey owed owedPillar`.
+  `some ws` ⇒ `.fail`, in two spellings by whether the guard came from a placement or
+  from a scaffold.
 
 **`.walk` / `.ret`** — no-ops (`oGo`). The pushed `.walk t.start` sentinel exists only to
 give a trace's last placement a P1–P3 instant.
@@ -10631,7 +10645,7 @@ def csClean (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Opt
 def csFit (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
     (feetY : Int) (i : Nat) (b : C3) (sh : Shp) (best : String) (bestRank : Nat) :
     ForInStep CSt :=
-  if !Conformance.fits D.w built sh then .yield ⟨none, best, bestRank⟩
+  if !Conformance.fits D.w.schem built sh then .yield ⟨none, best, bestRank⟩
   else if bestRank < 1 then
     csClean D built pending last feetY i b sh
       s!"shape {sh.name}@{b.str} fits but dirty pillar" 1
@@ -10680,7 +10694,7 @@ theorem checkStep_eq (D : Data) (built : Std.HashSet C3) (pending : List Nat)
 /-- The five filters one accepted (block, shape) pair clears. -/
 def CsTests (D : Data) (built : Std.HashSet C3) (pending : List Nat) (last : Option Nat)
     (feetY : Int) (i : Nat) (b : C3) (sh : Shp) : Prop :=
-  Conformance.fits D.w built sh = true ∧ Conformance.cleanSh D.w built sh = true ∧
+  Conformance.fits D.w.schem built sh = true ∧ Conformance.cleanSh D.w built sh = true ∧
     sh.supp.y < feetY ∧ D.preemptOk built i pending feetY = true ∧
     D.enterable built b sh last feetY = true
 
@@ -11089,7 +11103,7 @@ def cpShape (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
     some s!"shape support {sh.supp.str} is not solid in Java's live world"
   else if !(sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) then
     some "a committed pillar cell is solid or schematic"
-  else if sh.name == "gap" && !Conformance.gapBreakable D.w built (sh.supp.down (-2)) then
+  else if sh.name == "gap" && !Conformance.gapBreakable D.w.schem built (sh.supp.down (-2)) then
     some s!"the gap under {target.str} can never be broken again"
   else
     if requireClean then cpCleanAll D built sh (cpKc D begun i pending cells)
@@ -11329,7 +11343,7 @@ theorem cpShape_none {D : Data} {built solidLive : Std.HashSet C3} {pending : Li
     (h : cpShape D built solidLive pending begun target cells requireClean i sh = none) :
     solidLive.contains sh.supp = true ∧
       (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
-      (sh.name = "gap" → Conformance.gapBreakable D.w built (sh.supp.down (-2)) = true) ∧
+      (sh.name = "gap" → Conformance.gapBreakable D.w.schem built (sh.supp.down (-2)) = true) ∧
       (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
         D.w.schem.contains q = true → built.contains q = true) ∧
       cpKc D begun i pending cells = none := by
@@ -11402,7 +11416,7 @@ theorem checkPillarChoice_none {D : Data} {built solidLive : Std.HashSet C3}
       D.eligible i pending = true ∧ D.frozen built i pending = false ∧
       solidLive.contains sh.supp = true ∧
       (sh.cells.all fun c => !solidLive.contains c && !D.w.schem.contains c) = true ∧
-      (sh.name = "gap" → Conformance.gapBreakable D.w built (sh.supp.down (-2)) = true) ∧
+      (sh.name = "gap" → Conformance.gapBreakable D.w.schem built (sh.supp.down (-2)) = true) ∧
       (cells.all fun c => first.y ≤ c.y) = true ∧
       (requireClean = true → ∀ c ∈ sh.cells, ∀ q ∈ c.gateCells,
         D.w.schem.contains q = true → built.contains q = true) ∧
@@ -12556,13 +12570,18 @@ the flat-leap form for the acceptance the flat leap carries (`Navmesh.java:914`,
 the corridor at the block's OWN plane is not an `AccessibleFrom` maneuver (its landing
 sits one below the entry band), so the row concludes the disjunction.
 
-**Six loops, and only one of them has an early return.** The five accumulating loops
-(`planes` twice, `regions`, `exitPlane`, `L`) always `yield`, so they are `List.foldl` —
+**Eight loops, and only two of them have an early return.** The six accumulating loops
+(`planes` three times — the moved-stance planes, the owed planes, and the pillar bases'
+planes — `regions`, `exitPlane`, `L`) always `yield`, so they are `List.foldl` —
 which means the bridge needs `ite_pure_yield` BEFORE `forIn_id_foldl`, and
 `forIn_id_step'` strictly AFTER both, since `forIn_id_step'` is unconditional and will
 otherwise claim every loop for `stepRun`. Three separate `simp only` calls in that order;
 one call with all four lemmas renders the folds as scans and the `rfl` bridge dies. The
-domain filter is a pure `List.filter`, not a loop; it rides the bridge as a `let`.
+domain filter is a pure `List.filter`, not a loop; it rides the bridge as a `let`, and
+so do the pillar row's `any`-chains (`fits` included — pure combinators throughout).
+The two early returns are the imprintable sweep and the pillar row after it, in that
+order: the pillar row's conclusion is per-GROUP (`some S.head!`), so its soundness
+reading is "every group has a passing base", the `HandleAccessibleFrom` shape.
 
 **Nothing is reflected that is not read.** The `planes` list never appears in a conclusion:
 every value the map holds is the `openRegion` of its own key

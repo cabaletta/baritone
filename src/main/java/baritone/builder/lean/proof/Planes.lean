@@ -221,42 +221,6 @@ scaffold-free driver must make progress from a perch anywhere at or below the an
 the statement Java's own scheduler needs. -/
 def ParkedE (atop : ℤ) (σ : State) : Prop := σ.feet.y ≤ atop
 
-/-- **A ready slice owes delivery at all.** Gates complete, and none of `deliv`'s four
-suspension arms (`Braid.lean:4426-4432`) — which is also, verbatim, the premise set every
-`ResidentCert` population arm carries (`Braid.lean:3237-3259`). A slice that fails any of
-the five is excused from delivery at EVERY plane: `deliv` re-emits its own arm and the
-certificate never asks. So it can never force the anchor upwards — in particular a slice
-still gated on unbuilt schematic below it, however high it sits, is invisible here. -/
-def Unsuspended (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (σ : State) (T : Finset Pos) : Prop :=
-  Gates schematic σ.built T ∧
-    ¬ Waiting schematic σ (T \ σ.built) ∧ ¬ SealedOn σ remaining T ∧
-    ¬ Held Ext schematic slices remaining T ∧
-    ¬ Frozen Ext schematic slices remaining σ.built T
-
-/-- **Java's imprintable domain, the model twin** — a face-adjacent solid neighbor
-(`Planner.supportable`; the checker's `imprintable`, `Conformance.lean:1166-1177`).
-Work is REGISTERED by face contact — the initial sweep, the proximity unlock's touch
-test, the post-placement neighbor sweep, the peel unlock's `supportable` filter — and
-IMPRINTED on a standable stance, so the population `Navmesh.descentThreat` maintains
-its invariant over is the imprintable one; a floating cell of an admitted slice enters
-the domain when the placement that supports it lands. -/
-def Imprintable (σ : State) (w : Pos) : Prop :=
-  σ.solid w.down ∨ σ.solid w.up ∨ ∃ d ∈ dirs, σ.solid (w.side d)
-
-/-- **The owed set** — the loop-top accessibility invariant's domain: the imprintable
-unbuilt blocks of the unsuspended pending slices. This is the checker's `strandReason`
-domain (`Data.owedReady`, filtered per block to `imprintable`,
-`Conformance.lean:1179-1264`), the per-work rendering of the registry
-`Navmesh.descentThreat` ranges over: a suspended slice owes nothing until its thaw, a
-non-imprintable block nothing until its deliverer lands. The set is also the invariant's
-own landing menu — `AccessibleFrom`'s reunion arm lands at a member and moves on, exactly
-as `strandReason` builds its landing set from the same owed list. -/
-def OwedNow (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
-    (slices remaining : List (Finset Pos)) (σ : State) : Set Pos :=
-  {w | ∃ T ∈ remaining, w ∈ T ∧ w ∉ σ.built ∧
-    Unsuspended Ext schematic slices remaining σ T ∧ Imprintable σ w}
-
 /-- **The three-plane braid schedule.** `base` is the braid class verbatim, so every structural
 field — ledger, window, stack separation, delivery disjunction, commitment map — reads exactly
 as before, and `base.certLe` still supplies `atop ≤ certY`. What is added is the escape plane
@@ -286,6 +250,12 @@ structure BraidSchedE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- never the anchor or the window, so it survives `rebase`/`reanchor` verbatim.
   access : ∀ w ∈ OwedNow Ext schematic slices remaining σ,
     AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w
+  -- The invariant's PILLAR arm (`PillarAccess`, the checker's pillar row): the slices
+  -- `OwedNow` cannot see — unsuspended, every unbuilt block unimprintable — keep a
+  -- fitting shape's base handle-accessible, exactly Java's minted-handle protection.
+  -- Like `access`, it reads the feet, the built set and `remaining` only, so it
+  -- survives `rebase`/`reanchor` verbatim.
+  pillarAccess : PillarAccess Ext schematic slices remaining σ
 
 /-- **The anchor moves up onto the delivery plane.** A three-plane schedule whose anchor
 sits STRICTLY below its delivery plane is a DIAGONAL schedule at the higher anchor, with an
@@ -1799,6 +1769,7 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
     (hW : BraidSched Ext schematic slices remaining ∅ A A σ)
     (haccess : ∀ w ∈ OwedNow Ext schematic slices remaining σ,
       AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w)
+    (hpillar : PillarAccess Ext schematic slices remaining σ)
     (hbeg : ∀ T ∈ remaining, Begun σ T → lvl T + 1 ≤ A)
     (hunb : ∀ T ∈ remaining, ¬ Begun σ T → Unsuspended Ext schematic slices remaining σ T →
       lvl T ≤ A)
@@ -1861,20 +1832,33 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
           hW.feetOK.1 hW.feetOK.2.1 hW.feetOK.2.2 hws hair
           (hgT.box w hwT) (haccess w hwin)
       exact ⟨w, hwT, hwnb, es, σ', hrun, hb', hf', hs'⟩
-    · -- ESCALATION(pillar-handle-imprint): the pick is unsuspended, so its `deliv` arm
-      -- carries a clean `Serviceable` fit, and a `direct`/`lateral` fit's block stands
-      -- on a face-adjacent solid — imprintable outright. The open case is therefore the
-      -- pick NONE of whose owed blocks has a built face neighbor: every fit a PILLAR
-      -- form (`gap`/`diag1`/`diag2`) over buried support. Java still covers it: the
-      -- bundle's handle is IMPRINTED at mint — `Work.blockPos` the net block,
-      -- `Work.playerStance` the base's stance — so `Navmesh.descentThreat` protects the
-      -- BASE STANCE (`approachOf` reads the stance's own plane) and the burst serves
-      -- the block from there. The checker's `strandReason` filters its domain to
-      -- `imprintable` and so never judges these blocks, which is why `OwedNow` — pinned
-      -- to the checker — cannot carry the route: rendering the handle arm needs an
-      -- `AccessibleFrom` form landing at the FIT'S ENTRY STANCE (`(sh.support b).up`)
-      -- and a checker row that judges it. Deliberately open.
-      exact sorry
+    · -- the pillar-committed pick: NONE of its owed blocks has a built face neighbor,
+      -- so `OwedNow` cannot see it and every fit is a pillar form over buried support.
+      -- Java serves it through the committed column's minted handle, and the
+      -- invariant's pillar arm (`PillarAccess`, the checker's pillar row) names a
+      -- fitting shape whose base stance is handle-accessible; `handle_place` routes to
+      -- the base and runs the burst. Cleanliness is the min-level pick's own `¬ Waiting`.
+      push Not at himp
+      obtain ⟨b, hbT, hbnb, sh, hfit, hcne, hacc⟩ :=
+        hpillar T hT ⟨hgT, hnw, hns, hnh, hnf⟩ himp (hW.pend T hT)
+      have hbs : b ∈ schematic := hgoodT.sub b hbT
+      have hair : ¬ σ.solid b := by
+        rintro (h | h | h)
+        · have := habove b hbs
+          omega
+        · exact hbnb h
+        · rw [hscaf] at h
+          exact absurd h (Finset.notMem_empty _)
+      have hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built := by
+        intro c hc q hq hgq
+        by_contra hqb
+        exact hnw ⟨b, Finset.mem_sdiff.mpr ⟨hbT, hbnb⟩, sh, hfit, c, hc, q, hq, hgq, hqb⟩
+      exact ⟨b, hbT, hbnb,
+        handle_place hW.inv hscaf habove hext
+          (fun l hl => by
+            obtain ⟨U, hU, hlU, hlnb, -, -⟩ := hl
+            exact ⟨(hgood U (hW.rsub U hU)).sub l hlU, hlnb⟩)
+          hfit hcne hbs hair (hgT.box b hbT) hcgate hacc⟩
   exact braid_min_serve habove hext hgood hconnS hdisj hrkL hscaf hWA hbeg' hunb' hT hTmin
     (le_max_right _ _) helig hroute
 /-- **The deep branch at an arbitrary anchor, reduced to the ready set's top.** The
@@ -1913,6 +1897,7 @@ theorem BraidSchedE.progress_park_noperch {Ext : ℤ × ℤ → Prop} {schematic
     (hW : BraidSched Ext schematic slices remaining W atop atop σ)
     (haccess : ∀ w ∈ OwedNow Ext schematic slices remaining σ,
       AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w)
+    (hpillar : PillarAccess Ext schematic slices remaining σ)
     (_hlow : σ.feet.y < atop)
     (_hnoperch : ¬ AnchorPerch Ext schematic slices remaining W atop σ)
     (hne : remaining ≠ []) :
@@ -1935,7 +1920,7 @@ theorem BraidSchedE.progress_park_noperch {Ext : ℤ × ℤ → Prop} {schematic
       exact Or.inl ⟨T, b, remaining', b.y + 1,
         hc.mono_window (Finset.empty_subset W)⟩
     · rcases BraidSchedE.progress_park_noperch_top habove hext hgood hconnS hdisj hrkP
-          hrkL hscaf hWA haccess hbeg hunb hne with
+          hrkL hscaf hWA haccess hpillar hbeg hunb hne with
         ⟨T, b, remaining', cY, hc⟩ | hr
       · exact Or.inl ⟨T, b, remaining', cY, hc.mono_window (Finset.empty_subset W)⟩
       · exact Or.inr hr
@@ -1978,6 +1963,7 @@ theorem BraidSchedE.progress_park {Ext : ℤ × ℤ → Prop} {schematic : Finse
     (hW : BraidSched Ext schematic slices remaining W atop atop σ)
     (haccess : ∀ w ∈ OwedNow Ext schematic slices remaining σ,
       AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w)
+    (hpillar : PillarAccess Ext schematic slices remaining σ)
     (hparked : ParkedE atop σ)
     (hne : remaining ≠ []) :
     MenuE Ext schematic slices remaining W σ := by
@@ -1995,7 +1981,7 @@ theorem BraidSchedE.progress_park {Ext : ℤ × ℤ → Prop} {schematic : Finse
           hrkP hrkL hscaf hW hperch hne
       exact Or.inl ⟨T, b, remaining', b.y + 1, hc⟩
     · exact BraidSchedE.progress_park_noperch habove hext hgood hconnS hdisj hrkP hrkL
-        hscaf hW haccess (by have := hparked; change σ.feet.y ≤ atop at this; omega)
+        hscaf hW haccess hpillar (by have := hparked; change σ.feet.y ≤ atop at this; omega)
         hperch hne
 
 /-- **Menu non-emptiness, in one line.** The three-plane
@@ -2029,9 +2015,10 @@ theorem BraidSchedE.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
   rcases eq_or_lt_of_le hW.base.certLe with heq | hlt
   · subst heq
     exact BraidSchedE.progress_park habove hext hgood hconnS hdisj hrkP hrkL hscaf
-      hW.base hW.access hparked hne
+      hW.base hW.access hW.pillarAccess hparked hne
   · rcases BraidSchedE.progress_park habove hext hgood hconnS hdisj hrkP hrkL hscaf
-        (hW.rebase hscaf hlt) hW.access (le_trans hparked (le_of_lt hlt)) hne with
+        (hW.rebase hscaf hlt) hW.access hW.pillarAccess
+        (le_trans hparked (le_of_lt hlt)) hne with
       ⟨T, b, remaining', cY, hc⟩ | hr
     · exact Or.inl ⟨T, b, remaining', cY, hc.mono_window (Finset.empty_subset W)⟩
     · exact Or.inr hr
@@ -2056,7 +2043,12 @@ flat-leap landing arm) and the per-slice band corridors, and (ii) the
 `strandReason = none → AccessibleFrom` soundness reflection (`Reflect.lean`'s planned P3
 row) so `Composition` can supply the field for accepted traces. Neither exists yet; the
 item is carried as a premise so the statement is the honest per-step obligation, and the
-re-establishment is deliberately open. -/
+re-establishment is deliberately open. The 2026-08-13 field attempt is parked in the
+round's state note (the in-site discharge architecture, with the corner-dissolution
+arithmetic: `GoodSlice.closed` bars same-level cross-slice contact, `braid` bars begun
+work above the landing, `seeded`+`Gates` cap unsuspended slices at two planes over it,
+so every owed block at the landing keeps footing and its plane rides the one flood at
+`b.y + 1`). -/
 theorem access_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos}
     {atop certY : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
@@ -2070,6 +2062,30 @@ theorem access_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         (OwedNow Ext schematic slices remaining'
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
         b.up w :=
+  sorry
+
+/-- **The pillar arm, re-established at a landing** — `access_landing`'s twin for
+`PillarAccess`. The checker's per-step form is the same pillar row judged on the
+post-placement world from the forced perch (`strandReason`'s `owedPillar` groups, the
+order pass's P3), and Java's re-establishment is the same self-justification: the
+handle's approach is its base plane plus one (`approachOf` = base.y + 1, probed at
+100.0000% over 1,706,959 minted-handle instants), so every base stance rides the same
+arithmetic the owed stances do.
+
+ESCALATION(item-guard): rendered and discharged by exactly the machinery
+`access_landing`'s docstring names — the item-guard fields on
+`BraidConforming`/`RetainedBlockConforming` and the P3 soundness reflection — with this
+statement the pillar-arm field's shape. Carried as the same honest premise until that
+round lands; deliberately open. -/
+theorem pillar_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos}
+    {atop certY : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
+    (_hitem :
+      BraidConforming Ext schematic slices remaining remaining' W certY σ T b ∨
+      RetainedBlockConforming Ext schematic slices remaining remaining' W atop certY
+        σ T b) :
+    PillarAccess Ext schematic slices remaining'
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
   sorry
 
 /-- **Any menu item preserves the class.** The item is universally quantified: an arbitrary
@@ -2114,7 +2130,7 @@ theorem BraidSchedE.step_any {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
   have hσ' : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
     State.ext hbuilt' hscaf' hfeet'
   refine ⟨es, σ', hrun, hbuilt', hscaf', hfeet',
-    ⟨hbase', ?_, min_le_right _ _, ?_, ?_⟩⟩
+    ⟨hbase', ?_, min_le_right _ _, ?_, ?_, ?_⟩⟩
   · rw [hfeet']
     simp only [Pos.up_y]
     exact le_min (by omega) hc.certLe
@@ -2122,6 +2138,8 @@ theorem BraidSchedE.step_any {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     exact hc.esc.lower_cover (min_le_left _ _)
   · rw [hσ']
     exact access_landing (atop := b.y + 1) (Or.inl hc)
+  · rw [hσ']
+    exact pillar_landing (atop := b.y + 1) (Or.inl hc)
 
 /-- **Completion for the scaffold-free driver over the three-plane schedule.** This is
 `BraidSched.complete_flat` generalized in two directions at once: the schedule is `BraidSchedE`,
@@ -2232,7 +2250,10 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
               exact hc.esc.lower_cover (min_le_left _ _)
             access := by
               rw [hσ₁]
-              exact access_landing (Or.inr hc) }
+              exact access_landing (Or.inr hc)
+            pillarAccess := by
+              rw [hσ₁]
+              exact pillar_landing (Or.inr hc) }
         have hparked₁ : ParkedE A' σ₁ := by
           change σ₁.feet.y ≤ A'
           rw [hfeet₁]
@@ -2376,7 +2397,10 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
         exact hc.esc.lower_cover (min_le_left _ _)
       access := by
         rw [hσ₁]
-        exact access_landing (Or.inr hc) }
+        exact access_landing (Or.inr hc)
+      pillarAccess := by
+        rw [hσ₁]
+        exact pillar_landing (Or.inr hc) }
   have hparked₁ : ParkedE A' σ₁ := by
     change σ₁.feet.y ≤ A'
     rw [hfeet₁]

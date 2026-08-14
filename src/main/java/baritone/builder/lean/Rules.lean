@@ -301,4 +301,31 @@ def AccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State)
         (sl = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
       ∃ sw, workStance w sw ∧ Move σ sl sw)
 
+/-- **Accessibility of a pillar base's jump stance** — Java's bundle handle. A committed
+column's `Work` has `blockPos` the column's BASE cell and `netBlock` the one schematic
+block the burst serves, and its stance repertoire is the jump-place at the base ALONE —
+`potentialStances() = [blockPos]`, kept forever (`Navmesh.java:669` skips `pillarBase`
+works in the bottom-to-side reimprint upgrade) — so `approachOf` reads `base.y + 1` and
+`Navmesh.descentThreat` judges the handle exactly like any work, per that one stance.
+This is `AccessibleFrom` with the stance repertoire specialized to `= a`: the direct
+move; the return maneuver entering at the handle's own approach plane (`a.y + 1`) in the
+base's OWN column — a side corridor would serve a side stance the handle does not
+have — backed by the base's standable jump stance; descentThreat's flat-leap arm, which
+at a handle degenerates to `escapeY = base.y` (`stance == blockPos` holds outright);
+or the reunion — land at an owed schematic block either way and move over. The two
+self-landing forms are inlined rather than riding the `l ∈ owed` quantification because
+the base is not a schematic cell. Probed at 100.0000% over 1,706,959 minted-handle
+loop-top instants: every arm fires on real plans and no single arm dominates. -/
+def HandleAccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State)
+    (owed : Set Pos) (perch a : Pos) : Prop :=
+  Move σ perch a ∨
+  (∃ e, Move σ perch e ∧ Escape Ext σ e.y e.col ∧
+    ((a.y + 1 ≤ e.y ∧ Escape Ext σ (a.y + 1) a.col ∧ stanceOK σ a) ∨
+     (a.y ≤ e.y ∧ Escape Ext σ a.y a.col ∧ stanceOK σ a) ∨
+     (∃ l ∈ owed, ∃ sl,
+        ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l sl ∧
+            stanceOK σ sl) ∨
+          (sl = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
+        Move σ sl a)))
+
 end Builder

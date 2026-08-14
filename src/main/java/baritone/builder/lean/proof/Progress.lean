@@ -178,6 +178,167 @@ theorem Run.standing {schematic : Finset Pos} {σ σ' : State} {es : List Event}
   | nil _ => exact hst
   | cons hI hstep _ ih => exact ih (hstep.standing (hI.openSky habove) hst)
 
+/-! ## Transport across a single placement, and flood construction
+
+The access guard's self-landing route — reach the owed block's own corridor or leap
+plane and land at one of its stances, `l := w` in `AccessibleFrom`'s reunion — runs on
+four generic pieces of placement physics: a stance and a plane flood survive a placement
+that avoids their cells, a fully open plane floods everywhere, and an imprintable
+unplaced block always offers a standable stance under the open sky. Nothing here names a
+slice order or a menu; these are the pieces any re-establishment argument spends. -/
+
+/-- A standable stance survives a placement that lands in neither of its two body cells:
+the footing only accretes, and the placed cell is excluded per hypothesis. The scaffold
+set and the feet ride along untouched. -/
+theorem stanceOK_insert_built {σ : State} {s b f : Pos}
+    (h : stanceOK σ s) (h1 : b ≠ s) (h2 : b ≠ s.up) :
+    stanceOK (⟨insert b σ.built, σ.scaf, f⟩ : State) s := by
+  refine ⟨State.solid_mono (σ := σ) (σ' := ⟨insert b σ.built, σ.scaf, f⟩)
+    (Finset.subset_insert _ _) Finset.Subset.rfl h.1, ?_, ?_⟩
+  · rintro (hy | hb | hs)
+    · exact h.2.1 (Or.inl hy)
+    · rcases Finset.mem_insert.mp hb with rfl | hb
+      · exact h1 rfl
+      · exact h.2.1 (Or.inr (Or.inl hb))
+    · exact h.2.1 (Or.inr (Or.inr hs))
+  · rintro (hy | hb | hs)
+    · exact h.2.2 (Or.inl hy)
+    · rcases Finset.mem_insert.mp hb with rfl | hb
+      · exact h2 rfl
+      · exact h.2.2 (Or.inr (Or.inl hb))
+    · exact h.2.2 (Or.inr (Or.inr hs))
+
+/-- An open column survives a placement that lands in neither of its two cells at the
+plane — `openCol` is scaffold-blind and reads exactly those two cells. -/
+theorem openCol_insert_built {σ : State} {y : ℤ} {c : ℤ × ℤ} {b f : Pos}
+    {S : Finset Pos} (h : openCol σ y c) (h1 : b ≠ colPos c y) (h2 : b ≠ colPos c (y + 1)) :
+    openCol (⟨insert b σ.built, S, f⟩ : State) y c := by
+  refine ⟨h.1, fun hb => ?_, fun hb => ?_⟩
+  · rcases Finset.mem_insert.mp hb with he | hb
+    · exact h1 he.symm
+    · exact h.2.1 hb
+  · rcases Finset.mem_insert.mp hb with he | hb
+    · exact h2 he.symm
+    · exact h.2.2 hb
+
+/-- The plane form: a placement at any other plane misses both of the column's cells
+outright. -/
+theorem openCol_insert_offplane {σ : State} {y : ℤ} {c : ℤ × ℤ} {b f : Pos}
+    {S : Finset Pos} (h : openCol σ y c) (hb1 : b.y ≠ y) (hb2 : b.y ≠ y + 1) :
+    openCol (⟨insert b σ.built, S, f⟩ : State) y c :=
+  openCol_insert_built h (fun he => hb1 (by rw [he])) (fun he => hb2 (by rw [he]))
+
+/-- A plane flood survives a placement at any other plane: every column of the chain is
+read only at the flood's own two rows. This is the two-sided form of
+`escape_mono_built_below` (`proof/Braid.lean`) for a single placed cell — the fresh
+block may also sit ABOVE the flood, which is where a landing's corridors live relative
+to the blocks beneath it. -/
+theorem escape_insert_offplane {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : ℤ × ℤ}
+    {b f : Pos} {S : Finset Pos}
+    (h : Escape Ext σ y c) (hb1 : b.y ≠ y) (hb2 : b.y ≠ y + 1) :
+    Escape Ext (⟨insert b σ.built, S, f⟩ : State) y c := by
+  induction h with
+  | ext hc hopen => exact .ext hc (openCol_insert_offplane hopen hb1 hb2)
+  | step _ hadj hopen ih => exact .step ih hadj (openCol_insert_offplane hopen hb1 hb2)
+
+/-- Distance-descending path construction on an open plane: with every column open,
+a flooded column floods every other, one cardinal step at a time. -/
+theorem escape_of_all_open_aux {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ}
+    (hopen : ∀ c, openCol σ y c) :
+    ∀ (n : ℕ) (c c' : ℤ × ℤ), (c'.1 - c.1).natAbs + (c'.2 - c.2).natAbs = n →
+      Escape Ext σ y c → Escape Ext σ y c' := by
+  intro n
+  induction n with
+  | zero =>
+    intro c c' hd h
+    have h1 : c'.1 = c.1 := by omega
+    have h2 : c'.2 = c.2 := by omega
+    have he : c' = c := Prod.ext h1 h2
+    rwa [he]
+  | succ n ih =>
+    intro c c' hd h
+    rcases lt_trichotomy c'.1 c.1 with hlt | heq | hgt
+    · refine ih (c.1 - 1, c.2) c' (by simp only; omega)
+        (.step h ⟨(-1, 0), by simp [dirs], by simp [sub_eq_add_neg]⟩ (hopen _))
+    · rcases lt_trichotomy c'.2 c.2 with hzlt | hzeq | hzgt
+      · refine ih (c.1, c.2 - 1) c' (by simp only; omega)
+          (.step h ⟨(0, -1), by simp [dirs], by simp [sub_eq_add_neg]⟩ (hopen _))
+      · omega
+      · refine ih (c.1, c.2 + 1) c' (by simp only; omega)
+          (.step h ⟨(0, 1), by simp [dirs], by simp⟩ (hopen _))
+    · refine ih (c.1 + 1, c.2) c' (by simp only; omega)
+        (.step h ⟨(1, 0), by simp [dirs], by simp⟩ (hopen _))
+
+/-- **A fully open plane floods everywhere.** With every column open at plane `y` and
+any exterior column at all, the level walk reaches every column — the plain's own
+freedom, spent at pristine and near-pristine states where a whole plane is clear of
+placements. -/
+theorem escape_of_all_open {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c₀ : ℤ × ℤ}
+    (hex : Ext c₀) (hopen : ∀ c, openCol σ y c) (c : ℤ × ℤ) : Escape Ext σ y c :=
+  escape_of_all_open_aux hopen _ c₀ c rfl (.ext hex (hopen c₀))
+
+/-- **An imprintable unplaced block offers a standable stance.** Java registers work by
+face contact and imprints it on a standable stance; under the open sky the model's
+counterpart is unconditional: a solid cell below gives the jump stance, a solid cardinal
+side gives that side's perch, and a solid cell above an unplaced schematic block is
+impossible outright (`Inv.openSky`). This is the stance the self-landing arms of
+`AccessibleFrom` run on. -/
+theorem imprintable_stance {schematic : Finset Pos} {σ : State} {w : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y) (hI : Inv schematic σ)
+    (hw : w ∈ schematic) (hwb : w ∉ σ.built)
+    (himp : σ.solid w.down ∨ σ.solid w.up ∨ ∃ d ∈ dirs, σ.solid (w.side d)) :
+    ∃ s, workStance w s ∧ stanceOK σ s := by
+  have hsky := hI.openSky habove
+  have hwair : ¬ σ.solid w := by
+    rintro (hy | hb | hs)
+    · have := habove w hw
+      omega
+    · exact hwb hb
+    · exact hI.scafFree w hs hw
+  rcases himp with hdn | hup | ⟨d, hd, hside⟩
+  · exact ⟨w, Or.inl rfl, hdn, hwair, hsky w hw hwb _ (skyBox_up w)⟩
+  · exact absurd hup (hsky w hw hwb _ (skyBox_up w))
+  · refine ⟨(w.side d).up, Or.inr ⟨d, hd, rfl⟩, ?_, ?_, ?_⟩
+    · rw [Pos.up_down]
+      exact hside
+    · exact hsky w hw hwb _ (skyBox_side_up w hd)
+    · exact hsky w hw hwb _ (skyBox_side_upUp w hd)
+
+/-- The self-landing corridor arm of `AccessibleFrom`, packaged: land at the owed block
+itself along its own approach corridor — the reunion with `l := w` and no walk after
+the landing. -/
+theorem AccessibleFrom.of_self_corridor {Ext : ℤ × ℤ → Prop} {σ : State}
+    {owed : Set Pos} {perch w e s : Pos} (hw : w ∈ owed) (he : Move σ perch e)
+    (hee : Escape Ext σ e.y e.col) (hle : w.y + 1 ≤ e.y)
+    (hesc : Escape Ext σ (w.y + 1) w.col) (hs : workStance w s) (hst : stanceOK σ s) :
+    AccessibleFrom Ext σ owed perch w :=
+  Or.inr ⟨e, he, hee, w, hw, s, Or.inl ⟨hle, hesc, hs, hst⟩, s, hs, .refl⟩
+
+/-- The self-landing flat-leap arm of `AccessibleFrom`, packaged: land ON the owed
+block's own standable jump stance through the flat corridor at its plane. -/
+theorem AccessibleFrom.of_self_leap {Ext : ℤ × ℤ → Prop} {σ : State} {owed : Set Pos}
+    {perch w e : Pos} (hw : w ∈ owed) (he : Move σ perch e)
+    (hee : Escape Ext σ e.y e.col) (hle : w.y ≤ e.y)
+    (hesc : Escape Ext σ w.y w.col) (hst : stanceOK σ w) :
+    AccessibleFrom Ext σ owed perch w :=
+  Or.inr ⟨e, he, hee, w, hw, w, Or.inr ⟨rfl, hle, hesc, hst⟩, w, Or.inl rfl, .refl⟩
+
+/-- `HandleAccessibleFrom`'s approach-corridor arm, packaged. -/
+theorem HandleAccessibleFrom.of_corridor {Ext : ℤ × ℤ → Prop} {σ : State}
+    {owed : Set Pos} {perch a e : Pos} (he : Move σ perch e)
+    (hee : Escape Ext σ e.y e.col) (hle : a.y + 1 ≤ e.y)
+    (hesc : Escape Ext σ (a.y + 1) a.col) (hst : stanceOK σ a) :
+    HandleAccessibleFrom Ext σ owed perch a :=
+  Or.inr ⟨e, he, hee, Or.inl ⟨hle, hesc, hst⟩⟩
+
+/-- `HandleAccessibleFrom`'s flat-leap arm, packaged. -/
+theorem HandleAccessibleFrom.of_leap {Ext : ℤ × ℤ → Prop} {σ : State}
+    {owed : Set Pos} {perch a e : Pos} (he : Move σ perch e)
+    (hee : Escape Ext σ e.y e.col) (hle : a.y ≤ e.y)
+    (hesc : Escape Ext σ a.y a.col) (hst : stanceOK σ a) :
+    HandleAccessibleFrom Ext σ owed perch a :=
+  Or.inr ⟨e, he, hee, Or.inr (Or.inl ⟨hle, hesc, hst⟩)⟩
+
 /-- **Exhaustiveness of the shape search, from the plus gate alone.** If any block of the
 slice has anything solid in its gate box, some block of the slice admits a shape with
 genuinely free pillar cells. The case promotions are the point: a pillar cell that turns
@@ -1584,6 +1745,150 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     obtain ⟨es₄, σ', hrun₄, hb, hf, hs⟩ := hplace sw hwsw hstw.1 hstw.2
     exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
       hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb, hf, hs⟩
+
+/-- **Handle-accessible means burst-placeable.** A `HandleAccessibleFrom` route from the
+current feet to a fitting pillar shape's base stance executes exactly as `access_place`'s
+arms do — moves become move events, the return maneuver one walk-justified
+returnManeuver, the reunion landing the reunion's own — and the burst itself is
+`ShapeFits.placeEntryBlock` launched at the route's end: its head returnManeuver descends
+onto the support (from the base's jump stance that is the one jump-place height; from a
+corridor or leap exit it is the arm's own plane bound), the pillar jump-places bottom-up,
+the block lands, the cells break under `BreakSight`. The handle's two self-landing arms
+are the jump-stance forms: the corridor at the base's approach plane in its OWN column
+ends in `walk_to_landing`'s one drop — or lands outright where the base's column is
+itself exterior — and the leap enters at the base's plane and column with the
+returnManeuver ending in the stance itself. Cleanliness (`hcgate`) is the caller's,
+read off its own suspension exclusions. -/
+theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {owed : Set Pos} {b : Pos} {sh : Shape}
+    (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (howed : ∀ l ∈ owed, l ∈ schematic ∧ l ∉ σ.built)
+    (hfit : ShapeFits schematic σ b sh) (hcne : sh.cells b ≠ [])
+    (hbschem : b ∈ schematic) (hairb : ¬ σ.solid b)
+    (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
+    (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hacc : HandleAccessibleFrom Ext σ owed σ.feet ((sh.support b).up)) :
+    ∃ (es : List Event) (σ' : State),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
+  classical
+  -- the base is the head pillar cell, so it is a free cell above ground on the support
+  have hbase : (sh.support b).up ∈ sh.cells b := by
+    cases sh with
+    | direct => simp [Shape.cells] at hcne
+    | lateral d => simp [Shape.cells] at hcne
+    | gap => simp [Shape.cells, Shape.support, Pos.down_up]
+    | diag1 d => simp [Shape.cells, Shape.support, Pos.down_up]
+    | diag2 d => simp [Shape.cells, Shape.support, Pos.down_up]
+  have hfree : freeCell schematic σ ((sh.support b).up) := hfit.hcells _ hbase
+  have h0a : 0 ≤ (sh.support b).up.y := by
+    by_contra h
+    exact hfree.1 (Or.inl (by omega))
+  -- run the burst from a launch stance `x`, its head returnManeuver justified by `hm`
+  have hburst : ∀ x : Pos,
+      Maneuver Ext (⟨σ.built, σ.scaf, x⟩ : State) x ((sh.support b).up) →
+      (sh.support b).y < x.y →
+      ∃ (es : List Event) (σ' : State),
+        WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, x⟩ es σ' ∧
+        σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
+    intro x hm hdesc
+    have hIx : Inv schematic (⟨σ.built, σ.scaf, x⟩ : State) := ⟨hI.gateSound, hI.scafFree⟩
+    have hfitx : ShapeFits schematic (⟨σ.built, σ.scaf, x⟩ : State) b sh :=
+      ⟨hfit.hdir, hfit.hsupp, hfit.hcells, hfit.hbreak⟩
+    obtain ⟨es, σ', hrun, hb', hf', hs', -, es₀, hes, hnone⟩ :=
+      hfitx.placeEntryBlock habove hbschem hairb hgateb hcgate
+        (fun d _ _ _ => by
+          rw [show (⟨σ.built, σ.scaf, x⟩ : State).scaf = σ.scaf from rfl, hscaf]
+          exact ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
+        hIx hscaf hdesc
+    exact ⟨es, σ', hes ▸ WalkRun.of_head_walk (hes ▸ hrun) hm hnone, hb', hf', hs'⟩
+  have hdesc_a : (sh.support b).y < (sh.support b).up.y := by
+    simp only [Pos.up_y]
+    omega
+  rcases hacc with hmv | ⟨e, hce, hesc, harm⟩
+  · -- the direct move: walk to the base's jump stance, burst from it
+    obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hmv
+    obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ := hburst _ (.walk .refl) hdesc_a
+    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
+  · obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hce
+    have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
+      Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc
+    obtain ⟨c₀, hc₀, hwout⟩ := hesc_e.walk_out
+    have he_eq : colPos e.col e.y = e := rfl
+    rcases harm with ⟨hl1, hescl, hsOK⟩ | ⟨hlle, hescl, hsOK⟩ | ⟨l, hl, sl, hland, hmv2⟩
+    · -- the corridor at the base's approach plane, own column: `walk_to_landing`'s
+      -- jump-stance drop, or the outright walk where the base's column is exterior
+      have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+          ((sh.support b).up.y + 1) (sh.support b).up.col :=
+        Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl
+      have hdesc_e : (sh.support b).y < e.y := by
+        simp only [Pos.up_y] at hl1
+        omega
+      have hman : Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e ((sh.support b).up) := by
+        cases hescl_e with
+        | ext hc _ =>
+          exact .walk ((he_eq ▸ hwout).free hc₀ hc
+            (by change (sh.support b).up.y ≤ e.y; omega))
+        | @step c _ hprev hadj hopen =>
+          have hwin := hprev.walk_in (p := colPos c₀ e.y) hc₀
+            (by change (sh.support b).up.y + 1 ≤ e.y; omega)
+          refine .drop ((he_eq ▸ hwout).trans hwin) hadj
+            (by change (sh.support b).up.y = (sh.support b).up.y + 1 - 1; omega) ?_ hopen
+          exact ⟨h0a, fun hmem => hfree.1 (Or.inr (Or.inl hmem)), hopen.2.1⟩
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ := hburst e hman hdesc_e
+      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
+    · -- the flat leap: in along the corridor at the base's own plane and column, the
+      -- returnManeuver ending in the stance itself
+      have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+          ((sh.support b).up.y) (sh.support b).up.col :=
+        Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl
+      have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₀ e.y)
+          (colPos (sh.support b).up.col (sh.support b).up.y) :=
+        hescl_e.walk_in hc₀ hlle
+      have hdesc_e : (sh.support b).y < e.y := by
+        simp only [Pos.up_y] at hlle
+        omega
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ :=
+        hburst e (.walk ((he_eq ▸ hwout).trans hwin)) hdesc_e
+      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
+    · -- the reunion: land at an owed block either way, move to the base, burst from it
+      obtain ⟨hlsch, hlub⟩ := howed l hl
+      have h0l : 0 ≤ l.y := habove l hlsch
+      have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
+        ⟨hI.gateSound, hI.scafFree⟩
+      obtain ⟨hwalk, hsOK, hsley⟩ :
+          Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl ∧ stanceOK σ sl ∧
+            sl.y ≤ e.y := by
+        rcases hland with ⟨hl1, hescl, hwsl, hsOK⟩ | ⟨rfl, hlle, hescl, hsOK⟩
+        · have hsly : sl.y ≤ l.y + 1 := by
+            rcases hwsl with rfl | ⟨d, hd, rfl⟩
+            · omega
+            · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
+          exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
+            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
+            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
+            hwsl hsOK, hsOK, by omega⟩
+        · have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₀ e.y)
+              (colPos sl.col sl.y) :=
+            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl
+              hescl).walk_in hc₀ hlle
+          exact ⟨.walk ((he_eq ▸ hwout).trans hwin), hsOK, hlle⟩
+      have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
+          ⟨σ.built, σ.scaf, sl⟩ :=
+        .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1 hscaf
+      have hrun₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩
+          [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
+        .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
+      have hmv₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl ((sh.support b).up) :=
+        Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hmv2
+      obtain ⟨es₃, hrun₃⟩ :=
+        move_run (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩) ⟨hI.gateSound, hI.scafFree⟩
+          hmv₃
+      obtain ⟨es₄, σ', hrun₄, hb', hf', hs'⟩ := hburst _ (.walk .refl) hdesc_a
+      exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
+        hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb', hf', hs'⟩
 
 /-! ## The mount: from the contact to the shape's entry stance -/
 

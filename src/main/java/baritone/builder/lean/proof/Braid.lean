@@ -1859,6 +1859,403 @@ theorem BraidSched.not_begun_of_sealedOn {Ext : ℤ × ℤ → Prop} {schematic 
   obtain ⟨C, hC, hne, -, p, hp, q, hq, hgq⟩ := hs
   exact hW.javaGatesInv T (hW.rsub T hT) hbeg C hC hne p hp q hq hgq
 
+/-- **A ready slice owes delivery at all.** Gates complete, and none of `deliv`'s four
+suspension arms (`Braid.lean:4426-4432`) — which is also, verbatim, the premise set every
+`ResidentCert` population arm carries (`Braid.lean:3237-3259`). A slice that fails any of
+the five is excused from delivery at EVERY plane: `deliv` re-emits its own arm and the
+certificate never asks. So it can never force the anchor upwards — in particular a slice
+still gated on unbuilt schematic below it, however high it sits, is invisible here. -/
+def Unsuspended (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (σ : State) (T : Finset Pos) : Prop :=
+  Gates schematic σ.built T ∧
+    ¬ Waiting schematic σ (T \ σ.built) ∧ ¬ SealedOn σ remaining T ∧
+    ¬ Held Ext schematic slices remaining T ∧
+    ¬ Frozen Ext schematic slices remaining σ.built T
+
+/-- **Java's imprintable domain, the model twin** — a face-adjacent solid neighbor
+(`Planner.supportable`; the checker's `imprintable`, `Conformance.lean:1166-1177`).
+Work is REGISTERED by face contact — the initial sweep, the proximity unlock's touch
+test, the post-placement neighbor sweep, the peel unlock's `supportable` filter — and
+IMPRINTED on a standable stance, so the population `Navmesh.descentThreat` maintains
+its invariant over is the imprintable one; a floating cell of an admitted slice enters
+the domain when the placement that supports it lands. -/
+def Imprintable (σ : State) (w : Pos) : Prop :=
+  σ.solid w.down ∨ σ.solid w.up ∨ ∃ d ∈ dirs, σ.solid (w.side d)
+
+/-- **The owed set** — the loop-top accessibility invariant's domain: the imprintable
+unbuilt blocks of the unsuspended pending slices. This is the checker's `strandReason`
+domain (`Data.owedReady`, filtered per block to `imprintable`,
+`Conformance.lean:1179-1264`), the per-work rendering of the registry
+`Navmesh.descentThreat` ranges over: a suspended slice owes nothing until its thaw, a
+non-imprintable block nothing until its deliverer lands. The set is also the invariant's
+own landing menu — `AccessibleFrom`'s reunion arm lands at a member and moves on, exactly
+as `strandReason` builds its landing set from the same owed list. -/
+def OwedNow (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (σ : State) : Set Pos :=
+  {w | ∃ T ∈ remaining, w ∈ T ∧ w ∉ σ.built ∧
+    Unsuspended Ext schematic slices remaining σ T ∧ Imprintable σ w}
+
+/-- **The loop-top invariant's pillar arm** — the checker's pillar row (`strandReason`
+over `owedPillar`, `Conformance.lean`), the model twin. An unsuspended slice NONE of
+whose unbuilt blocks is imprintable is invisible to `OwedNow` — `Imprintable` is
+geometric and knows no commitments — but Java still protects it, through the committed
+column's minted handle: `Work.blockPos` the base cell, `netBlock` the served block, the
+jump-place at the base its ONE stance kept forever (`Navmesh.java:669`), `approachOf` =
+base.y + 1, and `Navmesh.descentThreat` ranges over the handle like any imprinted work.
+The arm keeps some unbuilt block's fitting shape base handle-accessible; cleanliness is
+NOT carried — at every use site it is free from `¬ Waiting`, exactly Java's minted/staged
+split (a staged commitment's recorded shape is a fitting-dirty witness, so the slice is
+`Waiting` and excused on both sides). -/
+def PillarAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
+  ∀ T ∈ remaining,
+    Unsuspended Ext schematic slices remaining σ T →
+    (∀ w ∈ T, w ∉ σ.built → ¬ Imprintable σ w) →
+    (∃ w ∈ T, w ∉ σ.built) →
+    ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
+      HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
+        ((sh.support b).up)
+
+/-! ## The invariant at the first landing
+
+`BraidSched.init` places the first block `bT` on the plate (`lvl = 0`, pinned by the
+solve-time terrain check) and lands at `⟨{bT}, ∅, bT.up⟩`. The two access fields of
+`BraidSchedE` hold there outright — Java's loop-top `descentThreat == null` assert at
+iteration zero on the buildplate, `canStand(world.start)` already checked: everything
+above the plate is still air, so the plane over the landing floods everywhere, and every
+owed block — on the plate, or the fresh block's own upstairs neighbour — is served by its
+own corridor or by the perch it already carries. -/
+
+/-- The plane over the first landing is fully open: the only placed cell sits on the
+plate, two rows beneath it. -/
+theorem plane_over_first_landing_open {bT : Pos} (hby : bT.y = 0) :
+    ∀ c, openCol (⟨{bT}, ∅, bT.up⟩ : State) 1 c := by
+  intro c
+  refine ⟨by omega, fun hb => ?_, fun hb => ?_⟩
+  · have h1 : (1 : ℤ) = bT.y := congrArg Pos.y (Finset.mem_singleton.mp hb)
+    omega
+  · have h1 : (1 + 1 : ℤ) = bT.y := congrArg Pos.y (Finset.mem_singleton.mp hb)
+    omega
+
+/-- **The access arm at the first landing.** Every owed block sits on the plate — its
+footing the terrain, its corridor the fully open plane over the landing — or is the cell
+directly above the fresh block, whose jump stance IS the perch. -/
+theorem first_landing_access {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {bT : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hexw : ∃ c₀, Ext c₀)
+    (hsub : ∀ T ∈ remaining, ∀ p ∈ T, p ∈ schematic) (hby : bT.y = 0) :
+    ∀ w ∈ OwedNow Ext schematic slices remaining (⟨{bT}, ∅, bT.up⟩ : State),
+      AccessibleFrom Ext (⟨{bT}, ∅, bT.up⟩ : State)
+        (OwedNow Ext schematic slices remaining (⟨{bT}, ∅, bT.up⟩ : State)) bT.up w := by
+  classical
+  obtain ⟨c₀, hc₀⟩ := hexw
+  have hopen1 := plane_over_first_landing_open hby
+  have hupy : bT.up.y = 1 := by
+    simp only [Pos.up_y]
+    omega
+  intro w hw
+  obtain ⟨T', hT', hwT', hwnb, hU, himp⟩ := id hw
+  have hws : w ∈ schematic := hsub T' hT' w hwT'
+  have h0w : 0 ≤ w.y := habove w hws
+  by_cases hwbt : w = bT.up
+  · subst hwbt
+    exact Or.inl ⟨bT.up, Or.inl rfl, .refl⟩
+  · -- w sits on the plate: the fresh block is the only solid at `y ≥ 0`, so every
+    -- imprint contact pins `w.y = 0` (the upstairs neighbour was the case above)
+    have hw0 : w.y = 0 := by
+      rcases himp with hdn | hup | ⟨d, hd, hside⟩
+      · rcases hdn with hy | hb | hs
+        · simp only [Pos.down_y] at hy
+          omega
+        · have hwd : w.down = bT := Finset.mem_singleton.mp hb
+          have : w = bT.up := by rw [← hwd, Pos.down_up]
+          exact absurd this hwbt
+        · exact absurd hs (Finset.notMem_empty _)
+      · rcases hup with hy | hb | hs
+        · simp only [Pos.up_y] at hy
+          omega
+        · have h1 : w.y + 1 = bT.y := by
+            have := congrArg Pos.y (Finset.mem_singleton.mp hb)
+            simpa [Pos.up_y] using this
+          omega
+        · exact absurd hs (Finset.notMem_empty _)
+      · rcases hside with hy | hb | hs
+        · simp only [Pos.side_y] at hy
+          omega
+        · have h1 : w.y = bT.y := by
+            have := congrArg Pos.y (Finset.mem_singleton.mp hb)
+            simpa [Pos.side_y] using this
+          omega
+        · exact absurd hs (Finset.notMem_empty _)
+    refine AccessibleFrom.of_self_corridor hw .refl ?_ ?_ ?_ (Or.inl rfl) ?_
+    · rw [hupy]
+      exact escape_of_all_open hc₀ hopen1 _
+    · omega
+    · rw [show w.y + 1 = 1 by omega]
+      exact escape_of_all_open hc₀ hopen1 _
+    · refine ⟨Or.inl (by simp only [Pos.down_y]; omega), ?_, ?_⟩
+      · rintro (hy | hb | hs)
+        · omega
+        · exact hwnb hb
+        · exact absurd hs (Finset.notMem_empty _)
+      · rintro (hy | hb | hs)
+        · simp only [Pos.up_y] at hy
+          omega
+        · have h1 : w.y + 1 = bT.y := by
+            have := congrArg Pos.y (Finset.mem_singleton.mp hb)
+            simpa [Pos.up_y] using this
+          omega
+        · exact absurd hs (Finset.notMem_empty _)
+
+/-- **The pillar arm at the first landing.** A committed-column class cannot exist yet:
+an unsuspended slice none of whose unbuilt blocks is imprintable sits off the plate with
+the fresh block among its built gate cells, and the shape search (`shape_exists`) then
+fits a pillar form whose base is either the perch itself — support the fresh block — or
+a plate cell under the fully open plane. Handle-accessible either way. -/
+theorem first_landing_pillarAccess {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {bT : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hexw : ∃ c₀, Ext c₀)
+    (hgoodR : ∀ T ∈ remaining, GoodSlice schematic T) (hby : bT.y = 0) :
+    PillarAccess Ext schematic slices remaining (⟨{bT}, ∅, bT.up⟩ : State) := by
+  classical
+  obtain ⟨c₀, hc₀⟩ := hexw
+  have hopen1 := plane_over_first_landing_open hby
+  have hupy : bT.up.y = 1 := by
+    simp only [Pos.up_y]
+    omega
+  intro T' hT' hU hnimp hne
+  obtain ⟨w₀, hw₀T, hw₀nb⟩ := hne
+  have hgT' := hgoodR T' hT'
+  -- the seed: the slice's own gate witness is terrain or built by `Gates`
+  have hseed : ∃ b ∈ T', ∃ q, gateBox b q ∧ (⟨{bT}, ∅, bT.up⟩ : State).solid q := by
+    obtain ⟨bs, hbsT, q, hgq, hq | hq⟩ := hgT'.seeded
+    · exact ⟨bs, hbsT, q, hgq, Or.inl hq⟩
+    · exact ⟨bs, hbsT, q, hgq, Or.inr (Or.inl (hU.1.1 bs hbsT q hq hgq))⟩
+  obtain ⟨b', hb'T, sh, hfit⟩ :=
+    shape_exists schematic (⟨{bT}, ∅, bT.up⟩ : State) T' hU.1.1 hgT'.closed hseed
+  have h0b : 0 ≤ b'.y := habove b' (hgT'.sub b' hb'T)
+  -- the fitted block is unbuilt: were it the fresh block, the slice would sit on the
+  -- plate and its unplaced witness would be terrain-imprintable
+  have hb'nb : b' ∉ (⟨{bT}, ∅, bT.up⟩ : State).built := by
+    intro hb
+    have hb'bt : b' = bT := Finset.mem_singleton.mp hb
+    have h1 : w₀.y = 0 := by
+      have h2 := hgT'.level w₀ hw₀T b' hb'T
+      rw [hb'bt] at h2
+      omega
+    exact hnimp w₀ hw₀T hw₀nb (Or.inl (Or.inl (by simp only [Pos.down_y]; omega)))
+  -- a contact form would make the fitted block imprintable: the fit is a pillar form
+  cases sh with
+  | direct => exact absurd (Or.inl hfit.hsupp) (hnimp b' hb'T hb'nb)
+  | lateral d =>
+    exact absurd (Or.inr (Or.inr ⟨d, hfit.hdir, hfit.hsupp⟩)) (hnimp b' hb'T hb'nb)
+  | gap =>
+    refine ⟨b', hb'T, hb'nb, .gap, hfit, by simp [Shape.cells], ?_⟩
+    have hcell := hfit.hcells b'.down (by simp [Shape.cells])
+    have hbase : (Shape.gap.support b').up = b'.down := by
+      simp only [Shape.support, Pos.down_up]
+    rw [hbase]
+    rcases hfit.hsupp with hy | hb | hs
+    · -- terrain support: the block one over the plate, its base the plate cell beneath
+      simp only [Shape.support, Pos.down_y] at hy
+      have hb1 : b'.y = 1 := by
+        by_contra hne1
+        exact hcell.1 (Or.inl (by simp only [Pos.down_y]; omega))
+      refine HandleAccessibleFrom.of_corridor .refl ?_ ?_ ?_ ?_
+      · rw [hupy]
+        exact escape_of_all_open hc₀ hopen1 _
+      · simp only [Pos.down_y]
+        omega
+      · rw [show b'.down.y + 1 = 1 by simp only [Pos.down_y]; omega]
+        exact escape_of_all_open hc₀ hopen1 _
+      · refine ⟨Or.inl (by simp only [Pos.down_y]; omega), hcell.1, ?_⟩
+        rw [Pos.down_up]
+        rintro (hy' | hb' | hs')
+        · omega
+        · exact hb'nb hb'
+        · exact absurd hs' (Finset.notMem_empty _)
+    · -- the fresh block supports: the base is the perch itself
+      rw [show b'.down = bT.up by
+        rw [show b'.down = (Shape.gap.support b').up from hbase.symm,
+          Finset.mem_singleton.mp hb]]
+      exact Or.inl .refl
+    · exact absurd hs (Finset.notMem_empty _)
+  | diag1 d =>
+    refine ⟨b', hb'T, hb'nb, .diag1 d, hfit, by simp [Shape.cells], ?_⟩
+    have hcell := hfit.hcells (b'.side d) (by simp [Shape.cells])
+    have hbase : ((Shape.diag1 d).support b').up = b'.side d := by
+      simp only [Shape.support, Pos.down_up]
+    rw [hbase]
+    rcases hfit.hsupp with hy | hb | hs
+    · -- terrain support: the block is on the plate, its base the side cell beside it
+      simp only [Shape.support, Pos.down_y, Pos.side_y] at hy
+      refine HandleAccessibleFrom.of_corridor .refl ?_ ?_ ?_ ?_
+      · rw [hupy]
+        exact escape_of_all_open hc₀ hopen1 _
+      · simp only [Pos.side_y]
+        omega
+      · rw [show (b'.side d).y + 1 = 1 by simp only [Pos.side_y]; omega]
+        exact escape_of_all_open hc₀ hopen1 _
+      · refine ⟨Or.inl (by simp only [Pos.down_y, Pos.side_y]; omega), hcell.1, ?_⟩
+        rintro (hy' | hb' | hs')
+        · simp only [Pos.up_y, Pos.side_y] at hy'
+          omega
+        · have h1 : (b'.side d).y + 1 = bT.y := by
+            have := congrArg Pos.y (Finset.mem_singleton.mp hb')
+            simpa [Pos.up_y] using this
+          simp only [Pos.side_y] at h1
+          omega
+        · exact absurd hs' (Finset.notMem_empty _)
+    · -- the fresh block supports: the base is the perch itself
+      rw [show b'.side d = bT.up by
+        rw [show b'.side d = ((Shape.diag1 d).support b').up from hbase.symm,
+          Finset.mem_singleton.mp hb]]
+      exact Or.inl .refl
+    · exact absurd hs (Finset.notMem_empty _)
+  | diag2 d =>
+    refine ⟨b', hb'T, hb'nb, .diag2 d, hfit, by simp [Shape.cells], ?_⟩
+    have hcellLo := hfit.hcells (b'.side d).down (by simp [Shape.cells])
+    have hcellHi := hfit.hcells (b'.side d) (by simp [Shape.cells])
+    have hbase : ((Shape.diag2 d).support b').up = (b'.side d).down := by
+      simp only [Shape.support, Pos.down_up]
+    rw [hbase]
+    rcases hfit.hsupp with hy | hb | hs
+    · -- terrain support: the block one over the plate, its base the plate cell beside
+      simp only [Shape.support, Pos.down_y, Pos.side_y] at hy
+      have hb1 : b'.y = 1 := by
+        by_contra hne1
+        exact hcellLo.1 (Or.inl (by simp only [Pos.down_y, Pos.side_y]; omega))
+      refine HandleAccessibleFrom.of_corridor .refl ?_ ?_ ?_ ?_
+      · rw [hupy]
+        exact escape_of_all_open hc₀ hopen1 _
+      · simp only [Pos.down_y, Pos.side_y]
+        omega
+      · rw [show (b'.side d).down.y + 1 = 1 by
+          simp only [Pos.down_y, Pos.side_y]; omega]
+        exact escape_of_all_open hc₀ hopen1 _
+      · refine ⟨Or.inl (by simp only [Pos.down_y, Pos.side_y]; omega), hcellLo.1, ?_⟩
+        rw [Pos.down_up]
+        exact hcellHi.1
+    · -- the fresh block supports: the base is the perch itself
+      rw [show (b'.side d).down = bT.up by
+        rw [show (b'.side d).down = ((Shape.diag2 d).support b').up from hbase.symm,
+          Finset.mem_singleton.mp hb]]
+      exact Or.inl .refl
+    · exact absurd hs (Finset.notMem_empty _)
+
+/-! ## The landing state: the invariant, the perch column, and footing over the frontier
+
+The site-independent pieces of the items' landing re-establishment — the loop-top access
+invariant re-established at a placement's forced landing. The run invariant survives a
+gate-respecting placement; the placement's own column stays open one plane up, because
+each of the two cells over a legally placed block carries the block in its own gate box;
+and every owed block one plane over a scaffold-free landing keeps footing — no pending
+slice above the braid bound is begun, same-level closure pulls a built side witness into
+the block's own slice (making it begun), and the open sky bars the roof, so the imprint
+that admitted the block into the owed set can only be its own support. -/
+
+/-- The run invariant survives a gate-respecting placement. -/
+theorem Inv.insert_built {schematic : Finset Pos} {σ : State} {b f : Pos}
+    (hI : Inv schematic σ) (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built) :
+    Inv schematic (⟨insert b σ.built, σ.scaf, f⟩ : State) := by
+  constructor
+  · intro s hs q hq hgq
+    rcases hs with hs | hs
+    · rcases Finset.mem_insert.mp hs with rfl | hs
+      · exact Finset.mem_insert_of_mem (hgateb q hq hgq)
+      · exact Finset.mem_insert_of_mem (hI.gateSound s (Or.inl hs) q hq hgq)
+    · exact Finset.mem_insert_of_mem (hI.gateSound s (Or.inr hs) q hq hgq)
+  · exact hI.scafFree
+
+/-- The placement's own column is open one plane up at the landing: each of the two
+cells over the block has the block in its own gate box, so gate soundness keeps both
+unbuilt while the block is. -/
+theorem openCol_over_landing {schematic : Finset Pos} {σ : State} {b : Pos}
+    (hI : Inv schematic σ) (hb : b ∈ schematic) (hbnb : b ∉ σ.built) (hb0 : 0 ≤ b.y) :
+    openCol (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (b.y + 1) b.col := by
+  have hup : b.up ∉ σ.built := fun h =>
+    hbnb (hI.gateSound b.up (Or.inl h) b hb ⟨b.up, Or.inl rfl, Or.inl (Pos.up_down b).symm⟩)
+  have hupup : b.up.up ∉ σ.built := fun h =>
+    hbnb (hI.gateSound b.up.up (Or.inl h) b hb
+      ⟨b.up.up, Or.inl rfl, Or.inr (by rw [Pos.up_down, Pos.up_down])⟩)
+  refine ⟨by omega, ?_, ?_⟩
+  · rw [show colPos b.col (b.y + 1) = b.up from rfl]
+    intro h
+    rcases Finset.mem_insert.mp h with he | h
+    · have := congrArg Pos.y he
+      simp only [Pos.up_y] at this
+      omega
+    · exact hup h
+  · rw [show colPos b.col (b.y + 1 + 1) = b.up.up from rfl]
+    intro h
+    rcases Finset.mem_insert.mp h with he | h
+    · have := congrArg Pos.y he
+      simp only [Pos.up_y] at this
+      omega
+    · exact hupup h
+
+/-- **Footing over the frontier.** At a scaffold-free landing, every owed block one
+plane over the placement keeps a standable jump stance. The imprint that admitted it
+into the owed set can only be its own support: the roof is barred by the open sky, and
+a built side witness at the block's own plane would be a block of its own slice by
+same-level closure — begun one plane over the braid bound. -/
+theorem owed_over_landing_footed {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining rem' : List (Finset Pos)} {T : Finset Pos} {σ : State} {b w' : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgoodR : ∀ U ∈ remaining, GoodSlice schematic U)
+    (hbuiltSub : σ.built ⊆ schematic)
+    (hscaf : σ.scaf = ∅)
+    (hbraid : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C ≤ b.y)
+    (hTlev : lvl T = b.y)
+    (hrem' : ∀ U ∈ rem', U ∈ remaining)
+    (hI' : Inv schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+    (hw' : w' ∈ OwedNow Ext schematic slices rem'
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+    (hw'y : w'.y = b.y + 1) :
+    stanceOK (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w' := by
+  classical
+  obtain ⟨T', hT', hw'T', hw'nb, hU', himp'⟩ := id hw'
+  have hgT' := hgoodR T' (hrem' T' hT')
+  have hw's : w' ∈ schematic := hgT'.sub w' hw'T'
+  have hsky := hI'.openSky habove
+  have hw'air : ¬ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).solid w' := by
+    rintro (hy | hbb | hs)
+    · have := habove w' hw's
+      omega
+    · exact hw'nb hbb
+    · have hs' : w' ∈ σ.scaf := hs
+      rw [hscaf] at hs'
+      exact absurd hs' (Finset.notMem_empty _)
+  have hup'air : ¬ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).solid w'.up :=
+    hsky w' hw's hw'nb _ (skyBox_up w')
+  rcases himp' with hdn | hup | ⟨d, hd, hside⟩
+  · exact ⟨hdn, hw'air, hup'air⟩
+  · exact absurd hup hup'air
+  · exfalso
+    rcases hside with hy | hbb | hs
+    · have := habove w' hw's
+      simp only [Pos.side_y] at hy
+      omega
+    · rcases Finset.mem_insert.mp hbb with he | hbb
+      · have := congrArg Pos.y he
+        simp only [Pos.side_y] at this
+        omega
+      · have hsideT' : w'.side d ∈ T' :=
+          hgT'.closed w' hw'T' (w'.side d) (hbuiltSub hbb)
+            (by simp only [Pos.side_y]) ⟨d, hd, rfl⟩
+        have hT'T : T' ≠ T := by
+          rintro rfl
+          have := hgT'.lvl_lev w' hw'T'
+          omega
+        have h1 := hbraid T' (hrem' T' hT') hT'T ⟨w'.side d, hsideT', hbb⟩
+        have h2 := hgT'.lvl_lev w' hw'T'
+        omega
+    · have hs' : w'.side d ∈ σ.scaf := hs
+      rw [hscaf] at hs'
+      exact absurd hs' (Finset.notMem_empty _)
+
 /-- **The braid menu.** One entry per legal next block `b` of pending slice `T`, judged
 at the true state — the span menu with its one-open-span field
 replaced by the stack discipline: `braid` demands every *other* begun pending slice sit
@@ -6528,7 +6925,8 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       ¬ WalkReach schematic ⟨insert b σ.built, σ.scaf, b.up⟩
         (T'' \ insert b σ.built) (b.y + 1) →
       DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ (b.y + 1)
-        (windowStep W b) (T'' \ insert b σ.built)) :
+        (windowStep W b) (T'' \ insert b σ.built))
+ :
     ∃ remaining', BraidConforming Ext schematic slices remaining remaining' W
       (b.y + 1) σ T b := by
   classical

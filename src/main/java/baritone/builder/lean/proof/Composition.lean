@@ -18,11 +18,12 @@ walk-run. That is the "Java never paints itself into a corner" statement.
 **This file carries no sorry of its own.** Every piece of the thread is a theorem — the
 ROUTE is proved TRACE-side, forward through the trace's own steps, rather than
 model-side from the schedule's fields; see the ROUTE section for the shape — with one
-imported open obligation: the schedule's loop-top accessibility field
-(`BraidSchedE.access`) is supplied at the perch through `Builder.access_landing`
-(`Planes.lean`), whose discharge is ESCALATION-marked there — it needs the item-guard
-field and the `strandReason = none → AccessibleFrom` soundness reflection, the checker's
-own P3 acceptance read model-side.
+imported open obligation: the schedule's two loop-top accessibility fields
+(`BraidSchedE.access`, `BraidSchedE.pillarAccess`) are supplied at the perch through
+`Builder.access_landing` and `Builder.pillar_landing` (`Planes.lean`), whose discharges
+are ESCALATION-marked there — they need the item-guard fields and the
+`strandReason = none → AccessibleFrom` soundness reflection, the checker's own P3
+acceptance read model-side.
 
 ## THE FRAME: PERCHES, not opening states
 
@@ -3089,9 +3090,11 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
             (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
       rw [hflat]
-    refine ⟨hbase, hfeetLe, hescLe, hescE, ?_⟩
-    rw [hst]
-    exact access_landing (atop := (toPos p).y + 1) (Or.inl hc)
+    refine ⟨hbase, hfeetLe, hescLe, hescE, ?_, ?_⟩
+    · rw [hst]
+      exact access_landing (atop := (toPos p).y + 1) (Or.inl hc)
+    · rw [hst]
+      exact pillar_landing (atop := (toPos p).y + 1) (Or.inl hc)
   · -- ### The retained-altitude block item: Java's wake-below-begun serve, anchor RETAINED
     --
     -- The ledger is asked for THIS arm's pair only, and the router's right side — the
@@ -3127,9 +3130,11 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
           = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
               (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
         rw [hflat]
-      refine ⟨hbase, hfeetLe, hescLe, hescE, ?_⟩
-      rw [hst]
-      exact access_landing (Or.inr hr)
+      refine ⟨hbase, hfeetLe, hescLe, hescE, ?_, ?_⟩
+      · rw [hst]
+        exact access_landing (Or.inr hr)
+      · rw [hst]
+        exact pillar_landing (Or.inr hr)
     · -- The parking band on the retained tier, from `heldAbove` through the ledger's
       -- `braidLe`. `LegacyParked` is FALSE here and `ParkedE` is what replaced it: the feet
       -- sit at `(toPos p).y + 1` and `hlow` puts the retained anchor at `(toPos p).y + 2` or

@@ -388,18 +388,18 @@ never sees placed, and a schematic side-down sits in the block's own gate box an
 by the time the block places - so it is the SIDE-DOWN that carries the schematic conjunct.
 A gap with no such direction is entombed the instant it is stood on, so Java never offers
 it and the diagonal shapes carry the slice instead. -/
-def gapBreakable (w : Wld) (built : Std.HashSet C3) (b : C3) : Bool :=
+def gapBreakable (schem : Std.HashSet C3) (built : Std.HashSet C3) (b : C3) : Bool :=
   dirs.any fun d =>
     !solid built (b.side d) && !solid built (b.side d).down &&
-      !w.schem.contains (b.side d).down
+      !schem.contains (b.side d).down
 
 /-- The shape is available at `b`: its support solid, its pillar cells free of the built
 world and of the schematic, and - for the buried `gap` cell alone - a breaking stance that
 still exists. The other four shapes stand beside their block and vanish through its own
 open sky, so they owe nothing; the gap record's block is the cell two above its support. -/
-def fits (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
-  solid built sh.supp && (sh.cells.all fun c => !solid built c && !w.schem.contains c) &&
-    (sh.name != "gap" || gapBreakable w built (sh.supp.down (-2)))
+def fits (schem : Std.HashSet C3) (built : Std.HashSet C3) (sh : Shp) : Bool :=
+  solid built sh.supp && (sh.cells.all fun c => !solid built c && !schem.contains c) &&
+    (sh.name != "gap" || gapBreakable schem built (sh.supp.down (-2)))
 
 def cleanSh (w : Wld) (built : Std.HashSet C3) (sh : Shp) : Bool :=
   sh.cells.all fun c => c.gateCells.all fun q => !w.schem.contains q || built.contains q
@@ -425,13 +425,13 @@ def Data.eligible (D : Data) (i : Nat) (pending : List Nat) : Bool :=
 def Data.waiting (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (D.w.slices[i]!).any fun b =>
     !built.contains b &&
-    (shapes b).any fun sh => fits D.w built sh && !cleanSh D.w built sh
+    (shapes b).any fun sh => fits D.w.schem built sh && !cleanSh D.w built sh
 
 def Data.walkReach (D : Data) (built : Std.HashSet C3) (i : Nat) (h : Int) : Bool :=
   (D.w.slices[i]!).any fun b =>
     !built.contains b &&
     (shapes b).any fun sh =>
-      fits D.w built sh && cleanSh D.w built sh && sh.approach ≤ h
+      fits D.w.schem built sh && cleanSh D.w built sh && sh.approach ≤ h
 
 def Data.drains (D : Data) (iR iU : Nat) : Bool :=
   D.w.lvl[iU]! == D.w.lvl[iR]! - 2 &&
@@ -615,7 +615,7 @@ def Data.delivered (D : Data) (built : Std.HashSet C3) (window : List C3)
      (D.w.slices[i]!).any fun b =>
        !built.contains b &&
        (shapes b).any fun sh =>
-         fits D.w built sh && cleanSh D.w built sh &&
+         fits D.w.schem built sh && cleanSh D.w built sh &&
          (window.any (· == sh.supp) ||
           window.any (fun x => dirs.any fun d => x.side d == sh.supp) ||
           sh.supp.y + 1 == anchor) &&
@@ -624,7 +624,7 @@ def Data.delivered (D : Data) (built : Std.HashSet C3) (window : List C3)
     (let reach := liveReach D.w built anchor
      (D.w.slices[i]!).any fun b =>
        !built.contains b &&
-       fits D.w built ⟨"gap", b.down 2, [b.down 1], b.y⟩ &&
+       fits D.w.schem built ⟨"gap", b.down 2, [b.down 1], b.y⟩ &&
        cleanSh D.w built ⟨"gap", b.down 2, [b.down 1], b.y⟩ &&
        dirs.any fun d => reach.contains (b.x + d.1, b.z + d.2)))
 
@@ -700,7 +700,7 @@ def Data.checkStep (D : Data) (built : Std.HashSet C3) (pending : List Nat)
   let mut best := "no fitting shape"
   for b in D.w.slices[i]! do
     for sh in shapes b do
-      if !fits D.w built sh then
+      if !fits D.w.schem built sh then
         continue
       if bestRank < 1 then
         bestRank := 1
@@ -760,7 +760,7 @@ def Data.checkPillarChoice (D : Data) (built solidLive : Std.HashSet C3)
   -- the gap's buried cell owes a breaking stance (`fits`'s own arm, at the shape the
   -- commitment names); the choice is recorded before the burst raises anything, so the
   -- blocks-and-ground reading is the live one
-  if sh.name == "gap" && !gapBreakable D.w built (sh.supp.down (-2)) then
+  if sh.name == "gap" && !gapBreakable D.w.schem built (sh.supp.down (-2)) then
     return some s!"the gap under {target.str} can never be broken again"
   if requireClean then
     for c in sh.cells do
@@ -1202,12 +1202,21 @@ imprintable domain: the Java plans under exactly this invariant, so real placeme
 pass; a placement that would strand the player below owed work (the low block of a
 reunion pair, say) is off the menu, the stranded work the reason. Every move, stance,
 and reunion landing uses the literal post-placement solid set. The caller filters out
-work still re-locked behind a recorded pillar residual or born above the verified feet
-hint; that work becomes owed when its deliverer lands. -/
-def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3) : Option C3 := Id.run do
+work born above the verified feet hint; that work becomes owed when its deliverer
+lands. Work whose every unbuilt cell is UNIMPRINTABLE - the pillar-committed class,
+re-locked behind a recorded residual or simply all-buried - arrives in `owedPillar` as
+one slice-group per slice and is judged by the pillar row at the end: Java serves such
+a slice through a committed column whose minted handle carries the jump-place at the
+column's BASE as its one stance (`Work.blockPos` the base, `netBlock` the served block,
+`potentialStances() = [blockPos]`, `approachOf` = base.y + 1), and
+`Navmesh.descentThreat` protects that base stance exactly like any work's, so the group
+stays serviceable when some unbuilt block has a fitting pillar shape whose base clears
+the same four-arm disjunction, judged at the base's own column. -/
+def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3)
+    (owedPillar : List (List C3)) : Option C3 := Id.run do
   let owed := owedAll.filter (imprintable solid)
-  if owed.isEmpty then
+  if owed.isEmpty && owedPillar.isEmpty then
     return none
   let R := moveSet solid perch
   -- the open regions at every plane in play, computed once each
@@ -1219,6 +1228,14 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
     for p in [w.y, w.y + 1] do
       if !planes.contains p then
         planes := p :: planes
+  for S in owedPillar do
+    for b in S do
+      for sh in shapes b do
+        if !sh.cells.isEmpty then
+          let a := sh.cells.head!
+          for p in [a.y, a.y + 1] do
+            if !planes.contains p then
+              planes := p :: planes
   let mut regions : Std.HashMap Int (Std.HashSet Col) := ∅
   for p in planes do
     regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
@@ -1261,6 +1278,28 @@ def strandReason (solid sealing _schem : Std.HashSet C3) (minX maxX minZ maxZ : 
     if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
         && !leapOk w then
       return some w
+  -- the pillar row (Java's minted bundle handle): a slice ALL of whose unbuilt cells are
+  -- unimprintable is served by a committed column, whose handle Java imprints at mint
+  -- with the jump-place at the column's base as its ONE stance (approachOf = base.y + 1,
+  -- kept forever). The slice stays serviceable when SOME unbuilt block has a fitting
+  -- pillar shape whose base stance is covered by an arm of the same disjunction the
+  -- imprintable sweep runs, judged AT THE BASE: a direct move (R), a reunion landing's
+  -- component (L), the return corridor at the base's own approach plane in its OWN
+  -- column - the handle has no side stances, so no cardinal columns - or the flat leap,
+  -- which at a handle degenerates to the corridor at base level. No height filter on the
+  -- shapes: mint-time invariants are the commitment's business, and Java's own committed
+  -- base must stay among the witnesses after the perch has moved.
+  for S in owedPillar do
+    let pass := S.any fun b =>
+      (shapes b).any fun sh =>
+        !sh.cells.isEmpty && fits schem solid sh &&
+          (let a := sh.cells.head!
+           R.contains a || L.contains a ||
+           (exitPlane.any (a.y + 1 ≤ ·) && openAt (a.y + 1) (a.x, a.z) &&
+             canStand solid a) ||
+           leapOk a)
+    if !pass then
+      return some S.head!
   return none
 
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
@@ -1424,7 +1463,7 @@ arms carry, rendered. -/
 def Data.pillaredMint (D : Data) (built : Std.HashSet C3) (i : Nat) : Bool :=
   (D.w.slices[i]!).any fun b =>
     !built.contains b &&
-    (shapes b).any fun sh => fits D.w built sh && cleanSh D.w built sh && !sh.cells.isEmpty
+    (shapes b).any fun sh => fits D.w.schem built sh && cleanSh D.w built sh && !sh.cells.isEmpty
 
 /-- **The residency populations, judged at the DISCHARGE state.** `deliveryDomains` keys
 the G/W/U families at the PRE-placement state, which is where `BraidConforming`'s `guard`
@@ -1825,8 +1864,19 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
             for q in w.slices[j]! do
               if !built.contains q then
                 owed := q :: owed
+        -- the pillar domain: slices ready but for a pillar lock, every unbuilt cell
+        -- unimprintable - Java serves these through a committed column's minted handle,
+        -- so the guard judges them at their pillar bases (strandReason's pillar row)
+        let owedPillar : List (List C3) :=
+          pending.foldl (fun acc j =>
+            if D.owedReady built pending begun bornAbove (fun _ => false) j then
+              let group := (w.slices[j]!).toList.filter fun q => !built.contains q
+              if !group.isEmpty && group.all (fun q => !imprintable solidLive q) then
+                group :: acc
+              else acc
+            else acc) []
         match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ
-            gperch gpes gpey owed with
+            gperch gpes gpey owed owedPillar with
         | some ws =>
           match gslice with
           | some i =>
@@ -2240,6 +2290,7 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
         let pending' := if remCount[j]! == 1 then pending.filter (· != j) else pending
         let begun' := begun.insert j
         let mut owed : List C3 := []
+        let mut owedPillar : List (List C3) := []
         for j' in pending' do
           if gatesOk D.w built' j' && !D.waiting built' j' &&
               !D.sealed begun' j' pending' &&
@@ -2249,8 +2300,11 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
             for q in w.slices[j']! do
               if q != bb && !built'.contains q then
                 owed := q :: owed
+            let group := (w.slices[j']!).toList.filter fun q => q != bb && !built'.contains q
+            if !group.isEmpty && group.all (fun q => !imprintable solid' q) then
+              owedPillar := group :: owedPillar
         let verdict := match strandReason solid' sealing' w.schem minX maxX minZ maxZ
-            (MC3 bb 0 1 0) esNow eyNow owed with
+            (MC3 bb 0 1 0) esNow eyNow owed owedPillar with
           | none => "no strand"
           | some ws => s!"STRANDS the player below owed {ws.str}"
         lines := lines ++ [s!"    place {bb.str} -> {verdict}"]
