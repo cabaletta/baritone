@@ -378,6 +378,29 @@ theorem begun_not_frozen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     exact (Finset.disjoint_left.mp (hrdisj.forall hE hT hET) hsE) hsT
   · exact hnseed hseed
 
+/-- **A dangered ring is held.** `Drains`' own conjuncts are a `Held` witness at the
+ring's head band: the ring's peel rank there is `r`, and the drain's leave charge —
+`Charges`' second disjunct, verbatim `Drains`' cell-row and rank conjuncts — is strictly
+deeper. The drain is another slice by levels alone (its cells sit two below the ring's).
+So a LIVE pick (`Unsuspended` ⇒ `¬ Held`) is never a dangered ring, which is what closes
+the freeze's `R = T` case in the routed serve without any level comparison against the
+pick. -/
+theorem dangerHold_held {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {R : Finset Pos}
+    (hgR : GoodSlice schematic R)
+    (hd : DangerHold Ext schematic slices remaining R) :
+    Held Ext schematic slices remaining R := by
+  obtain ⟨U, hU, r, d, hpeel, hUy, hleave, hrd⟩ := hd
+  refine ⟨lvl R - 1, r, hpeel, U, hU, ?_, d, Or.inr ⟨?_, hleave⟩, hrd⟩
+  · rintro rfl
+    obtain ⟨q, hq⟩ := hgR.nonempty
+    have h1 := hgR.lvl_lev q hq
+    have h2 := hUy q hq
+    omega
+  · intro q hq
+    have := hUy q hq
+    omega
+
 /-- **The sealed suspension** — the braid rendering of Java's slice-granular proximity
 lock. Slice `T` is sealed when some pending, begun slice owns a schematic gate cell of
 `T` — `SliceManager`'s `gatesRemaining > 0`, read at a `Gates`-true state: an unbuilt
@@ -1915,6 +1938,64 @@ def PillarAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
       HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
         ((sh.support b).up)
+
+/-- **The return schedule's head** — `Navmesh.highestImprintedWork` (`:467`), the ONE
+work the loop-top guard judges (`Navmesh.descentThreat`, `:902-946`); every other work is
+protected inductively, judged when it becomes the head. The per-work ∀-form is FALSE in
+Java's own states — 27,267 of 8.3M loop-top judgments fail it, every failure a
+non-highest delivered work (the 2026-08-14 CV probe) — while the highest-only form is
+exact (`J_allFail = 0` over 8.1M tops; `SAN_fail = 0` over 8.1M tops and 7.6M pick
+landings against the menu filter's own semantics).
+
+At a state with LIVE work — some unsuspended pending slice with an unbuilt block — a TOP
+live slice (every live slice at or below its level) carries the guard: an imprintable
+unbuilt block of it is accessible from the feet, or the slice is pillar-form (no
+imprintable unbuilt block) and a fitting shape's base is handle-accessible — the two
+population arms of `BraidSchedE`'s old ∀-fields, at the head alone. The ∃-form is
+deliberately tie-agnostic: Java's `imprintedByHeight` order picks one maximal work, the
+model asks only that SOME maximal pick carries an arm, and the tie-break's own pick is
+the witness. With no live work the guard is the first disjunct — `descentThreat` returns
+null on an empty registry, and a suspended slice owes nothing until its thaw. -/
+def GuardTop (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
+  (∀ T ∈ remaining, Unsuspended Ext schematic slices remaining σ T →
+      ∀ w ∈ T, w ∈ σ.built) ∨
+  ∃ T ∈ remaining, Unsuspended Ext schematic slices remaining σ T ∧
+    (∃ w ∈ T, w ∉ σ.built) ∧
+    (∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+      (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ lvl T) ∧
+    ((∃ w ∈ T, w ∉ σ.built ∧ Imprintable σ w ∧
+        AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w) ∨
+      ((∀ w ∈ T, w ∉ σ.built → ¬ Imprintable σ w) ∧
+        ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
+          HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
+            ((sh.support b).up)))
+
+/-- **The begun frontier** — a begun, 4-connected slice with an unbuilt block has an
+unbuilt block imprintable through a side face: walking from the unbuilt block toward a
+built slice-mate, the first unbuilt-to-built transition's unbuilt side is the frontier
+(its built neighbour is the side witness). Contrapositively, a slice NONE of whose
+unbuilt blocks is imprintable is wholly unbuilt the moment one block is — which is what
+lets the pillar class carry no unbuilt conjunct of its own. -/
+theorem begun_frontier {σ : State} {T : Finset Pos}
+    (hconn : SliceConn T) (hbeg : Begun σ T)
+    {w : Pos} (hwT : w ∈ T) (hwnb : w ∉ σ.built) :
+    ∃ v ∈ T, v ∉ σ.built ∧ Imprintable σ v := by
+  by_contra hno
+  push Not at hno
+  have hallun : ∀ q ∈ T, q ∉ σ.built := by
+    intro q hq
+    have hpath : Relation.ReflTransGen (sliceAdj T) w q := hconn w hwT q hq
+    clear hq
+    induction hpath with
+    | refl => exact hwnb
+    | @tail m mc hbm hstep ih =>
+      obtain ⟨hmcT, d, hd, rfl⟩ := hstep
+      intro hmcb
+      exact hno m (sliceAdj_mem hbm hwT) ih
+        (Or.inr (Or.inr ⟨d, hd, Or.inr (Or.inl hmcb)⟩))
+  obtain ⟨p, hpT, hpb⟩ := hbeg
+  exact hallun p hpT hpb
 
 /-! ## The invariant at the first landing
 

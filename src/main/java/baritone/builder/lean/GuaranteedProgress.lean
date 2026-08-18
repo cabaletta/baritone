@@ -86,8 +86,9 @@ scaffold-neutral run that places exactly that block, lands the player atop it, a
 leaves the state
 
 * back inside the class at the stepped window, the new anchor `b.y + 1`, the escape plane
-  retained at Java's cap `min (b.y + 2) certY`, and the same delivery plane — with the
-  player parked and nothing standing; and
+  chosen by Java's ratchet (kept high when the old plane's exit survives the landing, else
+  re-based to the cap `min (b.y + 2) certY`; always at or above the perch), and the same
+  delivery plane — with the player parked and nothing standing; and
 * still able to finish: a further legal run from the successor state ends with the
   built set equal to the whole schematic (and, appended, one such run from `σ` itself).
 
@@ -107,11 +108,12 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hscaf : σ.scaf = ∅)
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
-    ∃ (es : List Event) (σ' : State),
+    ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
+      b.y + 1 ≤ escY' ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
-        (min (b.y + 2) certY) certY σ' ∧
+        escY' certY σ' ∧
       ParkedE (b.y + 1) σ' ∧
       (∃ (es' : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
@@ -125,7 +127,8 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
 The other arm of the menu: an arbitrary `RetainedBlockConforming` item at an arbitrary
 window/anchor pair `(W, A')`, judged against a scheduler class at that same pair. The
 placement lands the player strictly below the retained anchor (parked), the class is
-re-established at the same window and anchor with the escape plane at Java's cap, and
+re-established at the same window and anchor with the escape plane at Java's cap (no old
+plane exists to retain — the hypothesis is the two-plane base), and
 the schematic remains completable from the landing (and, appended, from `σ` itself).
 
 The pair is fully general: `MenuE`'s retained arm is the `W = ∅, certY₀ = A'` instance,
@@ -145,10 +148,11 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ)
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
       certY σ T b) :
-    ∃ (es : List Event) (σ' : State),
+    ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
-      BraidSchedE Ext schematic slices remaining' W A' (min (b.y + 2) certY) certY
+      b.y + 1 ≤ escY' ∧
+      BraidSchedE Ext schematic slices remaining' W A' escY' certY
         σ' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),

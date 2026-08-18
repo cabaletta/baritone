@@ -70,9 +70,9 @@ that same world, and `flatEscapes` gives the corridor there outright.
 
 `escY := min (max (σ.feet.y) pes'.y) certY` when that route is open, and
 `min (σ.feet.y + 1) certY` — the perch's own cover, which `base.escape` already carries — when
-it is not. The `min` with `certY` is what makes `escLe` free: the class demands
-`escY ≤ certY`, so capping there is the canonical instantiation and costs nothing, since
-`escY` occurs only in the exit-cover conjunct while the population arms read `certY`. This
+it is not. The `min` with `certY` costs nothing: `escY` occurs only in the exit-cover
+conjunct while the population arms read `certY` (the class carries no `escY ≤ certY`
+bound — Java's ratchet may keep a plane above the current delivery). This
 replaces the previous round's attempt to pair act `k`'s `pey` with act `k`'s `certY`, which no
 checker arm tests (`checkEscape`'s `ey ≤ feet` relates each act's OWN pair).
 
@@ -226,7 +226,7 @@ the payoff theorem's statement is unchanged.
 
 Eight of the previous round's nineteen died outright rather than being folded into the
 induction: `esc-corridor` and `mint-discharge` (the item's `esc` field IS `BraidSched.escape`
-at a perch), `feetLe` and `escLe` (both free once `escY` is capped at `certY` by a `min`),
+at a perch), `feetLe` (free once `escY` is capped at the perch's cover by a `min`),
 `certLe` (the item's own field), the `feetOK`/stance obligation, and parking on the braid arm
 (`le_refl`) and on the retained arm (`braidLe` at the held slice).
 -/
@@ -3079,7 +3079,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       hts hnopl hrO hrP hrP' hrC hscO hscC hflat hsl hitem₀ (Or.inl ⟨hc.braid, rfl, rfl⟩)
     have hescA := hc.esc
     rw [hflat] at hescA
-    obtain ⟨escY, hfeetLe, hescLe, hescE⟩ := hnextP _ _ hc.certLe hescA
+    obtain ⟨escY, hfeetLe, -, hescE⟩ := hnextP _ _ hc.certLe hescA
     refine ⟨preO, mid₀, (oPending rP').map (TofOf (oW t)),
       windowStep (WinOf (oWindow rO)) (toPos p), (toPos p).y + 1, escY,
       Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
@@ -3090,7 +3090,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
             (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
       rw [hflat]
-    refine ⟨hbase, hfeetLe, hescLe, hescE, ?_, ?_⟩
+    refine ⟨hbase, hfeetLe, hescE, ?_, ?_⟩
     · rw [hst]
       exact access_landing (atop := (toPos p).y + 1) (Or.inl hc)
     · rw [hst]
@@ -3119,7 +3119,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     have hlow : (toPos p).y + 2 ≤ oAnchor rC := by
       have hbr := hled.braidLe C hCmem hCbeg'
       omega
-    obtain ⟨escY, hfeetLe, hescLe, hescE⟩ :=
+    obtain ⟨escY, hfeetLe, -, hescE⟩ :=
       hnextP _ _ (le_trans (by omega) hr.certLe) hescB
     refine ⟨preO, mid₀, (oPending rP').map (TofOf (oW t)), WinOf (oWindow rO), oAnchor rC,
       escY, Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
@@ -3130,7 +3130,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
           = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
               (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
         rw [hflat]
-      refine ⟨hbase, hfeetLe, hescLe, hescE, ?_, ?_⟩
+      refine ⟨hbase, hfeetLe, hescE, ?_, ?_⟩
       · rw [hst]
         exact access_landing (Or.inr hr)
       · rw [hst]
