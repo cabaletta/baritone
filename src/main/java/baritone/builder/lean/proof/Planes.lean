@@ -1464,7 +1464,7 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       · exact absurd ⟨C, hmem' C hC hCT, hCne,
           hbegC.mono (Finset.subset_insert _ _), p, hp, q, hq, hgq⟩ hnsl'
     by_cases hF : Frozen Ext schematic slices remaining σ.built T'
-    · obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hF
+    · obtain ⟨hunbF, R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hF
       obtain ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT'⟩ := hgex
       have hsyR := reserved_below hbR (hlevAll R hRr) hplus
       have hcy : cP.down.y = lvl T' := hlevAll T' hT' cP.down hcT'
@@ -1479,15 +1479,22 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         have h1 := hXlev b hbT
         omega
       · exfalso
-        refine hnf' ⟨R, hmem' R hRr hRT, hRT',
+        refine hnf' ⟨fun px hpx h => ?_, R, hmem' R hRr hRT, hRT',
           ⟨U₀, hmem' U₀ hU₀r hU₀T, hU₀T', hdrU₀⟩,
           ⟨bR, hbR, cP, hplus, hcs, ?_, hcT'⟩, ?_, hnseed⟩
+        · rcases Finset.mem_insert.mp h with rfl | h
+          · exact hbT'q hpx
+          · exact hunbF px hpx h
         · intro hmem
           rcases Finset.mem_insert.mp hmem with heq | hmem2
           · exact hbT'q (heq ▸ hcT')
           · exact hcnb hmem2
         · intro bR' hbR' cP' hplus' hcs' hcnb'
-          exact hall bR' hbR' cP' hplus' hcs' (fun h => hcnb' (Finset.mem_insert_of_mem h))
+          rcases hall bR' hbR' cP' hplus' hcs'
+              (fun h => hcnb' (Finset.mem_insert_of_mem h)) with
+            hT2 | ⟨S2, hS2, hcS2, r2, hrS2, hrB2⟩
+          · exact Or.inl hT2
+          · exact Or.inr ⟨S2, hS2, hcS2, r2, hrS2, Finset.mem_insert_of_mem hrB2⟩
     by_cases hgOld : Gates schematic σ.built T'
     · by_cases hWt : Waiting schematic σ (T' \ σ.built)
       · -- the waiting flip: the placement completed the dirty box, so the witness pins
@@ -1605,7 +1612,7 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases hHF with hHeld | hFr
       · exact (not_held_iff_elig.mpr (fun y r hr U hU hne dd hch =>
           hW.psound T' (hW.rsub T' hT') ⟨p, hp, hpb⟩ y r hr U hU hne dd hch)) hHeld
-      · exact begun_not_frozen hW.rdisj hW.sep hT' ⟨p, hp, hpb⟩ hFr
+      · exact begun_not_frozen ⟨p, hp, hpb⟩ hFr
     have hgoodT' := hgood T' (hW.rsub T' hT')
     have hservT' : Serviceable schematic σ (T' \ σ.built) :=
       hsv T' hT' (Gates.toPlain hg') hnw' hnsl'
@@ -1715,7 +1722,7 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               (by rw [show b.y + 1 = lvl T + 1 by omega]; exact hescwc)
           exact DeliveredB.raise (fun q hq => absurd hq (Finset.notMem_empty q))
             (by omega) (Or.inr (Or.inl hcontb))
-    · obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
+    · obtain ⟨-, R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
       have hT'un' : ∀ p ∈ T', p ∉ insert b σ.built := by
         intro p hp h
         rcases Finset.mem_insert.mp h with rfl | h
@@ -1723,7 +1730,8 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · exact hT'un p hp h
       have hU₀X : U₀ = T := by
         by_contra hU₀X
-        refine hnf' ⟨R, ?_, hRT', ⟨U₀, List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
+        refine hnf' ⟨hT'un', R, ?_, hRT', ⟨U₀,
+          List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
           hU₀T', hdrU₀⟩, ?_, ?_, hnseed⟩
         · have hRX : R ≠ T := by
             rintro rfl
@@ -1733,7 +1741,11 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' cP.down hsT', hsT'⟩
         · intro bR hbR cP hplus hcs hsnb'
-          exact hall bR hbR cP hplus hcs fun h1 => hsnb' (Finset.mem_insert_of_mem h1)
+          rcases hall bR hbR cP hplus hcs
+              (fun h1 => hsnb' (Finset.mem_insert_of_mem h1)) with
+            hT2 | ⟨S2, hS2, hcS2, r2, hrS2, hrB2⟩
+          · exact Or.inl hT2
+          · exact Or.inr ⟨S2, hS2, hcS2, r2, hrS2, Finset.mem_insert_of_mem hrB2⟩
       obtain ⟨rR, dR, -, hXlev₂, -, -⟩ := hU₀X ▸ hdrU₀
       have h1 := hXlev₂ b hbT
       obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩ := hgex
@@ -1869,18 +1881,9 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             exfalso
             rcases hHF with hHeld | hFr
             · exact hnh' hHeld
-            · obtain ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩, hall,
-                hnseed⟩ := hFr
-              refine hnf' ⟨R, hRr, hRT', hdrc,
-                ⟨bR, hbR, cP, hplus, hcs, ?_, hsT'⟩, ?_, hnseed⟩
-              · intro h
-                rcases Finset.mem_insert.mp h with heq | h
-                · exact (Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') hsT')
-                    (by rw [heq]; exact hbT)
-                · exact hsnb h
-              · intro bR' hbR' cP' hplus' hcs' hsnb'
-                exact hall bR' hbR' cP' hplus' hcs'
-                  fun h => hsnb' (Finset.mem_insert_of_mem h),
+            · have hwT' : b ∉ T' := fun h =>
+                Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') h hbT
+              exact hnf' (Frozen.insert_of_notMem hwT' hFr),
           fun T' hT' hne' hSeal hSeal' hg' hnw' => by
             exfalso
             obtain ⟨C, hC, hCne, hbegC, p, hp, hd⟩ := hSeal
@@ -1900,18 +1903,9 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             exfalso
             rcases hHF with hHeld | hFr
             · exact hnh' hHeld
-            · obtain ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩, hall,
-                hnseed⟩ := hFr
-              refine hnf' ⟨R, hRr, hRT', hdrc,
-                ⟨bR, hbR, cP, hplus, hcs, ?_, hsT'⟩, ?_, hnseed⟩
-              · intro h
-                rcases Finset.mem_insert.mp h with heq | h
-                · exact (Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') hsT')
-                    (by rw [heq]; exact hbT)
-                · exact hsnb h
-              · intro bR' hbR' cP' hplus' hcs' hsnb'
-                exact hall bR' hbR' cP' hplus' hcs'
-                  fun h => hsnb' (Finset.mem_insert_of_mem h),
+            · have hwT' : b ∉ T' := fun h =>
+                Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') h hbT
+              exact hnf' (Frozen.insert_of_notMem hwT' hFr),
           fun T' hT' hne' hSeal hSeal' hg' hnw' => by
             exfalso
             obtain ⟨C, hC, hCne, hbegC, p, hp, hd⟩ := hSeal

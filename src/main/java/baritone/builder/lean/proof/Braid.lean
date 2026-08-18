@@ -360,23 +360,16 @@ theorem ReserveUntouched.reserved {Ext : ℤ × ℤ → Prop} {schematic : Finse
   · exact Or.inl ⟨bR, hbR, cP, hplus, hcs, hsnb⟩
   · exact Or.inr hseed
 
-/-- **A begun slice is never frozen.** A freeze puts *all* of a dangered ring's unbuilt
-supports inside the frozen slice, while the untouched reserve keeps one inside an
-untouched slice — disjoint from any begun one. So frozen slices are untouched, exactly
-the span-tower world, and every thaw lands in `ground_of_pending` territory. -/
+/-- **A begun slice is never frozen** — definitional under Java's slice-granular freeze:
+`reserveFrozen` demands a WHOLLY-UNSTARTED candidate ("a started slice is committed, its
+blocks will complete"), so any begun block refutes the freeze's first conjunct outright. -/
 theorem begun_not_frozen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos}
-    (hrdisj : remaining.Pairwise (fun A B => Disjoint A B))
-    (hsep : ReserveUntouched Ext schematic slices remaining σ)
-    (hT : T ∈ remaining) (hbeg : Begun σ T) :
+    (hbeg : Begun σ T) :
     ¬ Frozen Ext schematic slices remaining σ.built T := by
-  rintro ⟨R, hRr, hRT, ⟨U₀, hU₀r, hU₀T, hdrU₀⟩, -, hall, hnseed⟩
-  rcases hsep R hRr ⟨U₀, hU₀r, hdrU₀⟩ with
-    ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hsE, hEun⟩ | hseed
-  · have hsT : cP.down ∈ T := hall bR hbR cP hplus hcs hsnb
-    have hET : E ≠ T := fun h => hEun (h ▸ hbeg)
-    exact (Finset.disjoint_left.mp (hrdisj.forall hE hT hET) hsE) hsT
-  · exact hnseed hseed
+  rintro ⟨hunb, -⟩
+  obtain ⟨q, hqT, hqB⟩ := hbeg
+  exact hunb q hqT hqB
 
 /-- **A dangered ring is held.** `Drains`' own conjuncts are a `Held` witness at the
 ring's head band: the ring's peel rank there is `r`, and the drain's leave charge —
@@ -400,6 +393,69 @@ theorem dangerHold_held {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · intro q hq
     have := hUy q hq
     omega
+
+/-- **The pick-free reserve witness, from the pick's own thaw** — the routed serve's
+`hsepT`, discharged for ANY live pick by pigeonhole against the slice-granular freeze.
+`ReserveUntouched` hands every dangered unseeded ring an unbegun reserve owner `E`; when
+`E` is the pick itself, either some OTHER witness cell has an unbegun owner — done — or
+every witness cell outside the pick is begun-owned, and the pick (unbegun, because it IS
+the unbegun owner `E`) is then a `Frozen` witness verbatim: its own cell is the freeze's
+reserve, the begun owners are the all-clause's second disjunct, and the ring's drain and
+unseededness ride along — contradicting the live pick's `¬ Frozen`. This is Java's
+`reserveFrozen` read backwards: a live slice was not re-locked, so it is never a ring's
+last unstarted gate, so the ring keeps a reserve away from it. -/
+theorem reserve_sep_of_live {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State} {T : Finset Pos}
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hrsub : ∀ S ∈ remaining, S ∈ slices)
+    (hsep : ReserveUntouched Ext schematic slices remaining σ)
+    (hcover : ∀ q ∈ schematic, q ∉ σ.built → ∃ E ∈ remaining, q ∈ E)
+    (hT : T ∈ remaining)
+    (hnfT : ¬ Frozen Ext schematic slices remaining σ.built T) :
+    ∀ R ∈ remaining, DangerHold Ext schematic slices remaining R →
+      (∃ bR ∈ R, ∃ cP, inPlus bR cP ∧ cP.down ∈ schematic ∧ cP.down ∉ σ.built ∧
+        ∃ E ∈ remaining, E ≠ T ∧ cP.down ∈ E ∧ ¬ Begun σ E) ∨
+      GapSeeded Ext schematic slices R := by
+  classical
+  intro R hR hd
+  rcases hsep R hR hd with ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hsE, hEun⟩ | hs
+  · by_cases hET : E = T
+    · subst hET
+      by_cases hseed : GapSeeded Ext schematic slices R
+      · exact Or.inr hseed
+      by_cases hout : ∃ bR' ∈ R, ∃ cP', inPlus bR' cP' ∧ cP'.down ∈ schematic ∧
+          cP'.down ∉ σ.built ∧ ∃ E' ∈ remaining, E' ≠ E ∧ cP'.down ∈ E' ∧ ¬ Begun σ E'
+      · obtain ⟨bR', hbR', cP', hplus', hcs', hsnb', E', hE', hne', hsE', hE'un⟩ := hout
+        exact Or.inl ⟨bR', hbR', cP', hplus', hcs', hsnb', E', hE', hne', hsE', hE'un⟩
+      · exfalso
+        have hTun : ∀ p ∈ E, p ∉ σ.built := fun p hp hpb => hEun ⟨p, hp, hpb⟩
+        have hsy : cP.down.y = lvl R - 1 :=
+          reserved_below hbR (hgood R (hrsub R hR)).lvl_lev hplus
+        have h2 : cP.down.y = lvl E := (hgood E (hrsub E hE)).lvl_lev cP.down hsE
+        obtain ⟨U₀, hU₀r, hdrU₀⟩ := hd
+        obtain ⟨rr, dd, hp1, hU₀lev, hp3, hp4⟩ := hdrU₀
+        have hU₀T : U₀ ≠ E := by
+          rintro rfl
+          have := hU₀lev cP.down hsE
+          omega
+        have hRT : R ≠ E := by
+          rintro rfl
+          omega
+        refine hnfT ⟨hTun, R, hR, hRT,
+          ⟨U₀, hU₀r, hU₀T, rr, dd, hp1, hU₀lev, hp3, hp4⟩,
+          ⟨bR, hbR, cP, hplus, hcs, hsnb, hsE⟩, ?_, hseed⟩
+        intro b' hb' c' hpl' hcs' hnb'
+        by_cases hcT : c'.down ∈ E
+        · exact Or.inl hcT
+        · obtain ⟨E', hE', hsE'⟩ := hcover c'.down hcs' hnb'
+          have hE'T : E' ≠ E := fun h => hcT (h ▸ hsE')
+          have hbeg' : Begun σ E' := by
+            by_contra hun'
+            exact hout ⟨b', hb', c', hpl', hcs', hnb', E', hE', hE'T, hsE', hun'⟩
+          obtain ⟨r', hr'E', hr'b⟩ := hbeg'
+          exact Or.inr ⟨E', hrsub E' hE', hsE', r', hr'E', hr'b⟩
+    · exact Or.inl ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hET, hsE, hEun⟩
+  · exact Or.inr hs
 
 /-- **The sealed suspension** — the braid rendering of Java's slice-granular proximity
 lock. Slice `T` is sealed when some pending, begun slice owns a schematic gate cell of
@@ -1309,8 +1365,8 @@ theorem Frozen.of_filter {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {p : Finset Pos → Bool} {T : Finset Pos}
     (h : Frozen Ext schematic slices (remaining.filter p) built T) :
     Frozen Ext schematic slices remaining built T := by
-  obtain ⟨R, hR, hRne, ⟨U, hU, hUne, hdr⟩, hex, hall, hngs⟩ := h
-  exact ⟨R, (List.mem_filter.mp hR).1, hRne,
+  obtain ⟨hunb, R, hR, hRne, ⟨U, hU, hUne, hdr⟩, hex, hall, hngs⟩ := h
+  exact ⟨hunb, R, (List.mem_filter.mp hR).1, hRne,
     ⟨U, (List.mem_filter.mp hU).1, hUne, hdr⟩, hex, hall, hngs⟩
 
 /-- A slice whose gates complete exactly at a placement sits within two planes of it:
@@ -1327,20 +1383,28 @@ theorem gates_insert_level {schematic built : Finset Pos} {w : Pos} {T : Finset 
 
 /-- A reserve freeze survives a schematic placement outside the frozen slice: the
 escaping-reserve witness's cell lies in the frozen slice, so the placed block never
-lands in it, and built growth only eases the closure conjunct. -/
+lands in it; the candidate stays wholly unstarted for the same reason; and built growth
+only eases the closure conjunct (a begun owner stays begun). -/
 theorem Frozen.insert_of_notMem {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {built : Finset Pos} {T : Finset Pos}
     {w : Pos} (hw : w ∉ T)
     (h : Frozen Ext schematic slices remaining built T) :
     Frozen Ext schematic slices remaining (insert w built) T := by
-  obtain ⟨R, hR, hRne, hdr, ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT⟩, hall, hngs⟩ := h
-  refine ⟨R, hR, hRne, hdr, ⟨bR, hbR, cP, hplus, hcs, ?_, hcT⟩, ?_, hngs⟩
+  obtain ⟨hunb, R, hR, hRne, hdr, ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT⟩, hall, hngs⟩ := h
+  refine ⟨fun p hp hmem => ?_, R, hR, hRne, hdr, ⟨bR, hbR, cP, hplus, hcs, ?_, hcT⟩,
+    ?_, hngs⟩
+  · rcases Finset.mem_insert.mp hmem with rfl | hmem
+    · exact hw hp
+    · exact hunb p hp hmem
   · intro hmem
     rcases Finset.mem_insert.mp hmem with heq | hmem
     · exact hw (heq ▸ hcT)
     · exact hcnb hmem
   · intro b hb c hpl hcs' hcnb'
-    exact hall b hb c hpl hcs' (fun hmem => hcnb' (Finset.mem_insert_of_mem hmem))
+    rcases hall b hb c hpl hcs' (fun hmem => hcnb' (Finset.mem_insert_of_mem hmem)) with
+      hT | ⟨S, hS, hcS, r, hrS, hrB⟩
+    · exact Or.inl hT
+    · exact Or.inr ⟨S, hS, hcS, r, hrS, Finset.mem_insert_of_mem hrB⟩
 
 /-- The dual bound: a standing dependent's plane sits at most one above its slice's
 level — `direct` lands at the level, every other standing form one above. -/
@@ -1384,13 +1448,13 @@ theorem thaw_bound_wide {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · have h1 := hTy t₀ ht₀
       have h2 := hlevT t₀ ht₀
       rcases hq₂y with hq | hq <;> omega
-  · obtain ⟨R, hR, hRne'', ⟨U, hU, hUne'', hdr⟩,
+  · obtain ⟨hunb, R, hR, hRne'', ⟨U, hU, hUne'', hdr⟩,
       ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT''⟩, hall, hngsR⟩ := hF
     by_cases hRT : R = T
     · exact absurd (hgT.1 bR (hRT ▸ hbR) cP.down hcs ⟨cP, hplus, Or.inl rfl⟩) hcnb
     · have hUT : U = T := by
         by_contra hUT
-        exact hnf' ⟨R, List.mem_filter.mpr ⟨hR, by simpa using hRT⟩, hRne'',
+        exact hnf' ⟨hunb, R, List.mem_filter.mpr ⟨hR, by simpa using hRT⟩, hRne'',
           ⟨U, List.mem_filter.mpr ⟨hU, by simpa using hUT⟩, hUne'', hdr⟩,
           ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT''⟩, hall, hngsR⟩
       rw [hUT] at hdr
@@ -1423,13 +1487,13 @@ theorem frozen_thaw_sharp {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     lvl T'' ≤ lvl T + 1 := by
   obtain ⟨t₀, ht₀⟩ := hTne
   have hlevT : ∀ q ∈ T, q.y = lvl T := hlev T hT
-  obtain ⟨R, hR, hRne'', ⟨U, hU, hUne'', hdr⟩,
+  obtain ⟨hunb, R, hR, hRne'', ⟨U, hU, hUne'', hdr⟩,
     ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT''⟩, hall, hngsR⟩ := hF
   by_cases hRT : R = T
   · exact absurd (hgT.1 bR (hRT ▸ hbR) cP.down hcs ⟨cP, hplus, Or.inl rfl⟩) hcnb
   · have hUT : U = T := by
       by_contra hUT
-      exact hnf' ⟨R, List.mem_filter.mpr ⟨hR, by simpa using hRT⟩, hRne'',
+      exact hnf' ⟨hunb, R, List.mem_filter.mpr ⟨hR, by simpa using hRT⟩, hRne'',
         ⟨U, List.mem_filter.mpr ⟨hU, by simpa using hUT⟩, hUne'', hdr⟩,
         ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT''⟩, hall, hngsR⟩
     rw [hUT] at hdr
@@ -4404,17 +4468,7 @@ theorem block_resident_dispatch {Ext : ℤ × ℤ → Prop} {schematic : Finset 
       by_cases hpp : PillaredMint schematic σ (T' \ σ.built)
       · have hnfPre : ¬ Frozen Ext schematic slices remaining σ.built T' := by
           intro hF
-          apply hnf'
-          obtain ⟨R, hR, hRne, hU, ⟨bR, hbR, cP, hplus, hcs, hcnb, hcT'⟩, hall, hngsR⟩ :=
-            hF
-          refine ⟨R, hR, hRne, hU, ⟨bR, hbR, cP, hplus, hcs, ?_, hcT'⟩, ?_, hngsR⟩
-          · intro hmem
-            rcases Finset.mem_insert.mp hmem with heq | hmem'
-            · exact hwT' (heq ▸ hcT')
-            · exact hcnb hmem'
-          · intro b' hb' c' hplus' hcs' hcnb'
-            exact hall b' hb' c' hplus' hcs'
-              (fun hmem => hcnb' (Finset.mem_insert_of_mem hmem))
+          exact hnf' (Frozen.insert_of_notMem hwT' hF)
         rcases hcov T' hT' hgOld hWt hnslPre hnh' hnfPre hq hpp with hD | hb
         · exact Or.inl hD
         · omega
@@ -5124,7 +5178,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         (fun hb => by omega)
   -- the ledger and the window bookkeeping
   have hnfT : ¬ Frozen Ext schematic slices remaining σ.built T :=
-    begun_not_frozen hW.rdisj hW.sep hT hbegT
+    begun_not_frozen hbegT
   -- the untouched reserve survives: the holder is never the begun slice being continued
   have hsep' : ∀ (rem' : List (Finset Pos)), (∀ U ∈ rem', U ∈ remaining) →
       (∀ U ∈ remaining, U ≠ T → U ∈ rem') →
@@ -5338,16 +5392,9 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exfalso
       rcases hHF with hHeld | hFr
       · exact hnh' hHeld
-      · obtain ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩, hall,
-          hnseed⟩ := hFr
-        refine hnf' ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, ?_, hsT'⟩, ?_, hnseed⟩
-        · intro h
-          rcases Finset.mem_insert.mp h with heq | h
-          · exact (Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') hsT')
-              (by rw [heq]; exact hwX)
-          · exact hsnb h
-        · intro bR' hbR' cP' hplus' hcs' hsnb'
-          exact hall bR' hbR' cP' hplus' hcs' fun h => hsnb' (Finset.mem_insert_of_mem h)
+      · have hwT' : w ∉ T' := fun h =>
+          Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') h hwX
+        exact hnf' (Frozen.insert_of_notMem hwT' hFr)
     · -- a seal outlives an open continuation: every begun blocker stays begun
       intro T' hT' hne' hSeal hSeal' hg' hnw'
       exfalso
@@ -5762,7 +5809,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases hHF with hHeld | hFr
       · exact (not_held_iff_elig.mpr (fun y r hr U hU hne dd hch =>
           hW.psound T' (hW.rsub T' hT') ⟨p, hp, hpb⟩ y r hr U hU hne dd hch)) hHeld
-      · exact begun_not_frozen hW.rdisj hW.sep hT' ⟨p, hp, hpb⟩ hFr
+      · exact begun_not_frozen ⟨p, hp, hpb⟩ hFr
     have hbT' : w ∉ T' :=
       Finset.disjoint_left.mp (hW.rdisj.forall hT hT' (fun h => hne' h.symm)) hwX
     have hT'un' : ∀ p ∈ T', p ∉ insert w σ.built := by
@@ -5874,10 +5921,10 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show w.y + 1 = lvl U + 1 by omega]; exact hescw)
     · -- thawed: the completing slice was the ring's last foreign drain
-      obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
+      obtain ⟨-, R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
       have hU₀X : U₀ = T := by
         by_contra hU₀X
-        refine hnf' ⟨R, ?_, hRT', ⟨U₀, List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
+        refine hnf' ⟨hT'un', R, ?_, hRT', ⟨U₀, List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
           hU₀T', hdrU₀⟩, ?_, ?_, hnseed⟩
         · have hRX : R ≠ T := by
             rintro rfl
@@ -5887,7 +5934,11 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' cP.down hsT', hsT'⟩
         · intro bR hbR cP hplus hcs hsnb'
-          exact hall bR hbR cP hplus hcs fun h1 => hsnb' (Finset.mem_insert_of_mem h1)
+          rcases hall bR hbR cP hplus hcs
+              (fun h1 => hsnb' (Finset.mem_insert_of_mem h1)) with
+            hT2 | ⟨S2, hS2, hcS2, r2, hrS2, hrB2⟩
+          · exact Or.inl hT2
+          · exact Or.inr ⟨S2, hS2, hcS2, r2, hrS2, Finset.mem_insert_of_mem hrB2⟩
       obtain ⟨rR, dR, -, hXlev₂, -, -⟩ := hU₀X ▸ hdrU₀
       have h1 := hXlev₂ w hwX
       obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩ := hgex
@@ -6067,8 +6118,10 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               have hRT : R ≠ T := by
                 rintro rfl
                 omega
-              exact hnfT ⟨R, hRr, hRT, ⟨U₀, hU₀r, hU₀T, rr, dd, hp1, hU₀lev, hp3, hp4⟩,
-                ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT⟩, hout, hseed⟩
+              exact hnfT ⟨hTun, R, hRr, hRT, ⟨U₀, hU₀r, hU₀T, rr, dd, hp1, hU₀lev,
+                  hp3, hp4⟩,
+                ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT⟩,
+                fun b hb c hpl hcsx hnbx => Or.inl (hout b hb c hpl hcsx hnbx), hseed⟩
         · exact Or.inl ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hsE, hEun, hET⟩
       · exact Or.inr hs
   -- the entry block and the run placing it, from the slice's own delivery arm
@@ -6708,16 +6761,9 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exfalso
       rcases hHF with hHeld | hFr
       · exact hnh' hHeld
-      · obtain ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩, hall,
-          hnseed⟩ := hFr
-        refine hnf' ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, ?_, hsT'⟩, ?_, hnseed⟩
-        · intro h
-          rcases Finset.mem_insert.mp h with heq | h
-          · exact (Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') hsT')
-              (by rw [heq]; exact hbT)
-          · exact hsnb h
-        · intro bR' hbR' cP' hplus' hcs' hsnb'
-          exact hall bR' hbR' cP' hplus' hcs' fun h => hsnb' (Finset.mem_insert_of_mem h)
+      · have hwT' : b ∉ T' := fun h =>
+          Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') h hbT
+        exact hnf' (Frozen.insert_of_notMem hwT' hFr)
     · -- a seal outlives an open entry: every begun blocker stays begun
       intro T' hT' hne' hSeal hSeal' hg' hnw'
       exfalso
@@ -6807,7 +6853,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases hHF with hHeld | hFr
       · exact (not_held_iff_elig.mpr (fun y r hr U hU hne dd hch =>
           hW.psound T' (hW.rsub T' hT') ⟨p, hp, hpb⟩ y r hr U hU hne dd hch)) hHeld
-      · exact begun_not_frozen hW.rdisj hW.sep hT' ⟨p, hp, hpb⟩ hFr
+      · exact begun_not_frozen ⟨p, hp, hpb⟩ hFr
     have hbT' : b ∉ T' :=
       Finset.disjoint_left.mp (hW.rdisj.forall hT hT' (fun h => hne' h.symm)) hbT
     have hT'un' : ∀ p ∈ T', p ∉ insert b σ.built := by
@@ -6935,10 +6981,11 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show b.y + 1 = lvl U + 1 by omega]; exact hescw)
     · -- thawed: the entered singleton was the ring's last foreign drain
-      obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
+      obtain ⟨-, R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
       have hU₀X : U₀ = T := by
         by_contra hU₀X
-        refine hnf' ⟨R, ?_, hRT', ⟨U₀, List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
+        refine hnf' ⟨hT'un', R, ?_, hRT', ⟨U₀,
+          List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
           hU₀T', hdrU₀⟩, ?_, ?_, hnseed⟩
         · have hRX : R ≠ T := by
             rintro rfl
@@ -6948,7 +6995,11 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' cP.down hsT', hsT'⟩
         · intro bR hbR cP hplus hcs hsnb'
-          exact hall bR hbR cP hplus hcs fun h1 => hsnb' (Finset.mem_insert_of_mem h1)
+          rcases hall bR hbR cP hplus hcs
+              (fun h1 => hsnb' (Finset.mem_insert_of_mem h1)) with
+            hT2 | ⟨S2, hS2, hcS2, r2, hrS2, hrB2⟩
+          · exact Or.inl hT2
+          · exact Or.inr ⟨S2, hS2, hcS2, r2, hrS2, Finset.mem_insert_of_mem hrB2⟩
       obtain ⟨rR, dR, -, hXlev₂, -, -⟩ := hU₀X ▸ hdrU₀
       have h1 := hXlev₂ b hbT
       obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩ := hgex
@@ -7198,16 +7249,9 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       exfalso
       rcases hHF with hHeld | hFr
       · exact hnh' hHeld
-      · obtain ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩, hall,
-          hnseed⟩ := hFr
-        refine hnf' ⟨R, hRr, hRT', hdrc, ⟨bR, hbR, cP, hplus, hcs, ?_, hsT'⟩, ?_, hnseed⟩
-        · intro h
-          rcases Finset.mem_insert.mp h with heq | h
-          · exact (Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') hsT')
-              (by rw [heq]; exact hbT)
-          · exact hsnb h
-        · intro bR' hbR' cP' hplus' hcs' hsnb'
-          exact hall bR' hbR' cP' hplus' hcs' fun h => hsnb' (Finset.mem_insert_of_mem h)
+      · have hwT' : b ∉ T' := fun h =>
+          Finset.disjoint_left.mp (hW.rdisj.forall hT' hT hne') h hbT
+        exact hnf' (Frozen.insert_of_notMem hwT' hFr)
     · intro T' hT' hne' hSeal hSeal' hg' hnw'
       exfalso
       obtain ⟨C, hC, hCne, hbegC, p, hp, hd⟩ := hSeal
@@ -7248,7 +7292,7 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       rcases hHF with hHeld | hFr
       · exact (not_held_iff_elig.mpr (fun y r hr U hU hne dd hch =>
           hW.psound T' (hW.rsub T' hT') ⟨p, hp, hpb⟩ y r hr U hU hne dd hch)) hHeld
-      · exact begun_not_frozen hW.rdisj hW.sep hT' ⟨p, hp, hpb⟩ hFr
+      · exact begun_not_frozen ⟨p, hp, hpb⟩ hFr
     have hbT' : b ∉ T' :=
       Finset.disjoint_left.mp (hW.rdisj.forall hT hT' (fun h => hne' h.symm)) hbT
     have hT'un' : ∀ p ∈ T', p ∉ insert b σ.built := by
@@ -7372,10 +7416,11 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
             (habove b (hTsub b hbT)) (hTsub b hbT) hgoodT' hxT' hplusc hcdn hcddn
             (by omega) (Gates.toPlain hg') hnw' hnp' hT'un
             (by rw [show b.y + 1 = lvl U + 1 by omega]; exact hescw)
-    · obtain ⟨R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
+    · obtain ⟨-, R, hRr, hRT', ⟨U₀, hU₀r, hU₀T', hdrU₀⟩, hgex, hall, hnseed⟩ := hFr
       have hU₀X : U₀ = T := by
         by_contra hU₀X
-        refine hnf' ⟨R, ?_, hRT', ⟨U₀, List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
+        refine hnf' ⟨hT'un', R, ?_, hRT', ⟨U₀,
+          List.mem_filter.mpr ⟨hU₀r, by simpa using hU₀X⟩,
           hU₀T', hdrU₀⟩, ?_, ?_, hnseed⟩
         · have hRX : R ≠ T := by
             rintro rfl
@@ -7385,7 +7430,11 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
         · obtain ⟨bR, hbR, cP, hplus, hcs, -, hsT'⟩ := hgex
           exact ⟨bR, hbR, cP, hplus, hcs, hT'un' cP.down hsT', hsT'⟩
         · intro bR hbR cP hplus hcs hsnb'
-          exact hall bR hbR cP hplus hcs fun h1 => hsnb' (Finset.mem_insert_of_mem h1)
+          rcases hall bR hbR cP hplus hcs
+              (fun h1 => hsnb' (Finset.mem_insert_of_mem h1)) with
+            hT2 | ⟨S2, hS2, hcS2, r2, hrS2, hrB2⟩
+          · exact Or.inl hT2
+          · exact Or.inr ⟨S2, hS2, hcS2, r2, hrS2, Finset.mem_insert_of_mem hrB2⟩
       obtain ⟨rR, dR, -, hXlev₂, -, -⟩ := hU₀X ▸ hdrU₀
       have h1 := hXlev₂ b hbT
       obtain ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT'⟩ := hgex
@@ -7799,9 +7848,11 @@ theorem BraidSched.progress {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                 have hRT : R ≠ T' := by
                   rintro rfl
                   omega
-                exact hnfT ⟨R, hRr, hRT,
+                exact hnfT ⟨fun px hpx hpxb => hnbeg ⟨px, hpx, hpxb⟩, R, hRr, hRT,
                   ⟨U₀, hU₀r, hU₀T, rr, dd, hp1, hU₀lev, hp3, hp4⟩,
-                  ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT⟩, hout, hseed⟩
+                  ⟨bR, hbR, cP, hplus, hcs, hsnb, hsT⟩,
+                  fun bx hbx cx hplx hcsx hnbx =>
+                    Or.inl (hout bx hbx cx hplx hcsx hnbx), hseed⟩
           · exact Or.inl ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hsE, hEun, hET⟩
         · exact Or.inr hs
       obtain ⟨remaining', hc⟩ := braid_followup_block habove hext hgood hconnS hdisj
@@ -8045,9 +8096,11 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           have hRT : R ≠ T := by
             rintro rfl
             omega
-          refine hnfT₀ ⟨R, hRs, hRT, ⟨U₀, hU₀s, hU₀T, rr, dd, hp1, hU₀lev, hp3, hp4⟩,
+          refine hnfT₀ ⟨fun px _ hpxb => hun₀ px hpxb, R, hRs, hRT,
+            ⟨U₀, hU₀s, hU₀T, rr, dd, hp1, hU₀lev, hp3, hp4⟩,
             ⟨b', hb', c, hplus, hcs, hun₀ _, hcT⟩, ?_, hseed⟩
           intro bR' hbR' cP' hplus' hcs' _
+          refine Or.inl ?_
           by_cases hcb : cP'.down = bT
           · rw [hcb]
             exact hbT

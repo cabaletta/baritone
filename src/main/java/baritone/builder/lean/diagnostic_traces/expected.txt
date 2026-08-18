@@ -51,10 +51,7 @@ FAIL tamper-farbreak [diagnostic_traces/tamper/farbreak/t.txt]
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/floorless/t.txt]
   MOVEMENT: unscaffolding (9,2,7) out of reach from (9,3,7)
 FAIL tamper-reserveburst [diagnostic_traces/tamper/reserveburst/t.txt]
-  block (1,2,3) of slice 3 (lvl 2) traps a dangered ring: no unbuilt direct support left in an untouched pending slice (reserve must survive in unbegun work)
-      slice 2 lvl=1 n=1 gates=true waiting=false elig=true frozen=false reserve=true
-      slice 4 lvl=2 n=2 gates=true waiting=false elig=true frozen=true reserve=false
-      slice 5 lvl=3 n=24 gates=false waiting=false elig=false frozen=false reserve=true
+  PILLAR CHOICE forced gap@(1,2,3) OFF-MENU: target slice 3 is reserve-frozen
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/truncated/t.txt]
   MOVEMENT: the finished plan leaves scaffolding standing
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twocolumn/t.txt]

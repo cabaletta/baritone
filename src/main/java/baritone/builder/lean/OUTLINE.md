@@ -226,7 +226,7 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`705b51627f45f7b139b6ac33c57c2b40`. A change to it is a *checker round* and owes, before
+`1d14749e89d0fce449826e0deace044d`. A change to it is a *checker round* and owes, before
 the new md5 is recorded here: the full library rebuild (stale-artifact note below), the
 axiom audit, the tamper suite above, and the corpus sweep. The sweep has two forms by
 the change's nature. A **verdict-neutral** change (refactor, plumbing) owes the
@@ -328,6 +328,39 @@ nonempty-domain count above (371 of 800 fuzz, 5 of 60 drawn) pinning non-vacuity
 the corpus gate. A both-binaries-FAIL message-contrast fixture was considered and
 rejected: it pins nothing the shields leave reachable. The split stays 3 pass /
 21 fail and `expected.txt` is untouched.
+
+**The `frozen` re-render to Java's slice-granular form (2026-08-18, pin
+`705b5162` → `1d14749e`).** `Data.frozen` previously used the all-unbuilt-CELLS form: a
+candidate is frozen when ALL of a dangered unseeded ring's unbuilt direct supports lie
+inside it. Java's `SliceManager.reserveFrozen` (:936-948) is SLICE-granular: the
+candidate must be WHOLLY UNSTARTED and be the ring's LAST UNSTARTED direct gate — begun
+owners' unbuilt cells do not defeat the freeze ("a started slice is committed, its
+blocks will complete"), and `blockPlaced` actively re-locks the survivor at the
+`unstartedDirectGates → 1` transition. The cell form under-rendered exactly there: a
+survivor owner is Java-frozen but was not checker-frozen while the just-begun sibling's
+witness cell survived. Probed before the change (full suite, 8,110,440 loop tops,
+416,797 ring-candidate judgments): agree-frozen 258,883, agree-unfrozen 157,874,
+**JAVA-only 40, CELL-only 0** — a pure strengthening of suspension, and all 40 sit at
+the top-sibling landing shape that the guard-filter round's `hsepT` discharge consumes.
+The change is verdict-neutral where it counts: the burst corpus (92,066) sweeps
+**byte-identical** to the pinned `705b5162` binary (stronger than the 0-fail gate);
+the tamper suite moves exactly ONE fixture's message — `reserveburst`, FAIL under both
+binaries, first failure relocating from the reserveOk row to the frozen row
+("target slice 3 is reserve-frozen") — `expected.txt` re-recorded for those lines only,
+the split stays 3 pass / 21 fail. The model's `Frozen` (proof/Strategy.lean) mirrors
+the new form in the same round (`frozen_sound`/`frozen_complete` re-proven against
+matched forms), `begun_not_frozen` becomes definitional, and the strengthened untouched
+reserve ("a sole unbegun owner is suspended, or a second unbegun owner exists" — probed
+exact, `soleUnlocked = 0/258,923`) becomes a theorem instead of a class field. Pinned
+binary stored at `/var/tmp/baritone-lean/conformance-pin-1d14749e`. The same round
+adds the ledger's own reserve-frozen row (`block … of slice … is reserve-frozen`): Java
+refuses to serve a `reserveFrozen` slice outright, and under the slice-granular form
+`reserveOk` no longer implies `¬ frozen` (the outside gate may be begun-owned), so the
+old reflection theorem `reserveOk_not_frozen` became false and was DELETED — the item's
+`nf` field now reads the new row through `frozen_complete`, negated. The row is gated
+identically: tamper suite byte-clean against the re-recorded `expected.txt`, burst
+corpus byte-identical (Java never serves a frozen slice — the calibration probe's
+`reserveFrozen ≡ clause` at 0/416,797 is why the row can never fire on a real trace).
 
 Operational notes that have bitten before:
 

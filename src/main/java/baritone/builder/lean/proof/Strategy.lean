@@ -707,20 +707,25 @@ def Reserved (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∃ b ∈ R, ∃ c, inPlus b c ∧ c.down ∈ schematic ∧ c.down ∉ built) ∨
     GapSeeded Ext schematic slices R
 
-/-- `T` is *frozen*: some ring is dangerously held via a drain other than `T`, keeps
-its last unbuilt direct supports — at least one — inside `T`, and carries no wake. The
-reservation forbids placing `T`, so `T` imposes no altitude claim; pinning the player
-on work the rules forbid placing would deadlock against the drain's own chain. It
-thaws when the ring's last foreign drain completes, landing at the ring's underside
-plane — exactly `T`'s own level, since `T`'s reserve cells put `T` one level below
-the ring. -/
+/-- `T` is *frozen* — `SliceManager.reserveFrozen`, slice-granular: `T` is WHOLLY
+UNSTARTED, and some ring dangerously held via a drain other than `T` carries no wake and
+keeps `T` as its LAST UNSTARTED direct gate — `T` owns an unbuilt direct support, and
+every other unbuilt direct support's owner slice has begun ("a started slice is
+committed, its blocks will complete", so begun owners' unbuilt cells do not defeat the
+freeze). The reservation forbids placing `T`, so `T` imposes no altitude claim; pinning
+the player on work the rules forbid placing would deadlock against the drain's own
+chain. It thaws when the ring's last foreign drain completes, landing at the ring's
+underside plane — exactly `T`'s own level, since `T`'s reserve cells put `T` one level
+below the ring. -/
 def Frozen (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (built : Finset Pos) (T : Finset Pos) :
     Prop :=
+  (∀ p ∈ T, p ∉ built) ∧
   ∃ R ∈ remaining, R ≠ T ∧
     (∃ U ∈ remaining, U ≠ T ∧ Drains Ext schematic slices R U) ∧
     (∃ b ∈ R, ∃ c, inPlus b c ∧ c.down ∈ schematic ∧ c.down ∉ built ∧ c.down ∈ T) ∧
-    (∀ b ∈ R, ∀ c, inPlus b c → c.down ∈ schematic → c.down ∉ built → c.down ∈ T) ∧
+    (∀ b ∈ R, ∀ c, inPlus b c → c.down ∈ schematic → c.down ∉ built →
+      c.down ∈ T ∨ ∃ S ∈ slices, c.down ∈ S ∧ ∃ r ∈ S, r ∈ built) ∧
     ¬ GapSeeded Ext schematic slices R
 
 /-- The approach band of a shape at its block: the feet height of the return that

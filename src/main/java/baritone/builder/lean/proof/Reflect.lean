@@ -4687,6 +4687,224 @@ theorem drains_ne {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {slices :
   rw [hlev q hq] at hle
   omega
 
+/-! ## The `sliceOf` registry, and the three `OrderAlong` obligations
+
+`mkWld`'s last loop is the one nothing had needed: a `Std.Range` loop over slice indices
+with an `Array` loop inside it, filling the cell → slice map. `forIn_range_id_foldl` (the
+`mkData` round's helper) and the usual array recipe turn it into a nested fold, and the
+only fact the order pass reads off it is SOUNDNESS — a key answers the index of a slice
+that really contains it. That single fact is what carries `.place`'s `hb` and `hgate`,
+because `mkWld_slices_sub` sends slice membership to the schematic and `gatesOk_iff` reads
+the gate box off the slice. -/
+
+/-- `mkWld`'s slice registry, as the fold that builds it: index by index, cell by cell. -/
+def sliceOfFold (S : Array (Array C3)) : Std.HashMap C3 ℕ :=
+  (List.range S.size).foldl
+    (fun m i => (S[i]!).toList.foldl (fun m q => m.insert q i) m) ∅
+
+theorem mkWld_sliceOf (cells : Array C3) :
+    (Conformance.mkWld cells).sliceOf = sliceOfFold (Conformance.mkWld cells).slices := by
+  rw [mkWld_slices, mkWld_schem_eq]
+  unfold Conformance.mkWld sliceOfFold
+  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
+  exact forIn_range_id_foldl (fun _ _ => rfl)
+
+theorem foldl_insert_sliceOf_sound (S : Array (Array C3)) (j : ℕ) :
+    ∀ (l : List C3) (m : Std.HashMap C3 ℕ), (∀ q ∈ l, q ∈ S[j]!) →
+      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
+      ∀ c i, (l.foldl (fun m q => m.insert q j) m).get? c = some i → c ∈ S[i]! := by
+  intro l
+  induction l with
+  | nil => intro m _ hm c i h; exact hm c i h
+  | cons a tl ih =>
+    intro m hl hm c i h
+    refine ih (m.insert a j) (fun q hq => hl q (List.mem_cons_of_mem _ hq)) ?_ c i h
+    intro c' i' h'
+    rw [Std.HashMap.get?_insert] at h'
+    split at h'
+    · have hij : i' = j := by injection h' with h'; exact h'.symm
+      have hca : a = c' := by simpa using (by assumption : (a == c') = true)
+      subst hij; subst hca
+      exact hl _ List.mem_cons_self
+    · exact hm c' i' h'
+
+theorem sliceOfFold_sound (S : Array (Array C3)) (c : C3) (i : ℕ)
+    (h : (sliceOfFold S).get? c = some i) : c ∈ S[i]! := by
+  have key : ∀ (l : List ℕ) (m : Std.HashMap C3 ℕ),
+      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
+      ∀ c i, (l.foldl (fun m j => (S[j]!).toList.foldl (fun m q => m.insert q j) m) m).get? c
+        = some i → c ∈ S[i]! := by
+    intro l
+    induction l with
+    | nil => intro m hm c i h; exact hm c i h
+    | cons a tl ih =>
+      intro m hm c i h
+      refine ih _ ?_ c i h
+      exact foldl_insert_sliceOf_sound S a _ m (fun q hq => Array.mem_toList_iff.mp hq) hm
+  exact key _ ∅ (fun c i h => by simp at h) c i h
+
+/-- **`hb`'s source, reflected.** A key of the slice registry names a slice that really
+contains it — the one soundness fact the order pass's `.place` arm reads off `sliceOf`. -/
+theorem mkWld_sliceOf_mem (cells : Array C3) {c : C3} {i : ℕ}
+    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
+    c ∈ (Conformance.mkWld cells).slices[i]! := by
+  rw [mkWld_sliceOf] at h
+  exact sliceOfFold_sound _ c i h
+
+/-- The registry's index is in range, and it costs nothing beyond the membership above:
+`getElem!` off the end of an array answers `default`, which for `Array C3` is `#[]`, and
+nothing is a member of that. The counting invariant needs this to write `remCount` at the
+index the arm named. -/
+theorem mkWld_sliceOf_lt (cells : Array C3) {c : C3} {i : ℕ}
+    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
+    i < (Conformance.mkWld cells).slices.size := by
+  by_contra hi
+  have hm := mkWld_sliceOf_mem cells h
+  rw [show (Conformance.mkWld cells).slices[i]! = (#[] : Array C3) from
+    getElem!_neg (Conformance.mkWld cells).slices i hi] at hm
+  simp at hm
+
+/-- The inner fold PRESERVES a key it never writes. -/
+theorem foldl_insert_sliceOf_preserve (j : ℕ) :
+    ∀ (l : List C3) (m : Std.HashMap C3 ℕ) (c : C3), c ∉ l →
+      (l.foldl (fun m q => m.insert q j) m).get? c = m.get? c := by
+  intro l
+  induction l with
+  | nil => intro m c _; rfl
+  | cons a tl ih =>
+    intro m c hc
+    rw [List.foldl_cons, ih (m.insert a j) c (fun h => hc (List.mem_cons_of_mem _ h)),
+      Std.HashMap.get?_insert]
+    split
+    · rename_i hbeq
+      have hac : a = c := by simpa using hbeq
+      exact absurd (by rw [← hac]; exact List.mem_cons_self) hc
+    · rfl
+
+/-- The inner fold WRITES its own index at every key it visits. -/
+theorem foldl_insert_sliceOf_write (j : ℕ) :
+    ∀ (l : List C3) (m : Std.HashMap C3 ℕ) (c : C3), c ∈ l →
+      (l.foldl (fun m q => m.insert q j) m).get? c = some j := by
+  intro l
+  induction l with
+  | nil => intro m c hc; exact absurd hc List.not_mem_nil
+  | cons a tl ih =>
+    intro m c hc
+    rw [List.foldl_cons]
+    by_cases hct : c ∈ tl
+    · exact ih (m.insert a j) c hct
+    · have hac : a = c := by
+        rcases List.mem_cons.mp hc with h | h
+        · exact h.symm
+        · exact absurd h hct
+      rw [foldl_insert_sliceOf_preserve j tl (m.insert a j) c hct,
+        Std.HashMap.get?_insert]
+      simp [hac]
+
+/-- **The registry is COMPLETE on disjoint slices**: a cell of `S[j]` answers `some j` —
+the counterpart of `sliceOfFold_sound`, and the fact the `javaGatesOk` rendering needs
+in the direction the model's wide seal supplies a witness. Disjointness is what makes
+the last write the only write. -/
+theorem sliceOfFold_complete (S : Array (Array C3))
+    (hdisj : ∀ a b : ℕ, a ≠ b → ∀ q ∈ S[a]!, q ∉ S[b]!)
+    {c : C3} {j : ℕ} (hj : j < S.size) (hc : c ∈ S[j]!) :
+    (sliceOfFold S).get? c = some j := by
+  have key : ∀ (l : List ℕ) (m : Std.HashMap C3 ℕ),
+      (∀ i ∈ l, i ≠ j → c ∉ S[i]!) →
+      (j ∈ l ∨ m.get? c = some j) →
+      (l.foldl (fun m i => (S[i]!).toList.foldl (fun m q => m.insert q i) m) m).get? c
+        = some j := by
+    intro l
+    induction l with
+    | nil =>
+      rintro m _ (h | h)
+      · exact absurd h List.not_mem_nil
+      · exact h
+    | cons a tl ih =>
+      intro m hside hjm
+      rw [List.foldl_cons]
+      rcases hjm with hjl | hm
+      · rcases List.mem_cons.mp hjl with rfl | hjt
+        · exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
+            (Or.inr (foldl_insert_sliceOf_write j _ _ c (Array.mem_toList_iff.mpr hc)))
+        · exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
+            (Or.inl hjt)
+      · by_cases haj : a = j
+        · subst haj
+          exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
+            (Or.inr (foldl_insert_sliceOf_write a _ _ c (Array.mem_toList_iff.mpr hc)))
+        · have hpres := foldl_insert_sliceOf_preserve a (S[a]!).toList m c
+            (fun hmem => hside a List.mem_cons_self haj (Array.mem_toList_iff.mp hmem))
+          exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
+            (Or.inr (hpres.trans hm))
+  exact key (List.range S.size) ∅
+    (fun i _ hne => hdisj j i (fun h => hne h.symm) c hc)
+    (Or.inl (List.mem_range.mpr hj))
+
+/-- `mkWld`'s registry, complete: every cell of every slice is a key answering its own
+slice — the slicer's components are disjoint, so the fold's last write is its only one. -/
+theorem mkWld_sliceOf_complete (cells : Array C3) {c : C3} {j : ℕ}
+    (hj : j < (Conformance.mkWld cells).slices.size)
+    (hc : c ∈ (Conformance.mkWld cells).slices[j]!) :
+    (Conformance.mkWld cells).sliceOf.get? c = some j := by
+  rw [mkWld_sliceOf]
+  exact sliceOfFold_complete _ (fun a b hab q hq => mkWld_slices_disj cells hab q hq)
+    hj hc
+
+/-- Every member of `TofOf` is the image of a slice cell — the eliminator `mem_TofOf`'s
+`toPos`-headed form cannot give directly. -/
+theorem exists_of_mem_TofOf {w : Conformance.Wld} {j : ℕ} {p : Pos}
+    (h : p ∈ TofOf w j) : ∃ c ∈ w.slices[j]!, toPos c = p := by
+  simpa only [TofOf, List.mem_toFinset, List.mem_map, Array.mem_toList_iff] using h
+
+/-- The new `frozen`'s FIRST conjunct, both ways: the candidate array is all-unbuilt iff
+the model slice is untouched by `B`. -/
+theorem arr_unbuilt_iff (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B) (i : ℕ) :
+    ((Conformance.mkWld cells).slices[i]!).all (fun q => !built.contains q) = true ↔
+      ∀ p ∈ TofOf (Conformance.mkWld cells) i, p ∉ B := by
+  rw [Array.all_eq_true']
+  constructor
+  · intro h p hp hpB
+    obtain ⟨c, hc, rfl⟩ := exists_of_mem_TofOf hp
+    have := h c hc
+    rw [Bool.not_eq_true', ← Bool.not_eq_true, hbuilt] at this
+    exact this hpB
+  · intro h q hq
+    rw [Bool.not_eq_true', ← Bool.not_eq_true, hbuilt]
+    exact h (toPos q) (mem_TofOf.mpr hq)
+
+/-- The new `frozen`'s owner-begun disjunct, both ways: the registry lookup answers a
+begun owner iff the model has a slice of the decomposition holding the cell and a built
+block. Soundness rides `mkWld_sliceOf_mem`; completeness rides `mkWld_sliceOf_complete`
+(the registry is total on slice cells). -/
+theorem ownerBegun_iff (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B) (q : C3) :
+    (match (Conformance.mkWld cells).sliceOf.get? q with
+      | some j => ((Conformance.mkWld cells).slices[j]!).any (fun r => built.contains r)
+      | none => false) = true ↔
+      ∃ S ∈ theSlices (SchemOf cells), toPos q ∈ S ∧ ∃ r ∈ S, r ∈ B := by
+  constructor
+  · intro h
+    obtain hg | ⟨j, hg⟩ : (Conformance.mkWld cells).sliceOf.get? q = none ∨
+        ∃ j, (Conformance.mkWld cells).sliceOf.get? q = some j := by
+      cases (Conformance.mkWld cells).sliceOf.get? q with
+      | none => exact Or.inl rfl
+      | some j => exact Or.inr ⟨j, rfl⟩
+    · rw [hg] at h
+      exact (Bool.false_ne_true h).elim
+    · rw [hg] at h
+      obtain ⟨r, hr, hrc⟩ := Array.any_eq_true'.mp h
+      exact ⟨TofOf (Conformance.mkWld cells) j,
+        (mem_theSlices_iff cells _).mpr ⟨j, mkWld_sliceOf_lt cells hg, rfl⟩,
+        mem_TofOf.mpr (mkWld_sliceOf_mem cells hg),
+        toPos r, mem_TofOf.mpr hr, (hbuilt r).mp hrc⟩
+  · rintro ⟨S, hS, hqS, r, hrS, hrB⟩
+    obtain ⟨j, hj, rfl⟩ := (mem_theSlices_iff cells S).mp hS
+    obtain ⟨r', hr', rfl⟩ := exists_of_mem_TofOf hrS
+    rw [mkWld_sliceOf_complete cells hj (mem_TofOf.mp hqS)]
+    exact Array.any_eq_true'.mpr ⟨r', hr', (hbuilt r').mpr hrB⟩
+
 theorem frozen_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
     (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
     {i : ℕ} {pending : List ℕ}
@@ -4696,24 +4914,30 @@ theorem frozen_sound (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos
       (pending.map (TofOf (Conformance.mkWld cells))) B
       (TofOf (Conformance.mkWld cells) i) := by
   simp only [Conformance.Data.frozen, mkData_w, List.any_eq_true, Bool.and_eq_true,
-    bne_iff_ne, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at h
-  obtain ⟨iR, hiRm, hiRne, ⟨⟨hne, hall⟩, hgs⟩, iU, hiUm, ⟨hiUi, hiUR⟩, hdr⟩ := h
+    bne_iff_ne, ne_eq, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true] at h
+  obtain ⟨hunb, iR, hiRm, hiRne, ⟨⟨hown, hall⟩, hgs⟩, iU, hiUm, ⟨hiUi, hiUR⟩, hdr⟩ := h
   have hiRlt := hpr iR hiRm
   have hiUlt := hpr iU hiUm
-  refine ⟨TofOf (Conformance.mkWld cells) iR, List.mem_map.mpr ⟨iR, hiRm, rfl⟩,
+  refine ⟨(arr_unbuilt_iff cells hbuilt i).mp hunb,
+    TofOf (Conformance.mkWld cells) iR, List.mem_map.mpr ⟨iR, hiRm, rfl⟩,
     TofOf_ne cells hiRne hiRlt,
     ⟨TofOf (Conformance.mkWld cells) iU, List.mem_map.mpr ⟨iU, hiUm, rfl⟩,
       TofOf_ne cells hiUi hiUlt, (drains_iff_end cells hiRlt iU).mp hdr⟩, ?_, ?_, ?_⟩
-  · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil _ hne
+  · obtain ⟨q, hq, hqT⟩ := hown
     obtain ⟨⟨b, hb, c, hplus, hqc⟩, hs, hu⟩ := (unbuiltGate_iff cells hbuilt iR q).mp hq
-    exact ⟨b, hb, c, hplus, hqc ▸ hs, hqc ▸ hu, hqc ▸ mem_arr_iff_mem_TofOf.mp (hall q hq)⟩
+    exact ⟨b, hb, c, hplus, hqc ▸ hs, hqc ▸ hu, hqc ▸ mem_arr_iff_mem_TofOf.mp hqT⟩
   · intro b hb c hplus hs hu
     have hmem : ofPos c.down ∈
         (Conformance.mkData (Conformance.mkWld cells)).unbuiltDirectGates built iR :=
       (unbuiltGate_iff cells hbuilt iR _).mpr ⟨⟨b, hb, c, hplus, by simp⟩, by simpa using hs,
         by simpa using hu⟩
-    have := mem_arr_iff_mem_TofOf.mp (hall _ hmem)
-    simpa using this
+    rcases hall _ hmem with hT | hbeg
+    · left
+      have := mem_arr_iff_mem_TofOf.mp hT
+      simpa using this
+    · right
+      have := (ownerBegun_iff cells hbuilt _).mp hbeg
+      simpa using this
   · intro hcon
     rw [(gapSeeded_iff_end cells hiRlt).mpr hcon] at hgs
     exact absurd hgs (by decide)
@@ -4734,7 +4958,8 @@ theorem frozen_complete (cells : Array C3) {built : Std.HashSet C3} {B : Finset 
       (pending.map (TofOf (Conformance.mkWld cells))) B
       (TofOf (Conformance.mkWld cells) i)) :
     (Conformance.mkData (Conformance.mkWld cells)).frozen built i pending = true := by
-  obtain ⟨R, hR, hRT, ⟨U, hU, hUT, hdr⟩, ⟨b0, hb0, c0, hplus0, hs0, hu0, hT0⟩, hall, hgs⟩ := h
+  obtain ⟨hunb, R, hR, hRT, ⟨U, hU, hUT, hdr⟩, ⟨b0, hb0, c0, hplus0, hs0, hu0, hT0⟩,
+    hall, hgs⟩ := h
   obtain ⟨iR, hiRm, rfl⟩ := List.mem_map.mp hR
   obtain ⟨iU, hiUm, rfl⟩ := List.mem_map.mp hU
   have hiRlt := hpr iR hiRm
@@ -4747,11 +4972,15 @@ theorem frozen_complete (cells : Array C3) {built : Std.HashSet C3} {B : Finset 
     (unbuiltGate_iff cells hbuilt iR _).mpr ⟨⟨b0, hb0, c0, hplus0, by simp⟩,
       by simpa using hs0, by simpa using hu0⟩
   simp only [Conformance.Data.frozen, mkData_w, List.any_eq_true, Bool.and_eq_true,
-    bne_iff_ne, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true]
-  refine ⟨iR, hiRm, hiRne, ⟨⟨List.ne_nil_of_mem hq0, fun q hq => ?_⟩, ?_⟩,
+    bne_iff_ne, ne_eq, Bool.not_eq_true', List.all_eq_true, Bool.or_eq_true]
+  refine ⟨(arr_unbuilt_iff cells hbuilt i).mpr hunb,
+    iR, hiRm, hiRne, ⟨⟨⟨ofPos c0.down, hq0,
+      mem_arr_iff_mem_TofOf.mpr (by simpa using hT0)⟩, fun q hq => ?_⟩, ?_⟩,
     iU, hiUm, ⟨hiUne, hURne⟩, (drains_iff_end cells hiRlt iU).mpr hdr⟩
   · obtain ⟨⟨b, hb, c, hpl, hqc⟩, hs, hu⟩ := (unbuiltGate_iff cells hbuilt iR q).mp hq
-    exact mem_arr_iff_mem_TofOf.mpr (hqc ▸ hall b hb c hpl (hqc ▸ hs) (hqc ▸ hu))
+    rcases hall b hb c hpl (hqc ▸ hs) (hqc ▸ hu) with hT | hown
+    · exact Or.inl (mem_arr_iff_mem_TofOf.mpr (hqc ▸ hT))
+    · exact Or.inr ((ownerBegun_iff cells hbuilt q).mpr (hqc ▸ hown))
   · cases hg : (Conformance.mkData (Conformance.mkWld cells)).gapSeeded iR with
     | false => rfl
     | true => exact absurd ((gapSeeded_iff_end cells hiRlt).mp hg) hgs
@@ -8656,6 +8885,8 @@ def oPlaceLedger (t : Conformance.Trace) (p pes : C3) (f pey : Int) (i switches 
       [s!"block {p.str} of slice {i} (lvl {(oW t).lvl[i]!}): reserve broken " ++
         "mid-slice (a prior placement took the last direct support of a dangerous " ++
         "unseeded ring)"]))
+  else if (oD t).frozen (oBuilt r) i (oPending r) then
+    oFail b1 (.fail [s!"block {p.str} of slice {i} is reserve-frozen"])
   else oPlaceCommit t p pes f pey i switches begun r
 
 /-- `.place`, layer 4 — **the positional serve check, once per slice.** `checkStep` is the
@@ -9246,169 +9477,6 @@ theorem otail_of_fail {t : Conformance.Trace} {r : OSt} {d : List String}
     (h : r.fst = some (.fail d)) : otail t r = .fail d := by
   simp only [otail, h]
 
-/-! ## The `sliceOf` registry, and the three `OrderAlong` obligations
-
-`mkWld`'s last loop is the one nothing had needed: a `Std.Range` loop over slice indices
-with an `Array` loop inside it, filling the cell → slice map. `forIn_range_id_foldl` (the
-`mkData` round's helper) and the usual array recipe turn it into a nested fold, and the
-only fact the order pass reads off it is SOUNDNESS — a key answers the index of a slice
-that really contains it. That single fact is what carries `.place`'s `hb` and `hgate`,
-because `mkWld_slices_sub` sends slice membership to the schematic and `gatesOk_iff` reads
-the gate box off the slice. -/
-
-/-- `mkWld`'s slice registry, as the fold that builds it: index by index, cell by cell. -/
-def sliceOfFold (S : Array (Array C3)) : Std.HashMap C3 ℕ :=
-  (List.range S.size).foldl
-    (fun m i => (S[i]!).toList.foldl (fun m q => m.insert q i) m) ∅
-
-theorem mkWld_sliceOf (cells : Array C3) :
-    (Conformance.mkWld cells).sliceOf = sliceOfFold (Conformance.mkWld cells).slices := by
-  rw [mkWld_slices, mkWld_schem_eq]
-  unfold Conformance.mkWld sliceOfFold
-  simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
-  exact forIn_range_id_foldl (fun _ _ => rfl)
-
-theorem foldl_insert_sliceOf_sound (S : Array (Array C3)) (j : ℕ) :
-    ∀ (l : List C3) (m : Std.HashMap C3 ℕ), (∀ q ∈ l, q ∈ S[j]!) →
-      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
-      ∀ c i, (l.foldl (fun m q => m.insert q j) m).get? c = some i → c ∈ S[i]! := by
-  intro l
-  induction l with
-  | nil => intro m _ hm c i h; exact hm c i h
-  | cons a tl ih =>
-    intro m hl hm c i h
-    refine ih (m.insert a j) (fun q hq => hl q (List.mem_cons_of_mem _ hq)) ?_ c i h
-    intro c' i' h'
-    rw [Std.HashMap.get?_insert] at h'
-    split at h'
-    · have hij : i' = j := by injection h' with h'; exact h'.symm
-      have hca : a = c' := by simpa using (by assumption : (a == c') = true)
-      subst hij; subst hca
-      exact hl _ List.mem_cons_self
-    · exact hm c' i' h'
-
-theorem sliceOfFold_sound (S : Array (Array C3)) (c : C3) (i : ℕ)
-    (h : (sliceOfFold S).get? c = some i) : c ∈ S[i]! := by
-  have key : ∀ (l : List ℕ) (m : Std.HashMap C3 ℕ),
-      (∀ c i, m.get? c = some i → c ∈ S[i]!) →
-      ∀ c i, (l.foldl (fun m j => (S[j]!).toList.foldl (fun m q => m.insert q j) m) m).get? c
-        = some i → c ∈ S[i]! := by
-    intro l
-    induction l with
-    | nil => intro m hm c i h; exact hm c i h
-    | cons a tl ih =>
-      intro m hm c i h
-      refine ih _ ?_ c i h
-      exact foldl_insert_sliceOf_sound S a _ m (fun q hq => Array.mem_toList_iff.mp hq) hm
-  exact key _ ∅ (fun c i h => by simp at h) c i h
-
-/-- **`hb`'s source, reflected.** A key of the slice registry names a slice that really
-contains it — the one soundness fact the order pass's `.place` arm reads off `sliceOf`. -/
-theorem mkWld_sliceOf_mem (cells : Array C3) {c : C3} {i : ℕ}
-    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
-    c ∈ (Conformance.mkWld cells).slices[i]! := by
-  rw [mkWld_sliceOf] at h
-  exact sliceOfFold_sound _ c i h
-
-/-- The registry's index is in range, and it costs nothing beyond the membership above:
-`getElem!` off the end of an array answers `default`, which for `Array C3` is `#[]`, and
-nothing is a member of that. The counting invariant needs this to write `remCount` at the
-index the arm named. -/
-theorem mkWld_sliceOf_lt (cells : Array C3) {c : C3} {i : ℕ}
-    (h : (Conformance.mkWld cells).sliceOf.get? c = some i) :
-    i < (Conformance.mkWld cells).slices.size := by
-  by_contra hi
-  have hm := mkWld_sliceOf_mem cells h
-  rw [show (Conformance.mkWld cells).slices[i]! = (#[] : Array C3) from
-    getElem!_neg (Conformance.mkWld cells).slices i hi] at hm
-  simp at hm
-
-/-- The inner fold PRESERVES a key it never writes. -/
-theorem foldl_insert_sliceOf_preserve (j : ℕ) :
-    ∀ (l : List C3) (m : Std.HashMap C3 ℕ) (c : C3), c ∉ l →
-      (l.foldl (fun m q => m.insert q j) m).get? c = m.get? c := by
-  intro l
-  induction l with
-  | nil => intro m c _; rfl
-  | cons a tl ih =>
-    intro m c hc
-    rw [List.foldl_cons, ih (m.insert a j) c (fun h => hc (List.mem_cons_of_mem _ h)),
-      Std.HashMap.get?_insert]
-    split
-    · rename_i hbeq
-      have hac : a = c := by simpa using hbeq
-      exact absurd (by rw [← hac]; exact List.mem_cons_self) hc
-    · rfl
-
-/-- The inner fold WRITES its own index at every key it visits. -/
-theorem foldl_insert_sliceOf_write (j : ℕ) :
-    ∀ (l : List C3) (m : Std.HashMap C3 ℕ) (c : C3), c ∈ l →
-      (l.foldl (fun m q => m.insert q j) m).get? c = some j := by
-  intro l
-  induction l with
-  | nil => intro m c hc; exact absurd hc List.not_mem_nil
-  | cons a tl ih =>
-    intro m c hc
-    rw [List.foldl_cons]
-    by_cases hct : c ∈ tl
-    · exact ih (m.insert a j) c hct
-    · have hac : a = c := by
-        rcases List.mem_cons.mp hc with h | h
-        · exact h.symm
-        · exact absurd h hct
-      rw [foldl_insert_sliceOf_preserve j tl (m.insert a j) c hct,
-        Std.HashMap.get?_insert]
-      simp [hac]
-
-/-- **The registry is COMPLETE on disjoint slices**: a cell of `S[j]` answers `some j` —
-the counterpart of `sliceOfFold_sound`, and the fact the `javaGatesOk` rendering needs
-in the direction the model's wide seal supplies a witness. Disjointness is what makes
-the last write the only write. -/
-theorem sliceOfFold_complete (S : Array (Array C3))
-    (hdisj : ∀ a b : ℕ, a ≠ b → ∀ q ∈ S[a]!, q ∉ S[b]!)
-    {c : C3} {j : ℕ} (hj : j < S.size) (hc : c ∈ S[j]!) :
-    (sliceOfFold S).get? c = some j := by
-  have key : ∀ (l : List ℕ) (m : Std.HashMap C3 ℕ),
-      (∀ i ∈ l, i ≠ j → c ∉ S[i]!) →
-      (j ∈ l ∨ m.get? c = some j) →
-      (l.foldl (fun m i => (S[i]!).toList.foldl (fun m q => m.insert q i) m) m).get? c
-        = some j := by
-    intro l
-    induction l with
-    | nil =>
-      rintro m _ (h | h)
-      · exact absurd h List.not_mem_nil
-      · exact h
-    | cons a tl ih =>
-      intro m hside hjm
-      rw [List.foldl_cons]
-      rcases hjm with hjl | hm
-      · rcases List.mem_cons.mp hjl with rfl | hjt
-        · exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
-            (Or.inr (foldl_insert_sliceOf_write j _ _ c (Array.mem_toList_iff.mpr hc)))
-        · exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
-            (Or.inl hjt)
-      · by_cases haj : a = j
-        · subst haj
-          exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
-            (Or.inr (foldl_insert_sliceOf_write a _ _ c (Array.mem_toList_iff.mpr hc)))
-        · have hpres := foldl_insert_sliceOf_preserve a (S[a]!).toList m c
-            (fun hmem => hside a List.mem_cons_self haj (Array.mem_toList_iff.mp hmem))
-          exact ih _ (fun i hi hne => hside i (List.mem_cons_of_mem _ hi) hne)
-            (Or.inr (hpres.trans hm))
-  exact key (List.range S.size) ∅
-    (fun i _ hne => hdisj j i (fun h => hne h.symm) c hc)
-    (Or.inl (List.mem_range.mpr hj))
-
-/-- `mkWld`'s registry, complete: every cell of every slice is a key answering its own
-slice — the slicer's components are disjoint, so the fold's last write is its only one. -/
-theorem mkWld_sliceOf_complete (cells : Array C3) {c : C3} {j : ℕ}
-    (hj : j < (Conformance.mkWld cells).slices.size)
-    (hc : c ∈ (Conformance.mkWld cells).slices[j]!) :
-    (Conformance.mkWld cells).sliceOf.get? c = some j := by
-  rw [mkWld_sliceOf]
-  exact sliceOfFold_complete _ (fun a b hab q hq => mkWld_slices_disj cells hab q hq)
-    hj hc
 
 /-! ### Reading the tests off an accepted arm
 
@@ -11588,20 +11656,38 @@ theorem oPlaceLedger_reserve {t : Conformance.Trace} {p pes : C3} {f pey : Int}
       · injection h
       · exact bool_of_not_not (by assumption)
 
+theorem oPlaceLedger_frozen {t : Conformance.Trace} {p pes : C3} {f pey : Int}
+    {i switches : ℕ} {begun : Std.HashSet ℕ} {r r' : OSt}
+    (h : oPlaceLedger t p pes f pey i switches begun r = .yield r') :
+    (oD t).frozen (oBuilt r) i (oPending r) = false := by
+  simp only [oPlaceLedger, oFail] at h
+  split at h
+  · injection h
+  · split at h
+    · injection h
+    · split at h
+      · injection h
+      · split at h
+        · injection h
+        · exact bool_of_not (by assumption)
+
 theorem oPlaceServe_ledger {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : ℕ} {r r' : OSt}
     (h : oPlaceServe t p pes f pey i switches r = .yield r') :
     (oD t).eligible i (oPending r) = true ∧
-      (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      (oD t).frozen (oBuilt r) i (oPending r) = false := by
   simp only [oPlaceServe, oFail] at h
   repeat' split at h
-  all_goals first | injection h | exact ⟨oPlaceLedger_elig h, oPlaceLedger_reserve h⟩
+  all_goals first | injection h |
+    exact ⟨oPlaceLedger_elig h, oPlaceLedger_reserve h, oPlaceLedger_frozen h⟩
 
 theorem oPlaceLock_ledger {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {i switches : ℕ} {r r' : OSt}
     (h : oPlaceLock t p pes f pey i switches r = .yield r') :
     (oD t).eligible i (oPending r) = true ∧
-      (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
+      (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      (oD t).frozen (oBuilt r) i (oPending r) = false := by
   simp only [oPlaceLock, oFail] at h
   repeat' split at h
   all_goals first | injection h | exact oPlaceServe_ledger h
@@ -11632,6 +11718,7 @@ theorem oPlaceRest_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r'
       Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
       (oD t).eligible i (oPending r) = true ∧
       (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      (oD t).frozen (oBuilt r) i (oPending r) = false ∧
       ((oBegun r).contains i = false →
         (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
   simp only [oPlaceRest, oFail] at h
@@ -11640,8 +11727,8 @@ theorem oPlaceRest_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r'
   · rename_i i heq
     refine ⟨i, heq, ?_⟩
     (repeat' split at h)
-    all_goals exact ⟨oPlaceLock_gates h, (oPlaceLock_ledger h).1, (oPlaceLock_ledger h).2,
-      fun hb => oPlaceLock_menu h hb⟩
+    all_goals exact ⟨oPlaceLock_gates h, (oPlaceLock_ledger h).1, (oPlaceLock_ledger h).2.1,
+      (oPlaceLock_ledger h).2.2, fun hb => oPlaceLock_menu h hb⟩
 
 theorem oarms_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : OSt}
@@ -11650,6 +11737,7 @@ theorem oarms_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
       Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
       (oD t).eligible i (oPending r) = true ∧
       (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      (oD t).frozen (oBuilt r) i (oPending r) = false ∧
       ((oBegun r).contains i = false →
         (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
   simp only [oarms, oPlaceBurst, oFail] at h
@@ -11663,6 +11751,7 @@ theorem obody_place_menu {t : Conformance.Trace} {p pes : C3} {f pey : Int}
       Conformance.gatesOk (oW t) (oBuilt r) i = true ∧
       (oD t).eligible i (oPending r) = true ∧
       (oD t).reserveOk (oBuilt r) i (oPending r) = true ∧
+      (oD t).frozen (oBuilt r) i (oPending r) = false ∧
       ((oBegun r).contains i = false →
         (oD t).checkStep (oBuilt r) (oPending r) (oLast r) (f - oShift t) i = none) := by
   simp only [obody, obodyDeliv, oFail] at h
@@ -11775,7 +11864,7 @@ theorem menuSide_of_yield {t : Conformance.Trace} {step : Conformance.TStep} {r 
   obtain ⟨hbuilt, hscafr, hsolid, hbegun, hpr, hsealr⟩ := hren
   cases step
   case place p f pes pey cert =>
-    obtain ⟨i', hi', hg, he, hres, hcs⟩ := obody_place_menu h
+    obtain ⟨i', hi', hg, he, hres, hfz, hcs⟩ := obody_place_menu h
     intro i hi hip
     have hii : i' = i := by rw [hi'] at hi; injection hi
     subst hii
@@ -14201,42 +14290,6 @@ theorem begunPre_begun (cells : Array C3) {built : Std.HashSet C3} {σ : State}
     rw [(hbuilt (ofPos p)).mpr (by simpa using hpB)] at hq
     exact absurd hq (by decide)
 
-/-- **`reserveOk` refutes `Frozen` at the served slice** — the ledger's L5 row already
-carries the item's `nf` field: a frozen slice names a dangered unseeded ring whose every
-unbuilt direct support lies inside it, and `reserveOk` demands of every such ring a
-support OUTSIDE the served slice or a seed — the same rows, negated. Routed through
-`frozen_complete`, so the contradiction is purely Boolean. -/
-theorem reserveOk_not_frozen (cells : Array C3) {built : Std.HashSet C3} {B : Finset Pos}
-    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ B)
-    {i : ℕ} {pending : List ℕ}
-    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
-    (hres : (Conformance.mkData (Conformance.mkWld cells)).reserveOk built i pending
-      = true) :
-    ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells) (theSlices (SchemOf cells))
-      (pending.map (TofOf (Conformance.mkWld cells))) B
-      (TofOf (Conformance.mkWld cells) i) := by
-  intro hF
-  have hfz := frozen_complete cells hbuilt hpr hF
-  simp only [Conformance.Data.frozen, mkData_w, List.any_eq_true, Bool.and_eq_true,
-    bne_iff_ne, ne_eq, Bool.not_eq_true', List.isEmpty_eq_false_iff,
-    List.all_eq_true] at hfz
-  obtain ⟨iR, hiRm, hiRne, ⟨⟨hne, hall⟩, hgs⟩, iU, hiUm, ⟨hiUi, hiUR⟩, hdr⟩ := hfz
-  simp only [Conformance.Data.reserveOk, mkData_w, List.all_eq_true, Bool.or_eq_true,
-    beq_iff_eq, Bool.not_eq_true'] at hres
-  rcases hres iR hiRm with ((hii | hnd) | hany) | hgs'
-  · exact hiRne hii
-  · have hy : (pending.any fun iU' => iU' != i && iU' != iR &&
-        (Conformance.mkData (Conformance.mkWld cells)).drains iR iU') = true :=
-      List.any_eq_true.mpr ⟨iU, hiUm, by
-        simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
-        exact ⟨⟨hiUi, hiUR⟩, hdr⟩⟩
-    rw [hy] at hnd
-    exact absurd hnd (by decide)
-  · obtain ⟨q, hq, hqt⟩ := List.any_eq_true.mp hany
-    rw [hall q hq] at hqt
-    exact absurd hqt (by decide)
-  · rw [hgs'] at hgs
-    exact absurd hgs (by decide)
 
 /-! ### The `.place` write dossier, threaded to the accepted step
 
@@ -15306,7 +15359,7 @@ tracked anchor and the placement's verified feet hint).
 
 Every field has a named supplier and none of them is new: the ledger half from
 `place_menu_item`, `post` from `oplace_post_arms`, `sep` from `reserveUntouchedOk_sound` at
-the POST render, `nf` from `reserveOk_not_frozen`, `route` from `placedRun_of_mbody` (its
+the POST render, `nf` from the ledger's reserve-frozen row (`frozen_complete`, negated), `route` from `placedRun_of_mbody` (its
 exterior widened by `outOfBounds_extOf`, which costs no premise), `braid`/`heldAbove` from
 the router's two sides, `entrySeal` from `entrySealOk_sound`, `cont` from `frontier_reach`,
 `guard`/`wake`/`unseals` from the delivery discharge (`deliv_discharged` +
@@ -15410,7 +15463,7 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   obtain ⟨i, hi, begun', hbcase, hdel, hheld, hbeg', hresu, hbr⟩ :=
     obody_place_dossier ho hscaf
   have hresok : (oD t).reserveOk (oBuilt r) i (oPending r) = true := by
-    obtain ⟨i₀, hi₀, -, -, hr0, -⟩ := obody_place_menu ho
+    obtain ⟨i₀, hi₀, -, -, hr0, -, -⟩ := obody_place_menu ho
     have hii : i₀ = i := Option.some.inj (hi₀.symm.trans hi)
     rw [hii] at hr0
     exact hr0
@@ -15628,7 +15681,13 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   have hnf : ¬ Frozen (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
       ((oPending r).map (TofOf (oW t))) σ.built (TofOf (oW t) i) :=
-    reserveOk_not_frozen (t.blocks.map (oSh t)) hbuilt hpr hresok
+    fun hF => by
+      obtain ⟨i₀, hi₀, -, -, -, hf0, -⟩ := obody_place_menu ho
+      have hii : i₀ = i := Option.some.inj (hi₀.symm.trans hi)
+      rw [hii] at hf0
+      have hfz : (oD t).frozen (oBuilt r) i (oPending r) = true :=
+        frozen_complete (t.blocks.map (oSh t)) hbuilt hpr hF
+      exact absurd (hf0.symm.trans hfz) (by decide)
   have hroute : PlacedRun (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) σ (toPos (oSh t p)) := by
     rw [hps]
@@ -17939,7 +17998,7 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   rw [hbuiltL0, hA.2.2.1] at hled
   rw [hA.2.2.1] at hip
   have hresok : (oD t).reserveOk (oBuilt rO) i (oPending rO) = true := by
-    obtain ⟨i₀, hi₀, -, -, hr0, -⟩ := obody_place_menu ho
+    obtain ⟨i₀, hi₀, -, -, hr0, -, -⟩ := obody_place_menu ho
     have hii : i₀ = i := Option.some.inj (hi₀.symm.trans hi)
     rw [hii, hA.1, hA.2.2.1] at hr0
     exact hr0
@@ -18019,7 +18078,13 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   have hnf : ¬ Frozen (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
       ((oPending rO).map (TofOf (oW t))) σ.built (TofOf (oW t) i) :=
-    reserveOk_not_frozen (t.blocks.map (oSh t)) hbuilt hpr hresok
+    fun hF => by
+      obtain ⟨i₀, hi₀, -, -, -, hf0, -⟩ := obody_place_menu ho
+      have hii : i₀ = i := Option.some.inj (hi₀.symm.trans hi)
+      rw [hii, hA.1, hA.2.2.1] at hf0
+      have hfz : (oD t).frozen (oBuilt rO) i (oPending rO) = true :=
+        frozen_complete (t.blocks.map (oSh t)) hbuilt hpr hF
+      exact absurd (hf0.symm.trans hfz) (by decide)
   have hsep : ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
       ((oPending rP').map (TofOf (oW t)))

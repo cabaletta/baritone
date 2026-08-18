@@ -461,12 +461,22 @@ def Data.unbuiltDirectGates (D : Data) (built : Std.HashSet C3) (iR : Nat) : Lis
   ((D.w.slices[iR]!).toList.flatMap fun b => b.plusCells.map (·.down 1)).filter fun q =>
     D.w.schem.contains q && !built.contains q
 
+/-- `SliceManager.reserveFrozen`, slice-granular: a WHOLLY-UNSTARTED candidate that is a
+dangered unseeded ring's LAST UNSTARTED direct gate — it owns an unbuilt reserve cell, and
+every other unbuilt reserve cell's owner has begun ("a started slice is committed, its
+blocks will complete"). Begun gates' unbuilt cells do not defeat the freeze. -/
 def Data.frozen (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat) : Bool :=
   let T := D.w.slices[i]!
+  T.all (fun q => !built.contains q) &&
   pending.any fun iR =>
     iR != i &&
     (let ug := D.unbuiltDirectGates built iR
-     !ug.isEmpty && ug.all (fun q => T.any (· == q)) && !D.gapSeeded iR &&
+     ug.any (fun q => T.any (· == q)) &&
+     ug.all (fun q => T.any (· == q) ||
+       (match D.w.sliceOf.get? q with
+        | some j => (D.w.slices[j]!).any (fun r => built.contains r)
+        | none => false)) &&
+     !D.gapSeeded iR &&
        pending.any fun iU => iU != i && iU != iR && D.drains iR iU)
 
 def Data.reserveOk (D : Data) (built : Std.HashSet C3) (i : Nat) (pending : List Nat) : Bool :=
@@ -2118,6 +2128,10 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
           for j in pending do
             lines := lines ++ [D.statusLine built pending j]
           return .fail lines
+        -- Java refuses to serve a reserve-frozen slice outright (`reserveFrozen`
+        -- re-locks it), so the ledger menu carries the refusal as its own row
+        if D.frozen built i pending then
+          return .fail [s!"block {p.str} of slice {i} is reserve-frozen"]
         -- the G/W/U delivery-window domains, keyed at the PRE-placement state (built is
         -- still pre-write here; `deliveryDomains` recovers the pre-serve begun set)
         let dd := D.deliveryDomains built begun pending i

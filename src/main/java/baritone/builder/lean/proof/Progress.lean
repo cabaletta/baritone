@@ -2766,7 +2766,7 @@ theorem bottom_thaw {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hM : M ∈ remaining)
     (hmin : ∀ S ∈ remaining, lvl M ≤ lvl S) :
     ¬ Frozen Ext schematic slices remaining σ.built M := by
-  rintro ⟨R, hR, hRM, ⟨U, hU, hUM, r, d, hrR, hUlev, hlrU, hrd⟩,
+  rintro ⟨-, R, hR, hRM, ⟨U, hU, hUM, r, d, hrR, hUlev, hlrU, hrd⟩,
     ⟨b₀, hb₀, c₀, hplus₀, hc₀s, hc₀nb, hc₀M⟩, hall, hnseed⟩
   obtain ⟨u, hu⟩ := (hgood U (hrs U hU)).nonempty
   have h1 := hUlev u hu
