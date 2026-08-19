@@ -226,7 +226,33 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`1d14749e89d0fce449826e0deace044d`. A change to it is a *checker round* and owes, before
+`dccb3e7cd3c37f4a4b25b3f8d095410f` (the 2026-08-19 null-window round; previous pin
+`1d14749e89d0fce449826e0deace044d`). **The null-window round** (owner-ruled: the
+maneuver→placement window carries NO escape guarantee — the old `escapeY = arrival.y + 1`
+was anticipatory, a post-placement feet plane, never a pre-placement escape): Planner
+carries `escapeStance = null` in the window (guard and veto run on connectivity alone —
+probed behaviorally identical at 104,017 window tops and 103,157 window vetoes, zero
+divergences); emitted rows carry the absent quadruple `es = (0,-1,0), ey = -1`; the
+checker gained `absentEscape` (recognized before any test, shift-invariant in
+`shiftStep`), `checkEscape` tightened to FLAT (`ey = es.y` — the `es.y + 1` arm died),
+and `checkCert` rejects a maneuver cert's `bj`. This is a semantic tightening PLUS a
+format extension: the corpus was regenerated (`/var/tmp/baritone-traces-nullwindow/full`,
+92,067 traces — flat rows 4,086,322, absent rows 104,653, jump rows ZERO), the new
+binary gates at 0 skip / 0 fail, and the pinned-binary continuity leg holds in the
+format-change form: the old binary passes every fresh trace WITHOUT absent rows and
+fails exactly the 37,626 with them (the recorded deviation); the old corpus sweeps at
+37,611 informational failures (the historical incidence of anticipatory rows). Tamper
+suite: 26 fixtures, 3 pass / 23 fail — 18 fixtures' anticipatory quadruples transformed
+to the absent form (checker-input surgery, mutations preserved), `escapeaboveefeet` and
+`escapeunreachableburst` re-shaped onto their own arms in flat form, and two NEW
+fixtures pin the new rules (`anticipatory`: a smuggled jump row; `certanticipatory`: a
+`bj = 1` maneuver cert). Binary stored at `/var/tmp/baritone-lean/conformance-pin-dccb3e7c`.
+Reflection cost: ONE lemma (`checkEscape_parts` — now `absentEscape ∨` the four flat
+facts). NOTE (REV 6.4): `ResidentCert`'s `certY ≤ e.y + 1` slack is NOT this seam's
+mirror anymore — it is the model claiming less than the checker verifies (sound); see
+the design doc's REV 6.4 for why it must not be naively tightened.
+
+A change to it is a *checker round* and owes, before
 the new md5 is recorded here: the full library rebuild (stale-artifact note below), the
 axiom audit, the tamper suite above, and the corpus sweep. The sweep has two forms by
 the change's nature. A **verdict-neutral** change (refactor, plumbing) owes the
@@ -411,24 +437,31 @@ the honest render of Java's loop-top guard:
   Probed to 100.0000% before landing (the `TS_*` census family, summaries
   `4d9bc42a`/`2f0ff0ca`/`3abaa046`/`5da28016` in /var/tmp/probe-results).
 * **The two named debts** (ESCALATION-marked, population-validated, discharge-pathed —
-  the amended one-sorry allotment, coordinator option (A)):
-  1. `retained_landing_guard` (`proof/Planes.lean`) — the guard at a RETAINED item's
-     landing (begun work above; the connected-arm corners: the begun-+1 top's 415-wall
-     and the pure-W/H habv +2). Discharge: the connected-arm design round.
+  the amended one-sorry allotment, coordinator option (A); SHARPENED 2026-08-19, REV 6.5):
+  1. `retained_top_arm` (`proof/Planes.lean`) — the σ'-TOP'S ARM at a RETAINED item's
+     landing. The GuardTop skeleton (`retained_landing_guard`, now a theorem) is
+     class-proved: the no-live disjunct and the maximal-top selection; what the sorry
+     owes is exactly the selected top's arm — the begun wake's EXIT (`begun_wake_arm`
+     banks the corridor/stance/imprintability halves) and the unbegun retained-frame
+     dispatch (incl. the class-legal pure-W/H habv +2 corner). THE TAIL-REACH VERDICT
+     (REV 6.5) IS NO: this debt is consumed inside `BraidSchedE.complete`'s hypothetical
+     tail, which no trace-side row can reach — a wake-coverage checker row is NOT a
+     census instrument for it. State-truth; population ≤ 1,980/7.5M; Java-covered 100%.
   2. `accepted_step_guard` (`proof/Composition.lean`) — the guard at an ACCEPTED
-     ordinary step's landing (arbitrary Java picks). Discharge: the P3 reflection
-     (`strandReason`/`checkCert`/`checkEscape` are already checker-verified;
-     `replay_perch_exit_of_next` already extracts the exit).
+     ordinary step's landing, RE-STATED TRACE-TIED (REV 6.5: the hypothesis pack is
+     `replay_braid_ledger_of_pass`'s own; σ is the rendered opening state; the old
+     form's free-σ shape was the unprovable class-∀-item form). Discharge: the P3
+     reflection — `strandReason = none` off the order pass + `strandReason_sound`
+     (Reflect roadmap item 5; the stage map is REV 6.5's) — trace-anchored, no wall;
+     census 1 is the honest endgame it reaches.
 * **Axiom profile unchanged at 7/10 clean**: the same three theorems as before
   (`any_menu_choice_safe`, `any_retained_choice_safe`, `accepted_trace_never_stuck`)
   carry the taint, now through the two named debts. `strategy_completes_any_schematic`
   is byte-identical to HEAD and clean; `accepted_trace_on_the_menu` clean.
-* Pin unchanged: `1d14749e89d0fce449826e0deace044d` (the checker was not touched; the
-  determination found `checkCert`/`checkEscape` + the strandReason rows already carry
-  the needed verification).
 * `MenuE`'s ordinary arm now records one provable emission datum (perch-plane cert or
   top-dominance) — what lets landings re-establish the field with no per-item guard
   conjunct; the safety wrappers thread it (`hcd`).
 
-Design record: `design-guard-filtered.md` REV 5.10–5.16 (the coordinator's rulings, the
-probe evidence, and the two debts' exact statements) in the session scratchpad.
+Design record: `design-guard-filtered.md` REV 5.10–6.5 (the coordinator's rulings, the
+probe evidence, the null-window migration, and the two debts' exact statements) in the
+session scratchpad.

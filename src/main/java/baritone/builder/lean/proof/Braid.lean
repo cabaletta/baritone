@@ -1286,8 +1286,10 @@ plane was doing two jobs and the two jobs pull opposite ways:
 
 * the EXIT conjunct needs a plane the perch can COVER (low): the certified plane must be
   attainable through this very certificate, at the exit's row or the jump row above it
-  (`certY ≤ e.y + 1` — the trace guarantee's `ey = es.y ∨ ey = es.y + 1` seam,
-  `checkCert`'s `bj`). Suppliers instantiate `certY` at a COVERED plane (the
+  (`certY ≤ e.y + 1` — the exit covers the plane from its own row or one below: the cert
+  PLANE is population bookkeeping, the exit CORRIDOR lives at `e.y`; see REV 6.4 — under
+  the null-window migration the checker's anticipatory forms died, and this slack is the
+  model claiming LESS than the checker verifies, which is the sound direction). Suppliers instantiate `certY` at a COVERED plane (the
   perch-covered `b.y + 2` at an item's landing, `σ.feet.y + 1` in the scheduler), never
   at the ratcheted `deliveryPlane`: the 2026-08-07 seam census measured the exit's
   coverage of the ratcheted hint FALSE at real accepted instants.
@@ -2068,6 +2070,29 @@ theorem begun_frontier {σ : State} {T : Finset Pos}
       intro hmcb
       exact hno m (sliceAdj_mem hbm hwT) ih
         (Or.inr (Or.inr ⟨d, hd, Or.inr (Or.inl hmcb)⟩))
+  obtain ⟨p, hpT, hpb⟩ := hbeg
+  exact hallun p hpT hpb
+
+/-- **The begun frontier, with its built side-mate exposed.** `begun_frontier`'s walk, kept
+constructive one step further: the first unbuilt-to-built transition names BOTH cells, so
+the frontier block's side stance — the mate's top, which `opensTops` holds open — is in
+hand. This is the stance the begun-top wake arm lands on (`begun_wake_arm`, Planes). -/
+theorem begun_frontier_side {σ : State} {T : Finset Pos}
+    (hconn : SliceConn T) (hbeg : Begun σ T)
+    {w : Pos} (hwT : w ∈ T) (hwnb : w ∉ σ.built) :
+    ∃ v ∈ T, v ∉ σ.built ∧ ∃ d ∈ dirs, v.side d ∈ T ∧ v.side d ∈ σ.built := by
+  by_contra hno
+  push Not at hno
+  have hallun : ∀ q ∈ T, q ∉ σ.built := by
+    intro q hq
+    have hpath : Relation.ReflTransGen (sliceAdj T) w q := hconn w hwT q hq
+    clear hq
+    induction hpath with
+    | refl => exact hwnb
+    | @tail m mc hbm hstep ih =>
+      obtain ⟨hmcT, d, hd, rfl⟩ := hstep
+      intro hmcb
+      exact hno m (sliceAdj_mem hbm hwT) ih d hd hmcT hmcb
   obtain ⟨p, hpT, hpb⟩ := hbeg
   exact hallun p hpT hpb
 

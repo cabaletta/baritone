@@ -336,30 +336,34 @@ theorem replay_walk_move_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     intro _
     exact Iff.rfl
 
-/-- The other four `checkEscape` tests, read out of an accepted call: the stance stands, the
-player of that instant moves to it, the plane is the stance's own row or one above it, and
-the corridor at that plane over the stance's column reaches the exterior. -/
+/-- The `checkEscape` tests, read out of an accepted call. An accepted call is either the
+maneuver window's ABSENT quadruple — no claim at all — or a PRESENT pair, and then the
+stance stands, the player of that instant moves to it, the plane is exactly the stance's
+own row (the flat tightening: the anticipatory row died with the null-window migration),
+and the corridor at that plane over the stance's column reaches the exterior. Consumers
+exclude the absent arm through their own `0 ≤ es.y` facts (`absentEscape` pins
+`es.y = -1`). -/
 theorem checkEscape_parts {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ : Int}
     {player es : C3} {feet ey : Int}
     (h : Conformance.checkEscape solid sealing minX maxX minZ maxZ player feet es ey = none) :
-    Conformance.canStand solid es = true ∧
-      Conformance.walkConnected solid player es = true ∧
-      (ey = es.y ∨ ey = es.y + 1) ∧
-      Conformance.flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ = true := by
+    Conformance.absentEscape es ey = true ∨
+      (Conformance.canStand solid es = true ∧
+        Conformance.walkConnected solid player es = true ∧
+        ey = es.y ∧
+        Conformance.flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ = true) := by
   simp only [Conformance.checkEscape, Id.run, id_bind_eq, id_pure_eq] at h
   (repeat' split at h) <;>
     first
-      | exact ⟨by simpa using (by assumption :
+      | exact Or.inl (by assumption)
+      | refine Or.inr ⟨by simpa using (by assumption :
             ¬ ((!Conformance.canStand solid es) = true)),
           by simpa using (by assumption :
             ¬ ((!Conformance.walkConnected solid player es) = true)),
           by
-            have hb := (by assumption : ¬ ((ey != es.y && ey != es.y + 1) = true))
+            have hb := (by assumption : ¬ ((ey != es.y) = true))
             by_cases h1 : ey = es.y
-            · exact Or.inl h1
-            · by_cases h2 : ey = es.y + 1
-              · exact Or.inr h2
-              · exact absurd (by simp [h1, h2]) hb,
+            · exact h1
+            · exact absurd (by simp [h1]) hb,
           by simpa using (by assumption :
             ¬ ((!Conformance.flatEscapes sealing minX maxX minZ maxZ
               ⟨es.x, ey, es.z⟩) = true))⟩
@@ -472,7 +476,10 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
   obtain ⟨b'', hm⟩ := mbody_yield_of_acc (t := t)
     (mtail_suffix (pre ++ Conformance.TStep.place p f pes pey cert :: ws)
       (Conformance.TStep.place p' f' pes' pey' cert' :: rest) (minit t) hmacc)
-  obtain ⟨-, hconn, -, hflatE⟩ := checkEscape_parts (mbody_place_escape hscafJ hm)
+  rcases checkEscape_parts (mbody_place_escape hscafJ hm) with habs | ⟨-, hconn, -, hflatE⟩
+  · -- the absent quadruple pins the claimed stance at y = -1, against this lemma's own 0 ≤ pes'.y
+    simp only [Conformance.absentEscape, Bool.and_eq_true, beq_iff_eq] at habs
+    omega
   -- the judging state is the perch's world with the feet moved
   have hlist : pre ++ Conformance.TStep.place p f pes pey cert :: ws
       = (pre ++ [Conformance.TStep.place p f pes pey cert]) ++ ws := by simp
@@ -2876,15 +2883,48 @@ by an actual BFS — the design owner's own proposed mechanism for this wall). E
 SAN_fail = 0 over 7,648,024 pick landings (Java's guard holds at every accepted landing,
 model-form); the full REV 5.10–5.15b record. DISCHARGE PATH: the P3 reflection — lift
 `strandReason = none` (and the verified cert chain, `replay_perch_exit_of_next` already
-extracting its exit) into `GuardTop`'s arm vocabulary at the landing state. -/
+extracting its exit) into `GuardTop`'s arm vocabulary at the landing state.
+TRACE-TIED (the REV 6.5 re-statement, 2026-08-19): the earlier form's trace hypothesis
+was decorative — `σ`/`b` were never tied to a replay position, making it the
+CLASS-∀-item form whose provability REV 5.15b left open (the raw-menu stranding
+objection). This form is the honest one: the hypothesis pack is
+`replay_braid_ledger_of_pass`'s own (the split, the no-place span, the four renders,
+the scaffold-free frame, the slice index), `σ` IS the rendered opening state, and the
+conclusion is the guard at the rendered landing — exactly what the consumer
+(`replay_braid_thread_of_pass`, below) holds and needs. The null-window migration (pin
+`dccb3e7c`) made every surviving row FLAT, exactly what the `strandReason_sound`
+assembly assumes — the anticipatory-row by_cases is vacuous on regenerated corpora.
+What the discharge still owes: the `strandReason = none` row read off the order pass at
+this placement, `strandReason_sound` (the arm-by-arm lift over `walkConnected_sound` /
+`flatEscapes_iff` / `canStand_sound` / the `moveSet` equality), the `owedReady` domain
+bridge, and the born-above split closed against the landed class taxonomy. -/
 theorem accepted_step_guard {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (_h : Conformance.replay t = .pass x k n)
-    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {certY : ℤ}
-    {σ : State} {T : Finset Pos} {b : Pos}
-    (_hitem : BraidConforming (extOf (SchemOf t.blocks)) (SchemOf t.blocks) slices
-      remaining remaining' W certY σ T b) :
-    GuardTop (extOf (SchemOf t.blocks)) (SchemOf t.blocks) slices remaining'
-      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+    (_hbottom : BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks)))
+    {preO mid₀ mid₁ post' : List Conformance.TStep} {p pes : C3} {f pey : Int}
+    {cert : Conformance.Cert} {i : ℕ} {rO rP rP' rC : OSt}
+    (_hts : t.steps.toList = preO ++ (mid₀ ++ .place p f pes pey cert :: mid₁) ++ post')
+    (_hnopl : ∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
+      s ≠ Conformance.TStep.place p' f' pes' pey' cert')
+    (_hrO : stepRun (obody t) preO (oinit t) = rO)
+    (_hrP : stepRun (obody t) (preO ++ mid₀) (oinit t) = rP)
+    (_hrP' : stepRun (obody t) (preO ++ mid₀ ++ [Conformance.TStep.place p f pes pey cert])
+      (oinit t) = rP')
+    (_hrC : stepRun (obody t) (preO ++ mid₀ ++ .place p f pes pey cert :: mid₁)
+      (oinit t) = rC)
+    (_hscO : (oScaf rO).isEmpty = true)
+    (_hscC : (oScaf rC).isEmpty = true)
+    (_hflat : (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅)
+    (_hsl : (oW t).sliceOf.get? (oSh t p) = some i)
+    (_hitem : BraidConforming (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+      (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
+      ((oPending rP').map (TofOf (oW t))) (WinOf (oWindow rO))
+      (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
+      (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos p)) :
+    GuardTop (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+      (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t)))
+      (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
+        (toPos p).up⟩ : State) :=
   sorry
 
 /-- **The thread.** At every schematic placement of an accepted trace there is a
@@ -3108,14 +3148,8 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
       ?_, le_refl _⟩
     have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hc.certLe hescA hled
-    have hst : (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-        (∅ : Finset Pos), (toPos p).up⟩ : State)
-        = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-            (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
-      rw [hflat]
     refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
-    rw [hst]
-    exact accepted_step_guard h hc
+    exact accepted_step_guard h hbottom hts hnopl hrO hrP hrP' hrC hscO hscC hflat hsl hc
   · -- ### The retained-altitude block item: Java's wake-below-begun serve, anchor RETAINED
     --
     -- The ledger is asked for THIS arm's pair only, and the router's right side — the
@@ -3153,7 +3187,13 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         rw [hflat]
       refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
       rw [hst]
-      exact retained_landing_guard hr
+      have habove : ∀ q ∈ SchemOf t.blocks, 0 ≤ q.y := schemOf_nonneg hpos
+      have hext : ∀ c, extOf (SchemOf t.blocks) c → ∀ yy : ℤ,
+          colPos c yy ∉ SchemOf t.blocks :=
+        fun c hc' yy hmem => by
+          rcases hc' with h1 | h1 | h1 | h1 <;> · have h2 := h1 _ hmem; simp at h2
+      exact retained_landing_guard habove hext (theSlices_good_of_bottom hbottom)
+        theSlices_conn theSlices_disj theSlices_rkP theSlices_rkL hflat hr (hst ▸ hbase)
     · -- The parking band on the retained tier, from `heldAbove` through the ledger's
       -- `braidLe`. `LegacyParked` is FALSE here and `ParkedE` is what replaced it: the feet
       -- sit at `(toPos p).y + 1` and `hlow` puts the retained anchor at `(toPos p).y + 2` or
