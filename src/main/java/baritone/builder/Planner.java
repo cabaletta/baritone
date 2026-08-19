@@ -215,6 +215,12 @@ public class Planner {
     // ambient invariant just verified that perch's plane), and re-based to the current perch when a placement severs
     // the old guarantee from the player. Placements strictly below the guarantee cannot seal its plane - a seal needs
     // a block in the plane's own two rows, and placing one raises the guarantee to the even higher perch atop it.
+    // The residency escape guarantee pair. ABSENT (stance null, escapeY meaningless) exactly inside the
+    // maneuver->placement window: a descend-onto arrival proves the corridor one above the ARRIVAL as a
+    // post-placement fact, not a pre-placement escape, so the window carries no claim at all (the owner's
+    // null-window ruling; probed behaviorally identical across the suite - 104,017 window loop-tops and
+    // 103,157 window veto judgments with zero divergences). Any placement closes the window by seeding
+    // the pair fresh at its perch.
     private BetterBlockPos escapeStance;
     private int escapeY;
     private final StringBuilder unlockAudit = UNLOCK_AUDIT == null ? null : new StringBuilder();
@@ -286,10 +292,13 @@ public class Planner {
             // will judge it ({@link Navmesh#descentThreat}). Whatever the schedule does next, the highest owed work
             // anywhere must keep a landing plane at or below the guaranteed escape. Fail at the first state that
             // breaks it, not at the return that trips over it.
-            Work broken = navmesh.descentThreat(playerSuperposition, escapeY);
+            Work broken = escapeStance == null ? navmesh.descentThreat(playerSuperposition)
+                    : navmesh.descentThreat(playerSuperposition, escapeY);
             if (broken != null) {
-                throw new IllegalStateException("guaranteed escape " + escapeStance + " (level " + escapeY
-                        + ") covers no landing for the highest owed work " + broken.blockPos + " (stance "
+                throw new IllegalStateException((escapeStance == null
+                        ? "inside the maneuver window (no escape guarantee)"
+                        : "guaranteed escape " + escapeStance + " (level " + escapeY + ")")
+                        + " covers no landing for the highest owed work " + broken.blockPos + " (stance "
                         + broken.playerStance + ") - the descent invariant broke");
             }
             Navmesh.SubtreeSummary area = navmesh.lookupRootNodeSummary(playerSuperposition);
@@ -498,9 +507,10 @@ public class Planner {
         playerSuperposition = work.blockPos.up(); // the player always ends atop the placed block
         navmesh.commit(work);
         navmesh.unlockWork(playerSuperposition); // the stub is the only newly standable cell a placement creates
-        if (playerSuperposition.y >= escapeY) {
+        if (escapeStance == null || playerSuperposition.y >= escapeY) {
             // the fresh perch refreshes the escape guarantee: its plane is open (the ambient invariant), and any
-            // later placement that could seal it must land in the plane's two rows, refreshing higher still
+            // later placement that could seal it must land in the plane's two rows, refreshing higher still.
+            // An absent pair (the maneuver window) seeds fresh here - any placement closes the window.
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
         } else if (burstClaim == null && !navmesh.connected(escapeStance, playerSuperposition)) {
@@ -768,8 +778,8 @@ public class Planner {
             pillarUpTo(freed.blocks);
         }
         repillarStrandedSlices(orphaned);
-        if (!escapeStance.equals(playerSuperposition)
-                && (!navmesh.canStand(escapeStance) || !navmesh.connected(escapeStance, playerSuperposition))) {
+        if (escapeStance == null || (!escapeStance.equals(playerSuperposition)
+                && (!navmesh.canStand(escapeStance) || !navmesh.connected(escapeStance, playerSuperposition)))) {
             // every cell of the pillar raised the guarantee as it was climbed, so the stance it names can be a perch
             // the vanishing just took away. Re-base it to the block the player actually stands on - the served
             // placement verified that perch's plane ambiently, exactly as the severance re-base in placeWork relies on.
@@ -805,7 +815,7 @@ public class Planner {
         playerSuperposition = cell.up(); // the player always ends atop the placed cell
         navmesh.placeScaffold(cell);
         navmesh.unlockWork(playerSuperposition);
-        if (playerSuperposition.y >= escapeY) {
+        if (escapeStance == null || playerSuperposition.y >= escapeY) {
             escapeStance = playerSuperposition;
             escapeY = playerSuperposition.y;
         }
@@ -1067,7 +1077,21 @@ public class Planner {
 
     private Claim claimNow() {
         Work owedTop = navmesh.highestImprintedWork();
-        int bj = escapeY - escapeStance.y; // 1 right after a descend-onto arrival: the guaranteed plane is one above
+        if (escapeStance == null) {
+            // the maneuver window: no guarantee to cite, so the claim rests on connectivity - which the window's
+            // loop-top guard just verified for the highest owed work (probed at every one of 104,017 window tops)
+            if (owedTop == null) {
+                throw new IllegalStateException("a maneuver window with no owed work - the maneuver had a target");
+            }
+            BetterBlockPos w = owedTop.playerStance;
+            int j = w.equals(owedTop.blockPos) ? 1 : 0;
+            if (!navmesh.connected(w, playerSuperposition)) {
+                throw new IllegalStateException("mid-window claim for owed " + owedTop.blockPos
+                        + " with no connectivity and no escape guarantee - the window invariant broke");
+            }
+            return new Claim(Navmesh.approachOf(owedTop), new int[]{1, w.x, w.y, w.z, j}, null, -1);
+        }
+        int bj = escapeY - escapeStance.y; // always 0 under the null window: present pairs are flat
         if (owedTop == null || Navmesh.approachOf(owedTop) <= escapeY) {
             return new Claim(escapeY,
                     new int[]{1, escapeStance.x, escapeStance.y, escapeStance.z, bj}, escapeStance, escapeY);
@@ -1755,6 +1779,11 @@ public class Planner {
      * false when no work is owed anywhere.
      */
     private boolean returnToNextWork(Navmesh.SubtreeSummary area) {
+        if (escapeStance == null) {
+            // a maneuver never starts inside another maneuver's window: the window closes at a placement, and the
+            // scheduler only returns from placement-bearing iterations (probed: zero mid-window returns suite-wide)
+            throw new IllegalStateException("returnToNextWork inside the maneuver window - no escape guarantee");
+        }
         Work target = navmesh.highestImprintedWork();
         if (target == null) {
             return false;
@@ -1832,8 +1861,17 @@ public class Planner {
         }
         plan.add(new PlanStep(PlanStep.Type.RETURN_MANEUVER_TO, arrival, descendOntoWork));
         playerSuperposition = arrival;
-        escapeStance = arrival; // the new residency's seed: the landing whose corridor plane the maneuver just proved
-        escapeY = descendOntoWork ? arrival.y + 1 : arrival.y;
+        if (descendOntoWork) {
+            // the null window: the corridor the maneuver walked sits one above the arrival and becomes a real
+            // escape plane only once the arrival's work is placed and the player stands on it. Until a placement
+            // seeds the pair fresh, there is NO escape guarantee - the loop-top guard and the veto run on
+            // connectivity alone (probed identical across every window in the suite).
+            escapeStance = null;
+            escapeY = Integer.MIN_VALUE;
+        } else {
+            escapeStance = arrival; // the new residency's seed: the landing stance at its own plane, flat
+            escapeY = arrival.y;
+        }
         return true;
     }
 

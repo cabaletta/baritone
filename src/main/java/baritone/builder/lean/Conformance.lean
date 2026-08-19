@@ -868,14 +868,23 @@ def shiftCert (d : Int) : Cert → Cert
   | .direct w j => .direct (shiftC3 d w) j
   | .maneuver b bj c cf w j => .maneuver (shiftC3 d b) bj (shiftC3 d c) cf (shiftC3 d w) j
 
+/-- The maneuver window's ABSENT escape pair, as the writer records it: no real stance has
+`y < 0`, so the quadruple can never shadow a present pair. Frame-INDEPENDENT — the shift
+leaves it verbatim, and `checkEscape` recognizes it before any test. -/
+def absentEscape (es : C3) (ey : Int) : Bool :=
+  es.x == 0 && es.y == -1 && es.z == 0 && ey == -1
+
 /-- Translate a plan step: every cell and every absolute level (the feet hint and the
-escape plane) moves; shapes, names and flags do not. -/
+escape plane) moves; shapes, names, flags — and the ABSENT escape quadruple, which names
+no place in any frame — do not. -/
 def shiftStep (d : Int) : TStep → TStep
   | .walk c => .walk (shiftC3 d c)
   | .place c feet es ey cert =>
-    .place (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
+    if absentEscape es ey then .place (shiftC3 d c) (feet + d) es ey (shiftCert d cert)
+    else .place (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
   | .scaffold c feet es ey cert =>
-    .scaffold (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
+    if absentEscape es ey then .scaffold (shiftC3 d c) (feet + d) es ey (shiftCert d cert)
+    else .scaffold (shiftC3 d c) (feet + d) (shiftC3 d es) (ey + d) (shiftCert d cert)
   | .unscaffold c => .unscaffold (shiftC3 d c)
   | .pillarChoice target shape forced cells =>
     .pillarChoice (shiftC3 d target) shape forced (cells.map (shiftC3 d))
@@ -1334,6 +1343,10 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: delivery plane {feet} over {w.str} not flat-open to the exterior"
     return none
   | .maneuver b bj c cf w j => Id.run do
+    if bj then
+      -- the anticipatory exit plane died with the maneuver window: a present escape pair is always flat,
+      -- so a maneuver cert citing the exit one above its stance renders a claim the planner no longer holds
+      return some s!"cert: anticipatory exit plane over {b.str} - escape pairs are flat"
     if !canStand solid b then
       return some s!"cert: exit stance {b.str} not standable"
     if !walkConnected solid player b then
@@ -1368,12 +1381,17 @@ check the same guarantee" a fact about the code instead of a claim about two tra
 and the reflection mirror (`Reflect.mbody`) then transcribes one opaque call per arm. -/
 def checkEscape (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     (player : C3) (feet : Int) (es : C3) (ey : Int) : Option String := Id.run do
+  if absentEscape es ey then
+    -- the maneuver window's canonical absent quadruple: a descend-onto arrival proves its corridor only as a
+    -- post-placement fact, so the window carries NO escape guarantee and there is no claim here to verify (the
+    -- planner's own guard and veto run on connectivity alone there).
+    return none
   if !canStand solid es then
     return some s!"escape stance {es.str} not standable"
   if !walkConnected solid player es then
     return some s!"escape stance {es.str} not reachable from {player.str}"
-  if ey != es.y && ey != es.y + 1 then
-    return some s!"escape plane {ey} is not the stance's level or one above at {es.str}"
+  if ey != es.y then
+    return some s!"escape plane {ey} is not the stance's level at {es.str}"
   if ey > feet then
     return some s!"escape plane {ey} is above the feet hint {feet} at {es.str}"
   if !flatEscapes sealing minX maxX minZ maxZ ⟨es.x, ey, es.z⟩ then

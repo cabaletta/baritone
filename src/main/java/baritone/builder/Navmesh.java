@@ -911,7 +911,21 @@ public class Navmesh {
      * highest owed work when no landing exists - the work to service FIRST, while the altitude still covers it - or
      * null when the invariant holds (including when there is no owed work at all).
      */
+    /**
+     * The no-claim form: inside the maneuver->placement window there IS no escape guarantee (the owner's null-window
+     * ruling: the descend-onto plane is a post-placement fact, not a pre-placement escape), so the invariant rests on
+     * connectivity alone. Probed behaviorally identical to the old anticipatory value across the whole suite:
+     * 104,017 window loop-tops, zero divergences.
+     */
+    public Work descentThreat(BetterBlockPos player) {
+        return descentThreat(player, false, 0);
+    }
+
     public Work descentThreat(BetterBlockPos player, int escapeY) {
+        return descentThreat(player, true, escapeY);
+    }
+
+    private Work descentThreat(BetterBlockPos player, boolean hasEscape, int escapeY) {
         Work highest = highestImprintedWork();
         if (highest == null) {
             return null;
@@ -925,6 +939,10 @@ public class Navmesh {
         }
         if (connGraph.connected(highest.playerStance.toLong(), player.toLong())) {
             return null;
+        }
+        if (!hasEscape) {
+            // no guarantee to descend on: connectivity was the whole invariant, and it just failed
+            return highest;
         }
         if (approachOf(highest) <= escapeY) {
             return null;
@@ -997,7 +1015,9 @@ public class Navmesh {
                 setBlock(placeAt, true, null);
                 laid.add(placeAt);
                 perch = placeAt.up();
-                if (perch.y >= escapeY) {
+                if (escapeStance == null || perch.y >= escapeY) {
+                    // an absent guarantee (the null window) seeds fresh at the first speculative perch,
+                    // exactly as the real placement's refresh will
                     escapeStance = perch;
                     escapeY = perch.y;
                 } else if (!connGraph.connected(escapeStance.toLong(), perch.toLong())) {
@@ -1005,7 +1025,7 @@ public class Navmesh {
                     escapeY = perch.y;
                 }
             }
-            return descentThreat(perch, escapeY);
+            return escapeStance == null ? descentThreat(perch) : descentThreat(perch, escapeY);
         } finally {
             for (int i = laid.size() - 1; i >= 0; i--) {
                 setBlock(laid.get(i), false, null);

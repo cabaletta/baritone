@@ -2699,6 +2699,40 @@ public class PlannerTest {
         assertEquals("the column is pillared once; the second placement is served from its gained stance", 1, rebuilds);
     }
 
+    /**
+     * "Instant 8073628" — the standing counterexample to per-work descent coverage, enshrined standalone.
+     * <p>
+     * This world is broadblobs-173138 from {@link #aBurstsTransientDisconnectionDoesNotRatchetTheEscapeGuaranteeDown}'s
+     * pinned list. Mid-solve (66 of 72 placed), at the loop top the probe campaign counted as instant 8,073,628 of
+     * 8,110,440, the planner sits inside a maneuver->placement window (the descend-onto guarantee pair: stance
+     * (10,5,7), escapeY 6 — the anticipatory plane one above the stance) and TWO non-highest works at y=6 — blocks
+     * (8,6,8) and (9,6,7), sharing the stance (8,7,7) — hold NONE of {@link Navmesh#descentThreat}'s four arms: the
+     * burst's transient disconnection severs their stance from the player (the parent test's own subject), their
+     * approach (7) sits above the escape (6), neither is a flat leap (stance != block), and their component offers no
+     * reunion landing at or below the escape. The plan is nonetheless sound, and {@code descentThreat} passes,
+     * because the guard judges ONLY {@link Navmesh#highestImprintedWork} — here the y=8 work served through the
+     * (5,8,6) pillar handle, walk-connected to the player — and the two y=6 works are re-covered inductively when
+     * they become the highest. This instant appeared as baselineFails=2 in every probe summary and was the proof
+     * campaign's standing STOP-trigger caution; it is the canonical witness that per-work ("for all works") descent
+     * coverage is NOT an invariant of the planner's states — only highest-only coverage is. Enshrined as a regression
+     * pin of current behavior: both strategy arms complete and validate on this world.
+     * <p>
+     * The fixture is the blob with its empty margin planes cut — every coordinate above translates by (-3, 0, -6):
+     * the two stranded works land at (5,6,2) and (6,6,1) on stance (5,7,1), the guarantee pair at (7,5,1).
+     */
+    @Test
+    public void twoNonHighestWorksLoseEveryDescentArmMidBurstAndOnlyTheHighestIsJudged() {
+        assertBothArmsComplete(fuzzWorld(
+                new String[]{"........", "..X.....", "........", "........", "........"},
+                new String[]{"..XX....", "....XX..", "........", "........", ".X......"},
+                new String[]{"........", "...X.XX.", "X....X..", "........", "........"},
+                new String[]{"........", ".....X..", "..XXX..X", ".X..X...", "........"},
+                new String[]{"....XX..", "...XXX.X", ".X.XXX..", "XXXXXX..", "..X....."},
+                new String[]{"...X.X..", "..XXXXXX", ".XXXXXX.", ".XX.....", "........"},
+                new String[]{".....X..", "....X.X.", "..X.XXX.", "..X.XX..", "..X....."},
+                new String[]{"........", "..XXXXX.", "..XXXXX.", "........", "........"}));
+    }
+
     @Test
     public void aBurstsTransientDisconnectionDoesNotRatchetTheEscapeGuaranteeDown() {
         // The six black-box descent-invariant fuzz failures, minimized: blobs seeds 44723 / 107994 / 241574 and
