@@ -19,8 +19,8 @@ walk-run. That is the "Java never paints itself into a corner" statement.
 ROUTE is proved TRACE-side, forward through the trace's own steps, rather than
 model-side from the schedule's fields; see the ROUTE section for the shape — with one
 imported open obligation: the schedule's two loop-top accessibility fields
-(`BraidSchedE.access`, `BraidSchedE.pillarAccess`) are supplied at the perch through
-`Builder.access_landing` and `Builder.pillar_landing` (`Planes.lean`), whose discharges
+(`BraidSchedE.guardTop`) is supplied at the perch through `accepted_step_guard` (below)
+and `Builder.retained_landing_guard` (`Planes.lean`), whose discharges
 are ESCALATION-marked there — they need the item-guard fields and the
 `strandReason = none → AccessibleFrom` soundness reflection, the checker's own P3
 acceptance read model-side.
@@ -2864,6 +2864,29 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
 
 /-! ## The thread -/
 
+/-- ESCALATION(P3-reflection): the guard at an ACCEPTED ordinary step's landing — the
+trace-side half of the connected-arm debt (`retained_landing_guard`, `Planes.lean`, is
+the class-side half). Accepted steps are arbitrary Java picks (reunion serves included),
+where the top-serve dominance fails and no class-side lemma applies; what makes the
+statement true is what the checker VERIFIED at this very step: `checkCert`/`checkEscape`
+(the movement-pass-replayed chain from the landing to a stance at
+`feetHint = max(escapeY, approachOf(highest owed))`, `Conformance.lean:1603`/`:1629`)
+and the strandReason family (the per-step owed-domain arms, the reachable set computed
+by an actual BFS — the design owner's own proposed mechanism for this wall). Evidence:
+SAN_fail = 0 over 7,648,024 pick landings (Java's guard holds at every accepted landing,
+model-form); the full REV 5.10–5.15b record. DISCHARGE PATH: the P3 reflection — lift
+`strandReason = none` (and the verified cert chain, `replay_perch_exit_of_next` already
+extracting its exit) into `GuardTop`'s arm vocabulary at the landing state. -/
+theorem accepted_step_guard {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (_h : Conformance.replay t = .pass x k n)
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {certY : ℤ}
+    {σ : State} {T : Finset Pos} {b : Pos}
+    (_hitem : BraidConforming (extOf (SchemOf t.blocks)) (SchemOf t.blocks) slices
+      remaining remaining' W certY σ T b) :
+    GuardTop (extOf (SchemOf t.blocks)) (SchemOf t.blocks) slices remaining'
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+  sorry
+
 /-- **The thread.** At every schematic placement of an accepted trace there is a
 scaffold-free prefix state `mrun σ₀ preO` — the state the act OPENS from — such that at the
 act's PERCH `⟨insert (toPos p) (mrun σ₀ preO).built, ∅, (toPos p).up⟩` the whole three-plane
@@ -3090,11 +3113,9 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
             (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
       rw [hflat]
-    refine ⟨hbase, hfeetLe, hescE, ?_, ?_⟩
-    · rw [hst]
-      exact access_landing (atop := (toPos p).y + 1) (Or.inl hc)
-    · rw [hst]
-      exact pillar_landing (atop := (toPos p).y + 1) (Or.inl hc)
+    refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
+    rw [hst]
+    exact accepted_step_guard h hc
   · -- ### The retained-altitude block item: Java's wake-below-begun serve, anchor RETAINED
     --
     -- The ledger is asked for THIS arm's pair only, and the router's right side — the
@@ -3130,11 +3151,9 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
           = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
               (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
         rw [hflat]
-      refine ⟨hbase, hfeetLe, hescE, ?_, ?_⟩
-      · rw [hst]
-        exact access_landing (Or.inr hr)
-      · rw [hst]
-        exact pillar_landing (Or.inr hr)
+      refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
+      rw [hst]
+      exact retained_landing_guard hr
     · -- The parking band on the retained tier, from `heldAbove` through the ledger's
       -- `braidLe`. `LegacyParked` is FALSE here and `ParkedE` is what replaced it: the feet
       -- sit at `(toPos p).y + 1` and `hlow` puts the retained anchor at `(toPos p).y + 2` or

@@ -107,7 +107,10 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
-    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b) :
+    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
+    (hcd : certY = b.y + 1 ∨
+      ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+        (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
@@ -121,7 +124,7 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) :=
-  BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc
+  BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc hcd
 
 /-- **Anything on the menu's retained-altitude arm is safe — at any window and anchor.**
 The other arm of the menu: an arbitrary `RetainedBlockConforming` item at an arbitrary

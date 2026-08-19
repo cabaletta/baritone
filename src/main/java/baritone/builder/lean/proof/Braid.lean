@@ -2013,13 +2013,24 @@ landings against the menu filter's own semantics).
 
 At a state with LIVE work — some unsuspended pending slice with an unbuilt block — a TOP
 live slice (every live slice at or below its level) carries the guard: an imprintable
-unbuilt block of it is accessible from the feet, or the slice is pillar-form (no
-imprintable unbuilt block) and a fitting shape's base is handle-accessible — the two
-population arms of `BraidSchedE`'s old ∀-fields, at the head alone. The ∃-form is
-deliberately tie-agnostic: Java's `imprintedByHeight` order picks one maximal work, the
-model asks only that SOME maximal pick carries an arm, and the tie-break's own pick is
-the witness. With no live work the guard is the first disjunct — `descentThreat` returns
-null on an empty registry, and a suspended slice owes nothing until its thaw. -/
+unbuilt block of it is accessible from the feet, or a fitting shape's base is
+handle-accessible — the two population arms of `BraidSchedE`'s old ∀-fields, at the head
+alone. The ∃-form is deliberately tie-agnostic: Java's `imprintedByHeight` order picks
+one maximal work, the model asks only that SOME maximal pick carries an arm, and the
+tie-break's own pick is the witness. With no live work the guard is the first disjunct —
+`descentThreat` returns null on an empty registry, and a suspended slice owes nothing
+until its thaw.
+
+The base arm carries no all-non-imprintable premise: the arm promises a serve Java
+itself would execute (the shape is a menu shape, the climb is `handle_place`'s), and the
+promise is what the field's consumers spend — which serve Java's registry would have
+picked is not load-bearing. The ungated form is what the landing re-establishes: at the
+top serve's completion landing a newly-live `+2` slice over a completed `+1` slice
+carries a down-imprintable block that is NEVER move-adjacent to the landing (the
+2026-08-18 TS census: 954 of 57,327 slices imprintable-carrying, zero with an
+imprintable block gate-adjacent to the placement or its slice), while a fit-exact base
+witness ALWAYS exists (57,243 adjacency fits + 84 gap-seeded wakes = all 57,327 slices,
+100.0000% over 7,516,063 top-serve landings). -/
 def GuardTop (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State) : Prop :=
   (∀ T ∈ remaining, Unsuspended Ext schematic slices remaining σ T →
@@ -2030,10 +2041,9 @@ def GuardTop (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
       (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ lvl T) ∧
     ((∃ w ∈ T, w ∉ σ.built ∧ Imprintable σ w ∧
         AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w) ∨
-      ((∀ w ∈ T, w ∉ σ.built → ¬ Imprintable σ w) ∧
-        ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
-          HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
-            ((sh.support b).up)))
+      (∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
+        HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
+          ((sh.support b).up)))
 
 /-- **The begun frontier** — a begun, 4-connected slice with an unbuilt block has an
 unbuilt block imprintable through a side face: walking from the unbuilt block toward a

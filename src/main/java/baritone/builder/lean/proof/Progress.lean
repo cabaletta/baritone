@@ -784,6 +784,16 @@ theorem FloodReach.escape {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {
     exact .ext hc ⟨h0, fun hb => hext _ hc _ (hbuilt hb), fun hb => hext _ hc _ (hbuilt hb)⟩
   | step _ hadj hfree ih => exact .step ih hadj (hopen _ hfree)
 
+/-- A flood-reached column is never band-blocked: an interior column carries its own
+step's freedom, and an exterior column holds no schematic at all. -/
+theorem FloodReach.not_blocked {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
+    {E : Set Pos} {c : ℤ × ℤ}
+    (hext : ∀ c', Ext c' → ∀ yy : ℤ, colPos c' yy ∉ schematic)
+    (h : FloodReach Ext schematic y E c) : ¬ bandBlocked schematic y E c := by
+  cases h with
+  | ext hc => rintro (⟨h1, -⟩ | ⟨h1, -⟩) <;> exact hext _ hc _ h1
+  | step _ _ hfree => exact hfree
+
 /-- Touching survives further erasure. -/
 theorem Touched.mono {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {y : ℤ}
     {E E' : Set Pos} (hE : E ⊆ E') {S : Finset Pos}

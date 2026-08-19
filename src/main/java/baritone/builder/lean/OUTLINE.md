@@ -390,3 +390,45 @@ Operational notes that have bitten before:
   atomic bundle (`placePillarBundle`). The checker still verifies scaffolds standing
   *mid-burst* (footing for the guard's moves, the burst-atom shape) — that is exactly
   what makes the burst one act, not a relic of persistent scaffolding.
+
+## The guard-field round (2026-08-18/19: the REV 5.10–5.15b arc, landed)
+
+The two ∀-per-work access fields (`BraidSchedE.access`/`pillarAccess`) and their two
+designed placeholder sorries (`access_landing`/`pillar_landing`) are GONE, replaced by
+the honest render of Java's loop-top guard:
+
+* **The field** is `guardTop : GuardTop … σ ∨ (σ.feet.y = atop ∧ atop = certY)` — the
+  highest-only guard (`Navmesh.descentThreat`'s domain; the ∀-forms are FALSE in Java's
+  own states, 27,267/8.3M), owed exactly where the schedule is DEEP (the retained band);
+  every ordinary landing re-establishes it through the free diagonal disjunct.
+* **The dispatch** serves the guard's own top, routed by the guard's own arm
+  (`access_place`/`handle_place`); `braid_min_serve` is deleted; liveness, eligibility
+  (`not_held_iff_elig`) and the pick-free reserve witness (`reserve_sep_of_live` — the
+  slice-granular freeze read backwards) come from the field. `menu_nonempty` is CLEAN.
+* **The landing guard is a THEOREM at top serves** (`guard_top_landing`, cap-free: the
+  `+2` wake taxonomy — gates/seal/wait/held flips — armed by `perch_arm`/`walk_arm`/
+  `seed_arm`, `+3` refuted internally; `menu_guarded_of_top` is the named clean record).
+  Probed to 100.0000% before landing (the `TS_*` census family, summaries
+  `4d9bc42a`/`2f0ff0ca`/`3abaa046`/`5da28016` in /var/tmp/probe-results).
+* **The two named debts** (ESCALATION-marked, population-validated, discharge-pathed —
+  the amended one-sorry allotment, coordinator option (A)):
+  1. `retained_landing_guard` (`proof/Planes.lean`) — the guard at a RETAINED item's
+     landing (begun work above; the connected-arm corners: the begun-+1 top's 415-wall
+     and the pure-W/H habv +2). Discharge: the connected-arm design round.
+  2. `accepted_step_guard` (`proof/Composition.lean`) — the guard at an ACCEPTED
+     ordinary step's landing (arbitrary Java picks). Discharge: the P3 reflection
+     (`strandReason`/`checkCert`/`checkEscape` are already checker-verified;
+     `replay_perch_exit_of_next` already extracts the exit).
+* **Axiom profile unchanged at 7/10 clean**: the same three theorems as before
+  (`any_menu_choice_safe`, `any_retained_choice_safe`, `accepted_trace_never_stuck`)
+  carry the taint, now through the two named debts. `strategy_completes_any_schematic`
+  is byte-identical to HEAD and clean; `accepted_trace_on_the_menu` clean.
+* Pin unchanged: `1d14749e89d0fce449826e0deace044d` (the checker was not touched; the
+  determination found `checkCert`/`checkEscape` + the strandReason rows already carry
+  the needed verification).
+* `MenuE`'s ordinary arm now records one provable emission datum (perch-plane cert or
+  top-dominance) — what lets landings re-establish the field with no per-item guard
+  conjunct; the safety wrappers thread it (`hcd`).
+
+Design record: `design-guard-filtered.md` REV 5.10–5.16 (the coordinator's rulings, the
+probe evidence, and the two debts' exact statements) in the session scratchpad.
