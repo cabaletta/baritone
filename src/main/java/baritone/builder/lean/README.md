@@ -88,9 +88,15 @@ first two take acceptance as their only hypothesis about the trace, the third ad
 
 * `accepted_trace_builds_the_schematic` — an accepted trace is a valid plan: a legal,
   walk-justified, block-by-block run that builds exactly the schematic;
-* `accepted_trace_on_the_menu` — every placement of an accepted trace is an item of
-  *that same menu* (the definition is shared with the theorems above, not a lookalike),
-  judged at the state the replayed run actually visits;
+* `accepted_trace_on_the_menu` — every placement of an accepted trace is a menu item,
+  judged at the state the replayed run actually visits. The item predicate is `BlockItem`
+  = `BraidConforming ∨ RetainedBlockConforming` — the SAME two constants the safety
+  theorems above consume, one per arm, not a lookalike. Note which theorem that ties to:
+  the two *safety* statements, which are universal over items. It is deliberately NOT
+  `MenuG`, the predicate `menu_nonempty` produces — that one additionally carries the
+  certificate its own witness is built with, and Java's placements do not carry it. This
+  is how Java can reach down while the strategy's nonemptiness witness never does: both
+  are menu items, only one is the item the existence argument nominates;
 * `accepted_trace_never_stuck` — from every placement of an accepted trace, the rest of
   the schematic is still completable by the proven strategy: an accepted planner never
   paints itself into a corner.
