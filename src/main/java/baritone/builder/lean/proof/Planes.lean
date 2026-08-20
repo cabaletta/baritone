@@ -3741,7 +3741,8 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
     (hrem' : ∀ U ∈ remaining', U ∈ remaining)
     (hbs : b ∈ schematic) (hTlvl : lvl T = b.y)
-    (hW' : BraidSched Ext schematic slices remaining' (windowStep W b) (b.y + 1) certY
+    {W' : Finset Pos} {A' : ℤ}
+    (hW' : BraidSched Ext schematic slices remaining' W' A' certY
       (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
     (hpre : ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
       (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) :
@@ -4421,5 +4422,75 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
 #print axioms BraidSchedE.complete
 #print axioms BraidSchedE.any_menu_safe
 #print axioms BraidSchedE.any_retained_safe
+
+/-- **The widened menu's retained arm is vacuous.** A retained-altitude item is triggered
+by begun work strictly above the placement (`heldAbove`), and a begun pending slice is
+LIVE (`BraidSched.unsuspended_of_begun`: its gates were settled before its first block,
+and sealing, peel loss and freezing are all impossible for it) with an unbuilt cell
+(`pend`). The dominance datum `MenuE`'s retained arm carries therefore puts it at or
+below the placement — contradicting the trigger. So the arm the menu offers is always
+the ordinary one, and the menu's guard is a theorem rather than a filter condition.
+
+This says nothing about `RetainedBlockConforming` itself: Java really does place at a
+retained altitude (9,330 of 92,067 corpus traces), and `BraidSchedE.any_retained_safe`
+covers those. What is empty is the retained arm *of the menu-existence statement*, which
+carries dominance; the trace side's retained items do not. -/
+theorem retained_menu_arm_absurd {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)}
+    {A' certY : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
+    (hWd : BraidSched Ext schematic slices remaining ∅ A' A' σ)
+    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' ∅ A'
+      certY σ T b)
+    (hdom : ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+      (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) :
+    False := by
+  obtain ⟨C, hCr, -, hCbeg, hClvl⟩ := hc.heldAbove
+  exact absurd (hdom C hCr (hWd.unsuspended_of_begun hCr hCbeg) (hWd.pend C hCr)) (by omega)
+
+/-- **The menu never empties — at the FILTERED menu.** `MenuG` is `MenuE` plus Java's own
+no-strand filter at the landing, and this is the statement that the strategy always has a
+move Java would actually offer. The upgrade costs nothing new: the retained arm is
+vacuous (`retained_menu_arm_absurd`), and the ordinary arm's landing guard is a theorem —
+free on a perch-plane item, `menu_guarded_of_top` at a top serve. -/
+theorem BraidSchedE.progress_guarded {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
+    {σ : State}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ)
+    (hparked : ParkedE atop σ)
+    (hne : remaining ≠ []) :
+    MenuG Ext schematic slices remaining W σ := by
+  rcases BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hparked
+      hne with ⟨T, b, remaining', cY, hc, hcd⟩ | ⟨A', T, b, remaining', cY, hWd, hc, hdom⟩
+  · refine Or.inl ⟨T, b, remaining', cY, hc, ?_⟩
+    rcases hcd with hflat | hdom
+    · exact Or.inl hflat
+    · refine Or.inr ⟨hdom, ?_⟩
+      have hgT := hgood T (hW.base.rsub T hc.mem)
+      have hbs : b ∈ schematic := hgT.sub b hc.block
+      have hTlvl : lvl T = b.y := (hgT.lvl_lev b hc.block).symm
+      have hrem' : ∀ U ∈ remaining', U ∈ remaining := by
+        rcases hc.post with ⟨-, heq⟩ | ⟨-, heq⟩
+        · intro U hU
+          rw [heq] at hU
+          exact hU
+        · intro U hU
+          rw [heq] at hU
+          exact (List.mem_filter.mp hU).1
+      obtain ⟨es, σ', hrun, hbuilt', hscaf', hfeet', hW'⟩ :=
+        BraidSched.step habove hext hgood hconnS hdisj hrkL hscaf hW.base hc
+      have hσ' : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
+        State.ext hbuilt' hscaf' hfeet'
+      rw [hσ'] at hW'
+      exact menu_guarded_of_top habove hext hgood hconnS hdisj hrkP hrkL hscaf hW.base hc
+        hrem' hbs hTlvl hW' hdom
+  · exact (retained_menu_arm_absurd hWd hc hdom).elim
 
 end Builder

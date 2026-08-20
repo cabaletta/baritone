@@ -55,9 +55,17 @@ namespace Builder
 
 /-- **The menu never empties.** At any state of the three-plane scheduler class — nothing
 standing (`σ.scaf = ∅`), the player parked at or below the anchor (`ParkedE`) — with
-pending slices remaining, the menu offers an item: an ordinary `BraidConforming` block at
-its own certified plane, or a retained-altitude block together with the re-anchored class
-it steps against (`MenuE`, `proof/Planes.lean`).
+pending slices remaining, the menu offers an item.
+
+The menu here is `MenuG` (`proof/Planes.lean`): the structural candidate set `MenuE`
+FILTERED by the planner's own no-strand check at the item's landing — the speculative
+`Navmesh.imagineDescentThreatIfPlacedAt` Java runs before it will offer a block. So this
+is not merely "some structurally conforming block exists"; it is "a block Java would
+actually put on the menu exists". The item it offers is always the ordinary arm: the
+retained-altitude arm is vacuous at a menu state (`retained_menu_arm_absurd` — a begun
+pending slice is live, so the begun work above that triggers a retained serve cannot
+coexist with the dominance the menu carries), and the ordinary arm's landing guard is a
+theorem, free at a perch-plane item and `menu_guarded_of_top` at a top serve.
 
 The witness inside the existential is confined to it: nothing about which block Java (or
 anyone) actually places can be read back out of this theorem. Invariant preservation for
@@ -76,8 +84,8 @@ theorem menu_nonempty {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ)
     (hparked : ParkedE atop σ)
     (hne : remaining ≠ []) :
-    MenuE Ext schematic slices remaining W σ :=
-  BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hparked hne
+    MenuG Ext schematic slices remaining W σ :=
+  BraidSchedE.progress_guarded habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hparked hne
 
 /-- **Anything on the menu's ordinary arm is safe.** The item is a universally quantified
 hypothesis: an arbitrary `BraidConforming` at an arbitrary certified plane `certY`, judged

@@ -31,17 +31,21 @@ universal over the menu, and it is the Lean kernel that assures it.
 
 The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 
-* `menu_nonempty` — while schematic blocks remain, the menu offers at least one item;
+* `menu_nonempty` — while schematic blocks remain, the menu offers at least one item.
+  This is the menu Java would actually offer: the structural candidates FILTERED by the
+  planner's own no-strand check at the landing (`MenuG`), not the raw candidate set. The
+  item it produces is always the ordinary arm, and that arm's landing guard is a theorem;
 * `any_menu_choice_safe` and `any_retained_choice_safe` — ANY menu item, of either menu
   arm (universally quantified — nothing in the statements picks a block), is executed by
   a legal run that re-establishes every invariant and leaves the schematic completable.
   On the ordinary arm that is unconditional. On the retained-altitude arm the item must
   also pass the planner's own no-strand filter at its landing — the speculative check
   Java runs before it will offer a block (`Navmesh.imagineDescentThreatIfPlacedAt`),
-  stated in the model as `LandingGuard`. That hypothesis is discharged, not assumed, for
-  every placement of an accepted trace (`Reflect.accepted_step_guard`, from the
-  validator's own no-strand row); `strategy_completes_any_schematic` below carries no
-  such hypothesis;
+  stated in the model as `LandingGuard`. The menu never needs it — a retained-altitude
+  item cannot occur at a menu state at all (`retained_menu_arm_absurd`) — and for Java's
+  real retained placements it is discharged, not assumed, at every placement of an
+  accepted trace (`Reflect.accepted_step_guard`, from the validator's own no-strand row).
+  `strategy_completes_any_schematic` below carries no such hypothesis;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
