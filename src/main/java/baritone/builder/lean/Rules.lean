@@ -328,28 +328,4 @@ def HandleAccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State)
           (sl = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
         Move σ sl a)))
 
-/-- Enlarging the reunion landing set preserves a block-access certificate. -/
-theorem AccessibleFrom.mono_owed {Ext : ℤ × ℤ → Prop} {σ : State}
-    {owed owed' : Set Pos} {perch w : Pos}
-    (hsub : ∀ q, q ∈ owed → q ∈ owed')
-    (h : AccessibleFrom Ext σ owed perch w) :
-    AccessibleFrom Ext σ owed' perch w := by
-  rcases h with h | ⟨e, hmove, hesc, l, hl, sl, hland, sw, hsw, hlast⟩
-  · exact Or.inl h
-  · exact Or.inr ⟨e, hmove, hesc, l, hsub l hl, sl, hland, sw, hsw, hlast⟩
-
-/-- Enlarging the reunion landing set preserves a pillar-handle certificate. -/
-theorem HandleAccessibleFrom.mono_owed {Ext : ℤ × ℤ → Prop} {σ : State}
-    {owed owed' : Set Pos} {perch a : Pos}
-    (hsub : ∀ q, q ∈ owed → q ∈ owed')
-    (h : HandleAccessibleFrom Ext σ owed perch a) :
-    HandleAccessibleFrom Ext σ owed' perch a := by
-  rcases h with h | ⟨e, hmove, hesc, hland⟩
-  · exact Or.inl h
-  · refine Or.inr ⟨e, hmove, hesc, ?_⟩
-    rcases hland with h | h | ⟨l, hl, sl, hentry, hlast⟩
-    · exact Or.inl h
-    · exact Or.inr (Or.inl h)
-    · exact Or.inr (Or.inr ⟨l, hsub l hl, sl, hentry, hlast⟩)
-
 end Builder

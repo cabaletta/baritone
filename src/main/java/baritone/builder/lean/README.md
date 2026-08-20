@@ -37,10 +37,11 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   a legal run that re-establishes every invariant and leaves the schematic completable.
   On the ordinary arm that is unconditional. On the retained-altitude arm the item must
   also pass the planner's own no-strand filter at its landing — the speculative check
-  Java runs before offering a block (`Navmesh.imagineDescentThreatIfPlacedAt`), stated in
-  the model as `LandingGuard`. Java runs that filter before offering a block, so the
-  guarantee covers every block the planner can actually pick;
-  `strategy_completes_any_schematic` below needs no such hypothesis;
+  Java runs before it will offer a block (`Navmesh.imagineDescentThreatIfPlacedAt`),
+  stated in the model as `LandingGuard`. That hypothesis is discharged, not assumed, for
+  every placement of an accepted trace (`Reflect.accepted_step_guard`, from the
+  validator's own no-strand row); `strategy_completes_any_schematic` below carries no
+  such hypothesis;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
@@ -52,11 +53,11 @@ There is a validator implemented in Lean ([`Conformance.lean`](Conformance.lean)
 replays a planner trace file block by block and checks that every placement was
 physically legal and on the menu — everything re-derived from the built world, nothing
 taken on the planner's word. It agrees with every single placement the Java planner
-produced across `PlannerTest` and `PlannerFuzzTest`: 182,014 traces — every one passes,
+produced across `PlannerTest` and `PlannerFuzzTest`: 92,067 traces — every one passes,
 0 skipped, 0 failed. (A trace violating the input contract — no flat terrain plate under
 the schematic — would be *skipped*, never judged; none is. And the validator genuinely
 rejects: the tamper suite mutates accepted traces' placements, certificates, and reserves
-22 ways — the 19 real corruptions all fail, the 3 benign controls still pass.)
+26 ways — the 23 real corruptions all fail, the 3 benign controls still pass.)
 
 And it is proven, in Lean, that this validator only passes a trace that followed the
 strategy. The theorems are stated in [`TraceSoundness.lean`](TraceSoundness.lean); the
@@ -115,7 +116,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
   universal refinement of the Java code. (The traces carry the planner's movement and
   escape data, and the validator movement-verifies all of it against the built world,
   so a passing trace cannot rest on Java's bookkeeping.)
-* **The corpus result is a measurement**, decided by running the checker over 182,014
+* **The corpus result is a measurement**, decided by running the checker over 92,067
   traces, not a kernel fact. What the kernel guarantees is what a `pass` means.
 * `strategy_completes_any_schematic` and `accepted_trace_never_stuck` carry the
   `BottomSupported` input contract — the same terrain check Java's own solve-time
