@@ -554,7 +554,8 @@ theorem BraidSchedE.progress_park_of_anchorPerch {Ext : ℤ × ℤ → Prop}
   have hpr : PlacedRun Ext schematic (⟨σ.built, σ.scaf, ê⟩ : State) b := by
     rcases hc.route with hacc | hpr
     · exact access_place hŴ.inv hscaf habove hext
-        (fun _ hl => hl) hŴ.feetOK.1 hŴ.feetOK.2.1 hŴ.feetOK.2.2 hbs hair
+        (fun l hl => ⟨hl.2, habove l hl.1⟩)
+        hŴ.feetOK.1 hŴ.feetOK.2.1 hŴ.feetOK.2.2 hbs hair
         (hc.gates.box b hc.block) hacc
     · exact hpr
   obtain ⟨es₁, σ', hrun₁, hb₁, hf₁, hsc₁⟩ := hpr
@@ -805,11 +806,11 @@ theorem BraidSched.reanchor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · obtain ⟨e, hc, hf, hcov, -, -, -, he⟩ := hW.escape
     exact ⟨e, hc, hf, hcov,
       fun T hT hg hns hnw hnh hnf _ =>
-        Or.inl (hup T hT ⟨hg, hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)),
+        Or.inl (hup T hT ⟨hg, Or.inl hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)),
       fun T hT hg hns hnw hnh hnf _ _ =>
-        Or.inl (hup T hT ⟨hg, hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)),
+        Or.inl (hup T hT ⟨hg, Or.inl hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)),
       fun T hT hg hns hnw hnh hnf _ _ =>
-        Or.inl (hup T hT ⟨hg, hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)), he⟩
+        Or.inl (hup T hT ⟨hg, Or.inl hnw, hns, hnh, hnf⟩ (hsv T hT hg hnw hns)), he⟩
   · intro T hT hg
     by_cases hw : Waiting schematic σ (T \ σ.built)
     · exact Or.inr (Or.inl hw)
@@ -819,7 +820,7 @@ theorem BraidSched.reanchor {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨Or.inl hh, hsv T hT hg hw hs⟩)))
     by_cases hf : Frozen Ext schematic slices remaining σ.built T
     · exact Or.inr (Or.inr (Or.inr (Or.inl ⟨Or.inr hf, hsv T hT hg hw hs⟩)))
-    · exact Or.inl (hup T hT ⟨hg, hw, hs, hh, hf⟩ (hsv T hT hg hw hs))
+    · exact Or.inl (hup T hT ⟨hg, Or.inl hw, hs, hh, hf⟩ (hsv T hT hg hw hs))
 
 /-! ## The frontier corridor
 
@@ -1151,7 +1152,45 @@ abbrev MenuE (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   (∃ A' T b remaining' certY,
     BraidSched Ext schematic slices remaining ∅ A' A' σ ∧
     RetainedBlockConforming Ext schematic slices remaining remaining' ∅ A' certY
-      σ T b)
+      σ T b ∧
+    ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+      (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y)
+
+/-- The literal state at which Java's speculative descent filter judges a block item:
+the block has landed, persistent scaffolding is unchanged, and the player is forced onto
+the fresh perch. -/
+abbrev landingState (σ : State) (b : Pos) : State :=
+  ⟨insert b σ.built, σ.scaf, b.up⟩
+
+/-- The semantic content of Java's `imagineDescentThreat`: after the candidate lands,
+the highest live work still has a direct or certified-return route.  This is deliberately
+a predicate of the literal successor world, not a transport claim about paths in `σ`. -/
+abbrev LandingGuard (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining' : List (Finset Pos)) (σ : State) (b : Pos) : Prop :=
+  GuardTop Ext schematic slices remaining' (landingState σ b)
+
+/-- **The actual strategy menu.** `MenuE` is the raw structural candidate set.  `MenuG`
+is its Java-faithful viability filter: an ordinary or retained candidate is admitted only
+when the literal landing satisfies the no-strand guard.  The filter is abstract (a `Prop`),
+so an implementation may establish it by Java's speculative navmesh calculation, by the
+checker on a recorded landing, or by a structural theorem such as `menu_guarded_of_top`.
+
+The ordinary arm retains `MenuE`'s emission datum because it is part of the raw scheduler
+interface; preservation below reads the stronger landing conjunct directly. -/
+abbrev MenuG (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining : List (Finset Pos))
+    (W : Finset Pos) (σ : State) : Prop :=
+  (∃ T b remaining' certY,
+    BraidConforming Ext schematic slices remaining remaining' W certY σ T b ∧
+    (certY = b.y + 1 ∨
+      ((∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+          (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) ∧
+        LandingGuard Ext schematic slices remaining' σ b))) ∨
+  (∃ A' T b remaining' certY,
+    BraidSched Ext schematic slices remaining ∅ A' A' σ ∧
+    RetainedBlockConforming Ext schematic slices remaining remaining' ∅ A' certY
+      σ T b ∧
+    LandingGuard Ext schematic slices remaining' σ b)
 
 /-! ## The min-level serve: selection, route, and the asymmetric item
 
@@ -1385,7 +1424,7 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · exact absurd hq hbT'q
         · exact ⟨q, hq, h⟩))
       (fun hnbg => hunb T' hT' (fun hbg => hnbg (hbg.mono (Finset.subset_insert _ _)))
-        ⟨hg', hnw', hns', hnh', hnf'⟩)
+        ⟨hg', Or.inl hnw', hns', hnh', hnf'⟩)
       hserv'
   have hguard : ∀ T' ∈ remaining, T' ≠ T → Gates schematic σ.built T' →
       ¬ Waiting schematic σ (T' \ σ.built) → ¬ SealedOn σ remaining T' →
@@ -1897,7 +1936,10 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             obtain ⟨C, hC, hCne, hbegC, p, hp, hd⟩ := hSeal
             exact hSeal' ⟨C, hC, hCne, hbegC.mono (Finset.subset_insert _ _), p, hp, hd⟩,
           hcert remaining (fun U hU => hU) (fun U hU _ => hU) (fun _ => hfin) ∅ A
-            (by omega)⟩⟩
+            (by omega)⟩,
+        fun U hU hUlive hUv => by
+          have := htopT U hU hUlive hUv
+          omega⟩
     · push Not at habv
       refine Or.inl ⟨T, b, remaining, A,
         ⟨hT, hbT, hbnb, hgates, helig, Or.inl ⟨hfin, rfl⟩,
@@ -1938,7 +1980,10 @@ theorem braid_route_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             hwakeFin T' hT' hne' hg' hnw' hnsl' hHF hnh' hnf' ∅,
           fun T' hT' hne' hSeal hSeal' hg' hnw' _ =>
             hunsealsFin T' hT' hne' hSeal hSeal' hg' hnw' ∅,
-          hcert _ hfsub hfmem hTfin ∅ A (by omega)⟩⟩
+          hcert _ hfsub hfmem hTfin ∅ A (by omega)⟩,
+        fun U hU hUlive hUv => by
+          have := htopT U hU hUlive hUv
+          omega⟩
     · push Not at habv
       refine Or.inl ⟨T, b, remaining.filter (· ≠ T), A,
         ⟨hT, hbT, hbnb, hgates, helig, Or.inr ⟨hfin', rfl⟩,
@@ -2010,7 +2055,7 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
       have h2 := hTlev p hp
       exact hbelowMin q hq (by omega)
     obtain ⟨q, hqT, hqnb⟩ := hW.pend T hT
-    refine hqnb (hnone T hT ⟨hgT, min_not_waiting hbelowMin hTlev,
+    refine hqnb (hnone T hT ⟨hgT, Or.inl (min_not_waiting hbelowMin hTlev),
       min_not_sealed (fun U hU => (hgood U (hW.rsub U hU)).lvl_lev) hTmin hTlev,
       not_held_iff_elig.mpr helig,
       bottom_thaw hgood hW.rsub hT hTmin⟩ q hqT)
@@ -2029,7 +2074,7 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
     have hsepT := reserve_sep_of_live hgood hW.rsub hW.sep hW.cover hTg hTgun.2.2.2.2
     have hroute : ∃ b' ∈ Tg, b' ∉ σ.built ∧ PlacedRun Ext schematic σ b' := by
       rcases harm with ⟨w, hwT, hwnb, himpw, hacc⟩ |
-        ⟨b0, hb0T, hb0nb, sh, hfit, hcne, hacc⟩
+        ⟨hnotbeg, b0, hb0T, hb0nb, sh, hfit, hcne, hacc⟩
       · -- the imprintable arm: the invariant's own witness routes it
         have hws : w ∈ schematic := hgoodT.sub w hwT
         have hwin : w ∈ OwedNow Ext schematic slices remaining σ :=
@@ -2043,13 +2088,15 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
             exact absurd h (Finset.notMem_empty _)
         obtain ⟨es, σ', hrun, hb', hf', hs'⟩ :=
           access_place hW.inv hscaf habove hext
-            (fun l hl => by
-              obtain ⟨U, hU, hlU, hlnb, -, -⟩ := hl
-              exact ⟨(hgood U (hW.rsub U hU)).sub l hlU, hlnb⟩)
+            (fun _ hl => hl)
             hW.feetOK.1 hW.feetOK.2.1 hW.feetOK.2.2 hws hair
             (hTgun.1.box w hwT) hacc
         exact ⟨w, hwT, hwnb, es, σ', hrun, hb', hf', hs'⟩
       · -- the base arm: the burst on the fitting shape's stance
+        have hnw : ¬ Waiting schematic σ (Tg \ σ.built) := by
+          rcases hTgun.2.1 with hnw | hbegT
+          · exact hnw
+          · exact absurd hbegT hnotbeg
         have hbs : b0 ∈ schematic := hgoodT.sub b0 hb0T
         have hair : ¬ σ.solid b0 := by
           rintro (h | h | h)
@@ -2061,13 +2108,11 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
         have hcgate : ∀ c ∈ sh.cells b0, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built := by
           intro c hcx q hq hgq
           by_contra hqb
-          exact hTgun.2.1
+          exact hnw
             ⟨b0, Finset.mem_sdiff.mpr ⟨hb0T, hb0nb⟩, sh, hfit, c, hcx, q, hq, hgq, hqb⟩
         exact ⟨b0, hb0T, hb0nb,
           handle_place hW.inv hscaf habove hext
-            (fun l hl => by
-              obtain ⟨U, hU, hlU, hlnb, -, -⟩ := hl
-              exact ⟨(hgood U (hW.rsub U hU)).sub l hlU, hlnb⟩)
+            (fun _ hl => hl)
             hfit hcne hbs hair (hTgun.1.box b0 hb0T) hcgate hacc⟩
     exact braid_route_serve habove hext hgood hconnS hdisj hrkP hrkL hscaf hWA hbeg'
       hunb' hTg hTgun hsepT (le_max_right _ _) hdom helig hroute
@@ -2298,139 +2343,11 @@ theorem begun_wake_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     Or.inl ⟨by omega, hcorr, Or.inr ⟨d, hd, rfl⟩, hstance⟩,
     (v.side d).up, Or.inr ⟨d, hd, rfl⟩, Move.refl⟩⟩
 
-/-- **The loop-top invariant, re-established at a landing** — Java's guard, owed by the
-menu. Java does not carefully preserve the invariant step by step: it IMAGINES each
-candidate's whole effect (`imagineDescentThreat`, `Planner.java:383-449`; a bundle's full
-place-and-vanish included) and OVERRIDES the selection when the imagined post-state would
-strand owed work — preempt the threatened work while it is still connected, return to it
-NOW while severed — with the self-justification (`Planner.java:420-429`, enforced by a
-loud throw) as the invariant's own induction step: servicing the highest owed work `T`
-ends atop it at `block(T) + 1`, every other owed stance is at most `stance(T)`, so every
-landing is within the flat leap's reach of the new perch. The checker enforces exactly
-this per accepted step: `strandReason` on the post-placement world from the forced perch,
-the order pass's P3.
-
-
-ESCALATION(connected-arm): the σ'-TOP'S ARM at a RETAINED item's landing — the one
-landing family whose frame keeps the anchor above the perch, so the class's `guardTop`
-field cannot re-establish through the free diagonal disjunct. The GuardTop SKELETON is
-now a theorem (`retained_landing_guard` below: the no-live disjunct and the maximal-top
-selection are class facts); what this sorry owes is exactly the selected top's arm:
-
-* T' BEGUN at the landing (the wake): `begun_wake_arm` (above) reduces this case to THE
-  EXIT — a reachable stance whose honest corridor plane covers the woken top's approach
-  (`lvl T' + 1 ≤ e.y`); the corridor, stance, and imprintability halves are CLASS-PROVED
-  (JB_corr = JB_corrStance = 1,980/1,980 at the wall population). The REV 5.10–5.14
-  campaign established at 100.0000% that Java covers this tier by RAW NAVMESH
-  CONNECTIVITY — state-truth the class neither carries nor derives (arm census:
-  adjacency 0, stair 0, leap 1,565/1,980, touch-leap ⊂ leap, kept-exit classical-only;
-  Java re-bases below live begun approaches 45/49; the cert's plane parameter is NOT an
-  exit corridor and every class-carried certificate floors the honest exit at
-  `plane − 1` — REV 6.4's conflation finding).
-* T' UNBEGUN: the retained-frame flavor dispatch. `newly_live_top_arm` (below) is keyed
-  to the ORDINARY item (`hc.braid` supplies its begun-cap and `hpre` its dominance);
-  the retained re-keying is designed (REV 6.2: gates/seal flavors re-derive unbegunness
-  internally) but unlanded, and its pure-Waiting/pure-Held `+2` corner is CLASS-LEGAL
-  though empirically empty (TS_habv census: all 127 habv `+2` flips G∨S-flavored,
-  fH = 0) — the same state-truth docket.
-
-Evidence for the statement: the TS/habv census (`summary-4d9bc42a`/`-2f0ff0ca`:
-per-instant arm coverage `uncov = 0` over all 51,490 at-2 top-serve landings, 7,181
-habv landings included) and SAN_fail = 0 over 7.6M pick landings. Population: ≤ 1,980
-of 7.5M top-serve landings (rebase-coincidence 0; Java covers 100% by kept/conn).
-DISCHARGE PATH (the recorded successor design, REV 6.4): a per-landing WAKE-COVERAGE
-ROW — the checker verifies, at each accepted placement that wakes a begun slice, an
-exit stance + corridor covering the woken approach (a pure strengthening round under
-the pin protocol; Java-truth already measured at 100.0000%), and reflection lifts it.
-HONEST CAVEAT the successor round must answer FIRST: whether a trace-side row can
-reach the E-driver's hypothetical completion tail at all (the REV 5.15b objection —
-trace facts do not attach to the model's own continuation beyond the trace) — until it
-does, the row round is not promised as census-0. The trace-side half of the same debt
-is `accepted_step_guard` (`Composition.lean`). -/
-theorem retained_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {W W' : Finset Pos}
-    {atop atop' certY certY' : ℤ} {σ : State} {T T' : Finset Pos} {b : Pos}
-    (_habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (_hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (_hgood : ∀ S ∈ slices, GoodSlice schematic S)
-    (_hconnS : ∀ S ∈ slices, SliceConn S)
-    (_hdisj : slices.Pairwise (fun A B => Disjoint A B))
-    (_hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
-    (_hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (_hscaf : σ.scaf = ∅)
-    (_hitem : RetainedBlockConforming Ext schematic slices remaining remaining' W atop
-      certY σ T b)
-    (_hW' : BraidSched Ext schematic slices remaining' W' atop' certY'
-      (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
-    (_hT'r : T' ∈ remaining')
-    (_hT'un : Unsuspended Ext schematic slices remaining'
-      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T')
-    (_hT'v : ∃ v ∈ T', v ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built)
-    (_hdom : ∀ U ∈ remaining',
-      Unsuspended Ext schematic slices remaining'
-        (⟨insert b σ.built, σ.scaf, b.up⟩ : State) U →
-      (∃ v ∈ U, v ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built) →
-      lvl U ≤ lvl T') :
-    (∃ w ∈ T', w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
-      Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
-      AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-        (OwedNow Ext schematic slices remaining' (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
-        (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
-    (∃ x ∈ T', x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
-      ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
-        sh.cells x ≠ [] ∧
-        HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
-          (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) :=
-  sorry
-
-/-- **The loop-top invariant at a retained landing, modulo the top's arm** — the
-GuardTop skeleton, banked. The no-live disjunct and the maximal-top selection are pure
-class facts; the selected top's arm is `retained_top_arm`'s debt (the one remaining
-connected-arm corner — see its docstring for the evidence and the discharge path). -/
-theorem retained_landing_guard {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {W W' : Finset Pos}
-    {atop atop' certY certY' : ℤ} {σ : State} {T : Finset Pos} {b : Pos}
-    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
-    (hconnS : ∀ S ∈ slices, SliceConn S)
-    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
-    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
-    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
-    (hscaf : σ.scaf = ∅)
-    (hitem : RetainedBlockConforming Ext schematic slices remaining remaining' W atop
-      certY σ T b)
-    (hW' : BraidSched Ext schematic slices remaining' W' atop' certY'
-      (⟨insert b σ.built, σ.scaf, b.up⟩ : State)) :
-    GuardTop Ext schematic slices remaining'
-      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) := by
-  classical
-  set σ' : State := ⟨insert b σ.built, σ.scaf, b.up⟩ with hσ'def
-  by_cases hlive : ∃ U ∈ remaining',
-      Unsuspended Ext schematic slices remaining' σ' U ∧ ∃ v ∈ U, v ∉ σ'.built
-  · right
-    obtain ⟨U₀, hU₀r, hU₀u, hU₀v⟩ := hlive
-    have hfin : {U : Finset Pos | U ∈ remaining' ∧
-        Unsuspended Ext schematic slices remaining' σ' U ∧
-        ∃ v ∈ U, v ∉ σ'.built}.Finite :=
-      remaining'.finite_toSet.subset fun U hU => hU.1
-    obtain ⟨T', hT'S, hT'max⟩ :=
-      Set.exists_max_image _ lvl hfin ⟨U₀, hU₀r, hU₀u, hU₀v⟩
-    obtain ⟨hT'r, hT'un, v₀, hv₀T', hv₀nb⟩ := hT'S
-    have hdom : ∀ U ∈ remaining',
-        Unsuspended Ext schematic slices remaining' σ' U →
-        (∃ v ∈ U, v ∉ σ'.built) → lvl U ≤ lvl T' :=
-      fun U hU hUu hUv => hT'max U ⟨hU, hUu, hUv⟩
-    exact ⟨T', hT'r, hT'un, ⟨v₀, hv₀T', hv₀nb⟩, hdom,
-      retained_top_arm habove hext hgood hconnS hdisj hrkP hrkL hscaf hitem hW'
-        hT'r hT'un ⟨v₀, hv₀T', hv₀nb⟩ hdom⟩
-  · left
-    intro U hU hUu w hwU
-    by_contra hwnb
-    exact hlive ⟨U, hU, hUu, w, hwU, hwnb⟩
-
+/- A retained-altitude candidate is intentionally not given a structural landing theorem.
+Its membership in the Java-faithful strategy carries `LandingGuard` explicitly: arbitrary
+retained choices are validated by the speculative guard (or by its trace reflection), while
+the top-dominant existential completion witness cannot be retained because every begun
+pending slice remains unsuspended. -/
 /-- **Walking a completed slice's top.** Over a fully built, 4-connected slice whose
 tops are open, the feet move flat from any cell's top to any other's — each step lands
 on the next cell (solid), body and head in the two open rows above it. -/
@@ -2551,7 +2468,7 @@ its gate box, and the slice carries a fit whose base is the perch itself: the ga
 `b` when the head sits directly over it (or a slice-mate does, by closure), the two-tall
 diagonal otherwise. -/
 theorem perch_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining' : List (Finset Pos)} {σ : State} {U : Finset Pos} {b p : Pos}
+    {σ : State} {U : Finset Pos} {b p : Pos}
     (hb0 : 0 ≤ b.y)
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (hbnb : b ∉ σ.built) (hbs : b ∈ schematic)
@@ -2566,8 +2483,7 @@ theorem perch_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
         sh.cells x ≠ [] ∧
         HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+          (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up) := by
   classical
   obtain ⟨c, hcplus, hcd⟩ := hgb
@@ -2658,7 +2574,7 @@ served over it — by the clean gap when the side is open, by the slice-mate's i
 when a completed `+1` wall carries a schematic neighbour, or by the one-tall diagonal
 standing on that wall. -/
 theorem walk_arm_own {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining' : List (Finset Pos)} {σ : State} {U T : Finset Pos} {b p t : Pos}
+    {σ : State} {U T : Finset Pos} {b p t : Pos}
     (hb0 : 0 ≤ b.y)
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (hbnb : b ∉ σ.built) (hbs : b ∈ schematic) (hbT : b ∈ T)
@@ -2677,14 +2593,13 @@ theorem walk_arm_own {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (∃ w ∈ U, w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
       AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-        (OwedNow Ext schematic slices remaining' (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+        (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
         (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
     (∃ x ∈ U, x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
         sh.cells x ≠ [] ∧
         HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+          (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) := by
   classical
   have hpe : t.up.up = p := by rw [← hpt, Pos.down_up, Pos.down_up]
@@ -2842,7 +2757,7 @@ cell of the just-completed slice in its gate box: the own-column route serves it
 slice-mate over the contact, by closure), the far diagonal serves through the two-tall
 pillar on the contact cell. -/
 theorem walk_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining' : List (Finset Pos)} {σ : State} {U T : Finset Pos} {b p t : Pos}
+    {σ : State} {U T : Finset Pos} {b p t : Pos}
     (hb0 : 0 ≤ b.y)
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (hbnb : b ∉ σ.built) (hbs : b ∈ schematic) (hbT : b ∈ T)
@@ -2862,14 +2777,13 @@ theorem walk_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (∃ w ∈ U, w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
       AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-        (OwedNow Ext schematic slices remaining' (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+        (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
         (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
     (∃ x ∈ U, x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
         sh.cells x ≠ [] ∧
         HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+          (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) := by
   classical
   obtain ⟨c, hcplus, hcd⟩ := hgt
@@ -3051,7 +2965,7 @@ gap-seeded because its gates left no reserve) is served through its seed: the fi
 flood-reached column, entered by the landing-plane corridor the drain's own outstanding
 charge kept open. -/
 theorem seed_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {slices remaining remaining' : List (Finset Pos)} {σ : State} {U T : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State} {U T : Finset Pos}
     {b e : Pos}
     (hb0 : 0 ≤ b.y)
     (hscaf : σ.scaf = ∅)
@@ -3077,8 +2991,7 @@ theorem seed_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
         sh.cells x ≠ [] ∧
         HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+          (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up) := by
   classical
   have hband : lvl U - 1 = b.y + 1 := by omega
@@ -3232,9 +3145,9 @@ A `+3`-or-higher head is refuted outright: every mechanism's geometry pins the w
 cell within two planes of the placement. The freeze cannot wake or newly bind at these
 planes at all (its ring, drain and witnesses all sit strictly above the placement), so
 it transports and contradicts liveness. -/
-theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+theorem newly_live_top_arm_core {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos}
-    {atop certY₀ certY : ℤ} {σ : State} {T T' : Finset Pos} {b e : Pos}
+    {atop certY₀ : ℤ} {σ : State} {T T' : Finset Pos} {b e : Pos}
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
@@ -3242,12 +3155,14 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
     (hscaf : σ.scaf = ∅)
     (hW : BraidSched Ext schematic slices remaining W atop certY₀ σ)
-    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
+    (hTmem : T ∈ remaining) (hbT : b ∈ T) (hbnb : b ∉ σ.built)
+    (hpost : ((T \ insert b σ.built).Nonempty ∧ remaining' = remaining) ∨
+      (T \ insert b σ.built = ∅ ∧ remaining' = remaining.filter (· ≠ T)))
     (hrem' : ∀ U ∈ remaining', U ∈ remaining)
     (hbs : b ∈ schematic) (hTlvl : lvl T = b.y)
     (hbuiltSub' : (insert b σ.built : Finset Pos) ⊆ schematic)
-    (hpre : ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
-      (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y)
+    (hUnbeg : ¬ Begun σ T')
+    (hnsusp : ¬ Unsuspended Ext schematic slices remaining σ T')
     (hT'r : T' ∈ remaining')
     (hT'un : Unsuspended Ext schematic slices remaining'
       (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T')
@@ -3260,14 +3175,13 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (∃ w ∈ T', w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
       AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-        (OwedNow Ext schematic slices remaining' (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+        (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
         (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
     (∃ x ∈ T', x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
       ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
         sh.cells x ≠ [] ∧
         HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-          (OwedNow Ext schematic slices remaining'
-            (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+          (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
           (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) := by
   classical
   have hb0 : 0 ≤ b.y := habove b hbs
@@ -3275,7 +3189,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hT's : T' ∈ slices := hW.rsub T' hT'rem
   have hgT' := hgood T' hT's
   have hT'lev : ∀ q ∈ T', q.y = lvl T' := hgT'.lvl_lev
-  have hTs' : T ∈ slices := hW.rsub T hc.mem
+  have hTs' : T ∈ slices := hW.rsub T hTmem
   have hgT := hgood T hTs'
   have hTlevB : ∀ q ∈ T, q.y = b.y := by
     intro q hq
@@ -3287,29 +3201,18 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have h2 := hTlevB q₀ (h ▸ hq₀)
     omega
   have hbT' : b ∉ T' := by
-    have hd := hW.rdisj.forall hT'rem hc.mem fun h => hUT h
-    exact Finset.disjoint_right.mp hd hc.block
-  have hUnbeg : ¬ Begun σ T' := by
-    intro hbeg
-    have := hc.braid T' hT'rem hUT hbeg
-    omega
+    have hd := hW.rdisj.forall hT'rem hTmem fun h => hUT h
+    exact Finset.disjoint_right.mp hd hbT
   have hT'unb' : ∀ q ∈ T', q ∉ (insert b σ.built : Finset Pos) := by
     intro q hq hqb
     rcases Finset.mem_insert.mp hqb with h | h
     · exact hbT' (h ▸ hq)
     · exact hUnbeg ⟨q, hq, h⟩
-  have hvσ : ∃ v ∈ T', v ∉ σ.built := by
-    obtain ⟨v, hv, hvnb⟩ := hT'v
-    exact ⟨v, hv, fun h => hvnb (Finset.mem_insert_of_mem h)⟩
-  have hnsusp : ¬ Unsuspended Ext schematic slices remaining σ T' := by
-    intro h
-    have := hpre T' hT'rem h hvσ
-    omega
   have hgate' : ∀ p' ∈ T', ∀ q ∈ schematic, gateBox p' q → q ∈ insert b σ.built :=
     fun p' hp' q hq hg => hT'un.1.box p' hp' q hq hg
   have hkeep : ∀ S ∈ remaining, S ≠ T → S ∈ remaining' := by
     intro S hS hne
-    rcases hc.post with ⟨-, hre⟩ | ⟨-, hre⟩
+    rcases hpost with ⟨-, hre⟩ | ⟨-, hre⟩
     · rw [hre]; exact hS
     · rw [hre]
       exact List.mem_filter.mpr ⟨hS, by simpa using hne⟩
@@ -3318,7 +3221,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     intro q hq
     have hqy := hTlevB q hq
     by_cases hqb : q ∈ σ.built
-    · have h := hW.opensTops T hc.mem ⟨q, hq, hqb⟩ q hq hqb
+    · have h := hW.opensTops T hTmem ⟨q, hq, hqb⟩ q hq hqb
       constructor
       · intro hin
         rcases Finset.mem_insert.mp hin with h' | h'
@@ -3367,7 +3270,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         have h2 := hT'lev p hpT'
         omega
       · exact hqnb (hW.inv.gateSound p (Or.inl h) b hbs hgpq)
-    exact Or.inr (perch_arm hb0 hW.inv hscaf hc.unbuilt hbs hpT' hT'lev hgT'.closed
+    exact Or.inr (perch_arm hb0 hW.inv hscaf hbnb hbs hpT' hT'lev hgT'.closed
       hpnb hgate' hUhigh hgpq)
   by_cases hSl : SealedOn σ remaining T'
   case pos =>
@@ -3381,17 +3284,17 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       exact ⟨rq, hrq, Finset.mem_insert_of_mem hrqb⟩
     rw [hCT] at hqqC hCne
     have hcomp : ∀ q' ∈ T, q' ∈ (insert b σ.built : Finset Pos) := by
-      rcases hc.post with ⟨-, hre⟩ | ⟨hdone, -⟩
+      rcases hpost with ⟨-, hre⟩ | ⟨hdone, -⟩
       · exfalso
         refine absurd ?_ hT'un.2.2.1
-        refine ⟨T, by rw [hre]; exact hc.mem, hCne,
-          ⟨b, hc.block, Finset.mem_insert_self b _⟩, pp, hppT', qq, hqqC, hgq⟩
+        refine ⟨T, by rw [hre]; exact hTmem, hCne,
+          ⟨b, hbT, Finset.mem_insert_self b _⟩, pp, hppT', qq, hqqC, hgq⟩
       · intro q' hq'
         by_contra hq'n
         have : q' ∈ T \ insert b σ.built := Finset.mem_sdiff.mpr ⟨hq', hq'n⟩
         rw [hdone] at this
         exact absurd this (Finset.notMem_empty _)
-    exact walk_arm hb0 hW.inv hscaf hc.unbuilt hbs hc.block (hconnS T hTs')
+    exact walk_arm hb0 hW.inv hscaf hbnb hbs hbT (hconnS T hTs')
       hcomp htopsT hTlevB hppT' hT'lev hgT'.sub hgT'.closed hT'unb' hbuiltSub'
       hgate' hUhigh hqqC hgq
   case neg =>
@@ -3410,10 +3313,10 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rcases hch with ⟨hTy, -⟩ | ⟨hTy, hlv⟩
     · -- a reach charge would put the served slice's cells in the head band
       exfalso
-      have := hTy b hc.block
+      have := hTy b hbT
       rcases hssy with h | h <;> omega
     · have hyb : y = b.y + 1 := by
-        have := hTy b hc.block
+        have := hTy b hbT
         omega
       subst hyb
       have hUlvl2 : lvl T' = b.y + 2 := by
@@ -3427,7 +3330,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           exact hTlevB q' hq'
         · rw [show lvl T' - 1 = b.y + 1 by omega]
           exact hlv
-      have hDH : DangerHold Ext schematic slices remaining T' := ⟨T, hc.mem, hdr⟩
+      have hDH : DangerHold Ext schematic slices remaining T' := ⟨T, hTmem, hdr⟩
       rcases hW.sep T' hT'rem hDH with ⟨bR, hbR, cP, hplus, hcs', hsnb, -⟩ | hseed
       · -- a reserve gate would still be unbuilt at the landing
         exfalso
@@ -3438,8 +3341,8 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           have := congrArg Pos.y h
           omega
         · exact hsnb h
-      · exact Or.inr (seed_arm hb0 hscaf hbuiltSub' hext hW.psound hdisj hc.mem hTs'
-          hc.block hTlevB hT's hT'lev hgT'.sub hgT'.closed hT'unb' hgate' hUlvl2
+      · exact Or.inr (seed_arm hb0 hscaf hbuiltSub' hext hW.psound hdisj hTmem hTs'
+          hbT hTlevB hT's hT'lev hgT'.sub hgT'.closed hT'unb' hgate' hUlvl2
           hdr hseed hmv hee heb)
   case neg =>
   by_cases hF : Frozen Ext schematic slices remaining σ.built T'
@@ -3484,7 +3387,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     -- the last mechanism standing: a fit was waiting on the placement alone
     have hWt : Waiting schematic σ (T' \ σ.built) := by
       by_contra hWt
-      exact hnsusp ⟨hG, hWt, hSl, hH, hF⟩
+      exact hnsusp ⟨hG, Or.inl hWt, hSl, hH, hF⟩
     obtain ⟨bU, hbUm, sh, hfit, c', hc', q, hqs, hgcq, hqnb⟩ := hWt
     have hbUT' : bU ∈ T' := (Finset.mem_sdiff.mp hbUm).1
     have hbUy : bU.y = lvl T' := hT'lev bU hbUT'
@@ -3527,7 +3430,12 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
     have hqb : q = b := by
       by_contra hne
-      refine hT'un.2.1 ⟨bU, ?_, sh, hfit', c', hc', q, hqs, hgcq, ?_⟩
+      have hpostUnbeg : ¬ Begun
+          (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T' := by
+        rintro ⟨q', hq'T', hq'b⟩
+        exact hT'unb' q' hq'T' hq'b
+      refine hT'un.2.1.resolve_right hpostUnbeg
+        ⟨bU, ?_, sh, hfit', c', hc', q, hqs, hgcq, ?_⟩
       · exact Finset.mem_sdiff.mpr ⟨hbUT', hT'unb' bU hbUT'⟩
       · intro hq'
         rcases Finset.mem_insert.mp hq' with h | h
@@ -3556,7 +3464,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             rw [hbd, hcee]
             cases bU
             simp [Pos.side, Pos.down]
-        exact Or.inr (perch_arm hb0 hW.inv hscaf hc.unbuilt hbs hbUT' hT'lev
+        exact Or.inr (perch_arm hb0 hW.inv hscaf hbnb hbs hbUT' hT'lev
           hgT'.closed (hT'unb' bU hbUT') hgate' hUhigh hgb)
       · -- b two under the fit cell: the fit's built support already gates on it
         exfalso
@@ -3569,7 +3477,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · exact hb'
           · rw [hscaf] at hs
             exact absurd hs (Finset.notMem_empty _)
-        refine hc.unbuilt (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
+        refine hbnb (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
         rcases hcgplus with hcp | ⟨ee, hee, hcee⟩
         · exact ⟨Shape.support .gap bU, Or.inl rfl, Or.inl (by
             rw [hbdd, hcp]
@@ -3593,7 +3501,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · exact hb'
         · rw [hscaf] at hs
           exact absurd hs (Finset.notMem_empty _)
-      refine hc.unbuilt (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
+      refine hbnb (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
       rcases hcgd with hbd | hbdd
       · -- b = cg.down: at the slice's plane minus one — impossible at a +2 head
         exfalso
@@ -3617,21 +3525,19 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           (∃ w ∈ T', w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
             Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
             AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-              (OwedNow Ext schematic slices remaining'
-                (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+              (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
               (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
           (∃ x ∈ T', x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
             ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
               sh.cells x ≠ [] ∧
               HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
-                (OwedNow Ext schematic slices remaining'
-                  (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+                (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
                 (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) := by
         intro ee heedirs hb2
         by_cases hcase : ((bU.side d).side ee) = bU
         · -- the block's own column: the perch
           rw [hcase] at hb2
-          exact Or.inr (perch_arm hb0 hW.inv hscaf hc.unbuilt hbs hbUT' hT'lev
+          exact Or.inr (perch_arm hb0 hW.inv hscaf hbnb hbs hbUT' hT'lev
             hgT'.closed (hT'unb' bU hbUT') hgate' hUhigh ⟨bU, Or.inl rfl, Or.inr hb2⟩)
         · -- otherwise the fit's built support is a served-slice cell by closure
           have hsy : ((bU.side d).down.down).y = b.y := by
@@ -3652,24 +3558,24 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             simp [Pos.side, Pos.down]
           obtain ⟨ee', hee', hinv⟩ := dirs_neg heedirs
           have hsT : (bU.side d).down.down ∈ T := by
-            refine hgT.closed b hc.block _ (hW.builtSub hsb) ?_ ⟨ee', hee', ?_⟩
+            refine hgT.closed b hbT _ (hW.builtSub hsb) ?_ ⟨ee', hee', ?_⟩
             · rw [hsy]
             · rw [hbs_side, hinv]
           have hcomp : ∀ q' ∈ T, q' ∈ (insert b σ.built : Finset Pos) := by
-            rcases hc.post with ⟨-, hre⟩ | ⟨hdone, -⟩
+            rcases hpost with ⟨-, hre⟩ | ⟨hdone, -⟩
             · -- at a non-completion landing the head would still be sealed by T
               exfalso
-              refine hT'un.2.2.1 ⟨T, by rw [hre]; exact hc.mem, ?_, ?_, bU, hbUT',
+              refine hT'un.2.2.1 ⟨T, by rw [hre]; exact hTmem, ?_, ?_, bU, hbUT',
                 (bU.side d).down.down, hsT, ⟨bU.side d, Or.inr ⟨d, hdd, rfl⟩,
                   Or.inr rfl⟩⟩
               · exact fun h => hUT h.symm
-              · exact ⟨b, hc.block, Finset.mem_insert_self b _⟩
+              · exact ⟨b, hbT, Finset.mem_insert_self b _⟩
             · intro q' hq'
               by_contra hq'n
               have : q' ∈ T \ insert b σ.built := Finset.mem_sdiff.mpr ⟨hq', hq'n⟩
               rw [hdone] at this
               exact absurd this (Finset.notMem_empty _)
-          exact walk_arm hb0 hW.inv hscaf hc.unbuilt hbs hc.block
+          exact walk_arm hb0 hW.inv hscaf hbnb hbs hbT
             (hconnS T hTs') hcomp htopsT hTlevB hbUT' hT'lev hgT'.sub hgT'.closed
             hT'unb' hbuiltSub' hgate' hUhigh hsT
             ⟨bU.side d, Or.inr ⟨d, hdd, rfl⟩, Or.inr rfl⟩
@@ -3690,7 +3596,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               · exact hb'
               · rw [hscaf] at hs
                 exact absurd hs (Finset.notMem_empty _)
-            exact hc.unbuilt (hbsup ▸ hsb)
+            exact hbnb (hbsup ▸ hsb)
           · -- cg beside the lower cell: the shared −2 analysis
             refine hmain ee hee ?_
             rw [hbd, hcee]
@@ -3706,7 +3612,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             · exact hb'
             · rw [hscaf] at hs
               exact absurd hs (Finset.notMem_empty _)
-          refine hc.unbuilt (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
+          refine hbnb (hW.inv.gateSound _ (Or.inl hsb) b hbs ?_)
           rcases hcgplus with hcp | ⟨ee, hee, hcee⟩
           · exact ⟨(bU.side d).down.down, Or.inl rfl, Or.inl (by rw [hbdd, hcp])⟩
           · refine ⟨((bU.side d).down.down).side ee, Or.inr ⟨ee, hee, rfl⟩, Or.inl ?_⟩
@@ -3724,12 +3630,84 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           omega
         · rcases hcgplus with hcp | ⟨ee, hee, hcee⟩
           · -- cg is the side column itself: the block's own −2 gate — the perch
-            refine Or.inr (perch_arm hb0 hW.inv hscaf hc.unbuilt hbs hbUT' hT'lev
+            refine Or.inr (perch_arm hb0 hW.inv hscaf hbnb hbs hbUT' hT'lev
               hgT'.closed (hT'unb' bU hbUT') hgate' hUhigh
               ⟨bU.side d, Or.inr ⟨d, hdd, rfl⟩, Or.inr ?_⟩)
             rw [hbdd, hcp]
           · refine hmain ee hee ?_
             rw [hbdd, hcee]
+
+/- **Ordinary top-serve wrapper.**  The core above needs only the served block/list
+bookkeeping and the fact that the post-live high slice was not live beforehand.  An
+ordinary top serve supplies the latter from its braid cap and its pre-state dominance. -/
+theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos}
+    {atop certY₀ certY : ℤ} {σ : State} {T T' : Finset Pos} {b e : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSched Ext schematic slices remaining W atop certY₀ σ)
+    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
+    (hrem' : ∀ U ∈ remaining', U ∈ remaining)
+    (hbs : b ∈ schematic) (hTlvl : lvl T = b.y)
+    (hbuiltSub' : (insert b σ.built : Finset Pos) ⊆ schematic)
+    (hpre : ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
+      (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y)
+    (hT'r : T' ∈ remaining')
+    (hT'un : Unsuspended Ext schematic slices remaining'
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T')
+    (hT'v : ∃ v ∈ T', v ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built)
+    (hUhigh : b.y + 2 ≤ lvl T')
+    (hmv : Move (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet e)
+    (hee : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State) e.y e.col)
+    (heb : b.y + 1 ≤ e.y) :
+    (∃ w ∈ T', w ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
+      Imprintable (⟨insert b σ.built, σ.scaf, b.up⟩ : State) w ∧
+      AccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+        (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+        (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet w) ∨
+    (¬ Begun (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T' ∧
+      ∃ x ∈ T', x ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built ∧
+        ∃ sh, ShapeFits schematic (⟨insert b σ.built, σ.scaf, b.up⟩ : State) x sh ∧
+          sh.cells x ≠ [] ∧
+          HandleAccessibleFrom Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+            (ReturnNow (⟨insert b σ.built, σ.scaf, b.up⟩ : State))
+            (⟨insert b σ.built, σ.scaf, b.up⟩ : State).feet ((sh.support x).up)) := by
+  have hT'rem : T' ∈ remaining := hrem' T' hT'r
+  have hTs : T ∈ slices := hW.rsub T hc.mem
+  have hT's : T' ∈ slices := hW.rsub T' hT'rem
+  have hUT : T' ≠ T := by
+    intro heq
+    obtain ⟨q, hq⟩ := (hgood T' hT's).nonempty
+    have h1 := (hgood T' hT's).lvl_lev q hq
+    have h2 := (hgood T hTs).lvl_lev q (heq ▸ hq)
+    omega
+  have hUnbeg : ¬ Begun σ T' := by
+    intro hbeg
+    have := hc.braid T' hT'rem hUT hbeg
+    omega
+  have hvσ : ∃ v ∈ T', v ∉ σ.built := by
+    obtain ⟨v, hv, hvnb⟩ := hT'v
+    exact ⟨v, hv, fun h => hvnb (Finset.mem_insert_of_mem h)⟩
+  have hnsusp : ¬ Unsuspended Ext schematic slices remaining σ T' := by
+    intro hu
+    have := hpre T' hT'rem hu hvσ
+    omega
+  have hpostUnbeg : ¬ Begun (⟨insert b σ.built, σ.scaf, b.up⟩ : State) T' := by
+    rintro ⟨q, hqT', hqb⟩
+    rcases Finset.mem_insert.mp hqb with rfl | hqσ
+    · have hd := hW.rdisj.forall hT'rem hc.mem (fun h => hUT h)
+      exact Finset.disjoint_left.mp hd hqT' hc.block
+    · exact hUnbeg ⟨q, hqT', hqσ⟩
+  rcases newly_live_top_arm_core habove hext hgood hconnS hdisj hscaf hW
+      hc.mem hc.block hc.unbuilt hc.post hrem' hbs hTlvl hbuiltSub' hUnbeg hnsusp
+      hT'r hT'un hT'v hUhigh hmv hee heb with harm | harm
+  · exact Or.inl harm
+  · exact Or.inr ⟨hpostUnbeg, harm⟩
 
 /-- **The head's guard, re-established at the top serve's landing** — the
 self-justification (`Planner.java:420-429`): serving the top work lands the player atop
@@ -3807,6 +3785,8 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       obtain ⟨w, hwT', hwnb, himpw⟩ := himp
       have hwOwed : w ∈ OwedNow Ext schematic slices remaining' σ' :=
         ⟨T', hT'r, hwT', hwnb, hT'un, himpw⟩
+      have hwRet : w ∈ ReturnNow σ' :=
+        OwedNow.subset_returnNow habove hgood hW'.rsub w hwOwed
       have hwy : w.y = lvl T' := hT'lev w hwT'
       have hws : w ∈ schematic := hgT'.sub w hwT'
       refine ⟨w, hwT', hwnb, himpw, ?_⟩
@@ -3837,7 +3817,7 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (fun q hq => hW'.builtSub (Finset.mem_insert_of_mem hq)) hscaf
             (fun C hC hne hb => hc.braid C (hrem' C hC) hne hb) hTlvl
             (fun U hU => hU) hI' hwOwed hhigh
-        exact Or.inr ⟨e, hmv, hee, w, hwOwed, w,
+        exact Or.inr ⟨e, hmv, hee, w, hwRet, w,
           Or.inr ⟨rfl, by omega, hEsc, hst⟩, w, Or.inl rfl, Move.refl⟩
       · -- the head at or below the placement: the approach corridor
         have hwle : w.y ≤ b.y := by omega
@@ -3845,7 +3825,7 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           pending_corridor habove hext hgood hconnS hrkL hW' w hwOwed
         obtain ⟨sl, hwsl, hslok⟩ :=
           imprintable_stance habove hI' hws hwnb himpw
-        exact Or.inr ⟨e, hmv, hee, w, hwOwed, sl,
+        exact Or.inr ⟨e, hmv, hee, w, hwRet, sl,
           Or.inl ⟨by omega, hEsc, hwsl, hslok⟩, sl, hwsl, Move.refl⟩
     · -- the pillar-form head: no imprintable unbuilt block, serve the base
       right
@@ -3857,6 +3837,9 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         obtain ⟨v, hvT', hvnb, himpv⟩ :=
           begun_frontier (hconnS T' hT's) ⟨q, hqT', hqb⟩ hv₀T' hv₀nb
         exact hnimp v hvT' hvnb himpv
+      have hT'notbeg : ¬ Begun σ' T' := by
+        rintro ⟨q, hqT', hqb⟩
+        exact hT'unb q hqT' hqb
       -- a fitting shape exists off the slice's own seed
       obtain ⟨b', hb'T', sh, hfit⟩ := by
         refine shape_exists schematic σ' T' ?_ hgT'.closed ?_
@@ -3879,7 +3862,7 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           (hnimp b' hb'T' hb'nb)
       | gap =>
         -- base = b'.down at plane b'.y - 1 ≤ b.y: the approach corridor
-        refine ⟨b', hb'T', hb'nb, .gap, hfit, by simp [Shape.cells], ?_⟩
+        refine ⟨hT'notbeg, b', hb'T', hb'nb, .gap, hfit, by simp [Shape.cells], ?_⟩
         have hEsc := pending_corridor_base habove hext hgood hconnS hrkP hrkL hW'
           hT'r hnimp hb'T' hb'nb hfit (by simp [Shape.cells])
         have hbase : (Shape.support .gap b').up = b'.down := by
@@ -3904,7 +3887,7 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
       | diag2 d =>
         -- base = (b'.side d).down at plane b'.y - 1 ≤ b.y: the approach corridor
-        refine ⟨b', hb'T', hb'nb, .diag2 d, hfit, by simp [Shape.cells], ?_⟩
+        refine ⟨hT'notbeg, b', hb'T', hb'nb, .diag2 d, hfit, by simp [Shape.cells], ?_⟩
         have hEsc := pending_corridor_base habove hext hgood hconnS hrkP hrkL hW'
           hT'r hnimp hb'T' hb'nb hfit (by simp [Shape.cells])
         have hbase : (Shape.support (.diag2 d) b').up = (b'.side d).down := by
@@ -3926,7 +3909,7 @@ theorem guard_top_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         omega
       | diag1 d =>
         -- base = b'.side d at the slice's own plane
-        refine ⟨b', hb'T', hb'nb, .diag1 d, hfit, by simp [Shape.cells], ?_⟩
+        refine ⟨hT'notbeg, b', hb'T', hb'nb, .diag1 d, hfit, by simp [Shape.cells], ?_⟩
         have hbase : (Shape.support (.diag1 d) b').up = b'.side d := by
           simp [Shape.support, Pos.down_up]
         have hbasey : (Shape.support (.diag1 d) b').up.y = b'.y := by
@@ -4099,6 +4082,81 @@ theorem BraidSchedE.step_any {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     exact guard_top_landing habove hext hgood hconnS hdisj hrkP hrkL hscaf hW.base hc
       hrem' hbs hTlvl (hσ' ▸ hbase') htop
 
+/-- **A guard-filtered ordinary item preserves the three-plane class.**  This is the
+same structural step and escape ratchet as `step_any`, but the successor's `GuardTop`
+field is read from filtered-menu membership.  No claim is made that an arbitrary raw
+`BraidConforming` item preserves connectivity. -/
+theorem BraidSchedE.step_guarded {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {T : Finset Pos}
+    {atop escY certY₀ certY : ℤ} {σ : State} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
+    (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
+    (hguard : LandingGuard Ext schematic slices remaining' σ b) :
+    ∃ (es : List Event) (σ' : State) (escY' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
+      b.y + 1 ≤ escY' ∧
+      BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+        escY' certY σ' := by
+  obtain ⟨es, σ', hrun, hbuilt', hscaf', hfeet', hbase'⟩ :=
+    BraidSched.step habove hext hgood hconnS hdisj hrkL hscaf hW.base hc
+  have hσ' : σ' = landingState σ b := State.ext hbuilt' hscaf' hfeet'
+  have hescL : ResidentCert Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+      (min (b.y + 2) certY) σ' certY := by
+    rw [hσ']
+    exact hc.esc.lower_cover (min_le_left _ _)
+  obtain ⟨escY', hgeY, hfeY, hescE'⟩ := em_ratchet escY hfeet' hc.certLe hescL
+  refine ⟨es, σ', escY', hrun, hbuilt', hscaf', hfeet', hgeY,
+    ⟨hbase', hfeY, hescE', Or.inl ?_⟩⟩
+  rwa [hσ']
+
+/-- **A guard-filtered retained item preserves the three-plane class.**  The retained
+anchor/window and the escape certificate are supplied by the existing structural step;
+the only fact the old proof could not derive for every raw retained candidate is now the
+literal post-state guard carried by `MenuG`. -/
+theorem BraidSchedE.step_retained_guarded {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {T : Finset Pos} {A' certY₀ certY : ℤ} {σ : State} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hscaf : σ.scaf = ∅)
+    (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ)
+    (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
+      certY σ T b)
+    (hguard : LandingGuard Ext schematic slices remaining' σ b) :
+    ∃ (es : List Event) (σ' : State) (escY' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
+      b.y + 1 ≤ escY' ∧
+      BraidSchedE Ext schematic slices remaining' W A' escY' certY σ' := by
+  obtain ⟨es, σ', hrun, hbuilt', hscaf', hfeet', hbase'⟩ :=
+    BraidSched.stepBlockRetained habove hext hgood hconnS hdisj hscaf hWd hc
+  have hAb : b.y + 2 ≤ A' := by
+    obtain ⟨C, hC, -, hbegC, hlt⟩ := hc.heldAbove
+    have := hWd.braidLe C hC hbegC
+    omega
+  have hcY : b.y + 2 ≤ certY := le_trans hAb hc.certLe
+  have hσ' : σ' = landingState σ b := State.ext hbuilt' hscaf' hfeet'
+  refine ⟨es, σ', min (b.y + 2) certY, hrun, hbuilt', hscaf', hfeet',
+    le_min (by omega) (by omega), ?_⟩
+  refine ⟨hbase', ?_, ?_, Or.inl ?_⟩
+  · rw [hfeet']
+    simp only [Pos.up_y]
+    exact le_min (by omega) (by omega)
+  · rw [hσ']
+    exact hc.esc.lower_cover (min_le_left _ _)
+  · rwa [hσ']
+
 /-- **Completion for the scaffold-free driver over the three-plane schedule.** This is
 `BraidSched.complete_flat` generalized in two directions at once: the schedule is `BraidSchedE`,
 carrying the escape plane `escY` between the perch and the delivery plane
@@ -4158,7 +4216,8 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
         Finset.Subset.antisymm hW.base.builtSub hall⟩
     · rcases BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW
           hparked hne with
-        ⟨T, b, remaining', certY', hc, hcd⟩ | ⟨A', T, b, remaining', certY', hWd, hc⟩
+        ⟨T, b, remaining', certY', hc, hcd⟩ |
+          ⟨A', T, b, remaining', certY', hWd, hc, htop⟩
       · -- the ordinary item, at its own certified plane
         obtain ⟨es₁, σ₁, escY₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hge₁, hW₁⟩ :=
           BraidSchedE.step_any habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc hcd
@@ -4181,55 +4240,14 @@ theorem BraidSchedE.complete {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           ih remaining' (windowStep W b) (b.y + 1) escY₁ certY' σ₁
             hlen₁ (by rw [hscaf₁, hscaf]) hW₁ hparked₁
         exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
-      · -- the retained-altitude item, stepped against its own re-anchored class: the
-        -- landing keeps the anchor, the feet park strictly below it (`heldAbove` plus
-        -- `braidLe`), and the escape plane is the ratchet's em-split over the item's
-        -- own post-state cover
-        obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hW₁⟩ :=
-          BraidSched.stepBlockRetained habove hext hgood hconnS hdisj hscaf hWd hc
-        have hbs : b ∈ schematic := (hgood T (hWd.rsub T hc.mem)).sub b hc.block
-        have hAb : b.y + 2 ≤ A' := by
-          obtain ⟨C, hC, hCT, hbegC, hlt⟩ := hc.heldAbove
-          have := hWd.braidLe C hC hbegC
-          omega
-        have hcY : b.y + 2 ≤ certY' := le_trans hAb hc.certLe
-        have hσ₁ : σ₁ = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
-          State.ext hbuilt₁ hscaf₁ hfeet₁
-        have hescL : ResidentCert Ext schematic slices remaining' ∅ A'
-            (min (b.y + 2) certY') σ₁ certY' := by
-          rw [hσ₁]
-          exact hc.esc.lower_cover (min_le_left _ _)
-        obtain ⟨escY₁, hge₁, hfe₁, hescE₁⟩ := em_ratchet escY hfeet₁ (by omega) hescL
-        have hWE₁ : BraidSchedE Ext schematic slices remaining' ∅ A'
-            escY₁ certY' σ₁ :=
-          { base := hW₁
-            feetLe := hfe₁
-            escapeE := hescE₁
-            guardTop := by
-              refine Or.inl ?_
-              rw [hσ₁] at hW₁
-              rw [hσ₁]
-              exact retained_landing_guard habove hext hgood hconnS hdisj hrkP hrkL
-                hscaf hc hW₁ }
-        have hparked₁ : ParkedE A' σ₁ := by
-          change σ₁.feet.y ≤ A'
-          rw [hfeet₁]
-          simp only [Pos.up_y]
-          omega
-        have hlen₁ : (schematic \ σ₁.built).card ≤ n := by
-          have hmem : b ∈ schematic \ σ.built := Finset.mem_sdiff.mpr ⟨hbs, hc.unbuilt⟩
-          have hsd : schematic \ σ₁.built = (schematic \ σ.built).erase b := by
-            rw [hbuilt₁]
-            ext x
-            simp only [Finset.mem_sdiff, Finset.mem_erase, Finset.mem_insert, not_or]
-            tauto
-          rw [hsd, Finset.card_erase_of_mem hmem]
-          have := Finset.card_pos.mpr ⟨b, hmem⟩
-          omega
-        obtain ⟨es₂, σ₂, hrun₂, hfin⟩ :=
-          ih remaining' ∅ A' escY₁ certY' σ₁ hlen₁
-            (by rw [hscaf₁, hscaf]) hWE₁ hparked₁
-        exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩
+      · -- A retained item cannot be the top-dominant witness emitted by `progress`.
+        -- Its defining holder is a begun pending slice strictly above `b`; begun work
+        -- is unsuspended monotonically, so the retained arm's preserved top bound
+        -- immediately contradicts that holder.
+        obtain ⟨C, hC, -, hbegC, hlt⟩ := hc.heldAbove
+        obtain ⟨v, hvC, hvnb⟩ := hWd.pend C hC
+        have hle := htop C hC (hWd.unsuspended_of_begun hC hbegC) ⟨v, hvC, hvnb⟩
+        omega
 
 /-- **THE HEADLINE. Anything on the menu is safe.**
 
@@ -4310,8 +4328,7 @@ The window and the class's plane are fully general — `BraidSched.stepBlockReta
 re-establishes every field at the SAME `(W, atop)`, and `complete` consumes any window —
 so `MenuE`'s retained arm is the `W = ∅, certY₀ = A'` instance, and the trace side's
 `BlockItem` retained arm (`Reflect.lean`), which arrives at the checker's own rendered
-window/anchor pair, is consumed by this statement as-is. The body is `complete`'s own
-retained branch, extracted. -/
+window/anchor pair, is consumed together with the accepted landing's reflected guard. -/
 theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining remaining' : List (Finset Pos)} {W : Finset Pos} {T : Finset Pos}
     {A' certY₀ certY : ℤ} {σ : State} {b : Pos}
@@ -4325,7 +4342,8 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
     (hscaf : σ.scaf = ∅)
     (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ)
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
-      certY σ T b) :
+      certY σ T b)
+    (hguard : LandingGuard Ext schematic slices remaining' σ b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
@@ -4362,10 +4380,8 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
         exact hc.esc.lower_cover (min_le_left _ _)
       guardTop := by
         refine Or.inl ?_
-        rw [hσ₁] at hW₁
         rw [hσ₁]
-        exact retained_landing_guard habove hext hgood hconnS hdisj hrkP hrkL
-          hscaf hc hW₁ }
+        exact hguard }
   have hparked₁ : ParkedE A' σ₁ := by
     change σ₁.feet.y ≤ A'
     rw [hfeet₁]

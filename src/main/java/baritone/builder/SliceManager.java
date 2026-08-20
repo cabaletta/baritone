@@ -517,6 +517,15 @@ public class SliceManager {
     }
 
     /**
+     * Whether this slice has placed any block. A begun slice owns a permanent
+     * same-level frontier and must never be transferred back to a pillar handle.
+     */
+    public boolean begunAt(BetterBlockPos block) {
+        Slice slice = sliceByBlock.get(block.toLong());
+        return slice != null && slice.blocksRemaining != slice.blocks.size();
+    }
+
+    /**
      * Every block of the slice {@code block} belongs to. The planner needs the whole slice when a vanished pillar leaves
      * it with no imprinted work anywhere and it has to be pillared to a second time ({@link Planner}).
      */

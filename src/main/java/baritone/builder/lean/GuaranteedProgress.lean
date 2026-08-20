@@ -150,7 +150,8 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hscaf : σ.scaf = ∅)
     (hWd : BraidSched Ext schematic slices remaining W A' certY₀ σ)
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W A'
-      certY σ T b) :
+      certY σ T b)
+    (hguard : LandingGuard Ext schematic slices remaining' σ b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
@@ -164,7 +165,7 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) :=
-  BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hWd hc
+  BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hWd hc hguard
 
 /-- **The strategy completes any schematic.** For a schematic that sits at or above the
 floor and passes Java's own solve-time terrain check (`BottomSupported` — every connected

@@ -1627,10 +1627,9 @@ theorem move_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : Stat
 walks out to the exterior, descends freely, walks the owed block's approach corridor
 back in, and steps into the landing stance — down into the block's own cell from the
 porch one above it, or level onto the side perch. -/
-theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {σ : State}
     {ep : ℤ} {ec : ℤ × ℤ} {l sl : Pos}
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (hlsch : l ∈ schematic) (hlub : l ∉ σ.built) (h0 : 0 ≤ l.y)
+    (hlub : l ∉ σ.built) (h0 : 0 ≤ l.y)
     (hesc : Escape Ext σ ep ec) (hl1 : l.y + 1 ≤ ep)
     (hescl : Escape Ext σ (l.y + 1) l.col)
     (hwsl : workStance l sl) (hsOK : stanceOK σ sl) :
@@ -1639,7 +1638,8 @@ theorem walk_to_landing {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ
   rcases hwsl with rfl | ⟨d, hd, rfl⟩
   · -- the jump stance: drop into the block's own cell from the porch one above
     cases hescl with
-    | ext hc _ => exact absurd hlsch (hext sl.col hc sl.y)
+    | ext hc _ =>
+      exact .walk (hwout.free hc₀ hc (by simp only [colPos]; omega))
     | @step c _ hprev hadj hopen =>
       have hwin := hprev.walk_in (p := colPos c₀ ep) hc₀ hl1
       refine .drop (hwout.trans hwin) hadj (by change sl.y = sl.y + 1 - 1; omega) ?_ hopen
@@ -1665,9 +1665,9 @@ landing's own placement, never by raised travel. -/
 theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {owed : Set Pos} {w : Pos}
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
-    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (howed : ∀ l ∈ owed, l ∈ schematic ∧ l ∉ σ.built)
+    (_habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (_hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (howed : ∀ l ∈ owed, l ∉ σ.built ∧ 0 ≤ l.y)
     (hfs : σ.solid σ.feet.down) (hfc : ¬ σ.solid σ.feet) (hfh : ¬ σ.solid σ.feet.up)
     (hw : w ∈ schematic) (hairw : ¬ σ.solid w)
     (hgatew : ∀ q ∈ schematic, gateBox w q → q ∈ σ.built)
@@ -1706,8 +1706,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     obtain ⟨es₂, σ', hrun₂, hb, hf, hs⟩ := hplace s hws hstand hhead
     exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs⟩
   · -- the return: exit move, one maneuver returnManeuver, land, move, place
-    obtain ⟨hlsch, hlub⟩ := howed l hl
-    have h0l : 0 ≤ l.y := habove l hlsch
+    obtain ⟨hlub, h0l⟩ := howed l hl
     obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hce
     have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
@@ -1721,7 +1720,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           rcases hwsl with rfl | ⟨d, hd, rfl⟩
           · omega
           · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
-        exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
+        exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hlub h0l
           (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
           (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
           hwsl hsOK, hsOK, by omega⟩
@@ -1773,8 +1772,8 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     {owed : Set Pos} {b : Pos} {sh : Shape}
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
-    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
-    (howed : ∀ l ∈ owed, l ∈ schematic ∧ l ∉ σ.built)
+    (_hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (howed : ∀ l ∈ owed, l ∉ σ.built ∧ 0 ≤ l.y)
     (hfit : ShapeFits schematic σ b sh) (hcne : sh.cells b ≠ [])
     (hbschem : b ∈ schematic) (hairb : ¬ σ.solid b)
     (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
@@ -1864,8 +1863,7 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         hburst e (.walk ((he_eq ▸ hwout).trans hwin)) hdesc_e
       exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
     · -- the reunion: land at an owed block either way, move to the base, burst from it
-      obtain ⟨hlsch, hlub⟩ := howed l hl
-      have h0l : 0 ≤ l.y := habove l hlsch
+      obtain ⟨hlub, h0l⟩ := howed l hl
       have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
         ⟨hI.gateSound, hI.scafFree⟩
       obtain ⟨hwalk, hsOK, hsley⟩ :
@@ -1876,7 +1874,7 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
             rcases hwsl with rfl | ⟨d, hd, rfl⟩
             · omega
             · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
-          exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hext hlsch hlub h0l
+          exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hlub h0l
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
             hwsl hsOK, hsOK, by omega⟩

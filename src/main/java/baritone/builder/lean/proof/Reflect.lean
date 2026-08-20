@@ -189,6 +189,22 @@ theorem solidCorr_air {solid : Std.HashSet C3} {σ : State} (h : SolidCorr solid
   rw [h.complete q hy hcon] at hq
   exact absurd hq (by decide)
 
+/-- Adding the explicit ground test to a `SolidCorr` hash set gives an exact model-solid
+query at every height. -/
+theorem solidCorr_solid_iff {solid : Std.HashSet C3} {σ : State}
+    (h : SolidCorr solid σ) (q : C3) :
+    Conformance.solid solid q = true ↔ σ.solid (toPos q) := by
+  simp only [Conformance.solid, Bool.or_eq_true, decide_eq_true_eq]
+  constructor
+  · intro hq
+    rcases hq with hy | hs
+    · exact Or.inl (by simpa [toPos_y] using hy)
+    · exact h.sound q hs
+  · intro hs
+    by_cases hy : q.y < 0
+    · exact Or.inl hy
+    · exact Or.inr (h.complete q (by omega) hs)
+
 /-- The correspondence does not see the player: a step that only moves the feet carries it
 across unchanged. -/
 theorem solidCorr_feet {solid : Std.HashSet C3} {σ : State} (h : SolidCorr solid σ) (p : Pos) :
@@ -286,6 +302,20 @@ theorem shapes_sound (b : C3) {s : Shp} (hs : s ∈ Conformance.shapes b) :
     · exact ⟨Shape.lateral d, hd, rfl, rfl, rfl, rfl⟩
     · exact ⟨Shape.diag1 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
     · exact ⟨Shape.diag2 d, hd, by simp [Shape.support], by simp [Shape.cells], rfl, rfl⟩
+
+/-- A nonempty checker pillar list starts at the model shape's handle stance. -/
+theorem shpOf_head_eq_support_up {b : C3} {s : Shp} {S : Shape}
+    (hcorr : ShpOf b s S) (hne : s.cells.isEmpty = false) :
+    toPos s.cells.head! = (S.support (toPos b)).up := by
+  cases hs : s.cells with
+  | nil => simp [hs] at hne
+  | cons a tl =>
+    have hc := hcorr.2.2.1
+    rw [hs] at hc
+    simp only [List.map_cons] at hc
+    simp only [List.head!_cons]
+    cases S <;> simp [Shape.cells, Shape.support, Pos.down_up] at hc ⊢
+    all_goals exact hc.1
 
 /-- **Every cell of a shape record sits strictly above its support.** With the checker's
 own `solid supp` test and `SolidCorr.floor`, that is what puts a pillar cell inside the
@@ -421,6 +451,68 @@ theorem fits_iff {schem built : Std.HashSet C3} {σ : State} {schematic : Finset
     simp only [Bool.not_eq_true']
     exact ⟨bool_of_not fun hh => h1 ((solid_iff (built := built) c' hbuilt hscaf).mp hh),
       bool_of_not fun hh => h2 ((hschem c').mp hh)⟩
+
+/-- Soundness of `fits` when its physical-world argument is the live solid set rather
+than the schematic-built set. `SolidCorr` plus scaffold-freeness is exactly what the
+pillar row at a guard discharge carries. -/
+theorem fits_sound_corr {schem solid : Std.HashSet C3} {σ : State}
+    {schematic : Finset Pos} {b : C3} {s : Shp} {S : Shape}
+    (hcorr : ShpOf b s S)
+    (hschem : ∀ c : C3, schem.contains c = true ↔ toPos c ∈ schematic)
+    (hsolid : SolidCorr solid σ) (hscaf : σ.scaf = ∅)
+    (hfit : Conformance.fits schem solid s = true) :
+    ShapeFits schematic σ (toPos b) S := by
+  obtain ⟨hdir, hsupp, hcells, -, hname⟩ := hcorr
+  simp only [Conformance.fits, Bool.and_eq_true, List.all_eq_true] at hfit
+  obtain ⟨⟨hsup, hfree⟩, hbreak⟩ := hfit
+  refine ⟨hdir, hsupp ▸ (solidCorr_solid_iff hsolid s.supp).mp hsup, ?_, ?_⟩
+  · intro c hc
+    rw [← hcells, List.mem_map] at hc
+    obtain ⟨c', hc', rfl⟩ := hc
+    have hf := hfree c' hc'
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hf
+    exact ⟨fun hs => by
+        have ht := (solidCorr_solid_iff hsolid c').mpr hs
+        rw [ht] at hf
+        exact Bool.noConfusion hf.1,
+      fun hc => by
+        have ht := (hschem c').mpr hc
+        rw [ht] at hf
+        exact Bool.noConfusion hf.2⟩
+  · cases S with
+    | direct => trivial
+    | lateral d => trivial
+    | diag1 d => trivial
+    | diag2 d => trivial
+    | gap =>
+      rw [hname, shpOf_gap_supp hsupp] at hbreak
+      simp only [shpName, bne_self_eq_false, Bool.false_or,
+        Conformance.gapBreakable, List.any_eq_true, Bool.and_eq_true,
+        Bool.not_eq_true'] at hbreak
+      obtain ⟨d, hd, ⟨⟨hside, hdown⟩, hschemDown⟩⟩ := hbreak
+      have hsideM : ¬ σ.solid (toPos (b.side d)) := by
+        intro hs
+        have ht := (solidCorr_solid_iff hsolid (b.side d)).mpr hs
+        rw [ht] at hside
+        exact Bool.noConfusion hside
+      have hdownM : ¬ σ.solid (toPos (b.side d).down) := by
+        intro hs
+        have ht := (solidCorr_solid_iff hsolid (b.side d).down).mpr hs
+        rw [ht] at hdown
+        exact Bool.noConfusion hdown
+      have hdy : 0 ≤ (b.side d).down.y := by
+        simp only [Conformance.solid, Bool.or_eq_false_iff,
+          decide_eq_false_iff_not, not_lt] at hdown
+        exact hdown.1
+      refine ⟨d, by rwa [dirs_eq] at hd, hdy, ?_, ?_, ?_⟩
+      · simpa only [toPos_side] using
+          (fun hb => hsideM (Or.inr (Or.inl hb)))
+      · simpa only [toPos_down_one, toPos_side] using
+          (fun hb => hdownM (Or.inr (Or.inl hb)))
+      · intro hs
+        have ht := (hschem (b.side d).down).mpr (by simpa using hs)
+        rw [ht] at hschemDown
+        exact Bool.noConfusion hschemDown
 
 /-- The breakability arm as the model reads it, from a checker test that fires only at
 the record named `"gap"` — `checkPillarChoice`'s own arm, which owes the same fact
@@ -9333,36 +9425,38 @@ def obodyDeliv (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) :
       | none => oarms t step r'
   | _ => oarms t step r
 
+/-- The live pillar-lock predicate read by the no-strand discharge.  Naming the three
+guard inputs keeps the reflection theorem below about the checker row itself instead of
+about a duplicated, elaborator-sensitive nest of `let`s. -/
+def oPillarHeld (t : Conformance.Trace) (r : OSt) (j : Nat) : Bool :=
+  Conformance.guardPillarHeld (oW t) (oChoices r) (oAband r) j
+
+def oGuardOwed (t : Conformance.Trace) (r : OSt) : List C3 :=
+  Conformance.guardOwed (oD t) (oBuilt r) (oPending r) (oBegun r) (oBorn r)
+    (oChoices r) (oAband r)
+
+def oGuardOwedAll (t : Conformance.Trace) (r : OSt) : List C3 :=
+  Conformance.guardOwedAll (oD t) (oBuilt r) (oPending r) (oBegun r) (oBorn r)
+    (oChoices r) (oAband r)
+
+def oGuardHandles (_t : Conformance.Trace) (r : OSt) : List C3 :=
+  Conformance.guardHandles (oChoices r)
+
+def oGuardPillar (t : Conformance.Trace) (r : OSt) : List (List C3) :=
+  Conformance.guardPillar (oD t) (oBuilt r) (oSolid r) (oPending r)
+    (oBegun r) (oBorn r) (oChoices r) (oAband r)
+
 def obody (t : Conformance.Trace) (step : Conformance.TStep) (r : OSt) : ForInStep OSt :=
   if !oRecordsPillar step && (oScaf r).isEmpty then
     match oHeld r with
     | some (gperch, gpes, gpey, gslice, gname) =>
-      let pillarHeld : Nat → Bool := fun j =>
-        (oChoices r ++ oAband r).any fun active =>
-          match (oW t).sliceOf.get? active.1.target with
-          | none => false
-          | some k => k == j && (Conformance.pillarNext active).isSome
-      let owed : List C3 :=
-        stepRun (fun j owed =>
-          if (oD t).owedReady (oBuilt r) (oPending r) (oBegun r) (oBorn r) pillarHeld j then
-            .yield (stepRun (fun q owed =>
-              if !(oBuilt r).contains q then .yield (q :: owed) else .yield owed)
-              ((oW t).slices[j]!).toList owed)
-          else .yield owed) (oPending r) []
-      let owedPillar : List (List C3) :=
-        (oPending r).foldl (fun acc j =>
-          if (oD t).owedReady (oBuilt r) (oPending r) (oBegun r) (oBorn r)
-              (fun _ => false) j then
-            let group := ((oW t).slices[j]!).toList.filter fun q => !(oBuilt r).contains q
-            if !group.isEmpty && group.all (fun q => !Conformance.imprintable (oSolid r) q) then
-              group :: acc
-            else acc
-          else acc) []
       let r' : OSt := ⟨r.fst, oAband r, oBegun r, oBorn r, oBuilt r, oBurst r, none, oLast r,
         oPending r, oChoices r, oPrev r, oRem r, oScaf r, oSealing r, oSolid r, oSwitches r,
         oUnlock r, oAnchor r, oWindow r, oDeliv r, oWoken r⟩
-      match Conformance.strandReason (oSolid r) (oSealing r) (oW t).schem
-          (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey owed owedPillar with
+      match Conformance.strandReasonAny (oSolid r) (oSealing r) (oW t).schem
+          (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey
+          (oGuardOwedAll t r) (oGuardHandles t r) (oGuardOwed t r)
+          (oGuardPillar t r) with
       | some ws =>
         match gslice with
         | some i =>
@@ -13069,6 +13163,292 @@ theorem stancesOf_y {w sl : C3} (h : sl ∈ Conformance.stancesOf w) :
   · obtain ⟨d, _, rfl⟩ := List.mem_map.mp h'
     exact Or.inr (by simp [Conformance.MC3])
 
+/-! ## The no-strand domain bridge -/
+
+/-- Enlarging the designated exterior preserves a flat escape corridor. -/
+theorem escape_mono_ext {Ext Ext' : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : ℤ × ℤ}
+    (hsub : ∀ q, Ext q → Ext' q) (h : Escape Ext σ y c) : Escape Ext' σ y c := by
+  induction h with
+  | ext hc hopen => exact .ext (hsub _ hc) hopen
+  | step h hadj hopen ih => exact ih.step hadj hopen
+
+/-- Enlarging the designated exterior preserves a block-access certificate. -/
+theorem accessibleFrom_mono_ext {Ext Ext' : ℤ × ℤ → Prop} {σ : State}
+    {owed : Set Pos} {perch w : Pos}
+    (hsub : ∀ q, Ext q → Ext' q)
+    (h : AccessibleFrom Ext σ owed perch w) :
+    AccessibleFrom Ext' σ owed perch w := by
+  rcases h with h | ⟨e, hmove, hesc, l, hl, sl, hland, sw, hsw, hlast⟩
+  · exact Or.inl h
+  · refine Or.inr ⟨e, hmove, escape_mono_ext hsub hesc, l, hl, sl, ?_, sw, hsw, hlast⟩
+    rcases hland with h | h
+    · exact Or.inl ⟨h.1, escape_mono_ext hsub h.2.1, h.2.2⟩
+    · exact Or.inr ⟨h.1, h.2.1, escape_mono_ext hsub h.2.2.1, h.2.2.2⟩
+
+/-- Enlarging the designated exterior preserves a pillar-handle certificate. -/
+theorem handleAccessibleFrom_mono_ext {Ext Ext' : ℤ × ℤ → Prop} {σ : State}
+    {owed : Set Pos} {perch a : Pos}
+    (hsub : ∀ q, Ext q → Ext' q)
+    (h : HandleAccessibleFrom Ext σ owed perch a) :
+    HandleAccessibleFrom Ext' σ owed perch a := by
+  rcases h with h | ⟨e, hmove, hesc, hland⟩
+  · exact Or.inl h
+  · refine Or.inr ⟨e, hmove, escape_mono_ext hsub hesc, ?_⟩
+    rcases hland with h | h | ⟨l, hl, sl, hentry, hlast⟩
+    · exact Or.inl ⟨h.1, escape_mono_ext hsub h.2.1, h.2.2⟩
+    · exact Or.inr (Or.inl ⟨h.1, escape_mono_ext hsub h.2.1, h.2.2⟩)
+    · refine Or.inr (Or.inr ⟨l, hl, sl, ?_, hlast⟩)
+      rcases hentry with h | h
+      · exact Or.inl ⟨h.1, escape_mono_ext hsub h.2.1, h.2.2⟩
+      · exact Or.inr ⟨h.1, h.2.1, escape_mono_ext hsub h.2.2.1, h.2.2.2⟩
+
+/-- Enlarging the reunion landing set preserves a block-access certificate. -/
+theorem accessibleFrom_mono_owed {Ext : ℤ × ℤ → Prop} {σ : State}
+    {owed owed' : Set Pos} {perch w : Pos}
+    (hsub : ∀ q, q ∈ owed → q ∈ owed')
+    (h : AccessibleFrom Ext σ owed perch w) :
+    AccessibleFrom Ext σ owed' perch w := by
+  rcases h with h | ⟨e, hmove, hesc, l, hl, sl, hland, sw, hsw, hlast⟩
+  · exact Or.inl h
+  · exact Or.inr ⟨e, hmove, hesc, l, hsub l hl, sl, hland, sw, hsw, hlast⟩
+
+/-- Enlarging the reunion landing set preserves a pillar-handle certificate. -/
+theorem handleAccessibleFrom_mono_owed {Ext : ℤ × ℤ → Prop} {σ : State}
+    {owed owed' : Set Pos} {perch a : Pos}
+    (hsub : ∀ q, q ∈ owed → q ∈ owed')
+    (h : HandleAccessibleFrom Ext σ owed perch a) :
+    HandleAccessibleFrom Ext σ owed' perch a := by
+  rcases h with h | ⟨e, hmove, hesc, hland⟩
+  · exact Or.inl h
+  · refine Or.inr ⟨e, hmove, hesc, ?_⟩
+    rcases hland with h | h | ⟨l, hl, sl, hentry, hlast⟩
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr ⟨l, hsub l hl, sl, hentry, hlast⟩)
+
+/-- The finite checker solid set is a sound source of model imprintability.  The reverse
+direction is intentionally absent: the model's infinite ground half-space has no finite
+hash-set representation. -/
+theorem imprintable_sound {solid : Std.HashSet C3} {σ : State} {w : C3}
+    (hsolid : SolidCorr solid σ)
+    (h : Conformance.imprintable solid w = true) :
+    Imprintable σ (toPos w) := by
+  simp only [Conformance.imprintable, List.any_eq_true] at h
+  obtain ⟨q, hq, hqsolid⟩ := h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+  rcases hq with rfl | rfl | rfl | rfl | rfl | rfl
+  · exact Or.inr (Or.inr ⟨(1, 0), by simp [dirs], by
+      simpa [toPos, Conformance.MC3, Pos.side] using hsolid.sound _ hqsolid⟩)
+  · exact Or.inr (Or.inr ⟨(-1, 0), by simp [dirs], by
+      simpa [toPos, Conformance.MC3, Pos.side] using hsolid.sound _ hqsolid⟩)
+  · exact Or.inr (Or.inr ⟨(0, 1), by simp [dirs], by
+      simpa [toPos, Conformance.MC3, Pos.side] using hsolid.sound _ hqsolid⟩)
+  · exact Or.inr (Or.inr ⟨(0, -1), by simp [dirs], by
+      simpa [toPos, Conformance.MC3, Pos.side] using hsolid.sound _ hqsolid⟩)
+  · exact Or.inr (Or.inl (by simpa using hsolid.sound _ hqsolid))
+  · exact Or.inl (by simpa using hsolid.sound _ hqsolid)
+
+/-- A nonnegative block with a built cardinal neighbour is visible to the checker's
+finite imprintability test. -/
+theorem imprintable_of_built_side {solid : Std.HashSet C3} {σ : State} {w : C3}
+    (hsolid : SolidCorr solid σ) (hy : 0 ≤ w.y) {d : ℤ × ℤ} (hd : d ∈ dirs)
+    (hs : (toPos w).side d ∈ σ.built) :
+    Conformance.imprintable solid w = true := by
+  simp only [dirs, List.mem_cons, List.not_mem_nil, or_false] at hd
+  rcases hd with rfl | rfl | rfl | rfl
+  all_goals
+    unfold Conformance.imprintable
+    simp only [List.any_eq_true]
+    first
+      | exact ⟨Conformance.MC3 w 1 0 0, by simp, hsolid.complete _ (by simp [Conformance.MC3]; omega)
+          (by simpa [toPos, Conformance.MC3, Pos.side] using Or.inr (Or.inl hs))⟩
+      | exact ⟨Conformance.MC3 w (-1) 0 0, by simp, hsolid.complete _ (by simp [Conformance.MC3]; omega)
+          (by simpa [toPos, Conformance.MC3, Pos.side] using Or.inr (Or.inl hs))⟩
+      | exact ⟨Conformance.MC3 w 0 0 1, by simp, hsolid.complete _ (by simp [Conformance.MC3]; omega)
+          (by simpa [toPos, Conformance.MC3, Pos.side] using Or.inr (Or.inl hs))⟩
+      | exact ⟨Conformance.MC3 w 0 0 (-1), by simp, hsolid.complete _ (by simp [Conformance.MC3]; omega)
+          (by simpa [toPos, Conformance.MC3, Pos.side] using Or.inr (Or.inl hs))⟩
+
+/-- Membership in the accumulator that prepends precisely the accepted elements. -/
+theorem foldl_filter_cons_mem {alpha : Type} [DecidableEq alpha]
+    (test : alpha → Bool) (l : List alpha) (init : List alpha) (q : alpha) :
+    q ∈ l.foldl (fun acc a => if test a then a :: acc else acc) init ↔
+      q ∈ init ∨ (q ∈ l ∧ test q = true) := by
+  induction l generalizing init with
+  | nil => simp
+  | cons a tl ih =>
+    rw [List.foldl_cons]
+    cases ht : test a
+    · by_cases hqa : q = a
+      · subst a
+        simp [ht, ih]
+      · simp [ht, hqa, ih]
+    · by_cases hqa : q = a
+      · subst a
+        simp [ht, ih]
+      · simp [ht, hqa, ih]
+
+/-- The imperative spelling of `guardOwed` is its two nested prepend folds. -/
+theorem guardOwed_eq_fold (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat)
+    (pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)) :
+    Conformance.guardOwed D built pending begun bornAbove pillarChoices abandonedLocks =
+      pending.foldl (fun owed j =>
+        if D.owedReady built pending begun bornAbove
+              (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j &&
+            D.guardTopSlice built pending begun bornAbove j then
+          (D.w.slices[j]!).foldl
+            (fun owed q => if !built.contains q &&
+              (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
+              else owed) owed
+        else owed) [] := by
+  unfold Conformance.guardOwed
+  simp only [Id.run, id_bind_eq, ite_pure_yield, ← Array.forIn_toList,
+    forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+/-- Exact membership in the ordinary no-strand domain. -/
+theorem mem_guardOwed_iff {D : Data} {built : Std.HashSet C3} {pending : List Nat}
+    {begun bornAbove : Std.HashSet Nat}
+    {pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)}
+    {q : C3} :
+    q ∈ Conformance.guardOwed D built pending begun bornAbove pillarChoices abandonedLocks ↔
+      ∃ j ∈ pending,
+        D.owedReady built pending begun bornAbove
+            (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j = true ∧
+          D.guardTopSlice built pending begun bornAbove j = true ∧
+          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
+          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+  rw [guardOwed_eq_fold]
+  let ready := fun j =>
+    D.owedReady built pending begun bornAbove
+        (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j &&
+      D.guardTopSlice built pending begun bornAbove j
+  let step := fun (owed : List C3) j =>
+    if ready j then
+      (D.w.slices[j]!).foldl
+        (fun owed q => if !built.contains q &&
+          (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
+          else owed) owed
+    else owed
+  change q ∈ pending.foldl step [] ↔ _
+  have hfold : ∀ (l : List Nat) (init : List C3),
+      q ∈ l.foldl step init ↔
+        q ∈ init ∨ ∃ j ∈ l, ready j = true ∧
+          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
+          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+    intro l
+    induction l with
+    | nil => intro init; simp
+    | cons a tl ih =>
+      intro init
+      rw [List.foldl_cons, ih]
+      cases hr : ready a
+      · simp [step, hr]
+      · have hinner0 := foldl_filter_cons_mem (fun q : C3 => !built.contains q &&
+            (!begun.contains a || Conformance.begunFrontier built q))
+            (D.w.slices[a]!).toList init q
+        rw [Array.foldl_toList] at hinner0
+        have hinner : q ∈ (D.w.slices[a]!).foldl
+              (fun acc q => if !built.contains q &&
+                (!begun.contains a || Conformance.begunFrontier built q) then q :: acc
+                else acc) init ↔
+            q ∈ init ∨ q ∈ D.w.slices[a]! ∧ built.contains q = false ∧
+              (begun.contains a = false ∨ Conformance.begunFrontier built q = true) := by
+          rw [hinner0]
+          simp only [Array.mem_toList_iff, Bool.and_eq_true, Bool.not_eq_true',
+            Bool.or_eq_true]
+        rw [show step init a = (D.w.slices[a]!).foldl
+            (fun owed q => if !built.contains q &&
+              (!begun.contains a || Conformance.begunFrontier built q) then q :: owed
+              else owed) init by
+              simp [step, hr], hinner]
+        simp only [List.mem_cons]
+        constructor
+        · rintro ((hi | ha) | ht)
+          · exact Or.inl hi
+          · exact Or.inr ⟨a, Or.inl rfl, hr, ha.1, ha.2.1, ha.2.2⟩
+          · rcases ht with ⟨j, hj, hrj, hqj, hbj, hfj⟩
+            exact Or.inr ⟨j, Or.inr hj, hrj, hqj, hbj, hfj⟩
+        · rintro (hi | ⟨j, hj, hrj, hqj, hbj, hfj⟩)
+          · exact Or.inl (Or.inl hi)
+          · rcases hj with rfl | hj
+            · exact Or.inl (Or.inr ⟨hqj, hbj, hfj⟩)
+            · exact Or.inr ⟨j, hj, hrj, hqj, hbj, hfj⟩
+  simpa [ready, Bool.and_eq_true, and_assoc] using hfold pending []
+
+/-- Once an item is in an accumulator, a fold whose step either keeps the accumulator
+or prepends one item cannot remove it. -/
+theorem mem_foldl_prepend_preserved {alpha beta : Type} [DecidableEq beta]
+    (l : List alpha) (step : beta → alpha → Option beta) (init : List beta) (q : beta)
+    (hq : q ∈ init) :
+    q ∈ l.foldl (fun acc a => match step q a with
+      | some b => b :: acc
+      | none => acc) init := by
+  induction l generalizing init with
+  | nil => exact hq
+  | cons a tl ih =>
+    rw [List.foldl_cons]
+    cases hstep : step q a
+    · exact ih init hq
+    · exact ih _ (List.mem_cons_of_mem _ hq)
+
+/-- A pending slice satisfying the handle-row filter occurs in `guardPillar`. -/
+theorem mem_guardPillar_of {D : Data} {built solidLive : Std.HashSet C3}
+    {pending : List Nat} {begun bornAbove : Std.HashSet Nat}
+    {pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)}
+    {j : Nat}
+    (hj : j ∈ pending)
+    (hready : D.owedReady built pending begun bornAbove (fun _ => false) j = true)
+    (htop : D.guardTopSlice built pending begun bornAbove j = true)
+    (hne : (!((D.w.slices[j]!).toList.filter fun q => !built.contains q).isEmpty) = true)
+    (harm : (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks j ||
+      ((D.w.slices[j]!).toList.filter fun q => !built.contains q).all
+        (fun q => !Conformance.imprintable solidLive q)) = true) :
+    (D.w.slices[j]!).toList.filter (fun q => !built.contains q) ∈
+      Conformance.guardPillar D built solidLive pending begun bornAbove
+        pillarChoices abandonedLocks := by
+  let group := (D.w.slices[j]!).toList.filter fun q => !built.contains q
+  let f := fun (acc : List (List C3)) k =>
+    if D.owedReady built pending begun bornAbove (fun _ => false) k &&
+        D.guardTopSlice built pending begun bornAbove k then
+      let g := (D.w.slices[k]!).toList.filter fun q => !built.contains q
+      if !g.isEmpty &&
+          (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks k ||
+            g.all (fun q => !Conformance.imprintable solidLive q)) then
+        g :: acc
+      else acc
+    else acc
+  change group ∈ pending.foldl f []
+  obtain ⟨pre, post, rfl⟩ := List.mem_iff_append.mp hj
+  rw [List.foldl_append, List.foldl_cons]
+  have hstep : ∀ (acc : List (List C3)) (k : Nat), group ∈ acc → group ∈ f acc k := by
+    intro acc k hk
+    simp only [f]
+    split
+    · split
+      · exact List.mem_cons_of_mem _ hk
+      · exact hk
+    · exact hk
+  apply (show ∀ (l : List Nat) (acc : List (List C3)), group ∈ acc →
+      group ∈ l.foldl f acc by
+    intro l
+    induction l with
+    | nil => intro acc h; exact h
+    | cons a tl ih =>
+      intro acc h
+      rw [List.foldl_cons]
+      exact ih _ (hstep acc a h))
+  simp only [f]
+  rw [if_pos ((Bool.and_eq_true _ _).mpr ⟨hready, htop⟩)]
+  have hcond : (!group.isEmpty &&
+      (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks j ||
+        group.all (fun q => !Conformance.imprintable solidLive q))) = true := by
+    rw [Bool.and_eq_true]
+    exact ⟨by simpa only [group] using hne, by simpa only [group] using harm⟩
+  rw [if_pos hcond]
+  exact List.mem_cons_self
+
 /-- **`strandReason ⇒ the four-arm disjunction`**, per judged block and per pillar group —
 the sound reading of P3's `none` verdict, in the model's own connectivity vocabulary. The
 checker's accepted arms each carry their own witnesses (`moveSet_sound`,
@@ -14343,6 +14723,117 @@ theorem eligPair_of_hyps (cells : Array C3) {built : Std.HashSet C3} {B : Finset
   · rfl
   · exact absurd (frozen_sound cells hbuilt hpr hfc) hfz
 
+/-- **`owedReady` is exactly model liveness, modulo the explicit handle lock.**  A live
+unbegun pillar commitment is deliberately absent from the ordinary-cell row; begunness
+releases that row monotonically.  All other Boolean conjuncts are the five fields of
+`Unsuspended`. -/
+theorem owedReady_iff_unsuspended (cells : Array C3)
+    {built : Std.HashSet C3} {σ : State} {begun bornAbove : Std.HashSet Nat}
+    {pending : List Nat} {pillarLocked : Nat → Bool} {i : Nat}
+    (hbuilt : ∀ q : C3, built.contains q = true ↔ toPos q ∈ σ.built)
+    (hscaf : σ.scaf = ∅)
+    (hbegun : ∀ j : Nat, begun.contains j = true ↔
+      Begun σ (TofOf (Conformance.mkWld cells) j))
+    (hpr : ∀ j ∈ pending, j < (Conformance.mkWld cells).slices.size)
+    (hi : i ∈ pending) :
+    (Conformance.mkData (Conformance.mkWld cells)).owedReady built pending begun
+        bornAbove pillarLocked i = true ↔
+      Unsuspended (extOf (SchemOf cells)) (SchemOf cells)
+          (theSlices (SchemOf cells))
+          (pending.map (TofOf (Conformance.mkWld cells))) σ
+          (TofOf (Conformance.mkWld cells) i) ∧
+        (pillarLocked i = false ∨ begun.contains i = true) := by
+  let D := Conformance.mkData (Conformance.mkWld cells)
+  have hDw : D.w = Conformance.mkWld cells := mkData_w _
+  have hschem : ∀ c : C3, D.w.schem.contains c = true ↔
+      toPos c ∈ SchemOf cells := by
+    rw [hDw]
+    exact fun c => mkWld_schem cells c
+  have hslice : ∀ j : Nat, ∀ c : C3, c ∈ D.w.slices[j]! ↔
+      toPos c ∈ TofOf (Conformance.mkWld cells) j := by
+    rw [hDw]
+    exact fun _ _ => mem_TofOf.symm
+  have hpend : ∀ j ∈ pending, j < D.w.slices.size := by
+    rw [hDw]
+    exact hpr
+  have hiLt := hpr i hi
+  constructor
+  · intro hready
+    change D.owedReady built pending begun bornAbove pillarLocked i = true at hready
+    simp only [Conformance.Data.owedReady, Bool.and_eq_true, Bool.or_eq_true,
+      Bool.not_eq_true'] at hready
+    rcases hready with
+      ⟨⟨⟨⟨⟨⟨hg, hjava⟩, hwait⟩, hseal⟩, helig⟩, hfrozen⟩, hlock⟩
+    have hg' : Conformance.gatesOk (Conformance.mkWld cells) built i = true := by
+      rw [← hDw]
+      exact hg
+    have hgates : Gates (SchemOf cells) σ.built
+        (TofOf (Conformance.mkWld cells) i) := by
+      refine ⟨(gatesOk_iff (fun c => mkWld_schem cells c) hbuilt
+        (fun c => mem_TofOf.symm)).mp hg', ?_⟩
+      simp
+    have hwaiting : ¬ Waiting (SchemOf cells) σ
+          (TofOf (Conformance.mkWld cells) i \ σ.built) ∨
+        Begun σ (TofOf (Conformance.mkWld cells) i) := by
+      rcases hwait with hw | hb
+      · exact Or.inl (fun hwm => by
+          have ht := (waiting_iff hschem hbuilt (hslice i) hscaf).mpr hwm
+          rw [ht] at hw
+          exact Bool.noConfusion hw)
+      · exact Or.inr ((hbegun i).mp hb)
+    have hnseal : ¬ SealedOn σ
+        (pending.map (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) i) := by
+      apply (not_sealedOn_iff_checker (cells := cells) (D := D) hDw hschem hbuilt
+        hslice (fun j hj hne => TofOf_ne cells hne (hpr j hj)) hbegun hpend hg).mp
+      simp [hseal, hjava]
+    have hnheld : ¬ Held (extOf (SchemOf cells)) (SchemOf cells)
+        (theSlices (SchemOf cells))
+        (pending.map (TofOf (Conformance.mkWld cells)))
+        (TofOf (Conformance.mkWld cells) i) :=
+      not_held_iff_elig.mpr ((eligible_iff_end cells i pending hiLt).mp helig)
+    have hnfrozen : ¬ Frozen (extOf (SchemOf cells)) (SchemOf cells)
+        (theSlices (SchemOf cells))
+        (pending.map (TofOf (Conformance.mkWld cells))) σ.built
+        (TofOf (Conformance.mkWld cells) i) := by
+      intro hf
+      have ht := frozen_complete cells hbuilt hpr hf
+      rw [ht] at hfrozen
+      exact Bool.noConfusion hfrozen
+    exact ⟨⟨hgates, hwaiting, hnseal, hnheld, hnfrozen⟩, hlock⟩
+  · rintro ⟨⟨hgates, hwaiting, hnseal, hnheld, hnfrozen⟩, hlock⟩
+    change D.owedReady built pending begun bornAbove pillarLocked i = true
+    have hg' : Conformance.gatesOk (Conformance.mkWld cells) built i = true :=
+      (gatesOk_iff (fun c => mkWld_schem cells c) hbuilt
+        (fun c => mem_TofOf.symm)).mpr hgates.1
+    have hg : Conformance.gatesOk D.w built i = true := by
+      rw [hDw]
+      exact hg'
+    have hpair := (not_sealedOn_iff_checker (cells := cells) (D := D) hDw hschem hbuilt
+      hslice (fun j hj hne => TofOf_ne cells hne (hpr j hj)) hbegun hpend hg).mpr hnseal
+    have hwait : (!D.waiting built i || begun.contains i) = true := by
+      rcases hwaiting with hnwait | hbeg
+      · have hf : D.waiting built i = false := bool_of_not (fun ht =>
+          hnwait ((waiting_iff hschem hbuilt (hslice i) hscaf).mp ht))
+        simp [hf]
+      · have ht : begun.contains i = true := (hbegun i).mpr hbeg
+        simp [ht]
+    have helig : D.eligible i pending = true := by
+      simpa [D] using
+        (eligible_iff_end cells i pending hiLt).mpr (not_held_iff_elig.mp hnheld)
+    have hfrozen : D.frozen built i pending = false := bool_of_not (fun ht =>
+      hnfrozen (frozen_sound cells hbuilt hpr (by simpa [D] using ht)))
+    have hfrozen' : (!D.frozen built i pending) = true := by simp [hfrozen]
+    have hlock' : (!pillarLocked i || begun.contains i) = true := by
+      rcases hlock with hl | hb
+      · simp [hl]
+      · simp [hb]
+    simp only [Conformance.Data.owedReady, Bool.and_eq_true]
+    have hpair' : ((!D.sealed begun i pending) = true) ∧
+        D.javaGatesOk pending i = true := by
+      simpa only [Bool.and_eq_true] using hpair
+    exact ⟨⟨⟨⟨⟨⟨hg, hpair'.2⟩, hwait⟩, hpair'.1⟩, helig⟩, hfrozen'⟩, hlock'⟩
+
 /-- **The residency pre-filter, from `ResidentCert`'s own arm premises.** The four gate /
 seal / waiting conjuncts are `gwFilter_of_hyps`'s, taken at a throwaway `i` (the residency
 pass has no served-slice exclusion, so the index inequality is discharged rather than
@@ -15011,6 +15502,124 @@ theorem obody_pillar_fields {t : Conformance.Trace} {step : Conformance.TStep} {
     · injection h
     · injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   all_goals simp [oRecordsPillar] at hrec
+
+/-- Pillar bookkeeping may change the commitment lists, but it preserves every physical
+and slice-ledger field used by the no-strand row. -/
+theorem obody_pillar_guard_fields {t : Conformance.Trace} {step : Conformance.TStep}
+    {r r' : OSt} (hrec : oRecordsPillar step = true)
+    (h : obody t step r = .yield r') :
+    oBuilt r' = oBuilt r ∧ oBegun r' = oBegun r ∧ oBorn r' = oBorn r ∧
+      oPending r' = oPending r ∧ oScaf r' = oScaf r ∧ oHeld r' = oHeld r ∧
+      oSealing r' = oSealing r ∧ oSolid r' = oSolid r := by
+  cases step
+  case pillarAbandon target cells =>
+    simp only [obody] at h
+    rw [if_neg (by simp [oRecordsPillar])] at h
+    simp only [oarms] at h
+    split at h <;>
+      (injection h with h; subst h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+  case pillarChoice target name forced pcells =>
+    simp only [obody] at h
+    rw [if_neg (by simp [oRecordsPillar])] at h
+    simp only [oarms, oFail] at h
+    split at h
+    · injection h
+    · injection h with h
+      subst h
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  all_goals simp [oRecordsPillar] at hrec
+
+/-- A non-pillar scaffold-free accepted step discharges the held no-strand row. -/
+theorem obody_guard_accept {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    {gperch gpes : C3} {gpey : Int} {gslice : Option Nat} {gname : String}
+    (hh : oHeld r = some (gperch, gpes, gpey, gslice, gname))
+    (hrec : oRecordsPillar step = false) (hscaf : (oScaf r).isEmpty = true)
+    (h : obody t step r = .yield r') :
+    Conformance.strandReasonAny (oSolid r) (oSealing r) (oW t).schem
+      (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey
+      (oGuardOwedAll t r) (oGuardHandles t r) (oGuardOwed t r)
+      (oGuardPillar t r) = none := by
+  simp only [obody, oFail] at h
+  rw [if_pos (show (!oRecordsPillar step && (oScaf r).isEmpty) = true by
+    rw [hrec, hscaf]; rfl)] at h
+  simp only [hh] at h
+  split at h
+  · split at h <;> injection h
+  · assumption
+
+/-- A placement-free accepted stretch cannot change the pending-slice list. -/
+theorem obody_pending_of_no_place {t : Conformance.Trace} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt),
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      (∀ s ∈ l, ∀ p f pes pey cert,
+        s ≠ Conformance.TStep.place p f pes pey cert) →
+      oPending (stepRun (obody t) l r) = oPending r := by
+  intro l
+  induction l with
+  | nil => intro sfx r _ _; rfl
+  | cons a tl ih =>
+    intro sfx r hacc hnp
+    have hacc' : ∃ y k m, otail t
+        (stepRun (obody t) (a :: (tl ++ sfx)) r) = .pass y k m := by
+      simpa only [List.cons_append] using hacc
+    obtain ⟨r', hy, htail⟩ := accepted_at (t := t) [] (a := a)
+      (post := tl ++ sfx) (s := r) hacc'
+    simp only [stepRun] at hy
+    rw [show stepRun (obody t) (a :: tl) r = stepRun (obody t) tl r' by
+      simp only [stepRun, hy]]
+    rw [ih sfx r' htail (fun s hs => hnp s (List.mem_cons_of_mem _ hs))]
+    exact (obody_fields_other (fun p f pes pey cert =>
+      hnp a List.mem_cons_self p f pes pey cert) hy).2.2
+
+/-- A held no-strand row reaches its next scaffold-free discharge along an accepted
+suffix.  Pillar records may update which slices are represented by handles, so the
+result names the actual discharge state; all physical/model-rendered fields are equal to
+the starting landing state. -/
+theorem guard_discharged {t : Conformance.Trace} :
+    ∀ (l : List Conformance.TStep) (r : OSt),
+      (∃ y k m, otail t (stepRun (obody t) l r) = .pass y k m) →
+      r.fst = none → (oScaf r).isEmpty = true →
+      ∀ (gperch gpes : C3) (gpey : Int) (gslice : Option Nat) (gname : String),
+        oHeld r = some (gperch, gpes, gpey, gslice, gname) →
+        ∃ rd : OSt,
+          oBuilt rd = oBuilt r ∧ oBegun rd = oBegun r ∧ oBorn rd = oBorn r ∧
+          oPending rd = oPending r ∧ oScaf rd = oScaf r ∧
+          oSealing rd = oSealing r ∧ oSolid rd = oSolid r ∧
+          Conformance.strandReasonAny (oSolid rd) (oSealing rd) (oW t).schem
+            (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) gperch gpes gpey
+            (oGuardOwedAll t rd) (oGuardHandles t rd) (oGuardOwed t rd)
+            (oGuardPillar t rd) = none := by
+  intro l
+  induction l with
+  | nil =>
+    intro r hacc hfst hscaf gperch gpes gpey gslice gname hh
+    obtain ⟨y, k, m, hx⟩ := hacc
+    simp only [stepRun, otail, hfst, hh] at hx
+    cases hx
+  | cons a tl ih =>
+    intro r hacc hfst hscaf gperch gpes gpey gslice gname hh
+    simp only [stepRun] at hacc
+    cases hga : obody t a r with
+    | done rr =>
+      rw [hga] at hacc
+      obtain ⟨y, k, m, hx⟩ := hacc
+      obtain ⟨d, hd⟩ := obody_done_fail hga
+      rw [otail_of_fail hd] at hx
+      exact absurd hx (by simp)
+    | yield r₂ =>
+      rw [hga] at hacc
+      cases hrec : oRecordsPillar a with
+      | false =>
+        refine ⟨r, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+        exact obody_guard_accept hh hrec hscaf hga
+      | true =>
+        obtain ⟨hbu, hbe, hbo, hpe, hsc, hhe, hse, hso⟩ :=
+          obody_pillar_guard_fields hrec hga
+        obtain ⟨rd, hbD, hbeD, hboD, hpD, hscD, hseD, hsoD, hrow⟩ :=
+          ih r₂ hacc (obody_yield_slot hga) (by rw [hsc]; exact hscaf)
+            gperch gpes gpey gslice gname (by rw [hhe]; exact hh)
+        refine ⟨rd, hbD.trans hbu, hbeD.trans hbe, hboD.trans hbo, hpD.trans hpe,
+          hscD.trans hsc, hseD.trans hse, hsoD.trans hso, hrow⟩
 
 /-- **The prologue's delivery discharge, read off an accepted `obody` step.** At a
 non-pillar step with the scaffold set empty the prologue runs, and a held window is
@@ -17203,6 +17812,27 @@ theorem stepRun_split_of_accept' {α β : Type} {g : α → β → ForInStep β}
   subst hL
   exact stepRun_append_of_accept' hdone l₁ l₂ sfx c hQ
 
+/-- A nonempty accepted prefix ends in a yielded order state, hence its early-return slot
+is empty. -/
+theorem stepRun_fst_none_of_accepted {t : Conformance.Trace}
+    (l sfx : List Conformance.TStep) (r : OSt)
+    (hne : l ≠ [])
+    (hacc : ∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) :
+    (stepRun (obody t) l r).fst = none := by
+  induction l using List.reverseRecOn with
+  | nil => exact absurd rfl hne
+  | append_singleton pre a _ =>
+    have hacc' : ∃ y k m, otail t
+        (stepRun (obody t) (pre ++ a :: sfx) r) = .pass y k m := by
+      simpa only [List.append_assoc, List.singleton_append] using hacc
+    obtain ⟨r', hy, -⟩ := accepted_at (t := t) pre (a := a) (post := sfx) (s := r) hacc'
+    have hr : stepRun (obody t) (pre ++ [a]) r = r' := by
+      rw [stepRun_split_of_accept' (obody_done_not_pass t) pre [a] sfx
+        (pre ++ [a] ++ sfx) r rfl hacc]
+      simp only [stepRun, hy]
+    rw [hr]
+    exact obody_yield_slot hy
+
 /-- **Only a vanishing empties the scaffold set.** Every other arm either leaves it alone
 or grows it, so the instant a burst closes is an `.unscaffold` and nothing else. -/
 theorem obody_scaf_shrink {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
@@ -17394,6 +18024,92 @@ theorem oburst_span_after_serve {t : Conformance.Trace} {bt : C3} :
   | unscaffold c => intro τ; rfl
   | pillarChoice tg nm fo ce => intro τ; rfl
   | pillarAbandon tg ce => intro τ; rfl
+
+/-- **The held no-strand row is exact after the serve.**  This is the checker-state twin
+of `oburst_span_after_serve`.  Once the target is served, the same exclusions rule out
+every arm that could overwrite `oHeld`: walk/return are rejected by the served flag, a
+second placement by L1, and another scaffold by the one-column test plus the now-built
+target.  The only surviving arms are pillar bookkeeping and vanishing, all exact frames
+on `oHeld`. -/
+theorem obody_held_after_serve_step {t : Conformance.Trace} {step : Conformance.TStep}
+    {bt : C3} {r r' : OSt}
+    (hne : (oScaf r).isEmpty = false) (hb : oBurst r = some (bt, true))
+    (hbuilt : (oBuilt r).contains bt = true) (h : obody t step r = .yield r') :
+    oHeld r' = oHeld r := by
+  have ho := h
+  rw [obody_of_scaf_ne hne] at ho
+  cases step with
+  | walk c =>
+    exact False.elim (absurd (oarms_walk_notServed ho)
+      (by rw [hb]; simp [Conformance.burstServed]))
+  | ret c d =>
+    exact False.elim (absurd (oarms_ret_notServed ho)
+      (by rw [hb]; simp [Conformance.burstServed]))
+  | place p f pes pey cert =>
+    have hp : oPlaceBurst t p pes f pey r = .yield r' := by
+      simpa only [oarms] using ho
+    exact False.elim (absurd (oPlaceBurst_shape hp bt true hb).1 (by simp))
+  | scaffold b f pes pey cert =>
+    obtain ⟨pair, hfind, hoff⟩ := oarms_scaffold_column ho
+    obtain ⟨pair', sname, scells, sclean, hfind', hcp, -⟩ := oarms_scaffold_choice ho
+    have hpp : pair' = pair := by rw [hfind'] at hfind; exact Option.some.inj hfind
+    subst hpp
+    have htgt : pair'.1.target = bt := burstOffColumn_eq hb hoff
+    obtain ⟨i, sh, first, -, -, -, -, hub, -⟩ := checkPillarChoice_none hcp
+    rw [htgt] at hub
+    exact False.elim (absurd hbuilt (by rw [hub]; simp))
+  | unscaffold c =>
+    simp only [oarms, oFail] at ho
+    repeat' split at ho
+    all_goals first
+      | (injection ho with ho; subst ho; rfl)
+      | injection ho
+  | pillarChoice target name forced cells =>
+    exact (obody_pillar_fields (by simp [oRecordsPillar]) h).2.2.2.2.2.2.2
+  | pillarAbandon target cells =>
+    exact (obody_pillar_fields (by simp [oRecordsPillar]) h).2.2.2.2.2.2.2
+
+/-- Across a live, place-free post-serve interior, the held guard reaches the closing
+vanish byte-for-byte.  `burst_window_of_span` uses this with the final vanish's own exact
+slot frame, so the scaffolded and scaffold-free serve cases expose the same P3 row. -/
+theorem oburst_held_after_serve {t : Conformance.Trace} {bt : C3} :
+    ∀ (l sfx : List Conformance.TStep) (r : OSt), OBurstInv r →
+      (∀ q u : List Conformance.TStep, l = q ++ u →
+        (oScaf (stepRun (obody t) q r)).isEmpty = false) →
+      (∃ y k m, otail t (stepRun (obody t) (l ++ sfx) r) = .pass y k m) →
+      oBurst r = some (bt, true) → (oBuilt r).contains bt = true →
+      oHeld (stepRun (obody t) l r) = oHeld r := by
+  intro l
+  induction l with
+  | nil => intro sfx r _ _ _ _ _; rfl
+  | cons a tl ih =>
+    intro sfx r hinv hlive hacc hb hbuilt
+    have hacc₀ := hacc
+    have hne : (oScaf r).isEmpty = false := hlive [] (a :: tl) rfl
+    simp only [List.cons_append, stepRun] at hacc ⊢
+    cases hg : obody t a r with
+    | done c' =>
+      rw [hg] at hacc
+      exact absurd hacc (obody_done_not_pass t a r c' hg)
+    | yield r₁ =>
+      rw [hg] at hacc
+      have hne₁ : (oScaf r₁).isEmpty = false := by
+        simpa only [stepRun, hg] using hlive [a] tl (by simp)
+      obtain ⟨bs₁, hb₁, hmono, -⟩ :=
+        obody_burst_step hinv hne hne₁ hg bt true hb
+      have hbs₁ : bs₁ = true := hmono rfl
+      subst bs₁
+      have hbuilt₁ : (oBuilt r₁).contains bt = true := by
+        have hm := obuilt_run_mono (t := t) [a] (tl ++ sfx) r hacc₀ bt hbuilt
+        simpa only [stepRun, hg] using hm
+      have hheld := obody_held_after_serve_step hne hb hbuilt hg
+      calc
+        oHeld (stepRun (obody t) tl r₁) = oHeld r₁ :=
+          ih sfx r₁ (obody_burstInv hinv hg)
+            (fun q u hqu => by
+              simpa only [stepRun, hg] using hlive (a :: q) u (by rw [hqu]; rfl))
+            hacc hb₁ hbuilt₁
+        _ = oHeld r := hheld
 
 /-- The first element of a list satisfying a property, with the prefix before it free of it. -/
 theorem list_first_of_exists {α : Type} (P : α → Prop) :
@@ -18353,6 +19069,8 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
       -- (B) the closing state's ledger is the serve's own post-state
       oBuilt rC = (oBuilt rO).insert (oSh t b) ∧ oBegun rC = begun' ∧
       oPending rC = oPending rP' ∧ oBegun rP' = begun' ∧
+      oHeld rC = some (Conformance.MC3 (oSh t b) 0 1 0, oSh t pes,
+        pey - oShift t, some i, b.str) ∧
       (((oBegun rO).contains i = false ∧ begun' = (oBegun rO).insert i) ∨
         ((oBegun rO).contains i = true ∧ begun' = oBegun rO)) ∧
       -- (C) the anchor rule at the close IS `windowStep` at the served block
@@ -18587,6 +19305,16 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [← obody_of_scaf_ne hlast_ne]; exact hyend
   have hwin := oarms_unscaffold_window hyendArm hemp₂ hbt₂ hib₂
   have hslots := oarms_unscaffold_slots hyendArm
+  have hbuiltTarget : (oBuilt rp).contains pair.1.target = true := by
+    rw [obody_built_place hyp, htgt, Std.HashSet.contains_insert]
+    simp
+  have hheldTail : oHeld (stepRun (obody t) midR rp) = oHeld rp :=
+    oburst_held_after_serve midR
+      ([Conformance.TStep.unscaffold cc] ++ (post ++ [Conformance.TStep.walk t.start]))
+      rp hinvP hlive₃ hacc₃ hbtrue hbuiltTarget
+  have hheldC : oHeld rend = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes,
+      pey - oShift t, some i, p.str) := by
+    rw [hslots.2.2.2.2, hheldTail, hdos.2.1]
   -- the chained frames: every field of the closing state, at the opening state's data
   have hbuiltP : oBuilt (stepRun (obody t) mid₀ r₁) = oBuilt (stepRun (obody t) pre (oinit t)) :=
     hfrz₀.1.trans hopen.1
@@ -18643,7 +19371,7 @@ theorem burst_window_of_span {t : Conformance.Trace} {x : Bool} {k n : Nat}
   refine ⟨mid₀, midR ++ [Conformance.TStep.unscaffold cc], p, pes, f, pey, cert,
     i, begun', stepRun (obody t) pre (oinit t), stepRun (obody t) mid₀ r₁, rp, rend,
     hmideq, rfl, ?_, ?_, ?_, hyp, hnp, hi, ⟨hbuiltP, hbegunP, hpendP, hwinP, hancP⟩,
-    hbuiltC, hbegunC, hpendC, hdos.2.2.1, ?_, ?_, hviol, hescv⟩
+    hbuiltC, hbegunC, hpendC, hdos.2.2.1, hheldC, ?_, ?_, hviol, hescv⟩
   · rw [hAt mid₀ (Conformance.TStep.place p f pes pey cert ::
       ((midR ++ [Conformance.TStep.unscaffold cc]) ++ post)) (by rw [hmideq]; simp)]
   · rw [hAt (mid₀ ++ [Conformance.TStep.place p f pes pey cert])
@@ -18860,6 +19588,11 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
         (∀ s ∈ mid₀ ++ mid₁, ∀ p' f' pes' pey' cert',
           s ≠ Conformance.TStep.place p' f' pes' pey' cert') ∧
         (mrun σ₀ pre).scaf = ∅ ∧
+        oHeld rC = some (Conformance.MC3 (oSh t b) 0 1 0, oSh t pes,
+          pey - oShift t, some i, b.str) ∧
+        ORender t rC
+          (⟨insert (toPos (oSh t b)) (mrun σ₀ pre).built, ∅,
+            (toPos (oSh t b)).up⟩ : State) ∧
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
@@ -18871,20 +19604,41 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
   have hI0 : Inv (SchemOf t.blocks) σ₀ := inv_of_empty_start hempty (mreplay_scaf_empty h0)
   -- the span, from the atom, and with it the `route` field
   obtain ⟨mid, midA₀, midA₁, post, bA, pesA, fA, peyA, certA, hrest, hmideqA, hcloseA,
-    hliveA, hnoA, -, hscafσ, -, -, -, hrouteA⟩ :=
+    hliveA, hnoA, hburstA, hscafσ, hbuiltA, hscafA, hfeetA, hrouteA⟩ :=
     replay_burst_atom hterr hpos hempty h0 hs0 h pre c₀ pes₀ f₀ pey₀ cert₀ rest hsplit hemp
   -- the window, at that same span
   obtain ⟨mid₀, mid₁, b, pes, f, pey, cert, i, begun', rO, rP, rP', rC,
     hmideq, hrO, hrP, hrP', hrC, hyp, hnp, hi, hA, hbuiltC, hbegunC, hpendC, hbegunP',
-    hbcase, hCwin, hviol, hescv⟩ :=
+    hheldC, hbcase, hCwin, hviol, hescv⟩ :=
     burst_window_of_span hterr h pre c₀ pes₀ f₀ pey₀ cert₀ rest mid post hsplit hemp hrest
       hcloseA hliveA
   -- the two decompositions are the same one
   obtain ⟨hu0, hub, -, -, -, -, hu1⟩ := place_decomp_unique hmideqA hmideq hnoA
-  rw [hub] at hrouteA
+  rw [hub] at hrouteA hbuiltA hfeetA
   rw [hu0, hu1] at hnoA
   have hempO : (oScaf rO).isEmpty = true := by rw [← hrO]; exact hemp
   have hcloseO : (oScaf rC).isEmpty = true := by rw [← hrC]; exact hcloseA
+  have hsplitC : t.steps.toList =
+      (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) ++ post := by
+    rw [hsplit, hrest]
+    simp
+  obtain ⟨-, -, hrenCraw, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
+    (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post hsplitC
+  rw [hrC] at hrenCraw
+  have hshC : oSh t b = b := oSh_id (oShift_eq_zero hterr hempty h0) b
+  have hstateC :
+      mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) =
+        (⟨insert (toPos (oSh t b)) (mrun σ₀ pre).built, ∅,
+          (toPos (oSh t b)).up⟩ : State) := by
+    apply State.ext
+    · simpa only [hshC] using hbuiltA
+    · exact hscafA.trans hscafσ
+    · simpa only [hshC] using hfeetA
+  have hrenC : ORender t rC
+      (⟨insert (toPos (oSh t b)) (mrun σ₀ pre).built, ∅,
+        (toPos (oSh t b)).up⟩ : State) := by
+    rw [← hstateC]
+    exact hrenCraw
   -- the serve site, at the mid-burst decomposition point
   have hsplitP : t.steps.toList
       = (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀)
@@ -19223,7 +19977,8 @@ theorem burst_serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ :
           hbuiltC' hscafσ hbsub' hP hdd
   -- the assembly, on the closing state's own router
   refine ⟨mid, mid₀, mid₁, post, b, pes, f, pey, cert, i, rO, rP, rP', rC,
-    hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveA, hnoA, hscafσ, ?_⟩
+    hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveA, hnoA, hscafσ,
+    hheldC, hrenC, ?_⟩
   rcases hCwin with ⟨hbrt, hanch, hwin⟩ | ⟨hbrf, hanch, hwin⟩
   · have hbraid : ∀ C ∈ (oPending rO).map (TofOf (oW t)), C ≠ TofOf (oW t) i →
         Begun σ C → lvl C ≤ (toPos (oSh t b)).y := fun C hC hne hbeg =>
@@ -19447,6 +20202,11 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         (oScaf rO).isEmpty = true ∧ (oScaf rC).isEmpty = true ∧
         (mrun σ₀ preO).scaf = ∅ ∧
         (oW t).sliceOf.get? (oSh t p) = some i ∧
+        oHeld rC = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes,
+          pey - oShift t, some i, p.str) ∧
+        ORender t rC
+          (⟨insert (toPos (oSh t p)) (mrun σ₀ preO).built, ∅,
+            (toPos (oSh t p)).up⟩ : State) ∧
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))
@@ -19470,9 +20230,38 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
         (by rw [hsplit]; simp) hglob]
       simp only [stepRun, ho]
+    obtain ⟨i', hi', begun', hbcase, hdos⟩ := obody_place_dossier ho hsc
+    have hii : i' = i := Option.some.inj (hi'.symm.trans hi)
+    subst i'
+    have hheld : oHeld r' = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes,
+        pey - oShift t, some i, p.str) := hdos.2.1
+    have hflatM : (mrun σ₀ pre).scaf = ∅ :=
+      (replay_flat hterr hpos hempty h0 hs0 h).1 pre
+        (Conformance.TStep.place p f pes pey cert :: post) hsplit hsc
+    have hsplitR : t.steps.toList =
+        (pre ++ [Conformance.TStep.place p f pes pey cert]) ++ post := by
+      rw [hsplit]
+      simp
+    obtain ⟨-, -, hrenRaw, -, -, -⟩ := replay_render hterr hpos hI0 hempty h0 hs0 h
+      (pre ++ [Conformance.TStep.place p f pes pey cert]) post hsplitR
+    rw [hrun'] at hrenRaw
+    have hsh : oSh t p = p := oSh_id (oShift_eq_zero hterr hempty h0) p
+    have hstate : mrun σ₀ (pre ++ [Conformance.TStep.place p f pes pey cert]) =
+        (⟨insert (toPos (oSh t p)) (mrun σ₀ pre).built, ∅,
+          (toPos (oSh t p)).up⟩ : State) := by
+      rw [hsh, mrun_append]
+      apply State.ext
+      · rfl
+      · exact hflatM
+      · rfl
+    have hren : ORender t r'
+        (⟨insert (toPos (oSh t p)) (mrun σ₀ pre).built, ∅,
+          (toPos (oSh t p)).up⟩ : State) := by
+      rw [← hstate]
+      exact hrenRaw
     refine ⟨pre, [], [], post, i, stepRun (obody t) pre (oinit t),
       stepRun (obody t) pre (oinit t), r', r', by simp, by rw [hsplit]; simp, by simp,
-      by simp, by simp, ?_, ?_, hsc, ?_, ?_, hi, ?_, ?_⟩
+      by simp, by simp, ?_, ?_, hsc, ?_, ?_, hi, hheld, hren, ?_, ?_⟩
     · simpa using hrun'
     · simpa using hrun'
     · rw [obody_place_scaf ho]; exact hsc
@@ -19501,8 +20290,8 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
         (l₁ ++ Conformance.TStep.place p f pes pey cert :: post) := by
       rw [hsplit, hpre]; simp
     obtain ⟨mid, mid₀, mid₁, post₂, b, pesB, fB, peyB, certB, i, rO, rP, rP', rC,
-      hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveS, hnoS, hscafO, hitem,
-      hwrite⟩ :=
+      hrest, hmideq, hrO, hrP, hrP', hrC, hi, hempO, hcloseO, hliveS, hnoS, hscafO, hheld,
+      hren, hitem, hwrite⟩ :=
       burst_serve_item hterr hpos hempty h0 hs0 h preO c₀ pes₀ f₀ pey₀ cert₀
         (l₁ ++ Conformance.TStep.place p f pes pey cert :: post) hsplitO hflat
     -- the walked-back span is the burst's own, and its one placement is this one
@@ -19526,8 +20315,8 @@ theorem replay_menu_folded {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
       place_decomp_unique hmideq hv hnoS
     subst hub; subst huf; subst hupes; subst hupey; subst hucert
     refine ⟨preO, Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid₀, mid₁, post₂,
-      i, rO, rP, rP', rC, ?_, ?_, ?_, hrO, hrP, ?_, ?_, hempO, hcloseO, hscafO, hi, hitem,
-      hwrite⟩
+      i, rO, rP, rP', rC, ?_, ?_, ?_, hrO, hrP, ?_, ?_, hempO, hcloseO, hscafO, hi,
+      hheld, hren, hitem, hwrite⟩
     · rw [hu0, hpre]
     · rw [hsplitO, hrest, hmideq]; simp
     · intro s hs p' f' pes' pey' cert'
@@ -19915,6 +20704,12 @@ theorem replay_menu_folded_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
         (oScaf rO).isEmpty = true ∧ (oScaf rC).isEmpty = true ∧
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ ∧
         (oW t).sliceOf.get? (oSh t p) = some i ∧
+        oHeld rC = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes,
+          pey - oShift t, some i, p.str) ∧
+        ORender t rC
+          (⟨insert (toPos (oSh t p))
+              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
+            ∅, (toPos (oSh t p)).up⟩ : State) ∧
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))

@@ -531,23 +531,32 @@ def Data.javaGatesOk (D : Data) (pending : List Nat) (i : Nat) : Bool :=
         | some g => g == i || !pending.contains g
 
 /-- The no-strand guard's domain, at SLICE granularity: the slices a placement must leave
-serviceable. Its one consumer is `strandReason`'s `owed` list, so this is a quantification
-domain, not a claim about what Java offered — it is reconstructed from the built set and
-never consulted Java's registry even when the trace still carried one. Every unbuilt block
-of an admitted slice is handed over; the BLOCK-granular domain is `strandReason`'s own
-`imprintable` filter (Java's registrable set), so the sweep stays inclusive and the guard
-judges Java's. The gate conjuncts (`gatesOk`, `javaGatesOk`, `!sealed`) are the model
-guard's domain in both polarities — see `javaGatesOk`. -/
+serviceable. Its one consumer is `strandReason`'s `owed`/`owedPillar` pair, so this is a
+quantification domain, not a claim about what Java offered — it is reconstructed from the
+built set and never consulted Java's registry even when the trace still carried one. Every
+unbuilt block of an admitted slice is handed over; the BLOCK-granular domain is
+`strandReason`'s own `imprintable` filter (Java's registrable set), while an all-unimprintable
+slice is handed to the pillar-handle row.
+
+`bornAbove` is deliberately not a suspension.  It records *how* Java admitted a slice: the
+slice could not mint ordinary work above the current feet, so Java immediately gave it a
+pillar handle.  The handle is the serviceability witness, not a reason for the guard to omit
+the slice.  Explicit live commitments are excluded from the ordinary row by `pillarLocked`
+only while the slice is unbegun, and included by `guardPillar`; a begun slice stays on the
+ordinary row even in a hypothetical stale-lock state.  Java and `checkPillarChoice` both
+prohibit creating that state, but spelling the monotone-release rule here keeps the
+quantification domain independent of that bookkeeping invariant.
+The gate conjuncts (`gatesOk`, `javaGatesOk`, `!sealed`) are the model guard's domain in
+both polarities — see `javaGatesOk`. -/
 def Data.owedReady (D : Data) (built : Std.HashSet C3) (pending : List Nat)
-    (begun bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
+    (begun _bornAbove : Std.HashSet Nat) (pillarLocked : Nat → Bool) (i : Nat) : Bool :=
   gatesOk D.w built i &&
     D.javaGatesOk pending i &&
-    !D.waiting built i &&
+    (!D.waiting built i || begun.contains i) &&
     !D.sealed begun i pending &&
     D.eligible i pending &&
     !D.frozen built i pending &&
-    !bornAbove.contains i &&
-    !pillarLocked i
+    (!pillarLocked i || begun.contains i)
 
 /-- The braid altitude discipline (`BraidConforming.braid`): every begun pending slice
 other than the served one sits at or below the placement's own plane. This is the
@@ -1231,11 +1240,13 @@ column's BASE as its one stance (`Work.blockPos` the base, `netBlock` the served
 `Navmesh.descentThreat` protects that base stance exactly like any work's, so the group
 stays serviceable when some unbuilt block has a fitting pillar shape whose base clears
 the same four-arm disjunction, judged at the base's own column. -/
-def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3)
+def strandReasonAgainstCore (solid sealing schem : Std.HashSet C3)
+    (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owedAll handles owedCheck : List C3)
     (owedPillar : List (List C3)) : Option C3 := Id.run do
   let owed := owedAll.filter (imprintable solid)
-  if owed.isEmpty && owedPillar.isEmpty then
+  let checked := owedCheck.filter (imprintable solid)
+  if checked.isEmpty && owedPillar.isEmpty then
     return none
   let R := moveSet solid perch
   -- the open regions at every plane in play, computed once each
@@ -1245,6 +1256,10 @@ def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : I
       planes := s.y :: planes
   for w in owed do
     for p in [w.y, w.y + 1] do
+      if !planes.contains p then
+        planes := p :: planes
+  for a in handles do
+    for p in [a.y, a.y + 1] do
       if !planes.contains p then
         planes := p :: planes
   for S in owedPillar do
@@ -1273,7 +1288,8 @@ def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : I
   -- a cardinal column, with a standable stance to land for
   let corridorOpen (w : C3) : Bool :=
     exitPlane.any (w.y + 1 ≤ ·) &&
-      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any (openAt (w.y + 1)) &&
+      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any
+        (openAt (w.y + 1)) &&
       (stancesOf w).any (canStand solid)
   -- the flat leap (`Navmesh.descentThreat`'s flat-leap arm): the block's own jump stance
   -- is standable and the corridor at the STANCE plane, in the block's own column, reaches
@@ -1293,7 +1309,18 @@ def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : I
       if !L.contains l then
         for r in (moveSet solid l).toList do
           L := L.insert r
-  for w in owed do
+  -- A live pillar handle is itself imprinted work.  Java may choose it as the LOWEST
+  -- work of a disconnected component, return to its base stance, and walk inside that
+  -- component to the higher schematic work it actually selected.  Handles are landing
+  -- doors only: they are not ordinary schematic targets.
+  for a in handles do
+    let corridor := exitPlane.any (a.y + 1 ≤ ·) &&
+      openAt (a.y + 1) (a.x, a.z) && canStand solid a
+    if corridor || leapOk a then
+      if !L.contains a then
+        for r in (moveSet solid a).toList do
+          L := L.insert r
+  for w in checked do
     if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
         && !leapOk w then
       return some w
@@ -1320,6 +1347,94 @@ def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : I
     if !pass then
       return some S.head!
   return none
+
+/-- The proved kernel without extra non-schematic landing doors. -/
+def strandReasonAgainst (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owedAll owedCheck : List C3)
+    (owedPillar : List (List C3)) : Option C3 :=
+  strandReasonAgainstCore solid sealing schem minX maxX minZ maxZ perch es ey
+    owedAll [] owedCheck owedPillar
+
+/-- The original universal kernel: judge every ordinary owed cell, using the same full
+ordinary population as its reunion-landing domain. -/
+def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3)
+    (owedPillar : List (List C3)) : Option C3 := Id.run do
+  let owed := owedAll.filter (imprintable solid)
+  if owed.isEmpty && owedPillar.isEmpty then
+    return none
+  let R := moveSet solid perch
+  let mut planes : List Int := [ey]
+  for s in R.toList do
+    if !planes.contains s.y then
+      planes := s.y :: planes
+  for w in owed do
+    for p in [w.y, w.y + 1] do
+      if !planes.contains p then
+        planes := p :: planes
+  for S in owedPillar do
+    for b in S do
+      for sh in shapes b do
+        if !sh.cells.isEmpty then
+          let a := sh.cells.head!
+          for p in [a.y, a.y + 1] do
+            if !planes.contains p then
+              planes := p :: planes
+  let mut regions : Std.HashMap Int (Std.HashSet Col) := ∅
+  for p in planes do
+    regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
+  let openAt (p : Int) (c : Col) : Bool :=
+    ((regions.get? p).map (·.contains c)).getD false
+  let mut exitPlane : Option Int := none
+  for s in R.toList do
+    if exitPlane.all (· < s.y) && openAt s.y (s.x, s.z) then
+      exitPlane := some s.y
+  if exitPlane.all (· < ey) && R.contains es && openAt ey (es.x, es.z) then
+    exitPlane := some ey
+  let corridorOpen (w : C3) : Bool :=
+    exitPlane.any (w.y + 1 ≤ ·) &&
+      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any
+        (openAt (w.y + 1)) &&
+      (stancesOf w).any (canStand solid)
+  let leapOk (w : C3) : Bool :=
+    canStand solid w && exitPlane.any (w.y ≤ ·) && openAt w.y (w.x, w.z)
+  let mut L : Std.HashSet C3 := ∅
+  for l in owed do
+    if corridorOpen l then
+      for sl in stancesOf l do
+        if canStand solid sl && !L.contains sl then
+          for r in (moveSet solid sl).toList do
+            L := L.insert r
+    else if leapOk l then
+      if !L.contains l then
+        for r in (moveSet solid l).toList do
+          L := L.insert r
+  for w in owed do
+    if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
+        && !leapOk w then
+      return some w
+  for S in owedPillar do
+    let pass := S.any fun b =>
+      (shapes b).any fun sh =>
+        !sh.cells.isEmpty && fits schem solid sh &&
+          (let a := sh.cells.head!
+           R.contains a || L.contains a ||
+           (exitPlane.any (a.y + 1 ≤ ·) && openAt (a.y + 1) (a.x, a.z) &&
+             canStand solid a) ||
+           leapOk a)
+    if !pass then
+      return some S.head!
+  return none
+
+/-- Judge the maximal live slices, while retaining every live ordinary cell and active
+pillar handle as a possible lower reunion door.  The ordinary target sweep is universal,
+matching Java's `descentThreat` invariant over all currently imprinted work; the pillar
+row is existential within each slice because one runnable committed column services it. -/
+def strandReasonAny (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+    (perch : C3) (es : C3) (ey : Int) (owedAll handles owedCheck : List C3)
+    (owedPillar : List (List C3)) : Option C3 :=
+  strandReason solid sealing schem minX maxX minZ maxZ perch es ey
+    (owedAll ++ handles) owedPillar
 
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
 reachability by the exact move rules, corridor openness by the exterior flood, the descent by level
@@ -1400,6 +1515,87 @@ def checkEscape (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
 
 /-- The next cell a recorded pillar column still owes, or `none` when the column is fully placed. -/
 def pillarNext (cp : RecordedPillarChoice × Nat) : Option C3 := (cp.1.cells.drop cp.2).head?
+
+/-- The base stances of the pillar handles Java currently keeps on the work menu.  At a
+scaffold-free guard discharge a live column has not started its burst, so its next
+residual cell is exactly the handle's `Work.blockPos`; abandoned columns have had their
+handles retracted and deliberately do not occur here. -/
+def guardHandles (pillarChoices : List (RecordedPillarChoice × Nat)) : List C3 :=
+  pillarChoices.filterMap pillarNext
+
+/-- Whether slice `j` is still owned by a live or abandoned pillar commitment.  The
+order replay and its proof-side rendering share this definition so the no-strand row
+cannot drift between the executable checker and the reflected state machine. -/
+def guardPillarHeld (w : Wld)
+    (pillarChoices abandonedLocks : List (RecordedPillarChoice × Nat))
+    (j : Nat) : Bool :=
+  (pillarChoices ++ abandonedLocks).any fun active =>
+    match w.sliceOf.get? active.1.target with
+    | none => false
+    | some k => k == j && (pillarNext active).isSome
+
+/-- A begun slice's literally minted same-level frontier: an unbuilt cell beside a built
+slice-mate. Java's post-placement neighbour sweep registers exactly this boundary. -/
+def begunFrontier (built : Std.HashSet C3) (q : C3) : Bool :=
+  dirs.any fun d => built.contains (MC3 q d.1 0 d.2)
+
+/-- A selectable slice is no lower than any begun pending slice.  This is the only
+dominance the completion argument spends: the retained-altitude obstruction is itself
+a begun slice.  Unbegun pillar targets are intentionally not ordered by their eventual
+slice level; Java orders their concrete handles by the (possibly much lower) base stance. -/
+def Data.guardTopSlice (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat) (j : Nat) : Bool :=
+  pending.all fun k =>
+    !D.owedReady built pending begun bornAbove (fun _ => false) k ||
+      D.w.lvl[k]! ≤ D.w.lvl[j]!
+
+/-- The full ordinary reunion population.  Unlike the target list below, lower live work
+stays here: Java deliberately returns through the lowest work in the selected target's
+component. -/
+def guardOwedAll (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat)
+    (pillarChoices abandonedLocks : List (RecordedPillarChoice × Nat)) : List C3 := Id.run do
+  let pillarHeld := guardPillarHeld D.w pillarChoices abandonedLocks
+  let mut owed : List C3 := []
+  for j in pending do
+    if D.owedReady built pending begun bornAbove pillarHeld j then
+      for q in D.w.slices[j]! do
+        if !built.contains q && (!begun.contains j || begunFrontier built q) then
+          owed := q :: owed
+  return owed
+
+/-- The ordinary-cell domain of the no-strand guard. Unbegun live slices contribute
+their whole remainder. A begun slice contributes only its same-level minted frontier,
+not every future face-supported cell. -/
+def guardOwed (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat)
+    (pillarChoices abandonedLocks : List (RecordedPillarChoice × Nat)) : List C3 := Id.run do
+  let pillarHeld := guardPillarHeld D.w pillarChoices abandonedLocks
+  let mut owed : List C3 := []
+  for j in pending do
+    if D.owedReady built pending begun bornAbove pillarHeld j &&
+        D.guardTopSlice built pending begun bornAbove j then
+      for q in D.w.slices[j]! do
+        if !built.contains q && (!begun.contains j || begunFrontier built q) then
+          owed := q :: owed
+  return owed
+
+/-- The handle domain of the no-strand guard.  Explicitly committed slices are
+included even when a cell is geometrically imprintable: the commitment says that the
+current world reaches the slice through the recorded handle. -/
+def guardPillar (D : Data) (built solidLive : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat)
+    (pillarChoices abandonedLocks : List (RecordedPillarChoice × Nat)) : List (List C3) :=
+  pending.foldl (fun acc j =>
+    if D.owedReady built pending begun bornAbove (fun _ => false) j &&
+        D.guardTopSlice built pending begun bornAbove j then
+      let group := (D.w.slices[j]!).toList.filter fun q => !built.contains q
+      if !group.isEmpty &&
+          (guardPillarHeld D.w pillarChoices abandonedLocks j ||
+            group.all (fun q => !imprintable solidLive q)) then
+        group :: acc
+      else acc
+    else acc) []
 
 /-- The delivery discharge plane: the tracked anchor raised to the discharging
 placement's own movement-verified feet hint — `max(anchor, heldFeetY)`. The anchor is
@@ -1881,30 +2077,13 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
     if !recordsPillar && scafLive.isEmpty then
       if let some (gperch, gpes, gpey, gslice, gname) := heldGuard then
         heldGuard := none
-        let pillarHeld (j : Nat) : Bool :=
-          (pillarChoices ++ abandonedLocks).any fun active =>
-            match w.sliceOf.get? active.1.target with
-            | none => false
-            | some k => k == j && (pillarNext active).isSome
-        let mut owed : List C3 := []
-        for j in pending do
-          if D.owedReady built pending begun bornAbove pillarHeld j then
-            for q in w.slices[j]! do
-              if !built.contains q then
-                owed := q :: owed
-        -- the pillar domain: slices ready but for a pillar lock, every unbuilt cell
-        -- unimprintable - Java serves these through a committed column's minted handle,
-        -- so the guard judges them at their pillar bases (strandReason's pillar row)
-        let owedPillar : List (List C3) :=
-          pending.foldl (fun acc j =>
-            if D.owedReady built pending begun bornAbove (fun _ => false) j then
-              let group := (w.slices[j]!).toList.filter fun q => !built.contains q
-              if !group.isEmpty && group.all (fun q => !imprintable solidLive q) then
-                group :: acc
-              else acc
-            else acc) []
-        match strandReason solidLive sealingLive w.schem minX maxX minZ maxZ
-            gperch gpes gpey owed owedPillar with
+        let owedAll :=
+          guardOwedAll D built pending begun bornAbove pillarChoices abandonedLocks
+        let owed := guardOwed D built pending begun bornAbove pillarChoices abandonedLocks
+        let owedPillar :=
+          guardPillar D built solidLive pending begun bornAbove pillarChoices abandonedLocks
+        match strandReasonAny solidLive sealingLive w.schem minX maxX minZ maxZ
+            gperch gpes gpey owedAll (guardHandles pillarChoices) owed owedPillar with
         | some ws =>
           match gslice with
           | some i =>
@@ -2335,8 +2514,8 @@ partial def menuAt (t : Trace) (k : Nat) : List String := Id.run do
             let group := (w.slices[j']!).toList.filter fun q => q != bb && !built'.contains q
             if !group.isEmpty && group.all (fun q => !imprintable solid' q) then
               owedPillar := group :: owedPillar
-        let verdict := match strandReason solid' sealing' w.schem minX maxX minZ maxZ
-            (MC3 bb 0 1 0) esNow eyNow owed owedPillar with
+        let verdict := match strandReasonAny solid' sealing' w.schem minX maxX minZ maxZ
+            (MC3 bb 0 1 0) esNow eyNow owed [] owed owedPillar with
           | none => "no strand"
           | some ws => s!"STRANDS the player below owed {ws.str}"
         lines := lines ++ [s!"    place {bb.str} -> {verdict}"]

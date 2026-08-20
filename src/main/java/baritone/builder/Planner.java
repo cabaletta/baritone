@@ -1410,6 +1410,10 @@ public class Planner {
             throw new IllegalStateException("pillar choice for " + target
                     + " was not made synchronously after a placement or a vanishing");
         }
+        if (sliceManager.begunAt(target)) {
+            throw new IllegalStateException("pillar commitment would re-lock begun slice at " + target
+                    + "; begun work must remain on its permanent same-level frontier");
+        }
         PillarChoice choice = new PillarChoice(target, shape, cells, forced);
         trigger.pillarChoicesAfter.add(choice);
         // the live half of the record: the chain the bundle will execute, indexed by its base (what the greedy selects)

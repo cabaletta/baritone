@@ -384,6 +384,37 @@ theorem mbody_place_escape {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : 
       | exact option_eq_none_of_ne_some (by assumption)
       | simp at h
 
+/-- Every accepted placement's emitted no-strand escape row is flat.  The absent row is
+the canonical `y = -1` pair; a present row is pinned by `checkEscape`. -/
+theorem mbody_place_escape_flat {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+    {ey : Int} {cert : Conformance.Cert} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    ey = es.y := by
+  have hflat : ∀ {solid sealing : Std.HashSet C3} {player : C3},
+      Conformance.checkEscape solid sealing minX maxX minZ maxZ player f es ey = none →
+        ey = es.y := by
+    intro solid sealing player hc
+    rcases checkEscape_parts hc with ha | ⟨-, -, he, -⟩
+    · simp only [Conformance.absentEscape, Bool.and_eq_true, beq_iff_eq] at ha
+      omega
+    · exact he
+  simp only [mbody] at h
+  repeat' split at h
+  all_goals try simp at h
+  refine hflat (solid := if (mScaf r).isEmpty then mSolid r else mBurstSolid r)
+    (sealing := if (mScaf r).isEmpty then mSealing r else mBurstSealing r)
+    (player := if (mScaf r).isEmpty then mPlayer r else mBurstPlayer r) ?_
+  apply option_eq_none_of_forall
+  intro e he
+  have hreject : ∀ e : String,
+      Conformance.checkEscape
+          (if (mScaf r).isEmpty then mSolid r else mBurstSolid r)
+          (if (mScaf r).isEmpty then mSealing r else mBurstSealing r)
+          minX maxX minZ maxZ
+          (if (mScaf r).isEmpty then mPlayer r else mBurstPlayer r) f es ey = some e →
+        False := by assumption
+  exact hreject e he
+
 /-- Walks move the feet and nothing else, so a block of them frames the built and scaffold
 sets. -/
 theorem mrun_walks_frame : ∀ (l : List Conformance.TStep) (σ : State),
@@ -2219,7 +2250,7 @@ theorem opening_act_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       ++ Conformance.TStep.place p f pes pey cert :: (mid₁ ++ post') := by
     rw [hts]; simp
   obtain ⟨preO₂, mid₀₂, mid₁₂, post₂', i₂, rO₂, rP₂, rP₂', rC₂, hpre₂, hts₂, hnopl₂,
-      hrO₂, hrP₂, hrP₂', hrC₂, hscO₂, hscC₂, hflat₂, hsl₂, hitem₂, hwrite₂⟩ :=
+      hrO₂, hrP₂, hrP₂', hrC₂, hscO₂, hscC₂, hflat₂, hsl₂, -, -, hitem₂, hwrite₂⟩ :=
     replay_menu_folded_of_pass h (preO ++ mid₀) p pes f pey cert (mid₁ ++ post') htsK
   have hii : i₂ = i := Option.some.inj (hsl₂.symm.trans hsl)
   rw [hblk, hps p, hii] at hitem₂
@@ -2605,7 +2636,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         rw [h0, hsplit₁]
         simp
       obtain ⟨preO₁, mid₀₁, mid₁₁, post₁', i₁, rO₁, rP₁, rP₁', rC₁, hpre₁, hts₁, hnopl₁,
-          hrO₁, hrP₁, hrP₁', hrC₁, hscO₁, hscC₁, hflat₁, hsl₁, hitem₁, hwrite₁⟩ :=
+          hrO₁, hrP₁, hrP₁', hrC₁, hscO₁, hscC₁, hflat₁, hsl₁, -, -, hitem₁, hwrite₁⟩ :=
         replay_menu_folded_of_pass h pre₁ p₁ pes₁ f₁ pey₁ cert₁
           (post₁ ++ Conformance.TStep.place p f pes pey cert :: (mid₁ ++ post')) hts₁'
       -- the measure drops: act `k - 1`'s prefix is strictly shorter than act `k`'s
@@ -2871,7 +2902,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
 
 /-! ## The thread -/
 
-/-- ESCALATION(P3-reflection): the guard at an ACCEPTED ordinary step's landing — the
+/- ESCALATION(P3-reflection): the guard at an ACCEPTED ordinary step's landing — the
 trace-side half of the connected-arm debt (`retained_landing_guard`, `Planes.lean`, is
 the class-side half). Accepted steps are arbitrary Java picks (reunion serves included),
 where the top-serve dominance fails and no class-side lemma applies; what makes the
@@ -2898,6 +2929,37 @@ What the discharge still owes: the `strandReason = none` row read off the order 
 this placement, `strandReason_sound` (the arm-by-arm lift over `walkConnected_sound` /
 `flatEscapes_iff` / `canStand_sound` / the `moveSet` equality), the `owedReady` domain
 bridge, and the born-above split closed against the landed class taxonomy. -/
+/-- A nonempty live subpopulation of a finite slice list has a level-maximal member. -/
+theorem exists_lvl_max {remaining : List (Finset Pos)} {P : Finset Pos → Prop}
+    (hne : ∃ T ∈ remaining, P T) :
+    ∃ T ∈ remaining, P T ∧ ∀ U ∈ remaining, P U → lvl U ≤ lvl T := by
+  induction remaining with
+  | nil => simp at hne
+  | cons a tl ih =>
+    by_cases ha : P a
+    · by_cases ht : ∃ T ∈ tl, P T
+      · obtain ⟨T, hT, hPT, hmax⟩ := ih ht
+        by_cases hle : lvl a ≤ lvl T
+        · exact ⟨T, List.mem_cons_of_mem _ hT, hPT, fun U hU hPU => by
+            rcases List.mem_cons.mp hU with rfl | hU
+            · exact hle
+            · exact hmax U hU hPU⟩
+        · exact ⟨a, List.mem_cons_self, ha, fun U hU hPU => by
+            rcases List.mem_cons.mp hU with rfl | hU
+            · exact le_rfl
+            · exact le_trans (hmax U hU hPU) (by omega)⟩
+      · exact ⟨a, List.mem_cons_self, ha, fun U hU hPU => by
+          rcases List.mem_cons.mp hU with rfl | hU
+          · exact le_rfl
+          · exact absurd ⟨U, hU, hPU⟩ ht⟩
+    · obtain ⟨T, hT, hPT, hmax⟩ := ih (by
+        obtain ⟨T, hT, hPT⟩ := hne
+        exact ⟨T, (List.mem_cons.mp hT).resolve_left (fun h => ha (h ▸ hPT)), hPT⟩)
+      exact ⟨T, List.mem_cons_of_mem _ hT, hPT, fun U hU hPU => by
+        rcases List.mem_cons.mp hU with rfl | hU
+        · exact absurd hPU ha
+        · exact hmax U hU hPU⟩
+
 theorem accepted_step_guard {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (_h : Conformance.replay t = .pass x k n)
     (_hbottom : BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks)))
@@ -2916,16 +2978,309 @@ theorem accepted_step_guard {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (_hscC : (oScaf rC).isEmpty = true)
     (_hflat : (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅)
     (_hsl : (oW t).sliceOf.get? (oSh t p) = some i)
-    (_hitem : BraidConforming (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
-      (theSlices (SchemOf t.blocks)) ((oPending rO).map (TofOf (oW t)))
-      ((oPending rP').map (TofOf (oW t))) (WinOf (oWindow rO))
-      (Conformance.deliveryPlane (oAnchor rC) (f - oShift t))
-      (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (TofOf (oW t) i) (toPos p)) :
+    (_hheld : oHeld rC = some (Conformance.MC3 p 0 1 0, pes,
+      pey - oShift t, some i, p.str))
+    (_hren : ORender t rC
+      (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
+        (toPos p).up⟩ : State))
+    {guardW : Finset Pos} {guardAtop guardCertY : ℤ}
+    (_hbase : BraidSched (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+      (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t)))
+      guardW guardAtop guardCertY
+      (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
+        (toPos p).up⟩ : State)) :
     GuardTop (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
       (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t)))
       (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
         (toPos p).up⟩ : State) :=
-  sorry
+by
+  classical
+  let σ : State :=
+    ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
+      (toPos p).up⟩
+  have hterr : t.terrain.isEmpty = false := (ingest_parts (ingestOk_of_pass _h)).1
+  obtain ⟨hmr, hms⟩ := mreplay_of_ingest (ingestOk_of_pass _h)
+  have hpos : ∀ q ∈ t.blocks, 0 ≤ q.y := hpos_of_pass _h
+  have hsh : oShift t = 0 := oShift_eq_zero hterr rfl hmr
+  have hblk : t.blocks.map (oSh t) = t.blocks := oBlocks_id hsh
+  have hW : oW t = Conformance.mkWld t.blocks := by
+    simp only [oW, hblk]
+  have hD : oD t = Conformance.mkData (Conformance.mkWld t.blocks) := by
+    rw [oD, hW]
+  have hfull : ∃ y kk mm, otail t (stepRun (obody t)
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
+    ⟨x, k, n, by rw [← Array.toList_push]; exact (orderReplay_pass hterr _h).2⟩
+  let act := preO ++ (mid₀ ++ Conformance.TStep.place p f pes pey cert :: mid₁)
+  let tail := post' ++ [Conformance.TStep.walk t.start]
+  have hdecomp : t.steps.toList ++ [Conformance.TStep.walk t.start] = act ++ tail := by
+    simp only [act, tail]
+    rw [_hts]
+    simp
+  have haccAct : ∃ y kk mm, otail t
+      (stepRun (obody t) (act ++ tail) (oinit t)) = .pass y kk mm := by
+    rw [← hdecomp]
+    exact hfull
+  have hrCAct : stepRun (obody t) act (oinit t) = rC := by
+    simpa only [act, List.append_assoc] using _hrC
+  have haccC : ∃ y kk mm, otail t (stepRun (obody t) tail rC) = .pass y kk mm := by
+    rw [← hrCAct]
+    rw [← stepRun_split_of_accept (obody_done_not_pass t) act tail
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t) hdecomp hfull]
+    exact hfull
+  have hfstC : rC.fst = none := by
+    rw [← hrCAct]
+    exact stepRun_fst_none_of_accepted act tail (oinit t) (by simp [act]) haccAct
+  obtain ⟨rd, hbD, hbeD, hboD, hpD, hscD, hseD, hsoD, hrow⟩ :=
+    guard_discharged tail rC haccC hfstC _hscC
+      (Conformance.MC3 p 0 1 0) pes (pey - oShift t) (some i) p.str _hheld
+  have hrenD : ORender t rd σ := by
+    unfold ORender at _hren ⊢
+    rw [hbD, hscD, hsoD, hbeD, hpD, hseD]
+    exact _hren
+  -- The closing span contains no second placement, so its pending list is the serve's.
+  let preP := preO ++ mid₀ ++ [Conformance.TStep.place p f pes pey cert]
+  let tailP := mid₁ ++ (post' ++ [Conformance.TStep.walk t.start])
+  have hdecompP : t.steps.toList ++ [Conformance.TStep.walk t.start] = preP ++ tailP := by
+    simp only [preP, tailP]
+    rw [_hts]
+    simp
+  have haccP : ∃ y kk mm, otail t (stepRun (obody t) tailP rP') = .pass y kk mm := by
+    rw [← _hrP']
+    rw [← stepRun_split_of_accept (obody_done_not_pass t) preP tailP
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t) hdecompP hfull]
+    exact hfull
+  have hrunMid : stepRun (obody t) mid₁ rP' = rC := by
+    have hx := stepRun_split_of_accept' (obody_done_not_pass t) preP mid₁
+      (post' ++ [Conformance.TStep.walk t.start])
+      (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t) (by
+        simp only [preP]
+        rw [_hts]
+        simp) hfull
+    rw [_hrP'] at hx
+    have hact : preP ++ mid₁ = act := by simp [preP, act]
+    rw [hact] at hx
+    exact hx.symm.trans hrCAct
+  have hpendCP : oPending rC = oPending rP' := by
+    rw [← hrunMid]
+    exact obody_pending_of_no_place mid₁ (post' ++ [Conformance.TStep.walk t.start]) rP'
+      (by simpa only [tailP, List.append_assoc] using haccP)
+      (fun s hs => _hnopl s (List.mem_append_right mid₀ hs))
+  have hpendD : oPending rd = oPending rP' := hpD.trans hpendCP
+  have hbuilt : ∀ q : C3, (oBuilt rd).contains q = true ↔ toPos q ∈ σ.built := hrenD.1
+  have hsolid : SolidCorr (oSolid rd) σ := hrenD.2.2.1
+  have hbegun : ∀ j : Nat, (oBegun rd).contains j = true ↔
+      Begun σ (TofOf (oW t) j) := hrenD.2.2.2.1
+  have hpr : ∀ j ∈ oPending rd, j < (oW t).slices.size := hrenD.2.2.2.2.1
+  have hschem : ∀ q : C3, (oW t).schem.contains q = true ↔
+      toPos q ∈ SchemOf t.blocks := by
+    rw [hW]
+    exact fun q => mkWld_schem t.blocks q
+  have hready : ∀ (lock : Nat → Bool) (j : Nat) (hj : j ∈ oPending rd),
+      (oD t).owedReady (oBuilt rd) (oPending rd) (oBegun rd) (oBorn rd) lock j = true ↔
+        Unsuspended (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+          (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ
+          (TofOf (oW t) j) ∧
+        (lock j = false ∨ (oBegun rd).contains j = true) := by
+    intro lock j hj
+    have hb := owedReady_iff_unsuspended t.blocks
+      (built := oBuilt rd) (σ := σ) (begun := oBegun rd) (bornAbove := oBorn rd)
+      (pending := oPending rd) (pillarLocked := lock) (i := j)
+      (by simpa [hW] using hbuilt) rfl
+      (by simpa [hW] using hbegun)
+      (by simpa [hW] using hpr) hj
+    simpa [hD, hW, hpendD] using hb
+  have hlockEq : Conformance.guardPillarHeld (oD t).w (oChoices rd) (oAband rd) =
+      oPillarHeld t rd := by
+    funext j
+    simp only [oPillarHeld, oD, mkData_w]
+  -- The emitted row is flat, including the canonical absent pair.
+  have hsplitPlace : t.steps.toList = (preO ++ mid₀) ++
+      Conformance.TStep.place p f pes pey cert :: (mid₁ ++ post') := by
+    rw [_hts]
+    simp
+  obtain ⟨mr, or', -, hmplace, -, -, -⟩ := serve_site hterr hpos
+    (inv_of_empty_start rfl rfl) rfl hmr hms _h (preO ++ mid₀) (mid₁ ++ post') hsplitPlace
+  have hflatRow : pey - oShift t = pes.y := by
+    rw [hsh]
+    simpa using mbody_place_escape_flat hmplace
+  -- Every checker landing in the reunion set is a genuine model `OwedNow` cell.
+  have howedSub : ∀ q,
+      q ∈ {z | ∃ v ∈ (oGuardOwed t rd).filter (Conformance.imprintable (oSolid rd)),
+        z = toPos v} →
+      q ∈ OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+        (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ := by
+    rintro q ⟨v, hv, rfl⟩
+    obtain ⟨hvO, hvimp⟩ := List.mem_filter.mp hv
+    obtain ⟨j, hj, hjready, hvT, hvnb⟩ := (mem_guardOwed_iff.mp (by
+      simpa only [oGuardOwed, oPillarHeld] using hvO))
+    rw [hlockEq] at hjready
+    have hU := (hready (oPillarHeld t rd) j hj).mp hjready
+    refine ⟨TofOf (oW t) j, List.mem_map.mpr ⟨j, hpendD ▸ hj, rfl⟩,
+      mem_TofOf.mpr hvT, ?_, hU.1, imprintable_sound hsolid hvimp⟩
+    intro hvb
+    exact (by have := (hbuilt v).mpr hvb; rw [this] at hvnb; exact Bool.noConfusion hvnb)
+  have hup : ∀ w ∈ oGuardOwed t rd, Conformance.imprintable (oSolid rd) w = true →
+      (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built := by
+    intro w hw _
+    obtain ⟨j, hj, -, hwT, hwnb⟩ := (mem_guardOwed_iff.mp (by
+      simpa only [oGuardOwed, oPillarHeld] using hw))
+    have hws : toPos w ∈ SchemOf t.blocks := (hschem w).mp (by
+      rw [hW]
+      exact mkWld_slices_sub t.blocks j w (by
+        simpa only [oD, mkData_w, hW] using hwT))
+    have hwnbM : toPos w ∉ σ.built := fun hb => by
+      have ht := (hbuilt w).mpr hb
+      rw [ht] at hwnb
+      exact Bool.noConfusion hwnb
+    constructor
+    · intro hb
+      exact hwnbM (_hbase.inv.gateSound (toPos w).up (Or.inl hb) (toPos w) hws
+        (by simpa using gateBox_down (toPos w).up))
+    · intro hb
+      exact hwnbM (_hbase.inv.gateSound (toPos w).up.up (Or.inl hb) (toPos w) hws
+        (by simpa using gateBox_downDown (toPos w).up.up))
+  have hseal : ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
+      ((oSealing rd).contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built) := by
+    intro c yy hy
+    simpa only [toPos, colPos] using hrenD.2.2.2.2.2 ⟨c.1, yy, c.2⟩ hy
+  have hstrand := strandReason_sound hsolid hseal (fun _ => Iff.rfl)
+    hflatRow hup hrow
+  have hextSub : ∀ c,
+      OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) c →
+        extOf (SchemOf t.blocks) c := by
+    intro c hc
+    have ht := outOfBounds_extOf t hc
+    rwa [hblk] at ht
+  -- Package the ordinary arm once; both the begun frontier and an uncommitted unbegun
+  -- checker cell use it.
+  have ordinary : ∀ (j : Nat) (hjD : j ∈ oPending rd)
+      (hU : Unsuspended (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+        (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ
+        (TofOf (oW t) j)) (w : C3),
+      w ∈ (oW t).slices[j]! → (oBuilt rd).contains w = false →
+      Conformance.imprintable (oSolid rd) w = true →
+      (oPillarHeld t rd j = false ∨ (oBegun rd).contains j = true) →
+      ∃ v ∈ TofOf (oW t) j, v ∉ σ.built ∧ Imprintable σ v ∧
+        AccessibleFrom (extOf (SchemOf t.blocks)) σ
+          (OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+            (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ)
+          σ.feet v := by
+    intro j hjD hU w hwT hwnb hwimp hlock
+    have hreadyJ := (hready (oPillarHeld t rd) j hjD).mpr ⟨hU, by
+      simpa only [oPillarHeld] using hlock⟩
+    have hreadyJ' := hreadyJ
+    rw [← hlockEq] at hreadyJ'
+    have hwO : w ∈ oGuardOwed t rd := by
+      apply mem_guardOwed_iff.mpr
+      exact ⟨j, hjD, hreadyJ', hwT, hwnb⟩
+    have hacc := hstrand.1 w hwO hwimp
+    refine ⟨toPos w, mem_TofOf.mpr hwT, ?_, imprintable_sound hsolid hwimp, ?_⟩
+    · intro hb
+      have ht := (hbuilt w).mpr hb
+      rw [ht] at hwnb
+      exact Bool.noConfusion hwnb
+    · simpa only [σ, toPos_MC3_up] using
+        accessibleFrom_mono_ext hextSub (accessibleFrom_mono_owed howedSub hacc)
+  -- Now choose the level-maximal live slice required by `GuardTop`.
+  by_cases hlive : ∃ T ∈ (oPending rP').map (TofOf (oW t)),
+      Unsuspended (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+        (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ T ∧
+      ∃ w ∈ T, w ∉ σ.built
+  · right
+    obtain ⟨T, hT, ⟨hUT, hTun⟩, hmax⟩ := exists_lvl_max hlive
+    refine ⟨T, hT, hUT, hTun, fun U hUr hUU hUun => hmax U hUr ⟨hUU, hUun⟩, ?_⟩
+    obtain ⟨j, hjP, rfl⟩ := List.mem_map.mp hT
+    have hjD : j ∈ oPending rd := hpendD.symm ▸ hjP
+    obtain ⟨w₀, hw₀T, hw₀nb⟩ := hTun
+    by_cases hbeg : Begun σ (TofOf (oW t) j)
+    · left
+      have hconn := theSlices_conn _ (_hbase.rsub _
+        (List.mem_map.mpr ⟨j, hjP, rfl⟩))
+      obtain ⟨v, hvT, hvnb, d, hd, hsideT, hsideB⟩ :=
+        begun_frontier_side hconn hbeg hw₀T hw₀nb
+      obtain ⟨q, hqT, hqv⟩ := exists_of_mem_TofOf hvT
+      have hq0 : 0 ≤ q.y := schemOf_nonneg hpos _
+        ((theSlices_good_of_bottom _hbottom _ (_hbase.rsub _
+          (List.mem_map.mpr ⟨j, hjP, rfl⟩))).sub _ (hqv ▸ hvT))
+      have hqimp : Conformance.imprintable (oSolid rd) q = true :=
+        imprintable_of_built_side hsolid hq0 hd (by simpa [hqv] using hsideB)
+      have hqnb : (oBuilt rd).contains q = false := bool_of_not (fun ht =>
+        hvnb (by rw [← hqv]; exact (hbuilt q).mp ht))
+      exact ordinary j hjD hUT q (by simpa [hW] using hqT) hqnb hqimp
+        (Or.inr ((hbegun j).mpr hbeg))
+    · -- An unbegun top uses the handle row when committed, or when no ordinary checker
+      -- cell is imprintable; otherwise it uses that ordinary cell.
+      have pillar (harm : (oPillarHeld t rd j ||
+          (((oW t).slices[j]!).toList.filter fun q => !(oBuilt rd).contains q).all
+            (fun q => !Conformance.imprintable (oSolid rd) q)) = true) :
+          ¬ Begun σ (TofOf (oW t) j) ∧
+            ∃ b ∈ TofOf (oW t) j, b ∉ σ.built ∧ ∃ S,
+              ShapeFits (SchemOf t.blocks) σ b S ∧ S.cells b ≠ [] ∧
+                HandleAccessibleFrom (extOf (SchemOf t.blocks)) σ
+                  (OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+                    (theSlices (SchemOf t.blocks))
+                    ((oPending rP').map (TofOf (oW t))) σ) σ.feet ((S.support b).up) := by
+        let group := ((oW t).slices[j]!).toList.filter fun q => !(oBuilt rd).contains q
+        have hgNe : (!group.isEmpty) = true := by
+          obtain ⟨q, hqT, hq⟩ := exists_of_mem_TofOf hw₀T
+          have hqnb : (oBuilt rd).contains q = false := bool_of_not (fun ht =>
+            hw₀nb (by rw [← hq]; exact (hbuilt q).mp ht))
+          have : q ∈ group := List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr hqT, by simp [hqnb]⟩
+          have hne : group ≠ [] := by
+            intro he
+            rw [he] at this
+            simp at this
+          simpa [List.isEmpty_iff] using hne
+        have hreadyP := (hready (fun _ => false) j hjD).mpr ⟨hUT, Or.inl rfl⟩
+        have hgmem : group ∈ oGuardPillar t rd := by
+          change group ∈ Conformance.guardPillar (oD t) (oBuilt rd) (oSolid rd)
+            (oPending rd) (oBegun rd) (oBorn rd) (oChoices rd) (oAband rd)
+          apply mem_guardPillar_of (D := oD t) hjD hreadyP
+          · simpa only [group, oD, mkData_w] using hgNe
+          · simpa only [group, oPillarHeld, oD, mkData_w] using harm
+        obtain ⟨b, hbG, sh, hshapes, hshne, hfit, hhandle⟩ := hstrand.2 group hgmem
+        obtain ⟨hbT, hbNB⟩ := List.mem_filter.mp hbG
+        obtain ⟨S, hcorr⟩ := shapes_sound b hshapes
+        have hfitM : ShapeFits (SchemOf t.blocks) σ (toPos b) S :=
+          fits_sound_corr hcorr hschem hsolid rfl hfit
+        have hSne : S.cells (toPos b) ≠ [] := by
+          intro he
+          have hm : sh.cells.map toPos = [] := hcorr.2.2.1.trans he
+          have hm' : sh.cells = [] := List.map_eq_nil_iff.mp hm
+          rw [hm'] at hshne
+          simp at hshne
+        refine ⟨hbeg, toPos b, mem_TofOf.mpr (Array.mem_toList_iff.mp hbT), ?_, S,
+          hfitM, hSne, ?_⟩
+        · intro hb
+          have ht := (hbuilt b).mpr hb
+          rw [ht] at hbNB
+          exact Bool.noConfusion hbNB
+        · rw [← shpOf_head_eq_support_up hcorr hshne]
+          simpa only [σ, toPos_MC3_up] using
+            handleAccessibleFrom_mono_ext hextSub
+              (handleAccessibleFrom_mono_owed howedSub hhandle)
+      by_cases hheld : oPillarHeld t rd j = true
+      · exact Or.inr (pillar (by simp [hheld]))
+      · by_cases himp : ∃ q ∈ (oW t).slices[j]!,
+            (oBuilt rd).contains q = false ∧
+              Conformance.imprintable (oSolid rd) q = true
+        · obtain ⟨q, hqT, hqnb, hqimp⟩ := himp
+          exact Or.inl (ordinary j hjD hUT q hqT hqnb hqimp
+            (Or.inl (bool_of_not hheld)))
+        · have hall : (((oW t).slices[j]!).toList.filter
+              fun q => !(oBuilt rd).contains q).all
+                (fun q => !Conformance.imprintable (oSolid rd) q) = true := by
+            rw [List.all_eq_true]
+            intro q hq
+            obtain ⟨hqT, hqnb⟩ := List.mem_filter.mp hq
+            have hn : ¬ Conformance.imprintable (oSolid rd) q = true := fun hi =>
+              himp ⟨q, Array.mem_toList_iff.mp hqT, by simpa using hqnb, hi⟩
+            simp [bool_of_not hn]
+          exact Or.inr (pillar (by simp [hheld, hall]))
+  · left
+    intro T hT hU w hwT
+    by_contra hwnb
+    exact hlive ⟨T, hT, hU, w, hwT, hwnb⟩
 
 /-- **The thread.** At every schematic placement of an accepted trace there is a
 scaffold-free prefix state `mrun σ₀ preO` — the state the act OPENS from — such that at the
@@ -2985,9 +3340,12 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
   have hps : ∀ c : C3, oSh t c = c := oSh_id hsh
   intro pre p pes f pey cert post hsplit
   obtain ⟨preO, mid₀, mid₁, post', i, rO, rP, rP', rC,
-      hpre, hts, hnopl, hrO, hrP, hrP', hrC, hscO, hscC, hflat, hsl, hitem, -⟩ :=
+      hpre, hts, hnopl, hrO, hrP, hrP', hrC, hscO, hscC, hflat, hsl, hheld, hrenC,
+      hitem, -⟩ :=
     replay_menu_folded_of_pass h pre p pes f pey cert post hsplit
   rw [hblk, hps p] at hitem
+  rw [hps p, hps pes] at hheld
+  rw [hps p] at hrenC
   have hitem₀ := hitem
   -- ### The two renders: the act's opening instant, and the placement's own post instant
   have hren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h preO
@@ -3149,7 +3507,8 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       ?_, le_refl _⟩
     have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hc.certLe hescA hled
     refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
-    exact accepted_step_guard h hbottom hts hnopl hrO hrP hrP' hrC hscO hscC hflat hsl hc
+    exact accepted_step_guard h hbottom hts hnopl hrO hrP hrP' hrC hscO hscC hflat hsl
+      hheld hrenC hbase
   · -- ### The retained-altitude block item: Java's wake-below-begun serve, anchor RETAINED
     --
     -- The ledger is asked for THIS arm's pair only, and the router's right side — the
@@ -3180,20 +3539,9 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
       escY, Conformance.deliveryPlane (oAnchor rC) (f - oShift t), hpre, hflat,
       ?_, ?_⟩
     · have hbase := braidSched_at_perch (toPos p) hinvP hbsP hair hrsub hr.certLe hescB hled
-      have hst : (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-          (∅ : Finset Pos), (toPos p).up⟩ : State)
-          = ⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
-              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf, (toPos p).up⟩ := by
-        rw [hflat]
       refine ⟨hbase, hfeetLe, hescE, Or.inl ?_⟩
-      rw [hst]
-      have habove : ∀ q ∈ SchemOf t.blocks, 0 ≤ q.y := schemOf_nonneg hpos
-      have hext : ∀ c, extOf (SchemOf t.blocks) c → ∀ yy : ℤ,
-          colPos c yy ∉ SchemOf t.blocks :=
-        fun c hc' yy hmem => by
-          rcases hc' with h1 | h1 | h1 | h1 <;> · have h2 := h1 _ hmem; simp at h2
-      exact retained_landing_guard habove hext (theSlices_good_of_bottom hbottom)
-        theSlices_conn theSlices_disj theSlices_rkP theSlices_rkL hflat hr (hst ▸ hbase)
+      exact accepted_step_guard h hbottom hts hnopl hrO hrP hrP' hrC hscO hscC hflat hsl
+        hheld hrenC hbase
     · -- The parking band on the retained tier, from `heldAbove` through the ledger's
       -- `braidLe`. `LegacyParked` is FALSE here and `ParkedE` is what replaced it: the feet
       -- sit at `(toPos p).y + 1` and `hlow` puts the retained anchor at `(toPos p).y + 2` or

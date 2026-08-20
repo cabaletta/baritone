@@ -66,7 +66,8 @@ is mid-burst; nothing between opening and closing places another schematic block
 opening and closing checker states are scaffold-free, and the placement is a `BlockItem`
 — the ordinary or retained-altitude arm of the proven menu — judged at the model state
 the run visits at the opening, at the checker's own rendered pending list, window,
-anchor, and certified delivery plane. `OBraidWrite` pins which arm was taken to the
+anchor, and certified delivery plane. The exact held guard row and its `ORender`
+landing correspondence remain in the statement; `OBraidWrite` pins which arm was taken to the
 checker's own window/anchor write at the act's close. The safety theorems consume both
 arms in exactly this rendered shape: `Builder.any_menu_choice_safe` takes the ordinary
 arm at any window and plane, and `Builder.any_retained_choice_safe` takes the retained
@@ -92,6 +93,12 @@ theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat
         (oScaf rO).isEmpty = true ∧ (oScaf rC).isEmpty = true ∧
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ ∧
         (oW t).sliceOf.get? (oSh t p) = some i ∧
+        oHeld rC = some (Conformance.MC3 (oSh t p) 0 1 0, oSh t pes,
+          pey - oShift t, some i, p.str) ∧
+        ORender t rC
+          (⟨insert (toPos (oSh t p))
+              (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built,
+            ∅, (toPos (oSh t p)).up⟩ : State) ∧
         BlockItem (extOf (SchemOf (t.blocks.map (oSh t))))
           (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
           ((oPending rO).map (TofOf (oW t))) ((oPending rP').map (TofOf (oW t)))

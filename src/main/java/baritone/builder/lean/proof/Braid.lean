@@ -1948,18 +1948,34 @@ theorem BraidSched.not_begun_of_sealedOn {Ext : ℤ × ℤ → Prop} {schematic 
   obtain ⟨C, hC, hne, -, p, hp, q, hq, hgq⟩ := hs
   exact hW.javaGatesInv T (hW.rsub T hT) hbeg C hC hne p hp q hq hgq
 
-/-- **A ready slice owes delivery at all.** Gates complete, and none of `deliv`'s four
-suspension arms (`Braid.lean:4426-4432`) — which is also, verbatim, the premise set every
-`ResidentCert` population arm carries (`Braid.lean:3237-3259`). A slice that fails any of
-the five is excused from delivery at EVERY plane: `deliv` re-emits its own arm and the
-certificate never asks. So it can never force the anchor upwards — in particular a slice
-still gated on unbuilt schematic below it, however high it sits, is invisible here. -/
+/-- **A ready slice owes delivery at all.** Gates complete, and none of the scheduler's
+genuine suspension arms applies. `Waiting` does not re-lock a slice that has already
+begun: Java's release bit is monotone and the slice keeps its same-level minted frontier.
+This is a slice-granular liveness predicate; `OwedNow` is a semantic superset used for
+return landings, while the executable checker selects the begun slice's actual frontier
+cells rather than treating every future cell as already minted. -/
 def Unsuspended (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State) (T : Finset Pos) : Prop :=
   Gates schematic σ.built T ∧
-    ¬ Waiting schematic σ (T \ σ.built) ∧ ¬ SealedOn σ remaining T ∧
+    (¬ Waiting schematic σ (T \ σ.built) ∨ Begun σ T) ∧ ¬ SealedOn σ remaining T ∧
     ¬ Held Ext schematic slices remaining T ∧
     ¬ Frozen Ext schematic slices remaining σ.built T
+
+/-- Every begun pending slice is live at slice granularity. Its gates were settled before
+the first block was minted; begunness discharges dirty-column staging; sealing, peel loss,
+and freezing are impossible for it. The executable guard still names only its minted
+same-level frontier cells. -/
+theorem BraidSched.unsuspended_of_begun {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining : List (Finset Pos)}
+    {W : Finset Pos} {atop certY : ℤ} {σ : State} {T : Finset Pos}
+    (hW : BraidSched Ext schematic slices remaining W atop certY σ)
+    (hT : T ∈ remaining) (hbeg : Begun σ T) :
+    Unsuspended Ext schematic slices remaining σ T := by
+  refine ⟨hW.begunGates T hT hbeg, Or.inr hbeg, ?_, ?_, begun_not_frozen hbeg⟩
+  · intro hsealed
+    exact hW.not_begun_of_sealedOn hT hsealed hbeg
+  · exact not_held_iff_elig.mpr fun y r hr U hU hne d hch =>
+      hW.psound T (hW.rsub T hT) hbeg y r hr U hU hne d hch
 
 /-- **Java's imprintable domain, the model twin** — a face-adjacent solid neighbor
 (`Planner.supportable`; the checker's `imprintable`, `Conformance.lean:1166-1177`).
@@ -1984,6 +2000,24 @@ def OwedNow (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   {w | ∃ T ∈ remaining, w ∈ T ∧ w ∉ σ.built ∧
     Unsuspended Ext schematic slices remaining σ T ∧ Imprintable σ w}
 
+/-- **Physically admissible reunion doors.** A return may land at any nonnegative,
+unbuilt cell for which its `AccessibleFrom` witness supplies the actual open corridor
+and standable stance.  This deliberately includes `OwedNow`, but also includes the
+non-schematic base stance of a live pillar handle.  The latter is the low door Java's
+`returnToNextWork` uses when a higher schematic work item shares the handle's component. -/
+def ReturnNow (σ : State) : Set Pos :=
+  {w | w ∉ σ.built ∧ 0 ≤ w.y}
+
+/-- Ordinary owed work is always an admissible physical reunion door. -/
+theorem OwedNow.subset_returnNow {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {slices remaining : List (Finset Pos)} {σ : State}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hsub : ∀ T ∈ remaining, T ∈ slices) :
+    ∀ w, w ∈ OwedNow Ext schematic slices remaining σ → w ∈ ReturnNow σ := by
+  rintro w ⟨T, hT, hwT, hwnb, -, -⟩
+  exact ⟨hwnb, habove w ((hgood T (hsub T hT)).sub w hwT)⟩
+
 /-- **The loop-top invariant's pillar arm** — the checker's pillar row (`strandReason`
 over `owedPillar`, `Conformance.lean`), the model twin. An unsuspended slice NONE of
 whose unbuilt blocks is imprintable is invisible to `OwedNow` — `Imprintable` is
@@ -2002,7 +2036,7 @@ def PillarAccess (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∀ w ∈ T, w ∉ σ.built → ¬ Imprintable σ w) →
     (∃ w ∈ T, w ∉ σ.built) →
     ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
-      HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
+      HandleAccessibleFrom Ext σ (ReturnNow σ) σ.feet
         ((sh.support b).up)
 
 /-- **The return schedule's head** — `Navmesh.highestImprintedWork` (`:467`), the ONE
@@ -2042,10 +2076,11 @@ def GuardTop (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
       (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ lvl T) ∧
     ((∃ w ∈ T, w ∉ σ.built ∧ Imprintable σ w ∧
-        AccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet w) ∨
-      (∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
-        HandleAccessibleFrom Ext σ (OwedNow Ext schematic slices remaining σ) σ.feet
-          ((sh.support b).up)))
+        AccessibleFrom Ext σ (ReturnNow σ) σ.feet w) ∨
+      (¬ Begun σ T ∧
+        ∃ b ∈ T, b ∉ σ.built ∧ ∃ sh, ShapeFits schematic σ b sh ∧ sh.cells b ≠ [] ∧
+          HandleAccessibleFrom Ext σ (ReturnNow σ) σ.feet
+            ((sh.support b).up)))
 
 /-- **The begun frontier** — a begun, 4-connected slice with an unbuilt block has an
 unbuilt block imprintable through a side face: walking from the unbuilt block toward a
@@ -2585,7 +2620,8 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         WalkRun Ext schematic (Inv schematic) σ es σ' ∧
         σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
     rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3⟩
-    · exact access_place hW.inv hscaf habove hext (fun l hl => hl) hW.feetOK.1
+    · exact access_place hW.inv hscaf habove hext
+        (fun l hl => ⟨hl.2, habove l hl.1⟩) hW.feetOK.1
         hW.feetOK.2.1 hW.feetOK.2.2 hbs hbair hgateb hacc
     · exact ⟨es, σ', hrun, h1, h2, h3⟩
   have hσ'eq : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
@@ -3435,7 +3471,8 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
         WalkRun Ext schematic (Inv schematic) σ es σ' ∧
         σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
     rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3⟩
-    · exact access_place hW.inv hscaf habove hext (fun l hl => hl) hW.feetOK.1
+    · exact access_place hW.inv hscaf habove hext
+        (fun l hl => ⟨hl.2, habove l hl.1⟩) hW.feetOK.1
         hW.feetOK.2.1 hW.feetOK.2.2 hbs hbair hgateb hacc
     · exact ⟨es, σ', hrun, h1, h2, h3⟩
   have hσ'eq : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
