@@ -266,8 +266,8 @@ theorem move_solid_congr {σ σ' : State} (hs : ∀ q : Pos, σ'.solid q ↔ σ.
 
 /-- The `.walk` arm's three facts, read off an accepted arm: the connectivity test that
 let it yield, the player it advances to, and the world it leaves alone. -/
-theorem mbody_walk_yield {minX maxX minZ maxZ : Int} {c : C3} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.walk c) r = .yield r') :
+theorem mbody_walk_yield {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {c : C3} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ fill (.walk c) r = .yield r') :
     Conformance.walkConnected (mSolid r) (mPlayer r) c = true ∧
       mPlayer r' = c ∧ mSolid r' = mSolid r := by
   simp only [mbody] at h
@@ -308,7 +308,7 @@ theorem replay_walk_move_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       rw [hsplit]; simp
     have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h pre
       (Conformance.TStep.walk c :: (mid' ++ post)) hts
-    have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         (pre ++ (Conformance.TStep.walk c :: (mid' ++ post))) (minit t)) = none := by
       rw [← hts]
       exact movementReplay_accept hmove
@@ -372,10 +372,10 @@ theorem checkEscape_parts {solid sealing : Std.HashSet C3} {minX maxX minZ maxZ 
 /-- The escape guarantee an accepted `.place` arm ran, at a SCAFFOLD-FREE instant, where the
 arm's `vSolid`/`vSealing`/`vPlayer` (`Conformance.lean:1518-1520`) are the live sets and the
 live player. -/
-theorem mbody_place_escape {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+theorem mbody_place_escape {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3}
     {ey : Int} {cert : Conformance.Cert} {r r' : MSt}
     (hscaf : (mScaf r).isEmpty = true)
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') :
     Conformance.checkEscape (mSolid r) (mSealing r) minX maxX minZ maxZ
       (mPlayer r) f es ey = none := by
   simp only [mbody, hscaf, if_true] at h
@@ -386,9 +386,9 @@ theorem mbody_place_escape {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : 
 
 /-- Every accepted placement's emitted no-strand escape row is flat.  The absent row is
 the canonical `y = -1` pair; a present row is pinned by `checkEscape`. -/
-theorem mbody_place_escape_flat {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+theorem mbody_place_escape_flat {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3}
     {ey : Int} {cert : Conformance.Cert} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') :
     ey = es.y := by
   have hflat : ∀ {solid sealing : Std.HashSet C3} {player : C3},
       Conformance.checkEscape solid sealing minX maxX minZ maxZ player f es ey = none →
@@ -466,7 +466,7 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
         (ws ++ Conformance.TStep.place p' f' pes' pey' cert' :: rest) →
       (∀ s ∈ ws, ∃ c, s = Conformance.TStep.walk c) →
       (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf = ∅ →
-      (mScaf (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      (mScaf (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         (pre ++ Conformance.TStep.place p f pes pey cert :: ws) (minit t))).isEmpty = true →
       pey' = pes'.y → 0 ≤ pes'.y →
       Move (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).built, ∅,
@@ -499,7 +499,7 @@ theorem replay_perch_exit_of_next {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h
     (pre ++ Conformance.TStep.place p f pes pey cert :: ws)
     (Conformance.TStep.place p' f' pes' pey' cert' :: rest) hJts
-  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
       ((pre ++ Conformance.TStep.place p f pes pey cert :: ws)
         ++ (Conformance.TStep.place p' f' pes' pey' cert' :: rest)) (minit t)) = none := by
     rw [← hJts]
@@ -1505,8 +1505,8 @@ whose standing set renders the model's empty one (`mbody_unscaffold_contains` ag
 
 /-- The `.unscaffold` arm's first test, read off an accepted arm: the cell is a standing
 scaffold of the movement pass. -/
-theorem mbody_unscaffold_contains {minX maxX minZ maxZ : Int} {c : C3} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.unscaffold c) r = .yield r') :
+theorem mbody_unscaffold_contains {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {c : C3} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ fill (.unscaffold c) r = .yield r') :
     (mScaf r).contains c = true := by
   simp only [mbody] at h
   (repeat' split at h) <;>
@@ -1669,7 +1669,7 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   intro pre a rest hts hmv
   have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h pre
     (a :: rest) hts
-  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
       (pre ++ (a :: rest)) (minit t)) = none := by
     rw [← hts]
     exact movementReplay_accept hmove
@@ -1795,7 +1795,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     | unscaffold c =>
       -- nothing stands: the movement pass's own membership test refuses the vanish
       exfalso
-      have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
           (pre ++ (Conformance.TStep.unscaffold c :: (l' ++ post))) (minit t)) = none := by
         rw [← htsA]
         exact movementReplay_accept hmove
@@ -1894,7 +1894,7 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         ++ (Conformance.TStep.place p f pes pey cert :: rest) := by rw [hts]; simp
     have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h
       (preO ++ mid₀) (Conformance.TStep.place p f pes pey cert :: rest) htsP
-    have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         ((preO ++ mid₀) ++ (Conformance.TStep.place p f pes pey cert :: rest))
         (minit t)) = none := by
       rw [← htsP]
@@ -3509,7 +3509,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         post = ws ++ Conformance.TStep.place p' f' pes' pey' cert' :: rest ∧
         (∀ s ∈ ws, ∃ c, s = Conformance.TStep.walk c) ∧
         (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre).scaf = ∅ ∧
-        (mScaf (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (mScaf (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
           (pre ++ Conformance.TStep.place p f pes pey cert :: ws) (minit t))).isEmpty = true ∧
         pey' = pes'.y ∧ (toPos p).y + 1 ≤ pes'.y
     · obtain ⟨ws, rest, p', pes', f', pey', cert', hpost, hws, hsc1, hsc2, hbon, hhigh⟩ :=

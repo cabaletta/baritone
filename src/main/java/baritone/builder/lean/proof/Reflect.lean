@@ -25,9 +25,10 @@ concrete state and the model's are hypotheses, named at each lemma:
   floored. It cannot be a biconditional — the model's `State.solid` is true on the whole
   half-space `y < 0` and a hash set is finite — and the floor is what
   makes the one-sided form enough (`canStand_nonneg`).
-* `hslice` — the checker's slice array against a model slice family `Tof`. Proving the
-  checker's connected-components slicer equals `theSlices` is deliberately out of scope
-  here; every lemma that needs slices is parameterized over the correspondence instead.
+* `hslice` — the checker's slice array against a model slice family `Tof`. Every lemma
+  that needs slices is parameterized over the correspondence rather than over a particular
+  slicer; that the checker's connected-components slicer really does equal `theSlices` is
+  then proven separately (`mem_theSlices_iff`, `theSlices_perm`) and discharged at the top.
 * `hinj` — distinct slice indices name distinct slices, which the model states as `C ≠ T`
   and the checker as `j != i`.
 * `hbegun` — the replay's `begun` bookkeeping against `Begun`.
@@ -7441,7 +7442,8 @@ def mSolid (r : MSt) : Std.HashSet C3 := r.snd.snd.snd.snd.snd.snd.snd
 /-- The movement loop's body, transcribed. Each arm is the source arm read top to bottom:
 the tests in their emitted order, every failure string character-exact, and the writes as
 they land. `.done` is the arm's `return`; `.yield` is falling off its end. -/
-def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : ForInStep MSt :=
+def mbody (minX maxX minZ maxZ : Int) (fill : Std.HashSet C3) (step : Conformance.TStep)
+    (r : MSt) : ForInStep MSt :=
   let burstPlayer := mBurstPlayer r
   let burstSealing := mBurstSealing r
   let burstSolid := mBurstSolid r
@@ -7463,7 +7465,7 @@ def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : For
     let vSolid := if scafStanding.isEmpty then solid else burstSolid
     let vSealing := if scafStanding.isEmpty then sealing else burstSealing
     let vPlayer := if scafStanding.isEmpty then player else burstPlayer
-    match Conformance.checkCert vSolid vSealing minX maxX minZ maxZ vPlayer f cert with
+    match Conformance.checkCert vSolid vSealing fill minX maxX minZ maxZ vPlayer f cert with
     | some e =>
       .done ⟨some (some e),
         burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
@@ -7504,7 +7506,7 @@ def mbody (minX maxX minZ maxZ : Int) (step : Conformance.TStep) (r : MSt) : For
                 burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
   | .scaffold b f es ey cert =>
     let k := fun (burstPlayer : C3) (burstSealing burstSolid : Std.HashSet C3) =>
-      match Conformance.checkCert burstSolid burstSealing minX maxX minZ maxZ burstPlayer f cert
+      match Conformance.checkCert burstSolid burstSealing fill minX maxX minZ maxZ burstPlayer f cert
         with
       | some e =>
         .done ⟨some (some e),
@@ -7738,7 +7740,7 @@ theorem movementReplay_eq (t : Conformance.Trace) :
       if !Conformance.canStand (mterr t).snd t.start then
         some s!"start {t.start.str} is not standable"
       else
-        mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+        mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList
           (minit t)) := by
   unfold Conformance.movementReplay
   simp only [Id.run, id_bind_eq, ← Array.forIn_toList, forIn_id_foldl, Array.foldl_toList]
@@ -7759,7 +7761,7 @@ theorem movementReplay_eq (t : Conformance.Trace) :
 form every fold-back below consumes. -/
 theorem movementReplay_accept {t : Conformance.Trace}
     (h : Conformance.movementReplay t = none) :
-    mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList
+    mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList
       (minit t)) = none := by
   rw [movementReplay_eq] at h
   by_cases hc : (!Conformance.canStand (mterr t).snd t.start) = true
@@ -7880,10 +7882,10 @@ theorem unscaffold_unbuilt {solid sealing scafStanding : Std.HashSet C3} {σ : S
 tests: the live stance. It floors the placed cell — a jump stance IS the cell, a side
 stance is one above it — which is all `SolidCorr.floor` asks of an insert; the stronger
 `0 ≤ b.y` that `Step.placeBlock` wants is the schematic's, and enters at `replay_events`. -/
-theorem replayInv_yield {minX maxX minZ maxZ : Int} {σ : State} {step : Conformance.TStep}
+theorem replayInv_yield {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {σ : State} {step : Conformance.TStep}
     {r r' : MSt} (hinv : MReplay σ r)
     (hcs : Conformance.canStand (mSolid r) (mPlayer r) = true)
-    (h : mbody minX maxX minZ maxZ step r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill step r = .yield r') :
     MReplay (mstep σ step) r' := by
   obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
   cases step with
@@ -7998,8 +8000,8 @@ world. -/
 
 /-- **Every `.done` an arm emits carries a message.** The slot discipline that makes
 "the pass answered `none`" the same statement as "no arm exited". -/
-theorem mbody_done_msg {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ step r = .done r') : ∃ m, r'.fst = some (some m) := by
+theorem mbody_done_msg {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {step : Conformance.TStep} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ fill step r = .done r') : ∃ m, r'.fst = some (some m) := by
   cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
     first
       | (injection h with h; subst h; exact ⟨_, rfl⟩)
@@ -8092,8 +8094,8 @@ def NoSelfFloor (step : Conformance.TStep) (r : MSt) : Prop :=
 /-- **The floor is off the whitelist, read off the arm.** Every cell the `.unscaffold`
 arm accepts is two below the feet, beside-below, or beside-two-below — never the cell
 under the player's feet; every other arm supplies the condition vacuously. -/
-theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ step r = .yield r') : NoSelfFloor step r := by
+theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {step : Conformance.TStep} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ fill step r = .yield r') : NoSelfFloor step r := by
   intro c hc
   subst hc
   simp only [mbody] at h
@@ -8132,9 +8134,9 @@ theorem mbody_noSelfFloor {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
          omega)
       | injection h
 
-theorem mstand_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {r r' : MSt}
+theorem mstand_yield {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {step : Conformance.TStep} {r r' : MSt}
     (hst : MStand r) (hfloor : NoSelfFloor step r)
-    (h : mbody minX maxX minZ maxZ step r = .yield r') : MStand r' := by
+    (h : mbody minX maxX minZ maxZ fill step r = .yield r') : MStand r' := by
   cases step with
   | walk c =>
     simp only [mbody] at h
@@ -8203,10 +8205,10 @@ def Along {α β : Type} (S : α → β → Prop) (g : α → β → ForInStep �
 /-- **And lifted to the run.** `Along` asks for the property at every state the loop visits
 INCLUDING one it rejects from, so this needs the run's acceptance: a `.done` carries a
 message, `mtail` returns it, and `none` says no arm ever took one. -/
-theorem along_noSelfFloor {minX maxX minZ maxZ : Int} :
+theorem along_noSelfFloor {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} :
     ∀ (l : List Conformance.TStep) (s : MSt),
-      mtail (stepRun (mbody minX maxX minZ maxZ) l s) = none →
-        Along NoSelfFloor (mbody minX maxX minZ maxZ) l s := by
+      mtail (stepRun (mbody minX maxX minZ maxZ fill) l s) = none →
+        Along NoSelfFloor (mbody minX maxX minZ maxZ fill) l s := by
   intro l
   induction l with
   | nil => intro s _; trivial
@@ -8214,7 +8216,7 @@ theorem along_noSelfFloor {minX maxX minZ maxZ : Int} :
     intro s hq
     simp only [stepRun] at hq
     rw [Along]
-    cases hg : mbody minX maxX minZ maxZ a s with
+    cases hg : mbody minX maxX minZ maxZ fill a s with
     | done r =>
       obtain ⟨m, hm⟩ := mbody_done_msg hg
       rw [hg] at hq
@@ -8340,11 +8342,11 @@ set_option maxHeartbeats 1000000 in
 -- Seven arms, each split into every branch of its early-return chain and each survivor
 -- discharged against a handler row: the default budget covers about half the `split`s.
 theorem replay_events {schematic : Finset Pos} {I : State → Prop}
-    {minX maxX minZ maxZ : Int} {σ : State} {step : Conformance.TStep} {r r' : MSt}
+    {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {σ : State} {step : Conformance.TStep} {r r' : MSt}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI : I σ) (hinv : MReplay σ r) (hst : MStand r) (hord : OrderSide schematic σ step)
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
-    (h : mbody minX maxX minZ maxZ step r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill step r = .yield r') :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) := by
   obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
   cases step with
@@ -8523,15 +8525,15 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
     (hI0 : I σ₀) (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
     (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
-      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) := by
   replace h := movementReplay_accept h
   have key := stepRun_accept'
-    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
     (P := fun r => ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧ MReplay σ r ∧ MStand r)
     (Q := fun r => mtail r = none)
@@ -8559,12 +8561,12 @@ theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} 
     (hI0 : Inv schematic σ₀) (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
     (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
-      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic
         (Inv schematic) σ₀ es σ ∧ Inv schematic σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) :=
   movementReplay_walkRun (fun _ _ _ hI hs => Inv.step hI hs) hI0 hsch h0 hs0 hside h
 
@@ -9991,8 +9993,8 @@ theorem contains_insert_of_contains {s : Std.HashSet C3} {q : C3} (a : C3)
 theorem contains_insert_self (s : Std.HashSet C3) (a : C3) : (s.insert a).contains a = true := by
   rw [Std.HashSet.contains_insert]; simp
 
-theorem mbody_sealing_mono {minX maxX minZ maxZ : Int} {step : Conformance.TStep}
-    {r r' : MSt} (h : mbody minX maxX minZ maxZ step r = .yield r') {q : C3}
+theorem mbody_sealing_mono {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {step : Conformance.TStep}
+    {r r' : MSt} (h : mbody minX maxX minZ maxZ fill step r = .yield r') {q : C3}
     (hq : (mSealing r).contains q = true) : (mSealing r').contains q = true := by
   cases step <;> simp only [mbody] at h <;> (repeat' split at h) <;>
     first
@@ -10000,9 +10002,9 @@ theorem mbody_sealing_mono {minX maxX minZ maxZ : Int} {step : Conformance.TStep
          first | exact hq | exact contains_insert_of_contains _ hq)
       | simp at h
 
-theorem mbody_place_sealing {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3} {ey : Int}
+theorem mbody_place_sealing {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3} {ey : Int}
     {cert : Conformance.Cert} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') :
     (mSealing r').contains b = true := by
   simp only [mbody] at h
   (repeat' split at h) <;>
@@ -10111,9 +10113,9 @@ theorem osync_init (t : Conformance.Trace) (b : MSt) : OSync t b (oinit t) := by
   simp [oinit, oBuilt] at hq
 
 theorem osync_yield {t : Conformance.Trace} {step : Conformance.TStep}
-    {minX maxX minZ maxZ : Int} {b b' : MSt} {c c' : OSt}
+    {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b b' : MSt} {c c' : OSt}
     (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y) (hs : OSync t b c)
-    (hm : mbody minX maxX minZ maxZ step b = .yield b')
+    (hm : mbody minX maxX minZ maxZ fill step b = .yield b')
     (ho : obody t step c = .yield c') : OSync t b' c' := by
   cases step
   case place p f pes pey cert =>
@@ -10219,9 +10221,9 @@ theorem orderAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (h : Conformance.replay t = .pass x k n) :
     Along (OrderAlong (SchemOf t.blocks))
-      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t) := by
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t) := by
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
-  refine along_of_sync (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+  refine along_of_sync (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
     (g := obody t) (R := OSync t) (P := OrderAlong (SchemOf t.blocks))
     (Q := fun cc => ∃ y k m, otail t cc = .pass y k m)
     (sfx := [Conformance.TStep.walk t.start])
@@ -10243,7 +10245,7 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
         (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) :=
   movementReplay_physics hI0 (schemOf_nonneg hpos) h0 hs0
     (along_and _ _
@@ -10414,9 +10416,9 @@ theorem stepRun_inv {α β : Type} {g : α → β → ForInStep β} {P : β → 
 
 /-! ### The movement pass's freshness test, and the live-world correspondence carried -/
 
-theorem mbody_place_fresh {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3} {ey : Int}
+theorem mbody_place_fresh {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3} {ey : Int}
     {cert : Conformance.Cert} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') :
     (mSolid r).contains b = false := by
   simp only [mbody] at h
   (repeat' split at h) <;>
@@ -10426,8 +10428,8 @@ theorem mbody_place_fresh {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C
 
 def MLiveEx (b : MSt) : Prop := (∃ σ : State, MReplay σ b) ∧ MStand b
 
-theorem mliveEx_yield {minX maxX minZ maxZ : Int} {step : Conformance.TStep} {b b' : MSt}
-    (hx : MLiveEx b) (h : mbody minX maxX minZ maxZ step b = .yield b') : MLiveEx b' :=
+theorem mliveEx_yield {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {step : Conformance.TStep} {b b' : MSt}
+    (hx : MLiveEx b) (h : mbody minX maxX minZ maxZ fill step b = .yield b') : MLiveEx b' :=
   let ⟨⟨σ, hσ⟩, hms⟩ := hx
   ⟨⟨mstep σ step, replayInv_yield hσ hms h⟩, mstand_yield hms (mbody_noSelfFloor h) h⟩
 
@@ -10646,10 +10648,10 @@ tests that a cell is placed only once; the movement pass's `.place` arm refuses 
 already in `solid`. `OSync` sends the order pass's `built` into the movement pass's
 `sealing` and `Live.sealSub` sends that into `solid`, so an already-built cell would be
 exactly what the arm just rejected. -/
-theorem oplace_fresh {t : Conformance.Trace} {minX maxX minZ maxZ : Int}
+theorem oplace_fresh {t : Conformance.Trace} {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3}
     {p pes : C3} {f pey : Int} {cert : Conformance.Cert} {b b' : MSt} {c : OSt}
     (hlive : MLiveEx b) (hsync : OSync t b c)
-    (hm : mbody minX maxX minZ maxZ (.place p f pes pey cert) b = .yield b') :
+    (hm : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) b = .yield b') :
     (oBuilt c).contains (oSh t p) = false := by
   cases hx : (oBuilt c).contains (oSh t p)
   · rfl
@@ -10668,9 +10670,9 @@ the right, the count at every other slice can only improve, and a slice that lea
 that is proved first and fed to `ODone`. Every other arm is `obody_fields_other` plus
 `mbody_sealing_mono`, one line for all six. -/
 theorem ofull_yield {t : Conformance.Trace} {step : Conformance.TStep}
-    {minX maxX minZ maxZ : Int} {b b' : MSt} {c c' : OSt}
+    {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b b' : MSt} {c c' : OSt}
     (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y) (hfull : OFull t b c)
-    (hm : mbody minX maxX minZ maxZ step b = .yield b')
+    (hm : mbody minX maxX minZ maxZ fill step b = .yield b')
     (ho : obody t step c = .yield c') : OFull t b' c' := by
   obtain ⟨hlive, hsync, hsz, hcnt, hdone⟩ := hfull
   replace hsz : (oRem c).size = (oW t).slices.size := hsz
@@ -10762,9 +10764,9 @@ off the movement pass, single occurrence off the slicer, the moved-at-one-cell a
 off `countP_pred_of_nodup`, and the other slices' counts verbatim because the placed cell
 is not theirs. -/
 theorem ocntE_yield {t : Conformance.Trace} {step : Conformance.TStep}
-    {minX maxX minZ maxZ : Int} {b b' : MSt} {c c' : OSt}
+    {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b b' : MSt} {c c' : OSt}
     (hfull : OFull t b c) (hE : OCntE t c)
-    (hm : mbody minX maxX minZ maxZ step b = .yield b')
+    (hm : mbody minX maxX minZ maxZ fill step b = .yield b')
     (ho : obody t step c = .yield c') : OCntE t c' := by
   obtain ⟨hlive, hsync, hsz, -, -⟩ := hfull
   replace hsz : (oRem c).size = (oW t).slices.size := hsz
@@ -10814,10 +10816,10 @@ theorem ofull_final {t : Conformance.Trace} {x : Bool} {k n : ℕ} {σ₀ : Stat
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
     (h : Conformance.replay t = .pass x k n) :
     OFull t
-      (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) t.steps.toList (minit t))
+      (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
       (stepRun (obody t) t.steps.toList (oinit t)) := by
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
-  refine sync_final (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (g := obody t)
+  refine sync_final (f := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (g := obody t)
     (R := OFull t) (Qm := fun r => mtail r = none)
     (Q := fun r => ∃ y k m, otail t r = .pass y k m)
     (sfx := [Conformance.TStep.walk t.start])
@@ -10888,7 +10890,7 @@ theorem walkRun_built_sub {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {
 theorem schemOf_sub_built {t : Conformance.Trace} {x : Bool} {k n : ℕ} {σ₀ σ : State}
     (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-    (hmr : MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (hmr : MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
       t.steps.toList (minit t)))
     (h : Conformance.replay t = .pass x k n) :
     SchemOf t.blocks ⊆ σ.built := by
@@ -10915,7 +10917,7 @@ theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {k n : Nat} {
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
         (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       SchemOf t.blocks ⊆ σ.built ∧ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks := by
   obtain ⟨es, σ, hrun, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 h
@@ -10933,7 +10935,7 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
         (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks := by
   obtain ⟨es, σ, hrun, hIσ, hmr, hsub, hsup⟩ :=
@@ -14419,9 +14421,9 @@ dependents; M1/M2: owed mints). What the movement pass VERIFIES pins each piece.
 /-- The `.place` arm's closing writes and its ambient assert, read off an accepted arm:
 the player advances to the perch, `sealing` gains exactly the block, and the perch's own
 flat corridor at the POST world was the arm's last test. -/
-theorem mbody_place_ambient {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+theorem mbody_place_ambient {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3}
     {ey : Int} {cert : Conformance.Cert} {r r' : MSt}
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') :
     mPlayer r' = Conformance.MC3 b 0 1 0 ∧
       mSealing r' = (mSealing r).insert b ∧
       Conformance.flatEscapes ((mSealing r).insert b) minX maxX minZ maxZ
@@ -15266,10 +15268,10 @@ exactly as `replay_physics` is, and `MenuSide` keeps the hypothesis. -/
 /-- **`i ∈ oPending r`.** A slice off the pending list is fully built (`ODone`); the placed
 cell belongs to slice `i` and the movement pass just refused it as already-solid if it were
 built (`oplace_fresh`). -/
-theorem oplace_pending {t : Conformance.Trace} {minX maxX minZ maxZ : Int}
+theorem oplace_pending {t : Conformance.Trace} {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3}
     {p pes : C3} {f pey : Int} {cert : Conformance.Cert} {b b' : MSt} {c : OSt} {i : ℕ}
     (hfull : OFull t b c)
-    (hm : mbody minX maxX minZ maxZ (.place p f pes pey cert) b = .yield b')
+    (hm : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) b = .yield b')
     (hi : (oW t).sliceOf.get? (oSh t p) = some i) :
     i ∈ oPending c := by
   by_contra hni
@@ -15299,7 +15301,7 @@ theorem pendingAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
     Along (PendingSide t) (obody t) t.steps.toList (oinit t) := by
   obtain ⟨hmove, -⟩ := orderReplay_pass hterr h
   refine along_of_sync (f := obody t)
-    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
     (R := fun (bo : OSt) (cm : MSt) => OFull t cm bo)
     (P := PendingSide t) (Q := fun cm => mtail cm = none)
     (sfx := [])
@@ -15369,10 +15371,10 @@ the assembly's, through `ORender`, not owed here. -/
 /-- **The two arms at one accepted `.place`, in checker terms**: with the exact count at
 the PRE state, the written `rem[i]!` is zero exactly when every cell of slice `i` is in
 the successor `built` — nonzero, and some cell is not. -/
-theorem oplace_count_arms {t : Conformance.Trace} {minX maxX minZ maxZ : Int}
+theorem oplace_count_arms {t : Conformance.Trace} {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3}
     {p pes : C3} {f pey : Int} {cert : Conformance.Cert} {b b' : MSt} {c c' : OSt} {i : ℕ}
     (hfull : OFull t b c) (hE : OCntE t c)
-    (hm : mbody minX maxX minZ maxZ (.place p f pes pey cert) b = .yield b')
+    (hm : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) b = .yield b')
     (ho : obody t (.place p f pes pey cert) c = .yield c')
     (_hi : (oW t).sliceOf.get? (oSh t p) = some i) :
     ((oRem c')[i]! = 0 → ∀ q ∈ (oW t).slices[i]!, (oBuilt c').contains q = true) ∧
@@ -15412,7 +15414,7 @@ theorem countAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀
     Along (CountSide t) (obody t) t.steps.toList (oinit t) := by
   obtain ⟨hmove, -⟩ := orderReplay_pass hterr h
   refine along_of_sync (f := obody t)
-    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+    (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
     (R := fun (bo : OSt) (cm : MSt) => OFull t cm bo ∧ OCntE t bo)
     (P := CountSide t) (Q := fun cm => mtail cm = none)
     (sfx := [])
@@ -15552,13 +15554,13 @@ theorem walkRun_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c �
 movement pass. The run is the arm's own verified movement, widened to the model's exterior
 through the ingestion bounds. -/
 theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
-    {minX maxX minZ maxZ : Int} {σ : State} {p pes : C3} {f pey : Int}
+    {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {σ : State} {p pes : C3} {f pey : Int}
     {cert : Conformance.Cert} {r r' : MSt}
     (hext : ∀ c : Col, OutOfBounds minX maxX minZ maxZ c → Ext c)
     (hI : Inv schematic σ) (hinv : MReplay σ r) (hst : MStand r)
     (hord : OrderSide schematic σ (.place p f pes pey cert))
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
-    (h : mbody minX maxX minZ maxZ (.place p f pes pey cert) r = .yield r') :
+    (h : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) r = .yield r') :
     PlacedRun Ext schematic σ (toPos p) := by
   obtain ⟨es, hrun⟩ :=
     replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hinv hst hord hsch h
@@ -16678,20 +16680,20 @@ theorem place_stance_floor {player b : C3} (hpy : 0 ≤ player.y)
       simpa using (Bool.and_eq_true .. |>.mp hb).1
     omega
 
-theorem mbody_place_floor {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+theorem mbody_place_floor {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3}
     {ey : Int} {cert : Conformance.Cert} {r r' : MSt} {σ : State}
     (hinv : MReplay σ r) (hcs : Conformance.canStand (mSolid r) (mPlayer r) = true)
-    (h : mbody minX maxX minZ maxZ (.place b f es ey cert) r = .yield r') : -1 ≤ b.y := by
+    (h : mbody minX maxX minZ maxZ fill (.place b f es ey cert) r = .yield r') : -1 ≤ b.y := by
   have hpy : 0 ≤ (mPlayer r).y := canStand_nonneg hinv.hsolid.floor hcs
   simp only [mbody] at h
   (repeat' split at h)
   all_goals (first | (injection h with h; subst h) | injection h)
   all_goals exact place_stance_floor hpy (bool_of_not_not (by assumption))
 
-theorem mbody_scaffold_floor {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es : C3}
+theorem mbody_scaffold_floor {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {b : C3} {f : Int} {es : C3}
     {ey : Int} {cert : Conformance.Cert} {r r' : MSt} {σ : State}
     (hinv : MReplay σ r) (hcs : Conformance.canStand (mSolid r) (mPlayer r) = true)
-    (h : mbody minX maxX minZ maxZ (.scaffold b f es ey cert) r = .yield r') : 0 ≤ b.y := by
+    (h : mbody minX maxX minZ maxZ fill (.scaffold b f es ey cert) r = .yield r') : 0 ≤ b.y := by
   simp only [mbody] at h
   (repeat' split at h) <;>
     first
@@ -16701,9 +16703,9 @@ theorem mbody_scaffold_floor {minX maxX minZ maxZ : Int} {b : C3} {f : Int} {es 
          exact canStand_nonneg hinv.hsolid.floor (hpb ▸ hcs))
       | simp at h
 
-theorem mbody_unscaffold_unbuilt {minX maxX minZ maxZ : Int} {c : C3} {r r' : MSt}
+theorem mbody_unscaffold_unbuilt {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {c : C3} {r r' : MSt}
     {σ : State} (hinv : MReplay σ r)
-    (h : mbody minX maxX minZ maxZ (.unscaffold c) r = .yield r') : toPos c ∉ σ.built := by
+    (h : mbody minX maxX minZ maxZ fill (.unscaffold c) r = .yield r') : toPos c ∉ σ.built := by
   simp only [mbody] at h
   (repeat' split at h) <;>
     first
@@ -16794,7 +16796,7 @@ def JRen (t : Conformance.Trace) (σ : State) (b : MSt) (c : OSt) : Prop :=
 theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State}
     {b b' : MSt} {c c' : OSt}
     (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y) (hsh : oShift t = 0) (hj : JRen t σ b c)
-    (hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) step b = .yield b')
+    (hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) step b = .yield b')
     (ho : obody t step c = .yield c') :
     JRen t (mstep σ step) b' c' := by
   obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
@@ -16817,11 +16819,11 @@ theorem jren_prefix {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.
     (hsh : oShift t = 0) :
     ∀ (pre rest1 rest2 : List Conformance.TStep) (σ : State) (b : MSt) (c : OSt),
       JRen t σ b c →
-      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (pre ++ rest1) b)
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (pre ++ rest1) b)
         = none →
       (∃ y k m, otail t (stepRun (obody t) (pre ++ rest2) c) = .pass y k m) →
       JRen t (mrun σ pre)
-        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre b)
+        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre b)
         (stepRun (obody t) pre c) := by
   intro pre
   induction pre with
@@ -16829,7 +16831,7 @@ theorem jren_prefix {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.
   | cons a pre' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
-    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a b with
+    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a b with
     | done b'' =>
       obtain ⟨msg, hmsg⟩ := mbody_done_msg hm
       simp only [hm] at hmacc
@@ -16918,7 +16920,7 @@ theorem replay_render {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : St
     (h : Conformance.replay t = .pass x k n) :
     ∀ pre post : List Conformance.TStep, t.steps.toList = pre ++ post →
       JRen t (mrun σ₀ pre)
-        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
+        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
         (stepRun (obody t) pre (oinit t)) := by
   intro pre post hsplit
   have hsh := oShift_eq_zero hterr hempty h0
@@ -16942,10 +16944,10 @@ Everything else in the template is field-by-field supply against these five fact
 
 theorem mbody_yield_of_acc {t : Conformance.Trace} {a : Conformance.TStep}
     {post : List Conformance.TStep} {s : MSt}
-    (hacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (a :: post) s)
+    (hacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (a :: post) s)
       = none) :
-    ∃ b', mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a s = .yield b' := by
-  cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a s with
+    ∃ b', mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a s = .yield b' := by
+  cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a s with
   | done s' =>
     obtain ⟨msg, hmsg⟩ := mbody_done_msg hm
     simp only [stepRun, hm] at hacc
@@ -16955,17 +16957,17 @@ theorem mbody_yield_of_acc {t : Conformance.Trace} {a : Conformance.TStep}
 /-- Acceptance of a run is acceptance of every suffix from the state its prefix computes. -/
 theorem mtail_suffix {t : Conformance.Trace} :
     ∀ (pre rest : List Conformance.TStep) (s : MSt),
-      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (pre ++ rest) s)
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (pre ++ rest) s)
         = none →
-      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) rest
-        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre s)) = none := by
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) rest
+        (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre s)) = none := by
   intro pre
   induction pre with
   | nil => intro rest s h; exact h
   | cons a pre' ih =>
     intro rest s h
     simp only [List.cons_append, stepRun] at h
-    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a s with
+    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a s with
     | done s' =>
       obtain ⟨msg, hmsg⟩ := mbody_done_msg hm
       simp only [hm] at h
@@ -16989,10 +16991,10 @@ theorem serve_site {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
     (hsplit : t.steps.toList = pre ++ .place p f pes pey cert :: post) :
     ∃ (b' : MSt) (r' : OSt),
       JRen t (mrun σ₀ pre)
-          (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
+          (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
           (stepRun (obody t) pre (oinit t)) ∧
-        mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (.place p f pes pey cert)
-            (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
+        mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) (.place p f pes pey cert)
+            (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
           = .yield b' ∧
         obody t (.place p f pes pey cert) (stepRun (obody t) pre (oinit t)) = .yield r' ∧
         JRen t (mstep (mrun σ₀ pre) (.place p f pes pey cert)) b' r' ∧
@@ -17000,7 +17002,7 @@ theorem serve_site {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
           = .pass y m' n') := by
   have hsh := oShift_eq_zero hterr hempty h0
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
-  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
       (pre ++ .place p f pes pey cert :: post) (minit t)) = none := by
     rw [← hsplit]
     exact movementReplay_accept hmove
@@ -18429,7 +18431,7 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (hsh : oShift t = 0) :
     ∀ (mid rest1 rest2 : List Conformance.TStep) (σ : State) (b : MSt) (c : OSt),
       JRen t σ b c →
-      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (mid ++ rest1) b)
+      mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (mid ++ rest1) b)
         = none →
       (∃ y k m, otail t (stepRun (obody t) (mid ++ rest2) c) = .pass y k m) →
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
@@ -18440,7 +18442,7 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
   | cons a mid' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
-    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a b with
+    cases hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a b with
     | done b'' =>
       obtain ⟨msg, hmsg⟩ := mbody_done_msg hm
       simp only [hm] at hmacc
@@ -18479,18 +18481,18 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
   intro pre mid post hsplit
   have hsh := oShift_eq_zero hterr hempty h0
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
-  have hmall : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+  have hmall : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
       t.steps.toList (minit t)) = none := movementReplay_accept hmove
   have hmdone : ∀ (a : Conformance.TStep) (c c' : MSt),
-      mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) a c = .done c' → ¬ (mtail c' = none) := by
+      mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) a c = .done c' → ¬ (mtail c' = none) := by
     intro a c c' hd
     obtain ⟨m, hm⟩ := mbody_done_msg hd
     simp [mtail, hm]
   have hoall : ∃ y kk mm, otail t (stepRun (obody t)
       (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)) = .pass y kk mm :=
     ⟨x, k, n, by rw [← Array.toList_push]; exact htail⟩
-  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
-      (mid ++ post) (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre
+  have hmacc : mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
+      (mid ++ post) (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre
         (minit t))) = none := by
     rw [← stepRun_split_of_accept hmdone pre (mid ++ post) t.steps.toList (minit t)
       (by rw [hsplit]; simp) hmall]
@@ -18505,7 +18507,7 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
     exact hoall
   obtain ⟨es, hrun⟩ := jren_run hpos hsh mid post
     (post ++ [Conformance.TStep.walk t.start]) (mrun σ₀ pre)
-    (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) pre (minit t))
+    (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
     (stepRun (obody t) pre (oinit t))
     (replay_render hterr hpos hI0 hempty h0 hs0 h pre (mid ++ post) (by rw [hsplit]; simp))
     hmacc hoacc
@@ -20798,7 +20800,7 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
         (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)

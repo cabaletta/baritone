@@ -219,11 +219,12 @@ printed in file order), so a whole-corpus sweep is minutes, not hours.
 
 ### The tamper suite (`diagnostic_traces/`)
 
-The checker's negative tests live in the repo: 24 fixtures under
+The checker's negative tests live in the repo: 28 fixtures under
 `diagnostic_traces/tamper/`, each one accepted-trace-shaped with a single targeted
 mutation (a moved placement, a forged certificate, a violated reserve, a deleted
 unscaffold, a two-cell pillar broken bottom-first — `blindlower`, a break relocated
-after a walk — `farbreak`, …). Twenty-one must FAIL — with the exact reasons
+after a walk — `farbreak`, a certificate claiming a jump bonus at a cell the plan never
+fills — `certjumpbonus`/`certjumpmaneuver`, …). Twenty-five must FAIL — with the exact reasons
 byte-pinned — and three are benign controls that must PASS (`baseline`, the untouched
 trace; `braidok` and `braidokbase`, legal reorderings that exercise the retained arm).
 The whole contract is one file, `diagnostic_traces/expected.txt`:
@@ -234,7 +235,7 @@ leanrun sh -c "./.lake/build/bin/conformance diagnostic_traces/tamper/* \
 ```
 
 An empty diff is the suite passing: verdicts AND reasons, byte for byte (the summary
-line pins the 3 pass / 21 fail split). `expected.txt` is the checker's behavioral twin —
+line pins the 3 pass / 25 fail split). `expected.txt` is the checker's behavioral twin —
 it is re-recorded only in a deliberate checker round, next to the corpus sweep and the
 new pin, and a diff outside such a round means the checker's behavior moved when it
 should not have.
@@ -242,8 +243,45 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`05e8266737455b0fb0e7880ddb22c518` (the 2026-08-19 guard-top round; previous pin
-`dccb3e7cd3c37f4a4b25b3f8d095410f`). **The guard-top round**: the no-strand row gained
+`1ccec2ca36a9e220eee0e784fdd2a4fe` (the 2026-08-20 jump-bonus round; previous pins
+`05e8266737455b0fb0e7880ddb22c518`, `dccb3e7cd3c37f4a4b25b3f8d095410f`).
+
+**The jump-bonus round (2026-08-20)**: `checkCert` used to READ the certificate's `j` flag
+and allow the claimed feet to sit one plane above the cited stance without ever testing
+that the bonus was earned — its own docstring promised the test that was not there. Java
+earns it exactly at `w.equals(owedTop.blockPos)` (`Planner.java:1090,1101`), the jump-place
+stance of owed work. Demonstrated live: the `baseline` fixture with one line rewritten from
+`P 9 1 7 2 8 2 7 2 1 8 2 7 0` to `… 3 … 1` — a bonus claimed at `(8,2,7)`, which the plan
+never fills — PASSED the old pin. The inflated plane feeds `deliveryPlane` and is exported
+as `certY` into `accepted_trace_on_the_menu`, where a higher plane makes the delivery
+obligations strictly easier, so the lie bought exactly one plane per placement.
+
+The fix threads `fillableOf` — the schematic plus every committed pillar column's cells,
+which is precisely the two things `owedTop.blockPos` can be (`Work.java:54,64`: a schematic
+block, or a pillar-bundle handle whose `blockPos` is the column's BASE cell) — into
+`checkCert`, and admits `j` (and the maneuver arm's `cf`) only at a fillable cell that is
+not already solid. `Reflect.mbody` takes the same set as a parameter so the transcription
+still calls the identical function; that widens `accepted_trace_builds_the_schematic`'s
+`MReplay` conjunct by one argument and changes nothing else in any statement.
+
+**Gates**: corpus 92,067 pass / 0 skip / 0 fail with the identical 16,423 interleaved and
+9,330 retained split — the check costs no legitimate trace. Both pillar-handle and
+schematic jump-places occur for real; a schematic-only `fillableOf` rejected the `baseline`
+fixture at `(9,2,7)`, a committed pillar cell (`K 9 3 8 diag2 1 2 9 2 7 9 3 7`), which is
+what forced the union. Two new fixtures pin the two arms: `certjumpbonus` (direct) and
+`certjumpmaneuver` (maneuver).
+
+**DEBT owed by this round.** Closing the certificate hole moved two fixtures' first failure
+upstream, and the rows they used to exercise now have NO negative test:
+`deliveryguardraised` used to reach the no-strand row (`… STRANDS the player: owed block
+(2,5,2) is unreachable …`) and `certdeliveryplane` the delivery-plane flat-openness row;
+both now stop at `cert: jump bonus …`. This is not repairable by editing those certificates
+— a probe over every stance in the world found no standable, fillable cell that legitimately
+certifies the raised plane, which is exactly why the fixture had to forge it. A search over
+400 corpus traces with adjacent placements swapped also failed to reach the strand row (all
+400 are caught by a movement row first). The no-strand row is what `accepted_step_guard`
+lifts into Lean, so it should not stay untested: a fixture reaching it needs a trace that is
+physically valid but schedule-invalid, built deliberately rather than by mutation. **The guard-top round**: the no-strand row gained
 its domain split — `Data.guardTopSlice` (a target slice must dominate every live pending
 slice, Java's highest-only `descentThreat` domain), `guardOwed` (targets; a begun slice
 contributes only its minted `begunFrontier`), `guardOwedAll` (doors: every live slice's
@@ -338,7 +376,7 @@ Landed at pin `705b5162` (2026-08-13). The gate: burst corpus 92,066 / 0 skip / 
 through the new binary with the row live; old corpora carry ZERO incidence of the new
 failure class (`baritone-traces` and `-regen` show exactly their 26 known sightline
 fails each, `-unscaffold` is clean), so the row — like Claim H predicted — checks a
-discipline Java always maintained. The prior 24 fixtures round-trip byte-identical.
+discipline Java always maintained. The prior 26 fixtures round-trip byte-identical.
 The row's domain is NOT vacuous: 371 of the first 800 fuzz traces (and 5 of 60 drawn)
 carry a judged pillar group at some discharge instant (instrumented count; most
 committed spans are excused by `Waiting` — the staged split — or `bornAbove`, on both
@@ -509,11 +547,10 @@ Design record: `design-guard-filtered.md` REV 5.10–6.5 (the coordinator's ruli
 probe evidence, the null-window migration, and the two debts' exact statements) in the
 session scratchpad.
 
-## The filtered menu (2026-08-19, landed)
+## The single-armed menu (2026-08-20, landed)
 
-`menu_nonempty` now concludes `MenuG`, not `MenuE` — the menu with Java's own
-speculative no-strand filter applied at the landing, which is the menu Java would
-actually offer. The route:
+`menu_nonempty` concludes `MenuG`, not `MenuE` — the menu with Java's own speculative
+no-strand filter applied at the landing — and BOTH menus are now single-armed. The route:
 
 * **The retained arm is VACUOUS at a menu state** (`retained_menu_arm_absurd`,
   `proof/Planes.lean`). `RetainedBlockConforming.heldAbove` demands a begun pending slice
@@ -523,9 +560,17 @@ actually offer. The route:
   never wakes", i.e. a begun pending slice is live at slice granularity, because its gates
   settled before its first block and sealing, peel loss and freezing are each impossible
   once work has begun. The two facts collide: `False`.
+* **The refutation was pushed to the PRODUCER and the arm DELETED.** It first landed at the
+  consumer (`progress_guarded`), which left a live retained-item construction in the
+  progress chain feeding an uninhabitable disjunct. `braid_route_serve`'s own `htopT` is
+  the dominance datum, so its `habv` branch — "something begun strictly above the landing
+  takes the retained arm" — refutes in four lines where it used to build an item. With
+  both branches refuted, the retained disjunct is gone from `MenuE` AND `MenuG`, the whole
+  forwarding chain (`progress_park_noperch`, `progress_park`, `progress`) collapses to a
+  single case, and `BraidSchedE.complete`'s induction loses its retained case.
 * **So the dispatch always yields the ordinary arm**, whose landing guard is a theorem
   (free at a perch-plane item, `menu_guarded_of_top` at a top serve). That is
-  `BraidSchedE.progress_guarded`, and `menu_nonempty` is now its wrapper.
+  `BraidSchedE.progress_guarded`, and `menu_nonempty` is its wrapper.
 * **`guard_top_landing` was generalized off the menu's anchor** on the way here: its
   post-state hypothesis is an arbitrary `BraidSched` at any window/anchor, not the menu's
   own pair. The retained-arm vacuity made that generality unnecessary for this result;
@@ -534,7 +579,11 @@ actually offer. The route:
   hypothesis, because Java's real retained placements (9,330 of the 92,067 traces) carry
   no dominance datum and the vacuity argument does not reach them. For those it is
   DISCHARGED, not assumed, by `Reflect.accepted_step_guard` at every placement of an
-  accepted trace.
+  accepted trace. The two are DIFFERENT predicates and must not be conflated: the menu's
+  retained arm carries dominance, the trace side's `BlockItem` retained arm does not.
+  `any_retained_choice_safe` is therefore not redundant — it is the only statement that
+  covers what Java actually does when it reaches down, and nothing else in the tree
+  consumes `BraidSchedE.any_retained_safe`.
 
 Open, deferred by the owner: 93 of 1,132,353 measured unlocks in the Java corpus are
 eye-level (+2 above the placement); all 93 are inside pillar bursts and none is of begun

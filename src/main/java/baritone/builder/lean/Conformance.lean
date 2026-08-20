@@ -1360,14 +1360,18 @@ def strandReasonAny (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ 
 
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
 reachability by the exact move rules, corridor openness by the exterior flood, the descent by level
-arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a pending
-schematic cell. The DELIVERY plane carries its own corridor: the claimed stance's column, flooded
+arithmetic, and the claimed feet exactly `w.y + j` with the jump bonus admissible only at a cell the
+plan still has to fill. That last one is what stops a trace inflating its own delivery plane: `j`
+(and the maneuver arm's `cf`) is READ from the trace, and without the `fillable` test a plan could
+claim to stand one plane higher than it earned at any standable cell it liked. Java earns it exactly
+at `w.equals(owedTop.blockPos)` - the jump-place stance of owed work, which is a schematic block or
+a committed pillar handle's base cell, hence `fillableOf`. The DELIVERY plane carries its own corridor: the claimed stance's column, flooded
 at the feet the certificate delivers rather than at the stance's own level, is open to the exterior
 (Java maintains it in `Planner`'s `escapeStance`/`escapeY` refresh and repairs it in
 `scaffoldOnto`'s deferral arm). The flood is taken at
 the delivery plane ALONE - the stance's own level is a strictly different fact, and a mid-burst
 walled room is a witness that it can be false while this one holds. -/
-def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
+def checkCert (solid sealing fillable : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     (player : C3) (feet : Int) : Cert → Option String
   | .direct w j => Id.run do
     if !canStand solid w then
@@ -1376,6 +1380,8 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: claimed stance {w.str} not reachable from {player.str}"
     if feet != w.y + (if j then 1 else 0) then
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
+    if j && !(fillable.contains w && !solid.contains w) then
+      return some s!"cert: jump bonus at {w.str}, which is not a pending fillable cell"
     if !flatEscapes sealing minX maxX minZ maxZ ⟨w.x, feet, w.z⟩ then
       return some s!"cert: delivery plane {feet} over {w.str} not flat-open to the exterior"
     return none
@@ -1393,6 +1399,8 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: exit plane {exit.str} not flat-open to the exterior"
     if !canStand solid c then
       return some s!"cert: landing stance {c.str} not standable"
+    if cf && !(fillable.contains c && !solid.contains c) then
+      return some s!"cert: landing bonus at {c.str}, which is not a pending fillable cell"
     let corridor := if cf then MC3 c 0 1 0 else c
     if corridor.y > exit.y then
       return some s!"cert: landing corridor {corridor.str} above the exit {exit.str}"
@@ -1402,6 +1410,8 @@ def checkCert (solid sealing : Std.HashSet C3) (minX maxX minZ maxZ : Int)
       return some s!"cert: claimed stance {w.str} not reachable from the landing {c.str}"
     if feet != w.y + (if j then 1 else 0) then
       return some s!"cert: feet {feet} is not the claimed stance's level at {w.str}"
+    if j && !(fillable.contains w && !solid.contains w) then
+      return some s!"cert: jump bonus at {w.str}, which is not a pending fillable cell"
     return none
 
 /-- **The emitted escape guarantee, as five checkable facts about the world that chose the
@@ -1701,6 +1711,18 @@ def burstServed (burst : Option (C3 × Bool)) : Option C3 :=
   | some (bt, true) => some bt
   | _ => none
 
+/-- **The cells this plan may still fill.** A jump-place bonus (`Cert`'s `j`/`cf` flags) claims the
+player ends up standing ON the cited stance, which is only possible if that stance is a cell the
+plan itself fills - Java earns the bonus exactly at `w.equals(owedTop.blockPos)` (`Planner`'s claim
+emission), and its `owedTop` is either a schematic block or a committed pillar handle whose
+`blockPos` is the column's base cell. Named so `Reflect.mbody` can cite the very same term. -/
+def fillableOf (t : Trace) : Std.HashSet C3 :=
+  t.steps.foldl (fun s step =>
+      match step with
+      | .pillarChoice _ _ _ cells => cells.foldl (fun s c => s.insert c) s
+      | _ => s)
+    (t.blocks.foldl (fun s c => s.insert c) ∅)
+
 /-- Replay the movement script; `none` = every step valid, `some reason` at the first violation. -/
 def movementReplay (t : Trace) : Option String := Id.run do
   let mut solid : Std.HashSet C3 := ∅ -- terrain + every placement: the walkable world
@@ -1708,6 +1730,7 @@ def movementReplay (t : Trace) : Option String := Id.run do
   for c in t.terrain do
     solid := solid.insert c
     sealing := sealing.insert c
+  let fillable := fillableOf t
   let minX := minProj t.blocks (·.x)
   let maxX := maxProj t.blocks (·.x)
   let minZ := minProj t.blocks (·.z)
@@ -1736,7 +1759,7 @@ def movementReplay (t : Trace) : Option String := Id.run do
       let vSolid := if scafStanding.isEmpty then solid else burstSolid
       let vSealing := if scafStanding.isEmpty then sealing else burstSealing
       let vPlayer := if scafStanding.isEmpty then player else burstPlayer
-      if let some e := checkCert vSolid vSealing minX maxX minZ maxZ vPlayer f cert then
+      if let some e := checkCert vSolid vSealing fillable minX maxX minZ maxZ vPlayer f cert then
         return some e
       if let some e := checkEscape vSolid vSealing minX maxX minZ maxZ vPlayer f es ey then
         return some e
@@ -1762,7 +1785,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
         burstSolid := solid
         burstSealing := sealing
         burstPlayer := player
-      if let some e := checkCert burstSolid burstSealing minX maxX minZ maxZ burstPlayer f cert then
+      if let some e := checkCert burstSolid burstSealing fillable minX maxX minZ maxZ
+          burstPlayer f cert then
         return some e
       if let some e := checkEscape burstSolid burstSealing minX maxX minZ maxZ
           burstPlayer f es ey then

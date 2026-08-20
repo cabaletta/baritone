@@ -33,35 +33,53 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 
 * `menu_nonempty` — while schematic blocks remain, the menu offers at least one item.
   This is the menu Java would actually offer: the structural candidates FILTERED by the
-  planner's own no-strand check at the landing (`MenuG`), not the raw candidate set. The
-  item it produces is always the ordinary arm, and that arm's landing guard is a theorem;
-* `any_menu_choice_safe` and `any_retained_choice_safe` — ANY menu item, of either menu
-  arm (universally quantified — nothing in the statements picks a block), is executed by
-  a legal run that re-establishes every invariant and leaves the schematic completable.
-  On the ordinary arm that is unconditional. On the retained-altitude arm the item must
-  also pass the planner's own no-strand filter at its landing — the speculative check
-  Java runs before it will offer a block (`Navmesh.imagineDescentThreatIfPlacedAt`),
-  stated in the model as `LandingGuard`. The menu never needs it — a retained-altitude
-  item cannot occur at a menu state at all (`retained_menu_arm_absurd`) — and for Java's
-  real retained placements it is discharged, not assumed, at every placement of an
-  accepted trace (`Reflect.accepted_step_guard`, from the validator's own no-strand row).
-  `strategy_completes_any_schematic` below carries no such hypothesis;
+  planner's own no-strand check at the landing (`MenuG`), not the raw candidate set;
+* `any_menu_choice_safe` — ANY menu item (universally quantified — nothing in the
+  statement picks a block) leads to a state that is back inside the class, with the
+  schematic still completable from it. Read it as *preservation plus completability*
+  rather than as run-existence from scratch: a menu item already carries a route to its
+  block (`BraidConforming.route`, which on one disjunct is a finished run), and what this
+  theorem adds is that every invariant survives the step and the build can still finish;
+* `any_retained_choice_safe` — the same for a *retained-altitude* placement: one made
+  below the player's anchor while begun work remains above it. The menu never offers one
+  (see below), but **Java makes them** — 9,330 of the 92,067 corpus traces contain one —
+  so they are covered separately. Such a placement must pass the planner's own no-strand
+  filter at its landing, the speculative check Java runs before it will offer a block
+  (`Navmesh.imagineDescentThreatIfPlacedAt`), stated in the model as `LandingGuard`. It
+  is a hypothesis here because Java computes it per candidate rather than maintaining it
+  as an invariant; for Java's real retained placements it is discharged, not assumed, at
+  every placement of an accepted trace (`Reflect.accepted_step_guard`, from the
+  validator's own no-strand row). `strategy_completes_any_schematic` carries no such
+  hypothesis;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
   rather than assumes.
 
+**The menu is single-armed.** A retained-altitude candidate cannot occur at a menu state
+at all: such a placement is triggered by begun work strictly above it, a begun slice can
+never go dormant (`BraidSched.unsuspended_of_begun`), and the menu's own dominance datum
+caps every live slice at or below the placement — a contradiction
+(`retained_menu_arm_absurd`). So the nomination is always made from the top of the live
+work, never by reaching down, and the menu's landing guard is a theorem rather than a
+filter condition. This says nothing about Java, which does reach down; that is what
+`any_retained_choice_safe` covers.
+
 ## 3. Accepted traces followed that same strategy
 
 There is a validator implemented in Lean ([`Conformance.lean`](Conformance.lean)) that
 replays a planner trace file block by block and checks that every placement was
-physically legal and on the menu — everything re-derived from the built world, nothing
-taken on the planner's word. It agrees with every single placement the Java planner
+physically legal and on the menu — the physics, the movement, the escape certificates and
+the menu rows all re-derived from the built world rather than believed. (Not *every* field
+a trace carries is independently derivable: a pillar commitment's existence, for one, is
+not falsifiable from the world alone. Where a hint could otherwise be inflated it is tied
+back to the world — a certificate's jump bonus, for instance, is admissible only at a cell
+the plan actually fills.) It agrees with every single placement the Java planner
 produced across `PlannerTest` and `PlannerFuzzTest`: 92,067 traces — every one passes,
 0 skipped, 0 failed. (A trace violating the input contract — no flat terrain plate under
 the schematic — would be *skipped*, never judged; none is. And the validator genuinely
 rejects: the tamper suite mutates accepted traces' placements, certificates, and reserves
-26 ways — the 23 real corruptions all fail, the 3 benign controls still pass.)
+28 ways — the 25 real corruptions all fail, the 3 benign controls still pass.)
 
 And it is proven, in Lean, that this validator only passes a trace that followed the
 strategy. The theorems are stated in [`TraceSoundness.lean`](TraceSoundness.lean); the
@@ -113,8 +131,18 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
 
 ## What is *not* claimed
 
+* **One world shape is covered.** Every verified statement is about a world whose terrain
+  is a single flat one-cell-thick plate with the schematic on top: the checker *skips* a
+  trace whose terrain is anything else (`Conformance.ingestOk`), and the Lean model has no
+  pre-existing terrain above the floor at all. The corpus's "0 skipped" therefore reports
+  that the test generator only builds flat worlds (`AsciiWorld.addBuildplate`), not that
+  uneven terrain was checked and passed. Java's planner itself does not reject non-flat
+  input, so it will attempt worlds nothing here can ingest.
 * **The converse of claim 3 is unproven**: no theorem says the validator accepts every
   menu-conforming trace. A rejection is a diagnostic, not a verdict.
+* **The corpus is drawn from traces Java already accepted.** `PlanValidator` dumps a trace
+  only after its own validation passes, so the Lean checker has never been shown a plan
+  the Java validator rejected.
 * **No theorem is about `Planner.java` itself.** The bridge from the Java planner to
   the proven strategy is claim 3 run on Java's traces — per-trace evidence, not a
   universal refinement of the Java code. (The traces carry the planner's movement and

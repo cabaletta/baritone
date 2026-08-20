@@ -29,8 +29,10 @@ The vocabulary, and where each piece is defined:
   menu.
 * `BraidSchedE`, `ParkedE`, `MenuE` (`proof/Planes.lean`) — the three-plane scheduler
   class the strategy maintains: the anchor `atop`, the retained escape plane `escY`, and the
-  delivery plane `certY`, with `atop ≤ escY ≤ certY` mirroring the Java planner's
-  `playerSuperposition` / `escapeY` / delivery entitlement.
+  delivery plane `certY`, mirroring the Java planner's `playerSuperposition` / `escapeY` /
+  delivery entitlement. The three are related by the class's actual fields — `feetLe`
+  (`σ.feet.y ≤ escY`), `escapeE`, and `guardTop` — not by a chain of plane inequalities;
+  deliberately, no `escY ≤ certY` field exists.
 * `GoodSlice` (`Definitions.lean`) — what the schedule needs from a slice.
 * `theSlices`, `BottomSupported`, `HasPeel`, `HasLeaveRank`
   (`proof/Strategy.lean`/`proof/Progress.lean`) — the slicer and its band ranks,

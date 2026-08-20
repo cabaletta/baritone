@@ -54,7 +54,8 @@ theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
         (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
-      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)
+          (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ :=
   replay_physics_exact_of_pass h

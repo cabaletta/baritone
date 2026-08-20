@@ -10,7 +10,11 @@ PASS tamper-braidok-base [diagnostic_traces/tamper/braidokbase/t.txt] (4 slices)
 FAIL PlannerFuzzTest.lambda$run$0 [diagnostic_traces/tamper/certanticipatory/t.txt]
   MOVEMENT: cert: anticipatory exit plane over (4,4,4) - escape pairs are flat
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/certdeliveryplane/t.txt]
-  MOVEMENT: cert: delivery plane 2 over (7,1,7) not flat-open to the exterior
+  MOVEMENT: cert: jump bonus at (7,1,7), which is not a pending fillable cell
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/certjumpbonus/t.txt]
+  MOVEMENT: cert: jump bonus at (8,1,7), which is not a pending fillable cell
+FAIL PlannerFuzzTest.lambda$run$0 [diagnostic_traces/tamper/certjumpmaneuver/t.txt]
+  MOVEMENT: cert: jump bonus at (7,4,4), which is not a pending fillable cell
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/cuthere/t.txt]
   pillar choice for (6,5,7) was not fully placed: [(7,4,7), (7,5,7)]
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/deletedU/t.txt]
@@ -19,9 +23,7 @@ FAIL tamper-deliveryguard [diagnostic_traces/tamper/deliveryguard/t.txt]
   block (9,1,2) DELIVERY-GUARD: pending slice 4 (lvl 3) has no delivery arm at the discharge plane 2 (tracked anchor 2, held feet 2)
       slice 4 lvl=3 n=1 gates=true waiting=false elig=true frozen=false reserve=true
 FAIL tamper-deliveryguard-raised [diagnostic_traces/tamper/deliveryguardraised/t.txt]
-  block (8,1,2) of slice 7 STRANDS the player: owed block (2,5,2) is unreachable from the forced perch (no move, no descending return whose landing covers it)
-      slice 6 lvl=5 n=1 gates=true waiting=false elig=true frozen=false reserve=true
-      slice 7 lvl=1 n=2 gates=true waiting=false elig=true frozen=false reserve=true
+  MOVEMENT: cert: jump bonus at (3,3,2), which is not a pending fillable cell
 FAIL tamper-entryseal [diagnostic_traces/tamper/entryseal/t.txt]
   serve 1 (lvl 1) at (2,1,2) ENTRY-SEALED: a begun pending slice owns a schematic gate cell of it, or it begins directly under a begun slice's cells (own-column mirror)
       slice 0 lvl=0 n=4 gates=true waiting=false elig=true frozen=false reserve=true
@@ -68,4 +70,4 @@ FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBa
   the burst on the column serving (8,6,6) WALKS after serving that block: a bundle vanishes its column from the perch the placement left the player on
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/wrongtarget/t.txt]
   block (9,6,7) is placed mid-burst but is not (8,6,6), the target the burst's own pillar column was committed for
-== conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 23 fail (26 traces)
+== conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 25 fail (28 traces)
