@@ -13107,6 +13107,43 @@ theorem srL_mem {solid : Std.HashSet C3} {co lk : C3 → Bool} {P : C3 → Prop}
       · rw [if_neg hlk] at hr
         exact hinit r hr
 
+
+/-- The handle half of the reunion-landing fold. A live pillar handle is a landing DOOR
+only — never an ordinary target — so it contributes its own move component when its
+own-column approach corridor or its flat leap is open. This is
+`strandReasonAgainstCore`'s `handles` pass, which runs over the set the ordinary sweep
+already accumulated, so the reader takes that set as its `init`. -/
+theorem srLH_mem {solid : Std.HashSet C3} {ok : C3 → Bool} {P : C3 → Prop} :
+    ∀ (as : List C3),
+      (∀ a ∈ as, ok a = true →
+        ∀ q, (Conformance.moveSet solid a).contains q = true → P q) →
+      ∀ (init : Std.HashSet C3), (∀ q, init.contains q = true → P q) →
+      ∀ q, ((as.foldl (fun L a =>
+          if ok a = true then
+            if (!L.contains a) = true then
+              (Conformance.moveSet solid a).toList.foldl (fun L3 r => L3.insert r) L
+            else L
+          else L) init).contains q = true) → P q := by
+  intro as
+  induction as with
+  | nil => intro _ init hinit q hq; exact hinit q hq
+  | cons a rest ih =>
+    intro hok init hinit q hq
+    rw [List.foldl_cons] at hq
+    refine ih (fun a' ha' => hok a' (List.mem_cons_of_mem _ ha')) _ ?_ q hq
+    intro r hr
+    by_cases hc : ok a = true
+    · rw [if_pos hc] at hr
+      by_cases hm : (!init.contains a) = true
+      · rw [if_pos hm] at hr
+        rcases foldl_insert_mem hr with h' | h'
+        · exact hinit r h'
+        · exact hok a (List.mem_cons_self ..) hc r
+            (Std.HashSet.mem_iff_contains.mp (Std.HashSet.mem_toList.mp h'))
+      · rw [if_neg hm] at hr
+        exact hinit r hr
+    · rw [if_neg hc] at hr
+      exact hinit r hr
 /-- `moveScan` preserves standability of everything it collects — `moveScan_sound`'s twin
 through `MoveFix.stand`. -/
 theorem moveScan_stand {solid : Std.HashSet C3} {σ : State} {from_ : C3}
@@ -13377,6 +13414,97 @@ theorem mem_guardOwed_iff {D : Data} {built : Std.HashSet C3} {pending : List Na
             · exact Or.inr ⟨j, hj, hrj, hqj, hbj, hfj⟩
   simpa [ready, Bool.and_eq_true, and_assoc] using hfold pending []
 
+/-- `guardOwedAll` as an explicit fold — the same shape as `guardOwed_eq_fold` without
+the top-slice conjunct, since the reunion population keeps every live slice. -/
+theorem guardOwedAll_eq_fold (D : Data) (built : Std.HashSet C3) (pending : List Nat)
+    (begun bornAbove : Std.HashSet Nat)
+    (pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)) :
+    Conformance.guardOwedAll D built pending begun bornAbove pillarChoices abandonedLocks =
+      pending.foldl (fun owed j =>
+        if D.owedReady built pending begun bornAbove
+              (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j then
+          (D.w.slices[j]!).foldl
+            (fun owed q => if !built.contains q &&
+              (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
+              else owed) owed
+        else owed) [] := by
+  unfold Conformance.guardOwedAll
+  simp only [Id.run, id_bind_eq, ite_pure_yield, ← Array.forIn_toList,
+    forIn_id_foldl, Array.foldl_toList]
+  rfl
+
+/-- Exact membership in the full reunion population: a live slice's unbuilt cell, on its
+minted frontier when the slice is begun.  This is `mem_guardOwed_iff` without the
+top-slice filter — the doors the no-strand row may land at, as opposed to the targets it
+sweeps. -/
+theorem mem_guardOwedAll_iff {D : Data} {built : Std.HashSet C3} {pending : List Nat}
+    {begun bornAbove : Std.HashSet Nat}
+    {pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)}
+    {q : C3} :
+    q ∈ Conformance.guardOwedAll D built pending begun bornAbove pillarChoices
+        abandonedLocks ↔
+      ∃ j ∈ pending,
+        D.owedReady built pending begun bornAbove
+            (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j = true ∧
+          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
+          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+  rw [guardOwedAll_eq_fold]
+  let ready := fun j =>
+    D.owedReady built pending begun bornAbove
+      (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j
+  let step := fun (owed : List C3) j =>
+    if ready j then
+      (D.w.slices[j]!).foldl
+        (fun owed q => if !built.contains q &&
+          (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
+          else owed) owed
+    else owed
+  change q ∈ pending.foldl step [] ↔ _
+  have hfold : ∀ (l : List Nat) (init : List C3),
+      q ∈ l.foldl step init ↔
+        q ∈ init ∨ ∃ j ∈ l, ready j = true ∧
+          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
+          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+    intro l
+    induction l with
+    | nil => intro init; simp
+    | cons a tl ih =>
+      intro init
+      rw [List.foldl_cons, ih]
+      cases hr : ready a
+      · simp [step, hr]
+      · have hinner0 := foldl_filter_cons_mem (fun q : C3 => !built.contains q &&
+            (!begun.contains a || Conformance.begunFrontier built q))
+            (D.w.slices[a]!).toList init q
+        rw [Array.foldl_toList] at hinner0
+        have hinner : q ∈ (D.w.slices[a]!).foldl
+              (fun acc q => if !built.contains q &&
+                (!begun.contains a || Conformance.begunFrontier built q) then q :: acc
+                else acc) init ↔
+            q ∈ init ∨ q ∈ D.w.slices[a]! ∧ built.contains q = false ∧
+              (begun.contains a = false ∨ Conformance.begunFrontier built q = true) := by
+          rw [hinner0]
+          simp only [Array.mem_toList_iff, Bool.and_eq_true, Bool.not_eq_true',
+            Bool.or_eq_true]
+        rw [show step init a = (D.w.slices[a]!).foldl
+            (fun owed q => if !built.contains q &&
+              (!begun.contains a || Conformance.begunFrontier built q) then q :: owed
+              else owed) init by
+              simp [step, hr], hinner]
+        simp only [List.mem_cons]
+        constructor
+        · rintro ((hi | ha) | ht)
+          · exact Or.inl hi
+          · exact Or.inr ⟨a, Or.inl rfl, hr, ha.1, ha.2.1, ha.2.2⟩
+          · rcases ht with ⟨j, hj, hrj, hqj, hbj, hfj⟩
+            exact Or.inr ⟨j, Or.inr hj, hrj, hqj, hbj, hfj⟩
+        · rintro (hi | ⟨j, hj, hrj, hqj, hbj, hfj⟩)
+          · exact Or.inl (Or.inl hi)
+          · rcases hj with rfl | hj
+            · exact Or.inl (Or.inr ⟨hqj, hbj, hfj⟩)
+            · exact Or.inr ⟨j, hj, hrj, hqj, hbj, hfj⟩
+  simpa [ready, and_assoc] using hfold pending []
+
 /-- Once an item is in an accumulator, a fold whose step either keeps the accumulator
 or prepends one item cannot remove it. -/
 theorem mem_foldl_prepend_preserved {alpha beta : Type} [DecidableEq beta]
@@ -13449,34 +13577,46 @@ theorem mem_guardPillar_of {D : Data} {built solidLive : Std.HashSet C3}
   rw [if_pos hcond]
   exact List.mem_cons_self
 
-/-- **`strandReason ⇒ the four-arm disjunction`**, per judged block and per pillar group —
-the sound reading of P3's `none` verdict, in the model's own connectivity vocabulary. The
-checker's accepted arms each carry their own witnesses (`moveSet_sound`,
+set_option maxHeartbeats 1000000 in
+-- the Core's verdict carries four accumulating loops (planes, the exit scan, the owed
+-- landing set and the handle landing set); the `split`s that dissect it exceed the
+-- default budget on defeq alone
+/-- **`strandReasonAny ⇒ the four-arm disjunction`**, per judged block and per pillar
+group — the sound reading of P3's `none` verdict, in the model's own connectivity
+vocabulary. The checker's accepted arms each carry their own witnesses (`moveSet_sound`,
 `openRegion_sound`, `canStand_sound`); the one seam the checker cannot see — a corridor
-accepted at a CARDINAL column — closes through `hup`, the own-column headroom of an owed
-block (its consumer reads it off `GateSound`). `hflat` is the null-window migration's
-row shape (`ey = es.y`, absent rows included: `-1 = -1`). -/
-theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
+accepted at a CARDINAL column — closes through `hupO`/`hupC`, the own-column headroom of
+an owed block (its consumer reads it off `GateSound`). `hflat` is the null-window
+migration's row shape (`ey = es.y`, absent rows included: `-1 = -1`).
+
+The row's two ordinary populations are separate: `owedAll` (plus the pillar `handles`)
+are the reunion DOORS a return may land at, `owedCheck` the TARGETS the sweep must
+reach. The landing set `D` is a parameter, entered by `hdoorO`/`hdoorC`/`hdoorH` — a
+handle earns its entry from the standability the row itself demands of it, which is why
+a non-schematic base cell can serve as a door. -/
+theorem strandReasonAny_sound {solid sealing schem : Std.HashSet C3}
     {σ : State} {Ext : ℤ × ℤ → Prop} {minX maxX minZ maxZ : ℤ}
-    {perch es : C3} {ey : ℤ} {owedAll : List C3} {owedPillar : List (List C3)}
+    {perch es : C3} {ey : ℤ} {owedAll handles owedCheck : List C3}
+    {owedPillar : List (List C3)} {D : Set Pos}
     (hsolid : SolidCorr solid σ)
     (hseal : ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
       (sealing.contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built))
     (hext : ∀ c : Col, Ext c ↔ OutOfBounds minX maxX minZ maxZ c)
     (hflat : ey = es.y)
-    (hup : ∀ w ∈ owedAll, Conformance.imprintable solid w = true →
+    (hupO : ∀ w ∈ owedAll, Conformance.imprintable solid w = true →
       (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built)
-    (h : Conformance.strandReason solid sealing schem minX maxX minZ maxZ perch es ey
-      owedAll owedPillar = none) :
-    (∀ w ∈ owedAll, Conformance.imprintable solid w = true →
-      AccessibleFrom Ext σ
-        {q | ∃ v ∈ owedAll.filter (Conformance.imprintable solid), q = toPos v}
-        (toPos perch) (toPos w)) ∧
+    (hupC : ∀ w ∈ owedCheck, Conformance.imprintable solid w = true →
+      (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built)
+    (hdoorO : ∀ v ∈ owedAll, Conformance.imprintable solid v = true → toPos v ∈ D)
+    (hdoorC : ∀ v ∈ owedCheck, Conformance.imprintable solid v = true → toPos v ∈ D)
+    (hdoorH : ∀ a ∈ handles, Conformance.canStand solid a = true → toPos a ∈ D)
+    (h : Conformance.strandReasonAny solid sealing schem minX maxX minZ maxZ perch es ey
+      owedAll handles owedCheck owedPillar = none) :
+    (∀ w ∈ owedCheck, Conformance.imprintable solid w = true →
+      AccessibleFrom Ext σ D (toPos perch) (toPos w)) ∧
     (∀ S ∈ owedPillar, ∃ b ∈ S, ∃ sh ∈ Conformance.shapes b,
       sh.cells.isEmpty = false ∧ Conformance.fits schem solid sh = true ∧
-      HandleAccessibleFrom Ext σ
-        {q | ∃ v ∈ owedAll.filter (Conformance.imprintable solid), q = toPos v}
-        (toPos perch) (toPos sh.cells.head!)) := by
+      HandleAccessibleFrom Ext σ D (toPos perch) (toPos sh.cells.head!)) := by
   -- the shared primitives
   have hfl := hsolid.floor
   have hnegd : ∀ d ∈ Conformance.dirs, ∃ d' ∈ dirs,
@@ -13489,17 +13629,17 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
     · exact ⟨(0, -1), by simp [dirs], fun x z => by simp⟩
     · exact ⟨(0, 1), by simp [dirs], fun x z => by simp⟩
   -- the own-column corridor upgrade: a cardinal-column acceptance steps home over `hup`
-  have hcard : ∀ (w : C3), w ∈ owedAll → Conformance.imprintable solid w = true →
+  have hcard : ∀ (w : C3), (toPos w).up ∉ σ.built → (toPos w).up.up ∉ σ.built →
       0 ≤ w.y + 1 →
       ∀ c', Escape Ext σ (w.y + 1) c' →
       (c' = (w.x, w.z) ∨ ∃ d ∈ Conformance.dirs, c' = (w.x + d.1, w.z + d.2)) →
       Escape Ext σ (w.y + 1) (w.x, w.z) := by
-    intro w hw himp hy c' hesc hcol
+    intro w hu1 hu2 hy c' hesc hcol
     rcases hcol with rfl | ⟨d, hd, rfl⟩
     · exact hesc
     · obtain ⟨d', hd', harith⟩ := hnegd d hd
       refine hesc.step ⟨d', hd', by rw [harith]⟩ ?_
-      exact ⟨hy, (hup w hw himp).1, (hup w hw himp).2⟩
+      exact ⟨hy, hu1, hu2⟩
   -- the map read: `openAt`, at any planes list, is an `openRegion` read — then `Escape`
   have hAt : ∀ (PL : List ℤ) (p : ℤ) (c : Col), 0 ≤ p →
       (Option.map (fun x => x.contains c) ((List.foldl (fun b a =>
@@ -13536,10 +13676,6 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
       rw [hread PL _ (by intro pp V h'; simp at h') p V hg] at hc
       exact openRegion_sound hp
         (fun c' yy hyy => hseal c' yy (by rcases hyy with rfl | rfl <;> omega)) hext hc
-  -- the owed set and its membership
-  have hOSmem : ∀ v ∈ owedAll.filter (Conformance.imprintable solid),
-      toPos v ∈ {q | ∃ u ∈ owedAll.filter (Conformance.imprintable solid), q = toPos u} :=
-    fun v hv => ⟨v, hv, rfl⟩
   -- a stance's plane bound: standable stances put the block's approach plane above ground
   have happr : ∀ (w sl : C3), sl ∈ Conformance.stancesOf w →
       Conformance.canStand solid sl = true → 0 ≤ w.y + 1 := by
@@ -13622,7 +13758,7 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
         · rw [hpa] at hpx; exact absurd hpx (by simp)
         · exact ih h' x hxt hpx
   -- normalize the verdict into the pure pipeline
-  unfold Conformance.strandReason at h
+  unfold Conformance.strandReasonAny Conformance.strandReasonAgainstCore at h
   simp only [Id.run, id_bind_eq, ite_pure_yield] at h
   simp only [forIn_id_foldl] at h
   simp only [forIn_id_early, forIn_id_early'] at h
@@ -13659,22 +13795,48 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
           clear h heq1 heq2
           constructor
           · intro w hw himp
-            have hwf : w ∈ owedAll.filter (Conformance.imprintable solid) :=
+            have hwf : w ∈ owedCheck.filter (Conformance.imprintable solid) :=
               List.mem_filter.mpr ⟨hw, himp⟩
             rcases bool3 _ _ _ (hall1raw w hwf) with hdir | hco | hlk
             · obtain ⟨s, hs, hsRL⟩ := List.any_eq_true.mp hdir
               rcases (Bool.or_eq_true _ _).mp hsRL with hR | hL
               · exact Or.inl ⟨toPos s, stancesOf_workStance hs, moveSet_sound hsolid hR⟩
               · obtain ⟨e, hMe, hEe, l, hlm, slm, hforms, hMsl⟩ :=
-                  srL_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
+                  srLH_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
                       Escape Ext σ e.y e.col ∧
-                      ∃ l ∈ {q : Pos | ∃ v ∈ owedAll.filter (Conformance.imprintable solid),
-                        q = toPos v}, ∃ slm,
+                      ∃ l ∈ D, ∃ slm,
                       ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l slm ∧
                           stanceOK σ slm) ∨
                         (slm = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
                       Move σ slm (toPos s))
-                    (owedAll.filter (Conformance.imprintable solid))
+                    handles
+                    (fun a ha hok q hq => by
+                      rcases (Bool.or_eq_true _ _).mp hok with hco | hlk
+                      · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
+                        obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                        obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
+                        have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl h3
+                        refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                          hdoorH a ha h3, toPos a, Or.inl ⟨?_,
+                            hAt _ (a.y + 1) (a.x, a.z) (by omega) h2, Or.inl rfl,
+                            canStand_sound a hsolid h3⟩,
+                          moveSet_sound hsolid hq⟩
+                        simp only [toPos_y]
+                        rw [hey]
+                        exact of_decide_eq_true hlev
+                      · obtain ⟨hcsa, h1, h2⟩ := and3 _ _ _ hlk
+                        obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                        obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
+                        have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl hcsa
+                        refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                          hdoorH a ha hcsa, toPos a, Or.inr ⟨rfl, ?_,
+                            hAt _ a.y (a.x, a.z) h0 h2, canStand_sound a hsolid hcsa⟩,
+                          moveSet_sound hsolid hq⟩
+                        simp only [toPos_y]
+                        rw [hey]
+                        exact of_decide_eq_true hlev)
+                    _ (srL_mem
+                      (owedAll.filter (Conformance.imprintable solid))
                     (fun l hl hco sl hsl hcs q hq => by
                       obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
                       obtain ⟨v, hepv, hlev⟩ := oany _ h1
@@ -13688,27 +13850,28 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                         · exact Or.inl rfl
                         · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                           exact Or.inr ⟨d, hd, rfl⟩
-                      have hEown := hcard l hlA hlI h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
+                      have hEown := hcard l (hupO l hlA hlI).1 (hupO l hlA hlI).2 h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
                       refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                        ⟨l, hl, rfl⟩, toPos sl, Or.inl ⟨?_, hEown,
+                        hdoorO l hlA hlI, toPos sl, Or.inl ⟨?_, hEown,
                           stancesOf_workStance hsl, canStand_sound sl hsolid hcs⟩,
                         moveSet_sound hsolid hq⟩
                       simp only [toPos_y]
                       rw [hey]
                       exact of_decide_eq_true hlev)
                     (fun l hl hlk q hq => by
+                      obtain ⟨hlA, hlI⟩ := List.mem_filter.mp hl
                       obtain ⟨hcsl, h1, h2⟩ := and3 _ _ _ hlk
                       obtain ⟨v, hepv, hlev⟩ := oany _ h1
                       obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
                       have h0 : (0 : ℤ) ≤ l.y := canStand_nonneg hfl hcsl
                       refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                        ⟨l, hl, rfl⟩, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
+                        hdoorO l hlA hlI, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
                           canStand_sound l hsolid hcsl⟩,
                         moveSet_sound hsolid hq⟩
                       simp only [toPos_y]
                       rw [hey]
                       exact of_decide_eq_true hlev)
-                    ∅ (by intro q hq; simp at hq) s hL
+                    ∅ (by intro q hq; simp at hq)) s hL
                 exact Or.inr ⟨e, hMe, hEe, l, hlm, slm, hforms,
                   toPos s, stancesOf_workStance hs, hMsl⟩
             · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
@@ -13723,9 +13886,9 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                 · exact Or.inl rfl
                 · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                   exact Or.inr ⟨d, hd, rfl⟩
-              have hEown := hcard w hw himp h0 c' (hAt _ (w.y + 1) c' h0 hc'o) hcol
+              have hEown := hcard w (hupC w hw himp).1 (hupC w hw himp).2 h0 c' (hAt _ (w.y + 1) c' h0 hc'o) hcol
               refine Or.inr ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos w,
-                ⟨w, hwf, rfl⟩, toPos sl, Or.inl ⟨?_, hEown, stancesOf_workStance hsl,
+                hdoorC w hw himp, toPos sl, Or.inl ⟨?_, hEown, stancesOf_workStance hsl,
                   canStand_sound sl hsolid hcs⟩,
                 toPos sl, stancesOf_workStance hsl, Move.refl⟩
               simp only [toPos_y]
@@ -13736,7 +13899,7 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
               obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
               have h0 : (0 : ℤ) ≤ w.y := canStand_nonneg hfl hcsw
               refine Or.inr ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos w,
-                ⟨w, hwf, rfl⟩, toPos w, Or.inr ⟨rfl, ?_, hAt _ w.y (w.x, w.z) h0 h2,
+                hdoorC w hw himp, toPos w, Or.inr ⟨rfl, ?_, hAt _ w.y (w.x, w.z) h0 h2,
                   canStand_sound w hsolid hcsw⟩,
                 toPos w, Or.inl rfl, Move.refl⟩
               simp only [toPos_y]
@@ -13751,15 +13914,41 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
             rcases bool4or _ _ _ _ hARMS with hR | hL | hCorr | hLeap
             · exact Or.inl (moveSet_sound hsolid hR)
             · obtain ⟨e, hMe, hEe, l, hlm, slm, hforms, hMsl⟩ :=
-                srL_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
+                srLH_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
                     Escape Ext σ e.y e.col ∧
-                    ∃ l ∈ {q : Pos | ∃ v ∈ owedAll.filter (Conformance.imprintable solid),
-                      q = toPos v}, ∃ slm,
+                    ∃ l ∈ D, ∃ slm,
                     ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l slm ∧
                         stanceOK σ slm) ∨
                       (slm = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
                     Move σ slm (toPos s))
-                  (owedAll.filter (Conformance.imprintable solid))
+                  handles
+                  (fun a ha hok q hq => by
+                    rcases (Bool.or_eq_true _ _).mp hok with hco | hlk
+                    · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
+                      obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                      obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
+                      have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl h3
+                      refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                        hdoorH a ha h3, toPos a, Or.inl ⟨?_,
+                          hAt _ (a.y + 1) (a.x, a.z) (by omega) h2, Or.inl rfl,
+                          canStand_sound a hsolid h3⟩,
+                        moveSet_sound hsolid hq⟩
+                      simp only [toPos_y]
+                      rw [hey]
+                      exact of_decide_eq_true hlev
+                    · obtain ⟨hcsa, h1, h2⟩ := and3 _ _ _ hlk
+                      obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                      obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
+                      have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl hcsa
+                      refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                        hdoorH a ha hcsa, toPos a, Or.inr ⟨rfl, ?_,
+                          hAt _ a.y (a.x, a.z) h0 h2, canStand_sound a hsolid hcsa⟩,
+                        moveSet_sound hsolid hq⟩
+                      simp only [toPos_y]
+                      rw [hey]
+                      exact of_decide_eq_true hlev)
+                  _ (srL_mem
+                    (owedAll.filter (Conformance.imprintable solid))
                   (fun l hl hco sl hsl hcs q hq => by
                     obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
                     obtain ⟨v, hepv, hlev⟩ := oany _ h1
@@ -13773,27 +13962,28 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                       · exact Or.inl rfl
                       · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                         exact Or.inr ⟨d, hd, rfl⟩
-                    have hEown := hcard l hlA hlI h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
+                    have hEown := hcard l (hupO l hlA hlI).1 (hupO l hlA hlI).2 h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
                     refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                      ⟨l, hl, rfl⟩, toPos sl, Or.inl ⟨?_, hEown,
+                      hdoorO l hlA hlI, toPos sl, Or.inl ⟨?_, hEown,
                         stancesOf_workStance hsl, canStand_sound sl hsolid hcs⟩,
                       moveSet_sound hsolid hq⟩
                     simp only [toPos_y]
                     rw [hey]
                     exact of_decide_eq_true hlev)
                   (fun l hl hlk q hq => by
+                    obtain ⟨hlA, hlI⟩ := List.mem_filter.mp hl
                     obtain ⟨hcsl, h1, h2⟩ := and3 _ _ _ hlk
                     obtain ⟨v, hepv, hlev⟩ := oany _ h1
                     obtain ⟨eC, hMe, hEe, hey⟩ := hexit v hepv
                     have h0 : (0 : ℤ) ≤ l.y := canStand_nonneg hfl hcsl
                     refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                      ⟨l, hl, rfl⟩, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
+                      hdoorO l hlA hlI, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
                         canStand_sound l hsolid hcsl⟩,
                       moveSet_sound hsolid hq⟩
                     simp only [toPos_y]
                     rw [hey]
                     exact of_decide_eq_true hlev)
-                  ∅ (by intro q hq; simp at hq) _ hL
+                  ∅ (by intro q hq; simp at hq)) _ hL
               exact Or.inr ⟨e, hMe, hEe, Or.inr (Or.inr ⟨l, hlm, slm, hforms, hMsl⟩)⟩
             · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hCorr
               obtain ⟨v, hepv, hlev⟩ := oany _ h1
@@ -13838,22 +14028,52 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
           clear h heq1 heq2
           constructor
           · intro w hw himp
-            have hwf : w ∈ owedAll.filter (Conformance.imprintable solid) :=
+            have hwf : w ∈ owedCheck.filter (Conformance.imprintable solid) :=
               List.mem_filter.mpr ⟨hw, himp⟩
             rcases bool3 _ _ _ (hall1raw w hwf) with hdir | hco | hlk
             · obtain ⟨s, hs, hsRL⟩ := List.any_eq_true.mp hdir
               rcases (Bool.or_eq_true _ _).mp hsRL with hR | hL
               · exact Or.inl ⟨toPos s, stancesOf_workStance hs, moveSet_sound hsolid hR⟩
               · obtain ⟨e, hMe, hEe, l, hlm, slm, hforms, hMsl⟩ :=
-                  srL_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
+                  srLH_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
                       Escape Ext σ e.y e.col ∧
-                      ∃ l ∈ {q : Pos | ∃ v ∈ owedAll.filter (Conformance.imprintable solid),
-                        q = toPos v}, ∃ slm,
+                      ∃ l ∈ D, ∃ slm,
                       ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l slm ∧
                           stanceOK σ slm) ∨
                         (slm = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
                       Move σ slm (toPos s))
-                    (owedAll.filter (Conformance.imprintable solid))
+                    handles
+                    (fun a ha hok q hq => by
+                      rcases (Bool.or_eq_true _ _).mp hok with hco | hlk
+                      · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
+                        obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                        obtain ⟨eC, hMe, hEe, hey⟩ := hscan _ _ (fun s hs => Std.HashSet.mem_iff_contains.mp
+                          (Std.HashSet.mem_toList.mp hs)) none
+                          (fun _ hv' => absurd hv' (by simp)) v hepv
+                        have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl h3
+                        refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                          hdoorH a ha h3, toPos a, Or.inl ⟨?_,
+                            hAt _ (a.y + 1) (a.x, a.z) (by omega) h2, Or.inl rfl,
+                            canStand_sound a hsolid h3⟩,
+                          moveSet_sound hsolid hq⟩
+                        simp only [toPos_y]
+                        rw [hey]
+                        exact of_decide_eq_true hlev
+                      · obtain ⟨hcsa, h1, h2⟩ := and3 _ _ _ hlk
+                        obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                        obtain ⟨eC, hMe, hEe, hey⟩ := hscan _ _ (fun s hs => Std.HashSet.mem_iff_contains.mp
+                          (Std.HashSet.mem_toList.mp hs)) none
+                          (fun _ hv' => absurd hv' (by simp)) v hepv
+                        have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl hcsa
+                        refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                          hdoorH a ha hcsa, toPos a, Or.inr ⟨rfl, ?_,
+                            hAt _ a.y (a.x, a.z) h0 h2, canStand_sound a hsolid hcsa⟩,
+                          moveSet_sound hsolid hq⟩
+                        simp only [toPos_y]
+                        rw [hey]
+                        exact of_decide_eq_true hlev)
+                    _ (srL_mem
+                      (owedAll.filter (Conformance.imprintable solid))
                     (fun l hl hco sl hsl hcs q hq => by
                       obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
                       obtain ⟨v, hepv, hlev⟩ := oany _ h1
@@ -13870,15 +14090,16 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                         · exact Or.inl rfl
                         · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                           exact Or.inr ⟨d, hd, rfl⟩
-                      have hEown := hcard l hlA hlI h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
+                      have hEown := hcard l (hupO l hlA hlI).1 (hupO l hlA hlI).2 h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
                       refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                        ⟨l, hl, rfl⟩, toPos sl, Or.inl ⟨?_, hEown,
+                        hdoorO l hlA hlI, toPos sl, Or.inl ⟨?_, hEown,
                           stancesOf_workStance hsl, canStand_sound sl hsolid hcs⟩,
                         moveSet_sound hsolid hq⟩
                       simp only [toPos_y]
                       rw [hey]
                       exact of_decide_eq_true hlev)
                     (fun l hl hlk q hq => by
+                      obtain ⟨hlA, hlI⟩ := List.mem_filter.mp hl
                       obtain ⟨hcsl, h1, h2⟩ := and3 _ _ _ hlk
                       obtain ⟨v, hepv, hlev⟩ := oany _ h1
                       obtain ⟨eC, hMe, hEe, hey⟩ :=
@@ -13887,13 +14108,13 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                           (fun _ hv' => absurd hv' (by simp)) v hepv
                       have h0 : (0 : ℤ) ≤ l.y := canStand_nonneg hfl hcsl
                       refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                        ⟨l, hl, rfl⟩, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
+                        hdoorO l hlA hlI, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
                           canStand_sound l hsolid hcsl⟩,
                         moveSet_sound hsolid hq⟩
                       simp only [toPos_y]
                       rw [hey]
                       exact of_decide_eq_true hlev)
-                    ∅ (by intro q hq; simp at hq) s hL
+                    ∅ (by intro q hq; simp at hq)) s hL
                 exact Or.inr ⟨e, hMe, hEe, l, hlm, slm, hforms,
                   toPos s, stancesOf_workStance hs, hMsl⟩
             · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
@@ -13911,9 +14132,9 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                 · exact Or.inl rfl
                 · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                   exact Or.inr ⟨d, hd, rfl⟩
-              have hEown := hcard w hw himp h0 c' (hAt _ (w.y + 1) c' h0 hc'o) hcol
+              have hEown := hcard w (hupC w hw himp).1 (hupC w hw himp).2 h0 c' (hAt _ (w.y + 1) c' h0 hc'o) hcol
               refine Or.inr ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos w,
-                ⟨w, hwf, rfl⟩, toPos sl, Or.inl ⟨?_, hEown, stancesOf_workStance hsl,
+                hdoorC w hw himp, toPos sl, Or.inl ⟨?_, hEown, stancesOf_workStance hsl,
                   canStand_sound sl hsolid hcs⟩,
                 toPos sl, stancesOf_workStance hsl, Move.refl⟩
               simp only [toPos_y]
@@ -13927,7 +14148,7 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                   (fun _ hv' => absurd hv' (by simp)) v hepv
               have h0 : (0 : ℤ) ≤ w.y := canStand_nonneg hfl hcsw
               refine Or.inr ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos w,
-                ⟨w, hwf, rfl⟩, toPos w, Or.inr ⟨rfl, ?_, hAt _ w.y (w.x, w.z) h0 h2,
+                hdoorC w hw himp, toPos w, Or.inr ⟨rfl, ?_, hAt _ w.y (w.x, w.z) h0 h2,
                   canStand_sound w hsolid hcsw⟩,
                 toPos w, Or.inl rfl, Move.refl⟩
               simp only [toPos_y]
@@ -13942,15 +14163,45 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
             rcases bool4or _ _ _ _ hARMS with hR | hL | hCorr | hLeap
             · exact Or.inl (moveSet_sound hsolid hR)
             · obtain ⟨e, hMe, hEe, l, hlm, slm, hforms, hMsl⟩ :=
-                srL_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
+                srLH_mem (P := fun s : C3 => ∃ e : Pos, Move σ (toPos perch) e ∧
                     Escape Ext σ e.y e.col ∧
-                    ∃ l ∈ {q : Pos | ∃ v ∈ owedAll.filter (Conformance.imprintable solid),
-                      q = toPos v}, ∃ slm,
+                    ∃ l ∈ D, ∃ slm,
                     ((l.y + 1 ≤ e.y ∧ Escape Ext σ (l.y + 1) l.col ∧ workStance l slm ∧
                         stanceOK σ slm) ∨
                       (slm = l ∧ l.y ≤ e.y ∧ Escape Ext σ l.y l.col ∧ stanceOK σ l)) ∧
                     Move σ slm (toPos s))
-                  (owedAll.filter (Conformance.imprintable solid))
+                  handles
+                  (fun a ha hok q hq => by
+                    rcases (Bool.or_eq_true _ _).mp hok with hco | hlk
+                    · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
+                      obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                      obtain ⟨eC, hMe, hEe, hey⟩ := hscan _ _ (fun s hs => Std.HashSet.mem_iff_contains.mp
+                        (Std.HashSet.mem_toList.mp hs)) none
+                        (fun _ hv' => absurd hv' (by simp)) v hepv
+                      have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl h3
+                      refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                        hdoorH a ha h3, toPos a, Or.inl ⟨?_,
+                          hAt _ (a.y + 1) (a.x, a.z) (by omega) h2, Or.inl rfl,
+                          canStand_sound a hsolid h3⟩,
+                        moveSet_sound hsolid hq⟩
+                      simp only [toPos_y]
+                      rw [hey]
+                      exact of_decide_eq_true hlev
+                    · obtain ⟨hcsa, h1, h2⟩ := and3 _ _ _ hlk
+                      obtain ⟨v, hepv, hlev⟩ := oany _ h1
+                      obtain ⟨eC, hMe, hEe, hey⟩ := hscan _ _ (fun s hs => Std.HashSet.mem_iff_contains.mp
+                        (Std.HashSet.mem_toList.mp hs)) none
+                        (fun _ hv' => absurd hv' (by simp)) v hepv
+                      have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hfl hcsa
+                      refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos a,
+                        hdoorH a ha hcsa, toPos a, Or.inr ⟨rfl, ?_,
+                          hAt _ a.y (a.x, a.z) h0 h2, canStand_sound a hsolid hcsa⟩,
+                        moveSet_sound hsolid hq⟩
+                      simp only [toPos_y]
+                      rw [hey]
+                      exact of_decide_eq_true hlev)
+                  _ (srL_mem
+                    (owedAll.filter (Conformance.imprintable solid))
                   (fun l hl hco sl hsl hcs q hq => by
                     obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hco
                     obtain ⟨v, hepv, hlev⟩ := oany _ h1
@@ -13967,15 +14218,16 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                       · exact Or.inl rfl
                       · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hmap
                         exact Or.inr ⟨d, hd, rfl⟩
-                    have hEown := hcard l hlA hlI h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
+                    have hEown := hcard l (hupO l hlA hlI).1 (hupO l hlA hlI).2 h0 c' (hAt _ (l.y + 1) c' h0 hc'o) hcol
                     refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                      ⟨l, hl, rfl⟩, toPos sl, Or.inl ⟨?_, hEown,
+                      hdoorO l hlA hlI, toPos sl, Or.inl ⟨?_, hEown,
                         stancesOf_workStance hsl, canStand_sound sl hsolid hcs⟩,
                       moveSet_sound hsolid hq⟩
                     simp only [toPos_y]
                     rw [hey]
                     exact of_decide_eq_true hlev)
                   (fun l hl hlk q hq => by
+                    obtain ⟨hlA, hlI⟩ := List.mem_filter.mp hl
                     obtain ⟨hcsl, h1, h2⟩ := and3 _ _ _ hlk
                     obtain ⟨v, hepv, hlev⟩ := oany _ h1
                     obtain ⟨eC, hMe, hEe, hey⟩ :=
@@ -13984,13 +14236,13 @@ theorem strandReason_sound {solid sealing schem : Std.HashSet C3}
                         (fun _ hv' => absurd hv' (by simp)) v hepv
                     have h0 : (0 : ℤ) ≤ l.y := canStand_nonneg hfl hcsl
                     refine ⟨toPos eC, hMe, (by rw [toPos_y, hey]; exact hEe), toPos l,
-                      ⟨l, hl, rfl⟩, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
+                      hdoorO l hlA hlI, toPos l, Or.inr ⟨rfl, ?_, hAt _ l.y (l.x, l.z) h0 h2,
                         canStand_sound l hsolid hcsl⟩,
                       moveSet_sound hsolid hq⟩
                     simp only [toPos_y]
                     rw [hey]
                     exact of_decide_eq_true hlev)
-                  ∅ (by intro q hq; simp at hq) _ hL
+                  ∅ (by intro q hq; simp at hq)) _ hL
               exact Or.inr ⟨e, hMe, hEe, Or.inr (Or.inr ⟨l, hlm, slm, hforms, hMsl⟩)⟩
             · obtain ⟨h1, h2, h3⟩ := and3 _ _ _ hCorr
               obtain ⟨v, hepv, hlev⟩ := oany _ h1

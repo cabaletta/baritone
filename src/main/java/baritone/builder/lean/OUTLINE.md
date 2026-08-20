@@ -143,10 +143,26 @@ no movement between the placement and the vanishings) and holds the guard across
 discharging everything at the closing state. `Reflect.replay_burst_atom_of_pass` reads
 the whole act back as ONE `PlacedRun` at the burst's opening state.
 
-**The no-strand guard** (`strandReason`) is the checker mirror of the menu's
-`AccessAll` arms: every placement must leave the player — atop the fresh block — with a
-move or a descending return to every owed block, the emitted escape retained only while
-its stance stays reachable. Its routes run over the real solid world plus exactly two
+**The no-strand guard** (`strandReasonAny`, over the kernel
+`strandReasonAgainstCore`) is the checker mirror of the menu's `AccessAll` arms: every
+placement must leave the player — atop the fresh block — with a move or a descending
+return to every owed block, the emitted escape retained only while its stance stays
+reachable. Its domain has three parts, and keeping them apart is what makes it Java's
+row rather than a stricter invention:
+
+* **targets** (`guardOwed`) — the cells the sweep must REACH: the unbuilt cells of the
+  live slices that dominate every other live slice (`Data.guardTopSlice`, Java's
+  highest-only `descentThreat` domain), and for a begun slice only its minted same-level
+  frontier (`begunFrontier`);
+* **doors** (`guardOwedAll`) — the cells a descending return may LAND at: every live
+  slice's unbuilt cells, lower work included, because Java deliberately returns through
+  the lowest work of the selected target's component;
+* **handle doors** (`guardHandles`) — the base cell of each live pillar commitment,
+  a door but never a target: it is not a schematic cell, and Java reaches it as the low
+  door of a committed column's component.
+
+Judging every door as a target too is a real behavioural difference, not a formality —
+it rejects 174 of 92,067 legitimate planner traces. Its routes run over the real solid world plus exactly two
 entitlement footings, both facts of the planner's real repertoire: owed cells
 (build-as-you-climb) and delivery pillars (the gate-clean vertical runs
 `scaffoldOnto` may erect beneath a stance of owed work, and
@@ -226,8 +242,34 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`dccb3e7cd3c37f4a4b25b3f8d095410f` (the 2026-08-19 null-window round; previous pin
-`1d14749e89d0fce449826e0deace044d`). **The null-window round** (owner-ruled: the
+`05e8266737455b0fb0e7880ddb22c518` (the 2026-08-19 guard-top round; previous pin
+`dccb3e7cd3c37f4a4b25b3f8d095410f`). **The guard-top round**: the no-strand row gained
+its domain split — `Data.guardTopSlice` (a target slice must dominate every live pending
+slice, Java's highest-only `descentThreat` domain), `guardOwed` (targets; a begun slice
+contributes only its minted `begunFrontier`), `guardOwedAll` (doors: every live slice's
+unbuilt cells), `guardHandles`/`guardPillarHeld` (live pillar-base cells, doors only),
+`guardPillar` (the handle groups), all read by `strandReasonAgainstCore` — plus the
+`strandReasonAny` entry point. The two dead kernels `strandReason` and
+`strandReasonAgainst` are DELETED (78 lines nothing called; keeping a near-duplicate of
+the live kernel is how the split gets silently collapsed). A semantic tightening: the
+corpus was regenerated from the current planner
+(`/var/tmp/baritone-traces-guardtop/full`, 92,067 traces), the new binary gates at
+0 skip / 0 fail, and the pinned `dccb3e7c` binary passes the same fresh corpus
+(92,067 / 0 fail — continuity in the plain form, since the row adds no trace format).
+The informational sweep of the previous corpus (`-nullwindow`) is also 92,067 / 0 fail:
+the newly-checked discipline has ZERO historical incidence, which is the strongest form
+of "the checker learned a rule the planner already obeyed".
+Tamper suite: 26 fixtures, 3 pass / 23 fail, unchanged split; exactly ONE message moves
+(`deliveryguard-raised`, whose tampered placement is now caught by the no-strand row
+before the delivery-guard row), and `expected.txt` is re-recorded for it. Binary stored
+at `/var/tmp/baritone-lean/conformance-pin-05e82667`. Reflection: `strandReasonAny_sound`
+(`proof/Reflect.lean`) lifts a `none` verdict with the landing set as a PARAMETER —
+doors enter by `hdoorO`/`hdoorC`, a handle by the `canStand` the row already demands of
+it — which is what lets `GuardTop` quantify its reunion door over `ReturnNow` (unbuilt,
+nonnegative) rather than `OwedNow`. **Do not judge doors as targets to simplify the
+lift**: `strandReason (owedAll ++ handles)` rejects 174 of the 92,067 legitimate traces.
+
+**The null-window round** (previous pin) (owner-ruled: the
 maneuver→placement window carries NO escape guarantee — the old `escapeY = arrival.y + 1`
 was anticipatory, a post-placement feet plane, never a pre-placement escape): Planner
 carries `escapeStance = null` in the window (guard and veto run on connectivity alone —
@@ -269,8 +311,8 @@ only — their failures measure the historical incidence of the newly-checked bu
 (this round: 26 of 91,004 old traces carry entombed-gap breaks). A fixture or corpus
 trace that legitimately moves gets its own explanation next to the new pin. Corpora are
 machine-local under `/var/tmp/baritone-traces*`; the current gate corpus is
-`/var/tmp/baritone-traces-burst/full` (92,066 traces, from the burst-strict planner —
-vacuous walks unemitted, stale pillar commitments retired, `S [S] P U [U]` validated).
+`/var/tmp/baritone-traces-guardtop/full` (92,067 traces, from the current planner —
+the `begunAt` commitment check live, and never firing across the suites).
 
 **Declared round in flight (the pillar-handle access row).** `strandReason` gains a
 second, slice-granular domain beside the untouched `imprintable` one: the pending
@@ -436,28 +478,29 @@ the honest render of Java's loop-top guard:
   `seed_arm`, `+3` refuted internally; `menu_guarded_of_top` is the named clean record).
   Probed to 100.0000% before landing (the `TS_*` census family, summaries
   `4d9bc42a`/`2f0ff0ca`/`3abaa046`/`5da28016` in /var/tmp/probe-results).
-* **The two named debts** (ESCALATION-marked, population-validated, discharge-pathed —
-  the amended one-sorry allotment, coordinator option (A); SHARPENED 2026-08-19, REV 6.5):
-  1. `retained_top_arm` (`proof/Planes.lean`) — the σ'-TOP'S ARM at a RETAINED item's
-     landing. The GuardTop skeleton (`retained_landing_guard`, now a theorem) is
-     class-proved: the no-live disjunct and the maximal-top selection; what the sorry
-     owes is exactly the selected top's arm — the begun wake's EXIT (`begun_wake_arm`
-     banks the corridor/stance/imprintability halves) and the unbegun retained-frame
-     dispatch (incl. the class-legal pure-W/H habv +2 corner). THE TAIL-REACH VERDICT
-     (REV 6.5) IS NO: this debt is consumed inside `BraidSchedE.complete`'s hypothetical
-     tail, which no trace-side row can reach — a wake-coverage checker row is NOT a
-     census instrument for it. State-truth; population ≤ 1,980/7.5M; Java-covered 100%.
-  2. `accepted_step_guard` (`proof/Composition.lean`) — the guard at an ACCEPTED
-     ordinary step's landing, RE-STATED TRACE-TIED (REV 6.5: the hypothesis pack is
-     `replay_braid_ledger_of_pass`'s own; σ is the rendered opening state; the old
-     form's free-σ shape was the unprovable class-∀-item form). Discharge: the P3
-     reflection — `strandReason = none` off the order pass + `strandReason_sound`
-     (Reflect roadmap item 5; the stage map is REV 6.5's) — trace-anchored, no wall;
-     census 1 is the honest endgame it reaches.
-* **Axiom profile unchanged at 7/10 clean**: the same three theorems as before
-  (`any_menu_choice_safe`, `any_retained_choice_safe`, `accepted_trace_never_stuck`)
-  carry the taint, now through the two named debts. `strategy_completes_any_schematic`
-  is byte-identical to HEAD and clean; `accepted_trace_on_the_menu` clean.
+* **BOTH former debts are discharged; the sorry census is ZERO** (2026-08-19). The two
+  halves closed in opposite ways, and the asymmetry is the point:
+  1. The class side's `retained_top_arm` is GONE — not proved, DISSOLVED. Java does not
+     maintain the retained top's arm as a class invariant; it computes the guard
+     speculatively before offering the block (`imagineDescentThreatIfPlacedAt`). So the
+     model renders that filter instead of inventing an invariant for it: `LandingGuard`
+     (`proof/Planes.lean`) is `GuardTop` at the literal landing world, the retained
+     item's step (`BraidSchedE.step_retained_guarded`) takes it as a hypothesis, and
+     `any_retained_choice_safe` carries it to the README. The ordinary arm still PROVES
+     its own guard (`guard_top_landing`/`menu_guarded_of_top`), and the driver — which
+     never takes the retained arm — needs no such hypothesis, so
+     `strategy_completes_any_schematic` stays unconditional.
+  2. The trace side's `accepted_step_guard` (`proof/Composition.lean`) is now a THEOREM:
+     the checker's no-strand row lifted by `Reflect.strandReasonAny_sound` into
+     `AccessibleFrom`/`HandleAccessibleFrom` at the landing, with `htopOf` transporting
+     the model's level-maximality into `guardTopSlice`, `hfrontOf` a built side
+     neighbour into `begunFrontier`, and the door lemmas entering the checker's landing
+     set into `ReturnNow`.
+* **Axiom profile: 10/10 clean.** Every README-linked theorem — `menu_nonempty`,
+  `any_menu_choice_safe`, `any_retained_choice_safe`,
+  `strategy_completes_any_schematic`, and all three `accepted_trace_*` — depends on
+  exactly `[propext, Classical.choice, Quot.sound]`. `strategy_completes_any_schematic`
+  is byte-identical to HEAD.
 * `MenuE`'s ordinary arm now records one provable emission datum (perch-plane cert or
   top-dominance) — what lets landings re-establish the field with no per-item guard
   conjunct; the safety wrappers thread it (`hcd`).

@@ -1348,84 +1348,6 @@ def strandReasonAgainstCore (solid sealing schem : Std.HashSet C3)
       return some S.head!
   return none
 
-/-- The proved kernel without extra non-schematic landing doors. -/
-def strandReasonAgainst (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch : C3) (es : C3) (ey : Int) (owedAll owedCheck : List C3)
-    (owedPillar : List (List C3)) : Option C3 :=
-  strandReasonAgainstCore solid sealing schem minX maxX minZ maxZ perch es ey
-    owedAll [] owedCheck owedPillar
-
-/-- The original universal kernel: judge every ordinary owed cell, using the same full
-ordinary population as its reunion-landing domain. -/
-def strandReason (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
-    (perch : C3) (es : C3) (ey : Int) (owedAll : List C3)
-    (owedPillar : List (List C3)) : Option C3 := Id.run do
-  let owed := owedAll.filter (imprintable solid)
-  if owed.isEmpty && owedPillar.isEmpty then
-    return none
-  let R := moveSet solid perch
-  let mut planes : List Int := [ey]
-  for s in R.toList do
-    if !planes.contains s.y then
-      planes := s.y :: planes
-  for w in owed do
-    for p in [w.y, w.y + 1] do
-      if !planes.contains p then
-        planes := p :: planes
-  for S in owedPillar do
-    for b in S do
-      for sh in shapes b do
-        if !sh.cells.isEmpty then
-          let a := sh.cells.head!
-          for p in [a.y, a.y + 1] do
-            if !planes.contains p then
-              planes := p :: planes
-  let mut regions : Std.HashMap Int (Std.HashSet Col) := ∅
-  for p in planes do
-    regions := regions.insert p (openRegion sealing minX maxX minZ maxZ p)
-  let openAt (p : Int) (c : Col) : Bool :=
-    ((regions.get? p).map (·.contains c)).getD false
-  let mut exitPlane : Option Int := none
-  for s in R.toList do
-    if exitPlane.all (· < s.y) && openAt s.y (s.x, s.z) then
-      exitPlane := some s.y
-  if exitPlane.all (· < ey) && R.contains es && openAt ey (es.x, es.z) then
-    exitPlane := some ey
-  let corridorOpen (w : C3) : Bool :=
-    exitPlane.any (w.y + 1 ≤ ·) &&
-      ((w.x, w.z) :: dirs.map fun d => (w.x + d.1, w.z + d.2)).any
-        (openAt (w.y + 1)) &&
-      (stancesOf w).any (canStand solid)
-  let leapOk (w : C3) : Bool :=
-    canStand solid w && exitPlane.any (w.y ≤ ·) && openAt w.y (w.x, w.z)
-  let mut L : Std.HashSet C3 := ∅
-  for l in owed do
-    if corridorOpen l then
-      for sl in stancesOf l do
-        if canStand solid sl && !L.contains sl then
-          for r in (moveSet solid sl).toList do
-            L := L.insert r
-    else if leapOk l then
-      if !L.contains l then
-        for r in (moveSet solid l).toList do
-          L := L.insert r
-  for w in owed do
-    if !((stancesOf w).any fun s => R.contains s || L.contains s) && !corridorOpen w
-        && !leapOk w then
-      return some w
-  for S in owedPillar do
-    let pass := S.any fun b =>
-      (shapes b).any fun sh =>
-        !sh.cells.isEmpty && fits schem solid sh &&
-          (let a := sh.cells.head!
-           R.contains a || L.contains a ||
-           (exitPlane.any (a.y + 1 ≤ ·) && openAt (a.y + 1) (a.x, a.z) &&
-             canStand solid a) ||
-           leapOk a)
-    if !pass then
-      return some S.head!
-  return none
-
 /-- Judge the maximal live slices, while retaining every live ordinary cell and active
 pillar handle as a possible lower reunion door.  The ordinary target sweep is universal,
 matching Java's `descentThreat` invariant over all currently imprinted work; the pillar
@@ -1433,8 +1355,8 @@ row is existential within each slice because one runnable committed column servi
 def strandReasonAny (solid sealing schem : Std.HashSet C3) (minX maxX minZ maxZ : Int)
     (perch : C3) (es : C3) (ey : Int) (owedAll handles owedCheck : List C3)
     (owedPillar : List (List C3)) : Option C3 :=
-  strandReason solid sealing schem minX maxX minZ maxZ perch es ey
-    (owedAll ++ handles) owedPillar
+  strandReasonAgainstCore solid sealing schem minX maxX minZ maxZ perch es ey
+    owedAll handles owedCheck owedPillar
 
 /-- Verify one escape certificate against the pre-placement world: every link a checkable fact -
 reachability by the exact move rules, corridor openness by the exterior flood, the descent by level

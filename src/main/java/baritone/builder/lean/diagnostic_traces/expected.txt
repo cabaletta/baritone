@@ -19,7 +19,7 @@ FAIL tamper-deliveryguard [diagnostic_traces/tamper/deliveryguard/t.txt]
   block (9,1,2) DELIVERY-GUARD: pending slice 4 (lvl 3) has no delivery arm at the discharge plane 2 (tracked anchor 2, held feet 2)
       slice 4 lvl=3 n=1 gates=true waiting=false elig=true frozen=false reserve=true
 FAIL tamper-deliveryguard-raised [diagnostic_traces/tamper/deliveryguardraised/t.txt]
-  block (8,1,2) DELIVERY-GUARD: pending slice 6 (lvl 5) has no delivery arm at the discharge plane 4 (tracked anchor 2, held feet 4)
+  block (8,1,2) of slice 7 STRANDS the player: owed block (2,5,2) is unreachable from the forced perch (no move, no descending return whose landing covers it)
       slice 6 lvl=5 n=1 gates=true waiting=false elig=true frozen=false reserve=true
       slice 7 lvl=1 n=2 gates=true waiting=false elig=true frozen=false reserve=true
 FAIL tamper-entryseal [diagnostic_traces/tamper/entryseal/t.txt]

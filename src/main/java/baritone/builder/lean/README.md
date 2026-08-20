@@ -34,7 +34,13 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 * `menu_nonempty` — while schematic blocks remain, the menu offers at least one item;
 * `any_menu_choice_safe` and `any_retained_choice_safe` — ANY menu item, of either menu
   arm (universally quantified — nothing in the statements picks a block), is executed by
-  a legal run that re-establishes every invariant and leaves the schematic completable;
+  a legal run that re-establishes every invariant and leaves the schematic completable.
+  On the ordinary arm that is unconditional. On the retained-altitude arm the item must
+  also pass the planner's own no-strand filter at its landing — the speculative check
+  Java runs before offering a block (`Navmesh.imagineDescentThreatIfPlacedAt`), stated in
+  the model as `LandingGuard`. Java runs that filter before offering a block, so the
+  guarantee covers every block the planner can actually pick;
+  `strategy_completes_any_schematic` below needs no such hypothesis;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs

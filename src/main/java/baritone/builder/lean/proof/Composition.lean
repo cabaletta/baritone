@@ -2902,33 +2902,6 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
 
 /-! ## The thread -/
 
-/- ESCALATION(P3-reflection): the guard at an ACCEPTED ordinary step's landing — the
-trace-side half of the connected-arm debt (`retained_landing_guard`, `Planes.lean`, is
-the class-side half). Accepted steps are arbitrary Java picks (reunion serves included),
-where the top-serve dominance fails and no class-side lemma applies; what makes the
-statement true is what the checker VERIFIED at this very step: `checkCert`/`checkEscape`
-(the movement-pass-replayed chain from the landing to a stance at
-`feetHint = max(escapeY, approachOf(highest owed))`, `Conformance.lean:1603`/`:1629`)
-and the strandReason family (the per-step owed-domain arms, the reachable set computed
-by an actual BFS — the design owner's own proposed mechanism for this wall). Evidence:
-SAN_fail = 0 over 7,648,024 pick landings (Java's guard holds at every accepted landing,
-model-form); the full REV 5.10–5.15b record. DISCHARGE PATH: the P3 reflection — lift
-`strandReason = none` (and the verified cert chain, `replay_perch_exit_of_next` already
-extracting its exit) into `GuardTop`'s arm vocabulary at the landing state.
-TRACE-TIED (the REV 6.5 re-statement, 2026-08-19): the earlier form's trace hypothesis
-was decorative — `σ`/`b` were never tied to a replay position, making it the
-CLASS-∀-item form whose provability REV 5.15b left open (the raw-menu stranding
-objection). This form is the honest one: the hypothesis pack is
-`replay_braid_ledger_of_pass`'s own (the split, the no-place span, the four renders,
-the scaffold-free frame, the slice index), `σ` IS the rendered opening state, and the
-conclusion is the guard at the rendered landing — exactly what the consumer
-(`replay_braid_thread_of_pass`, below) holds and needs. The null-window migration (pin
-`dccb3e7c`) made every surviving row FLAT, exactly what the `strandReason_sound`
-assembly assumes — the anticipatory-row by_cases is vacuous on regenerated corpora.
-What the discharge still owes: the `strandReason = none` row read off the order pass at
-this placement, `strandReason_sound` (the arm-by-arm lift over `walkConnected_sound` /
-`flatEscapes_iff` / `canStand_sound` / the `moveSet` equality), the `owedReady` domain
-bridge, and the born-above split closed against the landed class taxonomy. -/
 /-- A nonempty live subpopulation of a finite slice list has a level-maximal member. -/
 theorem exists_lvl_max {remaining : List (Finset Pos)} {P : Finset Pos → Prop}
     (hne : ∃ T ∈ remaining, P T) :
@@ -2960,6 +2933,28 @@ theorem exists_lvl_max {remaining : List (Finset Pos)} {P : Finset Pos → Prop}
         · exact absurd hPU ha
         · exact hmax U hU hPU⟩
 
+/-- **The guard at an ACCEPTED ordinary step's landing.** Accepted steps are arbitrary
+Java picks (reunion serves included), where the top-serve dominance the class side uses
+need not hold and no class-side lemma applies. What makes the guard true here is what
+the CHECKER verified at this very step: the no-strand row (`strandReasonAny`, whose
+reachable set is an actual BFS from the forced perch — the design owner's own proposed
+mechanism for this wall), lifted by `Reflect.strandReasonAny_sound` into the model's
+`AccessibleFrom`/`HandleAccessibleFrom` vocabulary at the landing state.
+
+The statement is TRACE-TIED, not class-∀: the hypothesis pack is
+`replay_braid_ledger_of_pass`'s own (the split, the no-place span, the four renders, the
+scaffold-free frame, the slice index), `σ` IS the rendered opening state, and the
+conclusion is the guard at the rendered landing — exactly what the consumer
+(`replay_braid_thread_of_pass`, below) holds and needs.
+
+Three transports do the work between the checker's row and `GuardTop`. `htopOf` turns
+the model's level-maximality into the checker's `guardTopSlice` filter (a pending slice
+is live by `BraidSched.pend`, so `owedReady` at the lock-free menu is exactly
+`Unsuspended`, and `lvl_TofOf` matches the two level readings); `hfrontOf` turns a built
+side neighbour into the checker's `begunFrontier`; and the door lemmas enter the
+checker's landing set into `ReturnNow` — a schematic cell through the guard's own
+unbuilt/nonnegative facts, a pillar handle through the standability the row itself
+demands of it, which is why a non-schematic base cell is an admissible reunion door. -/
 theorem accepted_step_guard {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (_h : Conformance.replay t = .pass x k n)
     (_hbottom : BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks)))
@@ -3103,48 +3098,74 @@ by
   have hflatRow : pey - oShift t = pes.y := by
     rw [hsh]
     simpa using mbody_place_escape_flat hmplace
-  -- Every checker landing in the reunion set is a genuine model `OwedNow` cell.
-  have howedSub : ∀ q,
-      q ∈ {z | ∃ v ∈ (oGuardOwed t rd).filter (Conformance.imprintable (oSolid rd)),
-        z = toPos v} →
-      q ∈ OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
-        (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ := by
-    rintro q ⟨v, hv, rfl⟩
-    obtain ⟨hvO, hvimp⟩ := List.mem_filter.mp hv
-    obtain ⟨j, hj, hjready, hvT, hvnb⟩ := (mem_guardOwed_iff.mp (by
-      simpa only [oGuardOwed, oPillarHeld] using hvO))
-    rw [hlockEq] at hjready
-    have hU := (hready (oPillarHeld t rd) j hj).mp hjready
-    refine ⟨TofOf (oW t) j, List.mem_map.mpr ⟨j, hpendD ▸ hj, rfl⟩,
-      mem_TofOf.mpr hvT, ?_, hU.1, imprintable_sound hsolid hvimp⟩
-    intro hvb
-    exact (by have := (hbuilt v).mpr hvb; rw [this] at hvnb; exact Bool.noConfusion hvnb)
-  have hup : ∀ w ∈ oGuardOwed t rd, Conformance.imprintable (oSolid rd) w = true →
-      (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built := by
-    intro w hw _
-    obtain ⟨j, hj, -, hwT, hwnb⟩ := (mem_guardOwed_iff.mp (by
-      simpa only [oGuardOwed, oPillarHeld] using hw))
-    have hws : toPos w ∈ SchemOf t.blocks := (hschem w).mp (by
+  -- A checker cell of a pending slice, unbuilt: schematic, unbuilt in the model, and
+  -- with its own two rows of headroom clear (the gate box under the slice's own work).
+  have hcell : ∀ (j : Nat) (v : C3), v ∈ (oD t).w.slices[j]! →
+      (oBuilt rd).contains v = false →
+      toPos v ∈ SchemOf t.blocks ∧ toPos v ∉ σ.built ∧
+        (toPos v).up ∉ σ.built ∧ (toPos v).up.up ∉ σ.built := by
+    intro j v hvT hvnb
+    have hvs : toPos v ∈ SchemOf t.blocks := (hschem v).mp (by
       rw [hW]
-      exact mkWld_slices_sub t.blocks j w (by
-        simpa only [oD, mkData_w, hW] using hwT))
-    have hwnbM : toPos w ∉ σ.built := fun hb => by
-      have ht := (hbuilt w).mpr hb
-      rw [ht] at hwnb
-      exact Bool.noConfusion hwnb
-    constructor
+      exact mkWld_slices_sub t.blocks j v (by
+        simpa only [oD, mkData_w, hW] using hvT))
+    have hvnbM : toPos v ∉ σ.built := fun hb => by
+      have ht := (hbuilt v).mpr hb
+      rw [ht] at hvnb
+      exact Bool.noConfusion hvnb
+    refine ⟨hvs, hvnbM, ?_, ?_⟩
     · intro hb
-      exact hwnbM (_hbase.inv.gateSound (toPos w).up (Or.inl hb) (toPos w) hws
-        (by simpa using gateBox_down (toPos w).up))
+      exact hvnbM (_hbase.inv.gateSound (toPos v).up (Or.inl hb) (toPos v) hvs
+        (by simpa using gateBox_down (toPos v).up))
     · intro hb
-      exact hwnbM (_hbase.inv.gateSound (toPos w).up.up (Or.inl hb) (toPos w) hws
-        (by simpa using gateBox_downDown (toPos w).up.up))
+      exact hvnbM (_hbase.inv.gateSound (toPos v).up.up (Or.inl hb) (toPos v) hvs
+        (by simpa using gateBox_downDown (toPos v).up.up))
+  -- The guard's two ordinary populations, read through their membership characterisations:
+  -- `oGuardOwedAll` is the reunion door set, `oGuardOwed` the swept target set.
+  have hcellAll : ∀ v ∈ oGuardOwedAll t rd,
+      toPos v ∈ SchemOf t.blocks ∧ toPos v ∉ σ.built ∧
+        (toPos v).up ∉ σ.built ∧ (toPos v).up.up ∉ σ.built := by
+    intro v hv
+    obtain ⟨j, -, -, hvT, hvnb, -⟩ := (mem_guardOwedAll_iff.mp (by
+      simpa only [oGuardOwedAll, oPillarHeld] using hv))
+    exact hcell j v hvT hvnb
+  have hcellChk : ∀ v ∈ oGuardOwed t rd,
+      toPos v ∈ SchemOf t.blocks ∧ toPos v ∉ σ.built ∧
+        (toPos v).up ∉ σ.built ∧ (toPos v).up.up ∉ σ.built := by
+    intro v hv
+    obtain ⟨j, -, -, -, hvT, hvnb, -⟩ := (mem_guardOwed_iff.mp (by
+      simpa only [oGuardOwed, oPillarHeld] using hv))
+    exact hcell j v hvT hvnb
+  have hupO : ∀ w ∈ oGuardOwedAll t rd, Conformance.imprintable (oSolid rd) w = true →
+      (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built :=
+    fun w hw _ => ⟨(hcellAll w hw).2.2.1, (hcellAll w hw).2.2.2⟩
+  have hupC : ∀ w ∈ oGuardOwed t rd, Conformance.imprintable (oSolid rd) w = true →
+      (toPos w).up ∉ σ.built ∧ (toPos w).up.up ∉ σ.built :=
+    fun w hw _ => ⟨(hcellChk w hw).2.2.1, (hcellChk w hw).2.2.2⟩
+  -- Every door the checker may land at is physically admissible: unbuilt, at or above
+  -- the ground plane.  Schematic cells are nonnegative by hypothesis; a pillar handle
+  -- earns both halves from the standability the row itself demands of it.
+  have hdoorO : ∀ v ∈ oGuardOwedAll t rd, Conformance.imprintable (oSolid rd) v = true →
+      toPos v ∈ ReturnNow σ :=
+    fun v hv _ => ⟨(hcellAll v hv).2.1, schemOf_nonneg hpos _ (hcellAll v hv).1⟩
+  have hdoorC : ∀ v ∈ oGuardOwed t rd, Conformance.imprintable (oSolid rd) v = true →
+      toPos v ∈ ReturnNow σ :=
+    fun v hv _ => ⟨(hcellChk v hv).2.1, schemOf_nonneg hpos _ (hcellChk v hv).1⟩
+  have hdoorH : ∀ a ∈ oGuardHandles t rd,
+      Conformance.canStand (oSolid rd) a = true → toPos a ∈ ReturnNow σ := by
+    intro a _ hcs
+    have h0 : (0 : ℤ) ≤ a.y := canStand_nonneg hsolid.floor hcs
+    refine ⟨fun hb => ?_, h0⟩
+    have hsol : (oSolid rd).contains a = true :=
+      hsolid.complete a h0 (Or.inr (Or.inl hb))
+    simp only [Conformance.canStand, hsol] at hcs
+    simp at hcs
   have hseal : ∀ (c : Col) (yy : ℤ), 0 ≤ yy →
       ((oSealing rd).contains ⟨c.1, yy, c.2⟩ = true ↔ colPos c yy ∈ σ.built) := by
     intro c yy hy
     simpa only [toPos, colPos] using hrenD.2.2.2.2.2 ⟨c.1, yy, c.2⟩ hy
-  have hstrand := strandReason_sound hsolid hseal (fun _ => Iff.rfl)
-    hflatRow hup hrow
+  have hstrand := strandReasonAny_sound (D := ReturnNow σ) hsolid hseal (fun _ => Iff.rfl)
+    hflatRow hupO hupC hdoorO hdoorC hdoorH hrow
   have hextSub : ∀ c,
       OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) c →
         extOf (SchemOf t.blocks) c := by
@@ -3160,27 +3181,61 @@ by
       w ∈ (oW t).slices[j]! → (oBuilt rd).contains w = false →
       Conformance.imprintable (oSolid rd) w = true →
       (oPillarHeld t rd j = false ∨ (oBegun rd).contains j = true) →
+      (oD t).guardTopSlice (oBuilt rd) (oPending rd) (oBegun rd) (oBorn rd) j = true →
+      ((oBegun rd).contains j = false ∨
+        Conformance.begunFrontier (oBuilt rd) w = true) →
       ∃ v ∈ TofOf (oW t) j, v ∉ σ.built ∧ Imprintable σ v ∧
-        AccessibleFrom (extOf (SchemOf t.blocks)) σ
-          (OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
-            (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ)
-          σ.feet v := by
-    intro j hjD hU w hwT hwnb hwimp hlock
+        AccessibleFrom (extOf (SchemOf t.blocks)) σ (ReturnNow σ) σ.feet v := by
+    intro j hjD hU w hwT hwnb hwimp hlock htop hfront
     have hreadyJ := (hready (oPillarHeld t rd) j hjD).mpr ⟨hU, by
       simpa only [oPillarHeld] using hlock⟩
     have hreadyJ' := hreadyJ
     rw [← hlockEq] at hreadyJ'
     have hwO : w ∈ oGuardOwed t rd := by
       apply mem_guardOwed_iff.mpr
-      exact ⟨j, hjD, hreadyJ', hwT, hwnb⟩
+      exact ⟨j, hjD, hreadyJ', htop, hwT, hwnb, hfront⟩
     have hacc := hstrand.1 w hwO hwimp
     refine ⟨toPos w, mem_TofOf.mpr hwT, ?_, imprintable_sound hsolid hwimp, ?_⟩
     · intro hb
       have ht := (hbuilt w).mpr hb
       rw [ht] at hwnb
       exact Bool.noConfusion hwnb
-    · simpa only [σ, toPos_MC3_up] using
-        accessibleFrom_mono_ext hextSub (accessibleFrom_mono_owed howedSub hacc)
+    · simpa only [σ, toPos_MC3_up] using accessibleFrom_mono_ext hextSub hacc
+  -- The checker's top-slice filter IS the model's level maximality: a pending slice is
+  -- live (`BraidSched.pend`), so at the lock-free menu `owedReady` is exactly
+  -- `Unsuspended`, and the two level readings agree (`lvl_TofOf`).
+  have htopOf : ∀ j ∈ oPending rd,
+      (∀ U ∈ (oPending rP').map (TofOf (oW t)),
+        Unsuspended (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+          (theSlices (SchemOf t.blocks)) ((oPending rP').map (TofOf (oW t))) σ U →
+        (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ lvl (TofOf (oW t) j)) →
+      (oD t).guardTopSlice (oBuilt rd) (oPending rd) (oBegun rd) (oBorn rd) j = true := by
+    intro j hjD hmaxj
+    have hlvlOf : ∀ k ∈ oPending rd, lvl (TofOf (oW t) k) = (oW t).lvl[k]! := by
+      intro k hk
+      rw [hW]
+      exact lvl_TofOf t.blocks (by rw [← hW]; exact hpr k hk)
+    simp only [Conformance.Data.guardTopSlice, List.all_eq_true]
+    intro k hk
+    by_cases hr : (oD t).owedReady (oBuilt rd) (oPending rd) (oBegun rd) (oBorn rd)
+        (fun _ => false) k = true
+    · have hUk := (hready (fun _ => false) k hk).mp hr
+      have hkmem : TofOf (oW t) k ∈ (oPending rP').map (TofOf (oW t)) :=
+        List.mem_map.mpr ⟨k, hpendD ▸ hk, rfl⟩
+      have hle := hmaxj _ hkmem hUk.1 (_hbase.pend _ hkmem)
+      rw [hlvlOf k hk, hlvlOf j hjD] at hle
+      simp only [hD, mkData_w, ← hW, Bool.or_eq_true, decide_eq_true_eq]
+      exact Or.inr hle
+    · simp only [bool_of_not hr, Bool.not_false, Bool.true_or]
+  -- The begun frontier, transported: a built side neighbour of a slice cell is exactly
+  -- the checker's minted same-level frontier.
+  have hfrontOf : ∀ (q : C3) (d : ℤ × ℤ), d ∈ dirs → (toPos q).side d ∈ σ.built →
+      Conformance.begunFrontier (oBuilt rd) q = true := by
+    intro q d hd hs
+    simp only [Conformance.begunFrontier, List.any_eq_true]
+    exact ⟨d, by simpa [dirs, Conformance.dirs] using hd,
+      (hbuilt (Conformance.MC3 q d.1 0 d.2)).mpr
+        (by simpa [toPos, Conformance.MC3, Pos.side] using hs)⟩
   -- Now choose the level-maximal live slice required by `GuardTop`.
   by_cases hlive : ∃ T ∈ (oPending rP').map (TofOf (oW t)),
       Unsuspended (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
@@ -3208,6 +3263,8 @@ by
         hvnb (by rw [← hqv]; exact (hbuilt q).mp ht))
       exact ordinary j hjD hUT q (by simpa [hW] using hqT) hqnb hqimp
         (Or.inr ((hbegun j).mpr hbeg))
+        (htopOf j hjD (fun U hUr hUU hUun => hmax U hUr ⟨hUU, hUun⟩))
+        (Or.inr (hfrontOf q d hd (by simpa [hqv] using hsideB)))
     · -- An unbegun top uses the handle row when committed, or when no ordinary checker
       -- cell is imprintable; otherwise it uses that ordinary cell.
       have pillar (harm : (oPillarHeld t rd j ||
@@ -3216,10 +3273,8 @@ by
           ¬ Begun σ (TofOf (oW t) j) ∧
             ∃ b ∈ TofOf (oW t) j, b ∉ σ.built ∧ ∃ S,
               ShapeFits (SchemOf t.blocks) σ b S ∧ S.cells b ≠ [] ∧
-                HandleAccessibleFrom (extOf (SchemOf t.blocks)) σ
-                  (OwedNow (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
-                    (theSlices (SchemOf t.blocks))
-                    ((oPending rP').map (TofOf (oW t))) σ) σ.feet ((S.support b).up) := by
+                HandleAccessibleFrom (extOf (SchemOf t.blocks)) σ (ReturnNow σ) σ.feet
+                  ((S.support b).up) := by
         let group := ((oW t).slices[j]!).toList.filter fun q => !(oBuilt rd).contains q
         have hgNe : (!group.isEmpty) = true := by
           obtain ⟨q, hqT, hq⟩ := exists_of_mem_TofOf hw₀T
@@ -3236,6 +3291,7 @@ by
           change group ∈ Conformance.guardPillar (oD t) (oBuilt rd) (oSolid rd)
             (oPending rd) (oBegun rd) (oBorn rd) (oChoices rd) (oAband rd)
           apply mem_guardPillar_of (D := oD t) hjD hreadyP
+            (htopOf j hjD (fun U hUr hUU hUun => hmax U hUr ⟨hUU, hUun⟩))
           · simpa only [group, oD, mkData_w] using hgNe
           · simpa only [group, oPillarHeld, oD, mkData_w] using harm
         obtain ⟨b, hbG, sh, hshapes, hshne, hfit, hhandle⟩ := hstrand.2 group hgmem
@@ -3257,8 +3313,7 @@ by
           exact Bool.noConfusion hbNB
         · rw [← shpOf_head_eq_support_up hcorr hshne]
           simpa only [σ, toPos_MC3_up] using
-            handleAccessibleFrom_mono_ext hextSub
-              (handleAccessibleFrom_mono_owed howedSub hhandle)
+            handleAccessibleFrom_mono_ext hextSub hhandle
       by_cases hheld : oPillarHeld t rd j = true
       · exact Or.inr (pillar (by simp [hheld]))
       · by_cases himp : ∃ q ∈ (oW t).slices[j]!,
@@ -3266,7 +3321,9 @@ by
               Conformance.imprintable (oSolid rd) q = true
         · obtain ⟨q, hqT, hqnb, hqimp⟩ := himp
           exact Or.inl (ordinary j hjD hUT q hqT hqnb hqimp
-            (Or.inl (bool_of_not hheld)))
+            (Or.inl (bool_of_not hheld))
+            (htopOf j hjD (fun U hUr hUU hUun => hmax U hUr ⟨hUU, hUun⟩))
+            (Or.inl (bool_of_not (fun hb => hbeg ((hbegun j).mp hb)))))
         · have hall : (((oW t).slices[j]!).toList.filter
               fun q => !(oBuilt rd).contains q).all
                 (fun q => !Conformance.imprintable (oSolid rd) q) = true := by

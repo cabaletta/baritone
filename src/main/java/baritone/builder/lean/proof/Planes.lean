@@ -1176,7 +1176,12 @@ so an implementation may establish it by Java's speculative navmesh calculation,
 checker on a recorded landing, or by a structural theorem such as `menu_guarded_of_top`.
 
 The ordinary arm retains `MenuE`'s emission datum because it is part of the raw scheduler
-interface; preservation below reads the stronger landing conjunct directly. -/
+interface; preservation below reads the stronger landing conjunct directly.
+
+This definition is a RECORD of Java's menu, not a lemma about it: no theorem consumes it.
+The guard enters the results through the step lemmas that need it — the retained arm's
+`BraidSchedE.step_retained_guarded` and, via it, `any_retained_choice_safe` — while the
+ordinary arm proves its own landing guard and the driver never takes the retained arm. -/
 abbrev MenuG (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos))
     (W : Finset Pos) (σ : State) : Prop :=
