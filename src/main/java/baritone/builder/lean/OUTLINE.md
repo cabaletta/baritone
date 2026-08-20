@@ -508,3 +508,36 @@ the honest render of Java's loop-top guard:
 Design record: `design-guard-filtered.md` REV 5.10–6.5 (the coordinator's rulings, the
 probe evidence, the null-window migration, and the two debts' exact statements) in the
 session scratchpad.
+
+## The filtered menu (2026-08-19, landed)
+
+`menu_nonempty` now concludes `MenuG`, not `MenuE` — the menu with Java's own
+speculative no-strand filter applied at the landing, which is the menu Java would
+actually offer. The route:
+
+* **The retained arm is VACUOUS at a menu state** (`retained_menu_arm_absurd`,
+  `proof/Planes.lean`). `RetainedBlockConforming.heldAbove` demands a begun pending slice
+  strictly ABOVE the placement; the menu's retained arm carries top-dominance, which caps
+  every live pending slice with an unbuilt cell at or below it. `BraidSched.pend` gives
+  the unbuilt cell and `BraidSched.unsuspended_of_begun` gives liveness — "a begun slice
+  never wakes", i.e. a begun pending slice is live at slice granularity, because its gates
+  settled before its first block and sealing, peel loss and freezing are each impossible
+  once work has begun. The two facts collide: `False`.
+* **So the dispatch always yields the ordinary arm**, whose landing guard is a theorem
+  (free at a perch-plane item, `menu_guarded_of_top` at a top serve). That is
+  `BraidSchedE.progress_guarded`, and `menu_nonempty` is now its wrapper.
+* **`guard_top_landing` was generalized off the menu's anchor** on the way here: its
+  post-state hypothesis is an arbitrary `BraidSched` at any window/anchor, not the menu's
+  own pair. The retained-arm vacuity made that generality unnecessary for this result;
+  it is kept because the trace side arrives at the checker's rendered pair.
+* **What this does NOT close**: `any_retained_choice_safe` still takes `LandingGuard` as a
+  hypothesis, because Java's real retained placements (9,330 of the 92,067 traces) carry
+  no dominance datum and the vacuity argument does not reach them. For those it is
+  DISCHARGED, not assumed, by `Reflect.accepted_step_guard` at every placement of an
+  accepted trace.
+
+Open, deferred by the owner: 93 of 1,132,353 measured unlocks in the Java corpus are
+eye-level (+2 above the placement); all 93 are inside pillar bursts and none is of begun
+work. The owner's position is that a danger hold should have made each a +1, i.e. that
+they are a Java bug rather than a feature the model must render — nothing in the Lean
+depends on the answer (`guard_top_landing`'s wake taxonomy already admits +2).

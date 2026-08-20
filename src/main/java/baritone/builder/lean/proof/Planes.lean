@@ -1178,10 +1178,13 @@ checker on a recorded landing, or by a structural theorem such as `menu_guarded_
 The ordinary arm retains `MenuE`'s emission datum because it is part of the raw scheduler
 interface; preservation below reads the stronger landing conjunct directly.
 
-This definition is a RECORD of Java's menu, not a lemma about it: no theorem consumes it.
-The guard enters the results through the step lemmas that need it — the retained arm's
-`BraidSchedE.step_retained_guarded` and, via it, `any_retained_choice_safe` — while the
-ordinary arm proves its own landing guard and the driver never takes the retained arm. -/
+`menu_nonempty` (`GuaranteedProgress.lean`) concludes THIS menu, not `MenuE`: while
+pending slices remain, the FILTERED menu still offers an item, and that item is always the
+ordinary arm — a retained candidate cannot occur at a menu state at all
+(`retained_menu_arm_absurd`), and the ordinary arm's landing guard is discharged by
+`menu_guarded_of_top`. The guard reaches the safety side separately, through the step
+lemma that needs it: the retained arm's `BraidSchedE.step_retained_guarded` and, via it,
+`any_retained_choice_safe`. -/
 abbrev MenuG (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos))
     (W : Finset Pos) (σ : State) : Prop :=
