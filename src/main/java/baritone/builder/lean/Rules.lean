@@ -289,8 +289,10 @@ jump-place, never by raised travel. Landing at `w` itself is the direct arm; lan
 lower in its component and moving is the reunion — the low door. Every arm of the
 predicate is realizable movement (`access_place`). The landing stance is standable
 where it is used (`stanceOK`; the exit's standability is the move's own conclusion).
-`strandReason` computes this conservative all-future-block diagnostic; Java's
-`Navmesh.descentThreat` itself ranges only over currently imprinted work. -/
+The executable checker supplies its selected top targets separately and uses every
+pending unbuilt schematic cell as a possible reunion door; Java's target loop itself
+ranges only over currently imprinted work, while its movement may return through retained
+earlier-frontier work. -/
 def AccessibleFrom (Ext : ℤ × ℤ → Prop) (σ : State)
     (owed : Set Pos) (perch w : Pos) : Prop :=
   (∃ s, workStance w s ∧ Move σ perch s) ∨

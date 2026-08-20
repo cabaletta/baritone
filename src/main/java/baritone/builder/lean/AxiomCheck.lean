@@ -7,7 +7,7 @@ import Proof3Splitters
 
     lake env lean AxiomCheck.lean
 
-prints the axioms under every theorem `README.md` links — the seven headline theorems of
+prints the axioms under every theorem `README.md` links — the eight headline theorems of
 `GuaranteedProgress.lean` and `TraceSoundness.lean`, plus the separate `ThreeSplitters/`
 development's headliners. Each line must report exactly
 
@@ -27,6 +27,7 @@ show up here.
 #print axioms Builder.menu_nonempty
 #print axioms Builder.any_menu_choice_safe
 #print axioms Builder.any_retained_choice_safe
+#print axioms Builder.any_strategy_choice_safe
 #print axioms Builder.strategy_completes_any_schematic
 
 -- Trace soundness (`TraceSoundness.lean`)

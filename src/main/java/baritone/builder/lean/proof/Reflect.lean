@@ -4477,6 +4477,34 @@ theorem slices_mem_iff (cells : Array C3) (S : Finset Pos) :
         (TofOf (Conformance.mkWld cells)) ↔ S ∈ theSlices (SchemOf cells) :=
   ((theSlices_perm cells).mem_iff (a := S)).symm
 
+/-- The executable terrain intake is the model's `BottomSupported` contract.  This is
+the missing converse at the boundary: an accepted trace has already run
+`Wld.bottomSupported`, and the executable component family is `theSlices` by
+`slices_mem_iff`. -/
+theorem bottomSupported_sound (cells : Array C3)
+    (h : (Conformance.mkWld cells).bottomSupported = true) :
+    BottomSupported (SchemOf cells) (theSlices (SchemOf cells)) := by
+  intro S hS hnogate p hp
+  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ((slices_mem_iff cells S).mpr hS)
+  unfold Conformance.Wld.bottomSupported at h
+  have hrow := List.all_eq_true.mp h j hj
+  have hno : ((Conformance.mkWld cells).slices[j]!).all (fun b =>
+      b.gateCells.all fun q => !(Conformance.mkWld cells).schem.contains q) = true := by
+    apply Array.all_eq_true'.mpr
+    intro b hb
+    apply List.all_eq_true.mpr
+    intro q hq
+    rw [Bool.not_eq_true', ← Bool.not_eq_true, mkWld_schem]
+    intro hqs
+    exact hnogate (toPos b) (mem_TofOf.mpr hb) (toPos q) hqs
+      ((mem_gateCells_iff b q).mp hq)
+  simp only [hno, Bool.not_true, Bool.false_or] at hrow
+  have hpraw : ofPos p ∈ (Conformance.mkWld cells).slices[j]! :=
+    mem_TofOf.mp (by simpa using hp)
+  have hpy := Array.all_eq_true'.mp hrow (ofPos p) hpraw
+  change (ofPos p).y = 0
+  simpa using hpy
+
 theorem hasPeel_iff_end (cells : Array C3) {i : ℕ}
     (hi : i < (Conformance.mkWld cells).slices.size) (y : ℤ)
     (hy : y = (Conformance.mkWld cells).lvl[i]! ∨ y = (Conformance.mkWld cells).lvl[i]! - 1)
@@ -9599,6 +9627,15 @@ theorem oprologue_skipTest {t : Conformance.Trace} {v : Conformance.Verdict} {b 
   repeat' split at h
   all_goals first | injection h | assumption
 
+/-- The other solve-time terrain check, read off a passing prologue. -/
+theorem oprologue_bottomSupported {t : Conformance.Trace} {v : Conformance.Verdict}
+    {b : Bool} {k n : ℕ} (h : oprologue t v = .pass b k n) :
+    (oW t).bottomSupported = true := by
+  unfold oprologue at h
+  repeat' split at h
+  all_goals first | injection h |
+    (cases hb : (oW t).bottomSupported <;> simp_all)
+
 /-! ## The order loop's arm inventory
 
 Every test the loop runs, in the order it runs it. Read with `obody` (the prologue) and
@@ -13339,7 +13376,7 @@ theorem mem_guardOwed_iff {D : Data} {built : Std.HashSet C3} {pending : List Na
     D.owedReady built pending begun bornAbove
         (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j &&
       D.guardTopSlice built pending begun bornAbove j
-  let step := fun (owed : List C3) j =>
+  let step := fun (owed : List C3) (j : Nat) =>
     if ready j then
       (D.w.slices[j]!).foldl
         (fun owed q => if !built.contains q &&
@@ -13392,96 +13429,64 @@ theorem mem_guardOwed_iff {D : Data} {built : Std.HashSet C3} {pending : List Na
             · exact Or.inr ⟨j, hj, hrj, hqj, hbj, hfj⟩
   simpa [ready, Bool.and_eq_true, and_assoc] using hfold pending []
 
-/-- `guardOwedAll` as an explicit fold — the same shape as `guardOwed_eq_fold` without
-the top-slice conjunct, since the reunion population keeps every live slice. -/
+/-- `guardOwedAll` as an explicit fold over every pending slice. -/
 theorem guardOwedAll_eq_fold (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     (begun bornAbove : Std.HashSet Nat)
     (pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)) :
     Conformance.guardOwedAll D built pending begun bornAbove pillarChoices abandonedLocks =
       pending.foldl (fun owed j =>
-        if D.owedReady built pending begun bornAbove
-              (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j then
-          (D.w.slices[j]!).foldl
-            (fun owed q => if !built.contains q &&
-              (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
-              else owed) owed
-        else owed) [] := by
+        Array.foldl (fun owed q => if !built.contains q then q :: owed else owed)
+          owed (D.w.slices[j]!)) [] := by
   unfold Conformance.guardOwedAll
   simp only [Id.run, id_bind_eq, ite_pure_yield, ← Array.forIn_toList,
     forIn_id_foldl, Array.foldl_toList]
   rfl
 
-/-- Exact membership in the full reunion population: a live slice's unbuilt cell, on its
-minted frontier when the slice is begun.  This is `mem_guardOwed_iff` without the
-top-slice filter — the doors the no-strand row may land at, as opposed to the targets it
-sweeps. -/
+/-- Exact membership in the full reunion population: an unbuilt cell of a pending slice.
+This deliberately retains historical Java work after it leaves the current minted frontier. -/
 theorem mem_guardOwedAll_iff {D : Data} {built : Std.HashSet C3} {pending : List Nat}
     {begun bornAbove : Std.HashSet Nat}
     {pillarChoices abandonedLocks : List (Conformance.RecordedPillarChoice × Nat)}
     {q : C3} :
     q ∈ Conformance.guardOwedAll D built pending begun bornAbove pillarChoices
         abandonedLocks ↔
-      ∃ j ∈ pending,
-        D.owedReady built pending begun bornAbove
-            (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j = true ∧
-          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
-          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+      ∃ j ∈ pending, q ∈ D.w.slices[j]! ∧ built.contains q = false := by
   rw [guardOwedAll_eq_fold]
-  let ready := fun j =>
-    D.owedReady built pending begun bornAbove
-      (Conformance.guardPillarHeld D.w pillarChoices abandonedLocks) j
-  let step := fun (owed : List C3) j =>
-    if ready j then
-      (D.w.slices[j]!).foldl
-        (fun owed q => if !built.contains q &&
-          (!begun.contains j || Conformance.begunFrontier built q) then q :: owed
-          else owed) owed
-    else owed
+  let step := fun (owed : List C3) (j : Nat) =>
+    Array.foldl (fun owed q => if !built.contains q then q :: owed else owed)
+      owed (D.w.slices[j]!)
   change q ∈ pending.foldl step [] ↔ _
   have hfold : ∀ (l : List Nat) (init : List C3),
       q ∈ l.foldl step init ↔
-        q ∈ init ∨ ∃ j ∈ l, ready j = true ∧
-          q ∈ D.w.slices[j]! ∧ built.contains q = false ∧
-          (begun.contains j = false ∨ Conformance.begunFrontier built q = true) := by
+        q ∈ init ∨ ∃ j ∈ l, q ∈ D.w.slices[j]! ∧ built.contains q = false := by
     intro l
     induction l with
     | nil => intro init; simp
     | cons a tl ih =>
       intro init
       rw [List.foldl_cons, ih]
-      cases hr : ready a
-      · simp [step, hr]
-      · have hinner0 := foldl_filter_cons_mem (fun q : C3 => !built.contains q &&
-            (!begun.contains a || Conformance.begunFrontier built q))
-            (D.w.slices[a]!).toList init q
-        rw [Array.foldl_toList] at hinner0
-        have hinner : q ∈ (D.w.slices[a]!).foldl
-              (fun acc q => if !built.contains q &&
-                (!begun.contains a || Conformance.begunFrontier built q) then q :: acc
-                else acc) init ↔
-            q ∈ init ∨ q ∈ D.w.slices[a]! ∧ built.contains q = false ∧
-              (begun.contains a = false ∨ Conformance.begunFrontier built q = true) := by
-          rw [hinner0]
-          simp only [Array.mem_toList_iff, Bool.and_eq_true, Bool.not_eq_true',
-            Bool.or_eq_true]
-        rw [show step init a = (D.w.slices[a]!).foldl
-            (fun owed q => if !built.contains q &&
-              (!begun.contains a || Conformance.begunFrontier built q) then q :: owed
-              else owed) init by
-              simp [step, hr], hinner]
-        simp only [List.mem_cons]
-        constructor
-        · rintro ((hi | ha) | ht)
-          · exact Or.inl hi
-          · exact Or.inr ⟨a, Or.inl rfl, hr, ha.1, ha.2.1, ha.2.2⟩
-          · rcases ht with ⟨j, hj, hrj, hqj, hbj, hfj⟩
-            exact Or.inr ⟨j, Or.inr hj, hrj, hqj, hbj, hfj⟩
-        · rintro (hi | ⟨j, hj, hrj, hqj, hbj, hfj⟩)
-          · exact Or.inl (Or.inl hi)
-          · rcases hj with rfl | hj
-            · exact Or.inl (Or.inr ⟨hqj, hbj, hfj⟩)
-            · exact Or.inr ⟨j, hj, hrj, hqj, hbj, hfj⟩
-  simpa [ready, and_assoc] using hfold pending []
+      have hinner0 := foldl_filter_cons_mem (fun q : C3 => !built.contains q)
+        (D.w.slices[a]!).toList init q
+      rw [Array.foldl_toList] at hinner0
+      have hinner : q ∈ step init a ↔
+          q ∈ init ∨ q ∈ D.w.slices[a]! ∧ built.contains q = false := by
+        simp only [step]
+        rw [hinner0]
+        simp only [Array.mem_toList_iff, Bool.not_eq_true']
+      rw [hinner]
+      simp only [List.mem_cons]
+      constructor
+      · rintro ((hi | ha) | ht)
+        · exact Or.inl hi
+        · exact Or.inr ⟨a, Or.inl rfl, ha⟩
+        · rcases ht with ⟨j, hj, hqj, hbj⟩
+          exact Or.inr ⟨j, Or.inr hj, hqj, hbj⟩
+      · rintro (hi | ⟨j, hj, hqj, hbj⟩)
+        · exact Or.inl (Or.inl hi)
+        · rcases hj with rfl | hj
+          · exact Or.inl (Or.inr ⟨hqj, hbj⟩)
+          · exact Or.inr ⟨j, hj, hqj, hbj⟩
+  simpa using hfold pending []
 
 /-- Once an item is in an accumulator, a fold whose step either keeps the accumulator
 or prepends one item cannot remove it. -/
@@ -20787,6 +20792,25 @@ theorem oShift_zero_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨hmr, -⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   exact oShift_eq_zero hterr rfl hmr
+
+/-- **The solve-time floor contract, on acceptance alone.** The order prologue already
+checks the executable component family; `bottomSupported_sound` identifies that family
+with `theSlices`, so downstream strategy theorems do not need to ask the caller for the
+same fact a second time. -/
+theorem bottomSupported_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks)) := by
+  obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
+  have hp : oprologue t
+      (otail t (stepRun (obody t) (t.steps.push (.walk t.start)).toList (oinit t)))
+      = .pass x k n := by
+    rw [← orderReplay_eq t hterr]
+    exact replayInFrame_of_pass h
+  have hb := oprologue_bottomSupported hp
+  have hblk : t.blocks.map (oSh t) = t.blocks := oBlocks_id (oShift_zero_of_pass h)
+  have hs := bottomSupported_sound (t.blocks.map (oSh t)) (by
+    simpa only [oW] using hb)
+  rwa [hblk] at hs
 
 /-- **The physics end theorem, on acceptance alone.** `replay_physics_exact` with every
 ingestion premise discharged and `σ₀` instantiated at the empty state over the trace's own

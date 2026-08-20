@@ -6,18 +6,17 @@ import Composition
 `Conformance.lean` is the executable validator: it replays a planner trace block by
 block — the state is the set of placed cells, everything re-derived from the built
 world, nothing taken on the planner's word — and answers `pass` or `fail`. The three
-theorems below say what a `pass` verdict *means*. For the first two, acceptance
+theorems below say what a `pass` verdict *means*. Acceptance
 (`Conformance.replay t = .pass x k n`) is the only hypothesis about the trace; the
-third adds the `BottomSupported` terrain contract the completion theorem carries.
+checker-side floor test is reflected to `BottomSupported` rather than repeated as a premise.
 
 * `accepted_trace_builds_the_schematic` — an accepted trace is a legal, walk-justified,
   block-by-block run (`WalkRun`, `Rules.lean`) from the trace's own start that builds
   EXACTLY the schematic.
 * `accepted_trace_on_the_menu` — every schematic placement of an accepted trace is a
-  menu item, judged at the state the run visits at the placement's own opening instant.
-  `BlockItem` (`Reflect.lean`) is by definition
-  `BraidConforming ∨ RetainedBlockConforming` — literally the menu
-  `GuaranteedProgress.lean` proves safe, the same constants, not a lookalike.
+  `StrategyStep`, judged at the state the run visits at the placement's own opening
+  instant. Its `StrategyItem` is the same guarded ordinary-or-retained predicate that
+  `GuaranteedProgress.lean` proves safe, and its landing carries the successor schedule.
 * `accepted_trace_never_stuck` — from the perch of every placement of an accepted
   trace, the rest of the schematic is still completable by a legal run of the
   proven strategy: an accepted planner never paints itself into a corner.
@@ -60,7 +59,7 @@ theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
       σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ :=
   replay_physics_exact_of_pass h
 
-/-- **Every placement of an accepted trace is on the menu.** For every schematic
+/-- **Every placement of an accepted trace has the raw structural item.** For every schematic
 placement of a trace the checker accepts, the act's span is located (`preO` is the
 opening instant — the placement's own instant, or its burst's opening when the placement
 is mid-burst; nothing between opening and closing places another schematic block), the
@@ -75,7 +74,7 @@ arm at any window and plane, and `Builder.any_retained_choice_safe` takes the re
 arm at any window/anchor pair — the rendered pair included. The frame shift is pinned to
 zero in-statement, so the `SchemOf (t.blocks.map (oSh t))` this theorem speaks of is
 `SchemOf t.blocks` — the same schematic as the other two theorems. -/
-theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat}
+theorem accepted_trace_structural_item {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     oShift t = 0 ∧
     ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
@@ -109,15 +108,32 @@ theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat
         OBraidWrite t (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) p i rO rC :=
   ⟨oShift_zero_of_pass h, replay_menu_folded_of_pass h⟩
 
+/-- **Every accepted Java placement is literally a step of the proved strategy.** The
+opening state is the one the act visits (or the scaffold-free opening of its burst), the
+chosen block is a `StrategyItem` of the ordinary or retained router tier, its checker-
+verified landing guard is part of that same item, and the landing re-establishes the
+parked schedule.  Unlike the lower-level structural theorem above, this is the exact
+guarded two-tier predicate used by `Builder.any_strategy_choice_safe`. -/
+theorem accepted_trace_on_the_menu {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (h : Conformance.replay t = .pass x k n) :
+    ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
+      (post : List Conformance.TStep),
+      t.steps.toList = pre ++ .place p f pes pey cert :: post →
+      ∃ (preO mid₀ : List Conformance.TStep),
+        preO ++ mid₀ = pre ∧
+        (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf = ∅ ∧
+        StrategyStep (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+          (theSlices (SchemOf t.blocks))
+          (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO) (toPos p) :=
+  replay_braid_thread_of_pass h
+
 /-- **An accepted planner is never stuck.** From the perch of every schematic placement
 of an accepted trace — the block placed, nothing standing, the player atop it — the rest
 of the schematic is still completable by a legal, walk-justified run of the
-proven strategy. `hbottom` is the same solve-time terrain contract
-`GuaranteedProgress.strategy_completes_any_schematic` carries; acceptance supplies
-everything else. -/
+proven strategy. Acceptance supplies the same solve-time `BottomSupported` contract
+that `GuaranteedProgress.strategy_completes_any_schematic` carries. -/
 theorem accepted_trace_never_stuck {t : Conformance.Trace} {x : Bool} {k n : Nat}
-    (h : Conformance.replay t = .pass x k n)
-    (hbottom : BottomSupported (SchemOf t.blocks) (theSlices (SchemOf t.blocks))) :
+    (h : Conformance.replay t = .pass x k n) :
     ∀ (pre : List Conformance.TStep) (p pes : C3) (f pey : Int) (cert : Conformance.Cert)
       (post : List Conformance.TStep),
       t.steps.toList = pre ++ .place p f pes pey cert :: post →
@@ -127,6 +143,6 @@ theorem accepted_trace_never_stuck {t : Conformance.Trace} {x : Bool} {k n : Nat
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) es σ' ∧
           σ'.built = SchemOf t.blocks :=
-  replay_never_stuck_of_pass h hbottom
+  replay_never_stuck_of_pass h
 
 end Reflect

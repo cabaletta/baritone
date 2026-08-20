@@ -154,9 +154,9 @@ row rather than a stricter invention:
   live slices that dominate every other live slice (`Data.guardTopSlice`, Java's
   highest-only `descentThreat` domain), and for a begun slice only its minted same-level
   frontier (`begunFrontier`);
-* **doors** (`guardOwedAll`) — the cells a descending return may LAND at: every live
-  slice's unbuilt cells, lower work included, because Java deliberately returns through
-  the lowest work of the selected target's component;
+* **doors** (`guardOwedAll`) — the cells a descending return may LAND at: every pending
+  slice's unbuilt cells, including historical frontier work, because Java deliberately
+  returns through the lowest retained work of the selected target's component;
 * **handle doors** (`guardHandles`) — the base cell of each live pillar commitment,
   a door but never a target: it is not a schematic cell, and Java reaches it as the low
   door of a committed column's component.
@@ -243,10 +243,23 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`1ccec2ca36a9e220eee0e784fdd2a4fe` (the 2026-08-20 jump-bonus round; previous pins
-`05e8266737455b0fb0e7880ddb22c518`, `dccb3e7cd3c37f4a4b25b3f8d095410f`).
+`ffe07a3552e7508562f609887a582431` (the 2026-08-20 retained-reunion round; previous pins
+`1ccec2ca36a9e220eee0e784fdd2a4fe`, `05e8266737455b0fb0e7880ddb22c518`,
+`dccb3e7cd3c37f4a4b25b3f8d095410f`).
 
-**The jump-bonus round (2026-08-20)**: `checkCert` used to READ the certificate's `j` flag
+**The retained-reunion round (2026-08-20)**: a minimized black-box schedule exposed one
+missing checker door after `(4,4,7)`. Java descended through retained earlier-frontier
+work at `(3,5,4)`, then walked within the target component; `AccessibleFrom` already
+models exactly that route, but `guardOwedAll` had discarded the door once it was no
+longer the begun slice's current frontier. The executable population now contains every
+unbuilt cell of every pending slice. This does not believe those cells are reachable:
+`strandReasonAgainstCore` still admits each one only after proving its standable exterior
+corridor and both movement legs. The exact rejected trace now passes. The combined corpus
+is 92,068 pass / 0 skip / 0 fail (16,423 interleaved, 9,331 retained), and the 28-case
+tamper suite remains 3 benign pass / 25 corruptions fail. No production Java planner code
+or pinned order changed.
+
+**The previous jump-bonus round (2026-08-20)**: `checkCert` used to READ the certificate's `j` flag
 and allow the claimed feet to sit one plane above the cited stance without ever testing
 that the bonus was earned — its own docstring promised the test that was not there. Java
 earns it exactly at `w.equals(owedTop.blockPos)` (`Planner.java:1090,1101`), the jump-place
@@ -534,56 +547,40 @@ the honest render of Java's loop-top guard:
      the model's level-maximality into `guardTopSlice`, `hfrontOf` a built side
      neighbour into `begunFrontier`, and the door lemmas entering the checker's landing
      set into `ReturnNow`.
-* **Axiom profile: 10/10 clean.** Every README-linked theorem — `menu_nonempty`,
-  `any_menu_choice_safe`, `any_retained_choice_safe`,
+* **Axiom profile: 11/11 clean.** Every README-linked theorem — `menu_nonempty`,
+  `any_menu_choice_safe`, `any_retained_choice_safe`, `any_strategy_choice_safe`,
   `strategy_completes_any_schematic`, and all three `accepted_trace_*` — depends on
   exactly `[propext, Classical.choice, Quot.sound]`. `strategy_completes_any_schematic`
   is byte-identical to HEAD.
-* `MenuE`'s ordinary arm now records one provable emission datum (perch-plane cert or
-  top-dominance) — what lets landings re-establish the field with no per-item guard
-  conjunct; the safety wrappers thread it (`hcd`).
+* `MenuE`'s ordinary arm records the progress proof's emission datum (perch-plane cert or
+  top-dominance); `StrategyItem` turns that into the static-flat-or-landing-guard evidence
+  the universal safety theorem consumes.
 
 Design record: `design-guard-filtered.md` REV 5.10–6.5 (the coordinator's rulings, the
 probe evidence, the null-window migration, and the two debts' exact statements) in the
 session scratchpad.
 
-## The single-armed menu (2026-08-20, landed)
+## The actual two-tier menu (2026-08-20, landed)
 
-`menu_nonempty` concludes `MenuG`, not `MenuE` — the menu with Java's own speculative
-no-strand filter applied at the landing — and BOTH menus are now single-armed. The route:
+`MenuG` now existentially packages `StrategyItem`, the exact guarded two-tier predicate:
 
-* **The retained arm is VACUOUS at a menu state** (`retained_menu_arm_absurd`,
-  `proof/Planes.lean`). `RetainedBlockConforming.heldAbove` demands a begun pending slice
-  strictly ABOVE the placement; the menu's retained arm carries top-dominance, which caps
-  every live pending slice with an unbuilt cell at or below it. `BraidSched.pend` gives
-  the unbuilt cell and `BraidSched.unsuspended_of_begun` gives liveness — "a begun slice
-  never wakes", i.e. a begun pending slice is live at slice granularity, because its gates
-  settled before its first block and sealing, peel loss and freezing are each impossible
-  once work has begun. The two facts collide: `False`.
-* **The refutation was pushed to the PRODUCER and the arm DELETED.** It first landed at the
-  consumer (`progress_guarded`), which left a live retained-item construction in the
-  progress chain feeding an uninhabitable disjunct. `braid_route_serve`'s own `htopT` is
-  the dominance datum, so its `habv` branch — "something begun strictly above the landing
-  takes the retained arm" — refutes in four lines where it used to build an item. With
-  both branches refuted, the retained disjunct is gone from `MenuE` AND `MenuG`, the whole
-  forwarding chain (`progress_park_noperch`, `progress_park`, `progress`) collapses to a
-  single case, and `BraidSchedE.complete`'s induction loses its retained case.
-* **So the dispatch always yields the ordinary arm**, whose landing guard is a theorem
-  (free at a perch-plane item, `menu_guarded_of_top` at a top serve). That is
-  `BraidSchedE.progress_guarded`, and `menu_nonempty` is its wrapper.
-* **`guard_top_landing` was generalized off the menu's anchor** on the way here: its
-  post-state hypothesis is an arbitrary `BraidSched` at any window/anchor, not the menu's
-  own pair. The retained-arm vacuity made that generality unnecessary for this result;
-  it is kept because the trace side arrives at the checker's rendered pair.
-* **What this does NOT close**: `any_retained_choice_safe` still takes `LandingGuard` as a
-  hypothesis, because Java's real retained placements (9,330 of the 92,067 traces) carry
-  no dominance datum and the vacuity argument does not reach them. For those it is
-  DISCHARGED, not assumed, by `Reflect.accepted_step_guard` at every placement of an
-  accepted trace. The two are DIFFERENT predicates and must not be conflated: the menu's
-  retained arm carries dominance, the trace side's `BlockItem` retained arm does not.
-  `any_retained_choice_safe` is therefore not redundant — it is the only statement that
-  covers what Java actually does when it reaches down, and nothing else in the tree
-  consumes `BraidSchedE.any_retained_safe`.
+* the ordinary arm is `BraidConforming` plus either a perch-plane certificate or the
+  literal post-landing `LandingGuard`;
+* the retained arm is `RetainedBlockConforming` at the maintained anchor plus that same
+  `LandingGuard`.
+
+`BraidSchedE.progress_guarded` proves this menu nonempty by constructing an ordinary
+witness. That fact does not delete the retained arm: Java's reach-down selections inhabit
+it, and `BraidSchedE.any_strategy_item_safe` dispatches both arms to their preservation
+proofs. On the trace side, `StrategyStep` packages the exact selected `StrategyItem` with
+the parked successor schedule. `accepted_trace_on_the_menu` proves every accepted Java
+placement is such a step; the old raw `BlockItem` decomposition remains available as
+`accepted_trace_structural_item`, but is no longer the headline refinement claim.
+
+`retained_menu_arm_absurd` remains a useful local fact about the older dominance-bearing
+`MenuE` retained shape: dominance and `heldAbove` cannot coexist. It no longer licenses
+calling the actual strategy single-armed, because `StrategyItem` correctly uses the
+candidate's landing guard rather than requiring dominance of retained choices.
 
 Open, deferred by the owner: 93 of 1,132,353 measured unlocks in the Java corpus are
 eye-level (+2 above the placement); all 93 are inside pillar bursts and none is of begun

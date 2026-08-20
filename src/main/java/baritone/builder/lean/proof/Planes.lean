@@ -1127,7 +1127,7 @@ below the placement — contradicting the trigger. So the arm the menu offers is
 the ordinary one, and the menu's guard is a theorem rather than a filter condition.
 
 This says nothing about `RetainedBlockConforming` itself: Java really does place at a
-retained altitude (9,330 of 92,067 corpus traces), and `BraidSchedE.any_retained_safe`
+retained altitude (9,331 of 92,068 corpus traces), and `BraidSchedE.any_retained_safe`
 covers those. What is empty is the retained arm *of the menu-existence statement*, which
 carries dominance; the trace side's retained items do not. -/
 theorem retained_menu_arm_absurd {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -1187,32 +1187,32 @@ abbrev LandingGuard (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining' : List (Finset Pos)) (σ : State) (b : Pos) : Prop :=
   GuardTop Ext schematic slices remaining' (landingState σ b)
 
-/-- **The actual strategy menu.** `MenuE` is the raw structural candidate set.  `MenuG`
-is its Java-faithful viability filter: an ordinary or retained candidate is admitted only
-when the literal landing satisfies the no-strand guard.  The filter is abstract (a `Prop`),
-so an implementation may establish it by Java's speculative navmesh calculation, by the
-checker on a recorded landing, or by a structural theorem such as `menu_guarded_of_top`.
+/-- **One item of the actual strategy.** There are exactly the two block tiers Java's
+router writes: an ordinary braid item, or a retained-altitude item at the maintained
+anchor.  A non-flat ordinary item and every retained item carry the literal post-landing
+no-strand guard.  A flat ordinary item may use its static diagonal-frame proof instead;
+Java still checks it dynamically, so accepted Java choices satisfy the stronger side.
 
-The arm retains `MenuE`'s emission datum because it is part of the raw scheduler
-interface; preservation below reads the stronger landing conjunct directly.
+This is deliberately a `Prop`, not a chooser.  It is broad enough to preserve Java's
+arbitrary-ish ordering, but every inhabitant has exactly the evidence consumed by one of
+`step_any`, `step_guarded`, or `step_retained_guarded`. -/
+def StrategyItem (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
+    (slices remaining remaining' : List (Finset Pos))
+    (W : Finset Pos) (atop certY : ℤ) (σ : State) (T : Finset Pos) (b : Pos) : Prop :=
+  (BraidConforming Ext schematic slices remaining remaining' W certY σ T b ∧
+      (certY = b.y + 1 ∨ LandingGuard Ext schematic slices remaining' σ b)) ∨
+    (RetainedBlockConforming Ext schematic slices remaining remaining' W atop certY σ T b ∧
+      LandingGuard Ext schematic slices remaining' σ b)
 
-Both menus are SINGLE-ARMED: a retained candidate cannot occur at a menu state at all
-(`retained_menu_arm_absurd`, above), so the progress chain refutes that branch where it
-used to build an item. `menu_nonempty` (`GuaranteedProgress.lean`) concludes THIS menu,
-not `MenuE`: while pending slices remain, the FILTERED menu still offers an item, and its
-landing guard is discharged by `menu_guarded_of_top`. The guard reaches the safety side
-separately, through the step lemma that needs it — `BraidSchedE.step_retained_guarded`
-and, via it, `any_retained_choice_safe`, which is about Java's real reach-down placements
-rather than about anything the menu offers. -/
+/-- **The actual strategy menu.** Some guarded two-tier `StrategyItem` is available at
+the current scheduler state.  Progress constructs an ordinary inhabitant; the retained
+arm is nevertheless real and is the arm Java uses when it reaches below a maintained
+anchor. -/
 abbrev MenuG (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos))
-    (W : Finset Pos) (σ : State) : Prop :=
+    (W : Finset Pos) (atop : ℤ) (σ : State) : Prop :=
   ∃ T b remaining' certY,
-    BraidConforming Ext schematic slices remaining remaining' W certY σ T b ∧
-    (certY = b.y + 1 ∨
-      ((∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
-          (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) ∧
-        LandingGuard Ext schematic slices remaining' σ b))
+    StrategyItem Ext schematic slices remaining remaining' W atop certY σ T b
 
 /-! ## The min-level serve: selection, route, and the asymmetric item
 
@@ -4253,8 +4253,8 @@ whose built set is the whole schematic, and, appended, one such run from `σ` it
 
 The item is a universally quantified hypothesis. Nothing in this statement or its proof names
 a block: the choice belongs to the black-box strategy, and every conclusion holds for whatever
-it chooses. That is the sentence "you can do anything from the menu and maintain all
-invariants" — `step_any` is the invariant half, `complete` the completability half.
+it chooses. A flat item uses `step_any`; a dynamically guarded item uses `step_guarded`;
+`complete` supplies the completability half.
 
 Menu non-emptiness is the SEPARATE claim `BraidSchedE.progress` — a theorem too, since the
 deep serve closed. Its convenient witness is confined to the existential it lives in; it can
@@ -4273,9 +4273,7 @@ theorem BraidSchedE.any_menu_safe {Ext : ℤ × ℤ → Prop} {schematic : Finse
     (hscaf : σ.scaf = ∅)
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
-    (hcd : certY = b.y + 1 ∨
-      ∀ U ∈ remaining, Unsuspended Ext schematic slices remaining σ U →
-        (∃ v ∈ U, v ∉ σ.built) → lvl U ≤ b.y) :
+    (hcd : certY = b.y + 1 ∨ LandingGuard Ext schematic slices remaining' σ b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
@@ -4289,8 +4287,18 @@ theorem BraidSchedE.any_menu_safe {Ext : ℤ × ℤ → Prop} {schematic : Finse
       (∃ (esAll : List Event) (σ'' : State),
         WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) := by
-  obtain ⟨es, σ', escY', hrun, hbuilt', hscaf', hfeet', hge', hW'⟩ :=
-    BraidSchedE.step_any habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc hcd
+  have hstep : ∃ (es : List Event) (σ' : State) (escY' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
+      b.y + 1 ≤ escY' ∧
+      BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
+        escY' certY σ' := by
+    rcases hcd with hflat | hguard
+    · exact BraidSchedE.step_any habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc
+        (Or.inl hflat)
+    · exact BraidSchedE.step_guarded habove hext hgood hconnS hdisj hrkL hscaf hW hc
+        hguard
+  obtain ⟨es, σ', escY', hrun, hbuilt', hscaf', hfeet', hge', hW'⟩ := hstep
   have hscafE : σ'.scaf = ∅ := by rw [hscaf', hscaf]
   have hparked' : ParkedE (b.y + 1) σ' := by
     have hf : σ'.feet.y = b.y + 1 := by rw [hfeet']; simp only [Pos.up_y]
@@ -4386,6 +4394,48 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
     ⟨es₂, σ₂, hrun₂, hfin⟩,
     ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin⟩⟩
 
+/-- **Anything on the actual two-tier strategy menu is safe.** This is the single
+universal statement consumed by the black-box interpretation: the item may be ordinary
+or retained, and the successor window/anchor pair is existential because the router arm
+decides whether Java re-bases it or retains it. -/
+theorem BraidSchedE.any_strategy_item_safe {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {slices remaining remaining' : List (Finset Pos)}
+    {W : Finset Pos} {T : Finset Pos} {atop escY certY₀ certY : ℤ} {σ : State} {b : Pos}
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hext : ∀ c, Ext c → ∀ yy : ℤ, colPos c yy ∉ schematic)
+    (hgood : ∀ S ∈ slices, GoodSlice schematic S)
+    (hconnS : ∀ S ∈ slices, SliceConn S)
+    (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkP : ∀ S ∈ slices, ∃ d, HasPeel Ext schematic slices (lvl S) S d)
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
+    (hscaf : σ.scaf = ∅)
+    (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
+    (hitem : StrategyItem Ext schematic slices remaining remaining' W atop certY σ T b) :
+    ∃ (es : List Event) (σ' : State) (escY' : ℤ) (W' : Finset Pos) (atop' : ℤ),
+      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
+      b.y + 1 ≤ escY' ∧
+      BraidSchedE Ext schematic slices remaining' W' atop' escY' certY σ' ∧
+      ParkedE atop' σ' ∧
+      (∃ (es' : List Event) (σ'' : State),
+        WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
+        σ''.built = schematic) ∧
+      (∃ (esAll : List Event) (σ'' : State),
+        WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
+        σ''.built = schematic) := by
+  rcases hitem with ⟨hc, hguard⟩ | ⟨hc, hguard⟩
+  · obtain ⟨es, σ', escY', hrun, hbuilt, hflat, hfeet, hge, hW', hparked,
+        hfinish, hfinishAll⟩ :=
+      BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc hguard
+    exact ⟨es, σ', escY', windowStep W b, b.y + 1, hrun, hbuilt, hflat, hfeet, hge,
+      hW', hparked, hfinish, hfinishAll⟩
+  · obtain ⟨es, σ', escY', hrun, hbuilt, hflat, hfeet, hge, hW', hparked,
+        hfinish, hfinishAll⟩ :=
+      BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW.base
+        hc hguard
+    exact ⟨es, σ', escY', W, atop, hrun, hbuilt, hflat, hfeet, hge, hW', hparked,
+      hfinish, hfinishAll⟩
+
 #print axioms BraidConforming.retarget
 #print axioms exists_max_by
 #print axioms exists_liveTop
@@ -4405,12 +4455,12 @@ theorem BraidSchedE.any_retained_safe {Ext : ℤ × ℤ → Prop} {schematic : F
 #print axioms BraidSchedE.complete
 #print axioms BraidSchedE.any_menu_safe
 #print axioms BraidSchedE.any_retained_safe
+#print axioms BraidSchedE.any_strategy_item_safe
 
-/-- **The menu never empties — at the FILTERED menu.** `MenuG` is `MenuE` plus Java's own
-no-strand filter at the landing, and this is the statement that the strategy always has a
-move Java would actually offer. The upgrade costs nothing new: the retained arm is
-vacuous (`retained_menu_arm_absurd`), and the ordinary arm's landing guard is a theorem —
-free on a perch-plane item, `menu_guarded_of_top` at a top serve. -/
+/-- **The two-tier menu never empties.** The progress construction happens to emit an
+ordinary item: a perch-plane item uses the static flat arm, while a top serve obtains its
+landing guard from `menu_guarded_of_top`.  This proves non-emptiness of the same `MenuG`
+whose retained arm remains available to Java's arbitrary scheduler choices. -/
 theorem BraidSchedE.progress_guarded {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices remaining : List (Finset Pos)} {W : Finset Pos} {atop escY certY : ℤ}
     {σ : State}
@@ -4425,13 +4475,13 @@ theorem BraidSchedE.progress_guarded {Ext : ℤ × ℤ → Prop} {schematic : Fi
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY σ)
     (hparked : ParkedE atop σ)
     (hne : remaining ≠ []) :
-    MenuG Ext schematic slices remaining W σ := by
+    MenuG Ext schematic slices remaining W atop σ := by
   obtain ⟨T, b, remaining', cY, hc, hcd⟩ :=
     BraidSchedE.progress habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hparked hne
-  · refine ⟨T, b, remaining', cY, hc, ?_⟩
+  · refine ⟨T, b, remaining', cY, Or.inl ⟨hc, ?_⟩⟩
     rcases hcd with hflat | hdom
     · exact Or.inl hflat
-    · refine Or.inr ⟨hdom, ?_⟩
+    · refine Or.inr ?_
       have hgT := hgood T (hW.base.rsub T hc.mem)
       have hbs : b ∈ schematic := hgT.sub b hc.block
       have hTlvl : lvl T = b.y := (hgT.lvl_lev b hc.block).symm

@@ -2285,18 +2285,17 @@ public class PlannerTest {
     }
 
     @Test
-    public void javaChoosesARetainedAltitudeActionOutsideLeansMenuG() {
+    public void javaRetainedAltitudeActionIsInLeansTwoTierStrategyMenu() {
         // Minimized from broad-blob seed 9's production schedule. After C and A begin the y=6 slice, B is still
         // pending there. Java nevertheless reaches down and places I at y=4 before returning to finish B:
         //
         //     ... C A, (scaffold) I, B
         //
         // At I's opening instant the checker's braidOk predicate is false because the other begun pending slice has
-        // lvl 6 > I.y 4. Thus I is RetainedBlockConforming, not BraidConforming. That was part of MenuG before
-        // 4a6dda861, but MenuG is now single-armed and retained_menu_arm_absurd says the retained arm cannot be a menu
-        // item. Conformance still accepts the plan only because BlockItem remains the wider
-        // BraidConforming-or-RetainedBlockConforming disjunction. This fixture pins the resulting refinement gap:
-        // Java's choice set is not a subset of the Lean definition currently called "the actual strategy menu."
+        // lvl 6 > I.y 4. Thus I is RetainedBlockConforming, not BraidConforming. Lean's actual StrategyItem is
+        // deliberately two-tiered: this is its retained arm, together with the same post-landing no-strand guard Java
+        // checks. This fixture pins that retained choices remain inside the proved strategy rather than merely inside
+        // a wider conformance-only predicate.
         AsciiWorld world = AsciiWorld.parseLevels(
                 new String[]{
                         ".........",
@@ -2369,17 +2368,15 @@ public class PlannerTest {
     }
 
     @Test
-    public void javaBlackBoxPlanPassesJavaButLeansConformanceRejectsIt() {
+    public void javaBlackBoxRetainedReunionDoorIsAcceptedByLeanRendering() {
         // PlannerFuzzTest broad-blob seed 38988, minimized from 47 blocks. The seed selects only connected, imprinted
         // Work and still passes Planner's speculative imagineDescentThreat guard. Java solves and PlanValidator accepts
-        // the result. Lean's conformance executable nevertheless rejects the trace after (4,4,7): normalized owed
-        // block (6,5,5), i.e. this world's (6,6,5), is unreachable from the forced perch. The population mismatch is
-        // explicit in the Lean source: Conformance.imprintable over-includes face-supported blocks Java has not
-        // registered, and Rules.lean calls strandReason an all-future diagnostic while Java descentThreat ranges only
-        // over currently imprinted Work. Reflect.lean proves only `strandReasonAny = none -> ...`; it has no converse,
-        // so a checker rejection alone does not prove failure of abstract LandingGuard. It does concretely establish
-        // the requested operational gap: this Java menu schedule solves, but Lean does not accept it. The black-box
-        // schedules were absent from the advertised corpus because validateWithoutTrace suppresses trace emission.
+        // the result. At (4,4,7), Java preserves the higher target by descending to retained earlier-frontier work at
+        // (3,5,4), then walking within the same component. Lean's AccessibleFrom already models that route. The old
+        // checker rendering omitted this historical reunion door after the slice frontier advanced; guardOwedAll now
+        // retains every unbuilt cell of every pending slice, while strandReasonAgainstCore still proves standability,
+        // the exterior corridor, and both movement legs before admitting the door. The emitted black-box trace is a
+        // conformance regression fixture as well as this pinned Java order.
         AsciiWorld world = fuzzWorld(
                 new String[]{
                         ".......",

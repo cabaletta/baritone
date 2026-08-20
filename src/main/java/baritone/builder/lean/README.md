@@ -32,8 +32,11 @@ universal over the menu, and it is the Lean kernel that assures it.
 The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 
 * `menu_nonempty` — while schematic blocks remain, the menu offers at least one item.
-  This is the menu Java would actually offer: the structural candidates FILTERED by the
-  planner's own no-strand check at the landing (`MenuG`), not the raw candidate set;
+  This is the abstract strategy menu (`MenuG`): ordinary candidates carry either a
+  static flat certificate or the planner's no-strand condition at the landing, and
+  retained candidates carry that landing condition. Java checks the dynamic condition
+  even in the static-flat case, so its accepted choices inhabit this menu although the
+  abstract menu may permit additional statically safe ordinary choices;
 * `any_menu_choice_safe` — ANY menu item (universally quantified — nothing in the
   statement picks a block) leads to a state that is back inside the class, with the
   schematic still completable from it. Read it as *preservation plus completability*
@@ -41,9 +44,9 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   block (`BraidConforming.route`, which on one disjunct is a finished run), and what this
   theorem adds is that every invariant survives the step and the build can still finish;
 * `any_retained_choice_safe` — the same for a *retained-altitude* placement: one made
-  below the player's anchor while begun work remains above it. The menu never offers one
-  (see below), but **Java makes them** — 9,330 of the 92,067 corpus traces contain one —
-  so they are covered separately. Such a placement must pass the planner's own no-strand
+  below the player's anchor while begun work remains above it. **Java makes them** —
+  9,331 of the 92,068 corpus traces contain one — and they are the retained arm of the
+  same `StrategyItem`. Such a placement must pass the planner's own no-strand
   filter at its landing, the speculative check Java runs before it will offer a block
   (`Navmesh.imagineDescentThreatIfPlacedAt`), stated in the model as `LandingGuard`. It
   is a hypothesis here because Java computes it per candidate rather than maintaining it
@@ -51,19 +54,19 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   every placement of an accepted trace (`Reflect.accepted_step_guard`, from the
   validator's own no-strand row). `strategy_completes_any_schematic` carries no such
   hypothesis;
+* `any_strategy_choice_safe` — the preceding two cases unified over the literal
+  two-arm `StrategyItem`; whichever guarded item the black box selects, the step is
+  legal, the scheduler is preserved, and completion remains possible;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
   rather than assumes.
 
-**The menu is single-armed.** A retained-altitude candidate cannot occur at a menu state
-at all: such a placement is triggered by begun work strictly above it, a begun slice can
-never go dormant (`BraidSched.unsuspended_of_begun`), and the menu's own dominance datum
-caps every live slice at or below the placement — a contradiction
-(`retained_menu_arm_absurd`). So the nomination is always made from the top of the live
-work, never by reaching down, and the menu's landing guard is a theorem rather than a
-filter condition. This says nothing about Java, which does reach down; that is what
-`any_retained_choice_safe` covers.
+**The menu is genuinely two-armed.** `StrategyItem` is either an ordinary
+`BraidConforming` item with a flat static proof or landing guard, or a guarded
+`RetainedBlockConforming` item at the maintained anchor. The non-emptiness proof happens
+to construct an ordinary witness, but retained Java choices are inhabitants of the same
+menu, not a conformance-only side category.
 
 ## 3. Accepted traces followed that same strategy
 
@@ -75,7 +78,7 @@ a trace carries is independently derivable: a pillar commitment's existence, for
 not falsifiable from the world alone. Where a hint could otherwise be inflated it is tied
 back to the world — a certificate's jump bonus, for instance, is admissible only at a cell
 the plan actually fills.) It agrees with every single placement the Java planner
-produced across `PlannerTest` and `PlannerFuzzTest`: 92,067 traces — every one passes,
+produced across `PlannerTest` and `PlannerFuzzTest`: 92,068 traces — every one passes,
 0 skipped, 0 failed. (A trace violating the input contract — no flat terrain plate under
 the schematic — would be *skipped*, never judged; none is. And the validator genuinely
 rejects: the tamper suite mutates accepted traces' placements, certificates, and reserves
@@ -83,20 +86,16 @@ rejects: the tamper suite mutates accepted traces' placements, certificates, and
 
 And it is proven, in Lean, that this validator only passes a trace that followed the
 strategy. The theorems are stated in [`TraceSoundness.lean`](TraceSoundness.lean); the
-first two take acceptance as their only hypothesis about the trace, the third adds the
-`BottomSupported` terrain contract described below:
+three take acceptance as their only hypothesis about the trace; the executable floor
+check is reflected to `BottomSupported` inside the proof:
 
 * `accepted_trace_builds_the_schematic` — an accepted trace is a valid plan: a legal,
   walk-justified, block-by-block run that builds exactly the schematic;
 * `accepted_trace_on_the_menu` — every placement of an accepted trace is a menu item,
-  judged at the state the replayed run actually visits. The item predicate is `BlockItem`
-  = `BraidConforming ∨ RetainedBlockConforming` — the SAME two constants the safety
-  theorems above consume, one per arm, not a lookalike. Note which theorem that ties to:
-  the two *safety* statements, which are universal over items. It is deliberately NOT
-  `MenuG`, the predicate `menu_nonempty` produces — that one additionally carries the
-  certificate its own witness is built with, and Java's placements do not carry it. This
-  is how Java can reach down while the strategy's nonemptiness witness never does: both
-  are menu items, only one is the item the existence argument nominates;
+  judged at the state the replayed run actually visits. The predicate is a
+  `StrategyStep`: the exact guarded ordinary-or-retained `StrategyItem` consumed by
+  `any_strategy_choice_safe`, together with the parked successor schedule. The lower-level
+  `accepted_trace_structural_item` retains the detailed checker-state decomposition;
 * `accepted_trace_never_stuck` — from every placement of an accepted trace, the rest of
   the schematic is still completable by the proven strategy: an accepted planner never
   paints itself into a corner.
@@ -117,7 +116,7 @@ leanrun lake env lean AxiomCheck.lean
 ```
 
 [`AxiomCheck.lean`](AxiomCheck.lean) prints the axioms under exactly the headline
-theorems — the seven linked above, plus the [`ThreeSplitters/`](ThreeSplitters/)
+theorems — the eight linked above, plus the [`ThreeSplitters/`](ThreeSplitters/)
 development's. Every line must read `[propext, Classical.choice, Quot.sound]` —
 mathlib's three standard axioms. `#print axioms` is transitive, so a `sorry` or a project-specific axiom
 anywhere beneath these statements would surface here; there are none.
@@ -154,11 +153,12 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
   universal refinement of the Java code. (The traces carry the planner's movement and
   escape data, and the validator movement-verifies all of it against the built world,
   so a passing trace cannot rest on Java's bookkeeping.)
-* **The corpus result is a measurement**, decided by running the checker over 92,067
+* **The corpus result is a measurement**, decided by running the checker over 92,068
   traces, not a kernel fact. What the kernel guarantees is what a `pass` means.
-* `strategy_completes_any_schematic` and `accepted_trace_never_stuck` carry the
-  `BottomSupported` input contract — the same terrain check Java's own solve-time
-  registration enforces by throwing. Acceptance alone does not supply it.
+* `strategy_completes_any_schematic` carries the `BottomSupported` input contract for an
+  arbitrary schematic. `accepted_trace_never_stuck` does not repeat it: a passing trace's
+  prologue already checked the executable equivalent, and `bottomSupported_of_pass`
+  reflects that check into the model.
 * **The safety and nonemptiness statements are judged at scaffold-free scheduler
   states** (`σ.scaf = ∅`) — the class accepted traces provably inhabit at every act
   boundary, because each pillar burst is verified to be a single atomic act

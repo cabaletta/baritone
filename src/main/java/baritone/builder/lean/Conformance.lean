@@ -1481,19 +1481,19 @@ def Data.guardTopSlice (D : Data) (built : Std.HashSet C3) (pending : List Nat)
     !D.owedReady built pending begun bornAbove (fun _ => false) k ||
       D.w.lvl[k]! ≤ D.w.lvl[j]!
 
-/-- The full ordinary reunion population.  Unlike the target list below, lower live work
-stays here: Java deliberately returns through the lowest work in the selected target's
-component. -/
+/-- The full ordinary reunion population.  Unlike the target list below, every unbuilt
+schematic block stays here: Java can deliberately return through work retained from an
+earlier frontier even after that block is no longer adjacent to the slice's current built
+edge.  Each alleged door is still admitted only when `strandReasonAgainstCore` proves its
+standable exterior corridor and the real movement from its landing stance. -/
 def guardOwedAll (D : Data) (built : Std.HashSet C3) (pending : List Nat)
-    (begun bornAbove : Std.HashSet Nat)
-    (pillarChoices abandonedLocks : List (RecordedPillarChoice × Nat)) : List C3 := Id.run do
-  let pillarHeld := guardPillarHeld D.w pillarChoices abandonedLocks
+    (_begun _bornAbove : Std.HashSet Nat)
+    (_pillarChoices _abandonedLocks : List (RecordedPillarChoice × Nat)) : List C3 := Id.run do
   let mut owed : List C3 := []
   for j in pending do
-    if D.owedReady built pending begun bornAbove pillarHeld j then
-      for q in D.w.slices[j]! do
-        if !built.contains q && (!begun.contains j || begunFrontier built q) then
-          owed := q :: owed
+    for q in D.w.slices[j]! do
+      if !built.contains q then
+        owed := q :: owed
   return owed
 
 /-- The ordinary-cell domain of the no-strand guard. Unbegun live slices contribute
