@@ -18,7 +18,7 @@ FAIL PlannerFuzzTest.lambda$run$0 [diagnostic_traces/tamper/certjumpmaneuver/t.t
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/cuthere/t.txt]
   pillar choice for (6,5,7) was not fully placed: [(7,4,7), (7,5,7)]
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/deletedU/t.txt]
-  MOVEMENT: cert: claimed stance (9,3,8) not standable
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL tamper-deliveryguard [diagnostic_traces/tamper/deliveryguard/t.txt]
   block (9,1,2) DELIVERY-GUARD: pending slice 4 (lvl 3) has no delivery arm at the discharge plane 2 (tracked anchor 2, held feet 2)
       slice 4 lvl=3 n=1 gates=true waiting=false elig=true frozen=false reserve=true
@@ -53,21 +53,21 @@ FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBa
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/escapeunreachableburst/t.txt]
   MOVEMENT: escape stance (20,0,20) not reachable from (9,1,6)
 FAIL tamper-farbreak [diagnostic_traces/tamper/farbreak/t.txt]
-  MOVEMENT: unscaffolding (0,3,0) out of reach from (2,3,0)
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/floorless/t.txt]
-  MOVEMENT: unscaffolding (9,2,7) out of reach from (9,3,7)
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL tamper-reserveburst [diagnostic_traces/tamper/reserveburst/t.txt]
   PILLAR CHOICE forced gap@(1,2,3) OFF-MENU: target slice 3 is reserve-frozen
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/truncated/t.txt]
-  MOVEMENT: the finished plan leaves scaffolding standing
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twocolumn/t.txt]
   scaffold (8,6,7) advances the column serving (9,6,7) inside the burst on the column serving (8,6,6): a bundle raises ONE column
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twoplace/t.txt]
-  the burst on the column serving (8,6,6) WALKS after serving that block: a bundle vanishes its column from the perch the placement left the player on
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/twoplacefeet/t.txt]
-  MOVEMENT: unscaffolding (8,5,7) out of reach from (8,8,6)
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/walkafterserve/t.txt]
-  the burst on the column serving (8,6,6) WALKS after serving that block: a bundle vanishes its column from the perch the placement left the player on
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/wrongtarget/t.txt]
-  block (9,6,7) is placed mid-burst but is not (8,6,6), the target the burst's own pillar column was committed for
+  burst discipline: expected S [S] P U [U] with nothing interleaved
 == conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 25 fail (28 traces)

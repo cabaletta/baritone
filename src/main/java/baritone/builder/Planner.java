@@ -396,11 +396,11 @@ public class Planner {
             // placement that would break this services the threatened work FIRST instead: walk to it while it is
             // still connected - it may be a parked splitter, and committing that split is safe (a split never seals
             // the player, it only costs a few extra returns) and beats stranding it - or return to it NOW, from the
-            // altitude we still have. The guard is nearly pure backstop: a penalty-0 placement cannot split a
-            // work-bearing piece off the player's surface (that IS a 2/3-split, deferred by definition), and the
-            // forced phase abandons from the top, so the guard can fire only against work ABOVE the area's forced
-            // choice - a parked splitter (parkedHighThreeSplitterIsCommittedBeforeTheDescentThatWouldStrandIt) or a
-            // foreign-component work; fuzz witness-mining (-Dbuilder.tripwire) found no other firing shape.
+            // altitude we still have. This guard is correctness-bearing even during the penalty-0 phase. The
+            // surface-count gauntlet measures splits of the player's current surface; it does not imply that the
+            // maintained escape/reunion guarantee still covers globally owed work. Broad-blob seed 178125 is the
+            // minimized counterexample: placing penalty-0 (9,7,12) would strand owed (6,8,10), and this guard handles
+            // it. Parked splitters and foreign-component work are therefore common cases, not an exhaustive list.
             //
             // A pillar bundle is NOT exempt from this one, unlike the splitter gauntlet above. The guard is not about
             // splitting: it is about the escape guarantee dropping, and a transient pillar drops it HARDER than a block
@@ -411,10 +411,10 @@ public class Planner {
             Work threatened = imagineDescentThreat(work);
             if (threatened != null) {
                 if (tripwire("pen0-strand") && work.penalty == 0) {
-                    // conjecture: a penalty-0 placement can never strand owed work. It cannot split a work-bearing
-                    // piece off the player's surface (that is a 2/3-split, deferred by definition) - so it can only
-                    // fire this guard by severing a WORKLESS piece holding the escape stance (an uncounted fragment),
-                    // re-basing the escape below some foreign owed landing. A minimized witness would settle it.
+                    // Witness-mining switch, not an assertion of impossibility. Broad-blob seed 178125 refuted the
+                    // old penalty-0 conjecture (90 blocks, minimized to 33): (9,7,12) threatens owed (6,8,10).
+                    // Normal execution deliberately takes the guard below; enabling this tripwire reproduces and
+                    // minimizes this rare but correctness-bearing class.
                     throw new IllegalStateException("TRIPWIRE pen0-strand: penalty-0 " + work.blockPos
                             + " strands owed " + threatened.blockPos);
                 }
