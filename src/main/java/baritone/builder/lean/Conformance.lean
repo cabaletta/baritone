@@ -2359,19 +2359,21 @@ def ingestOk (t : Trace) : Bool :=
   !t.terrain.isEmpty && t.terrain.all (fun c => c.y == -1) && t.start.y == 0 &&
     t.terrain.contains ⟨t.start.x, -1, t.start.z⟩
 
-/-- The four symbols relevant to the test validator's independent burst-phase pass. -/
+/-- The four *physical* symbols relevant to the test validator's independent burst-phase
+pass. `pillarChoice` and `pillarAbandon` are trace metadata attached to a physical step,
+not actions iterated by Java's `burstPhase`, so `burstKind` erases them. -/
 inductive BurstKind where
   | scaffold | place | unscaffold | other
   deriving DecidableEq
 
-def burstKind : TStep → BurstKind
-  | .walk _ => .other
-  | .scaffold _ _ _ _ _ => .scaffold
-  | .place _ _ _ _ _ => .place
-  | .unscaffold _ => .unscaffold
-  | .pillarChoice _ _ _ _ => .other
-  | .pillarAbandon _ _ => .other
-  | .ret _ _ => .other
+def burstKind : TStep → Option BurstKind
+  | .walk _ => some .other
+  | .scaffold _ _ _ _ _ => some .scaffold
+  | .place _ _ _ _ _ => some .place
+  | .unscaffold _ => some .unscaffold
+  | .pillarChoice _ _ _ _ => none
+  | .pillarAbandon _ _ => none
+  | .ret _ _ => some .other
 
 /-- The proof object produced by the test validator's `burstPhase` recognizer. -/
 inductive BurstKindShape : List BurstKind → Type
@@ -2396,10 +2398,32 @@ def parseBurstKinds : (ks : List BurstKind) → Option (BurstKindShape ks)
 
 def burstKindsOk (ks : List BurstKind) : Bool := (parseBurstKinds ks).isSome
 
-/-- A scaffold may occur only in one complete `S [S] P U [U]` atom; every other trace
-step is admitted only between atoms.  The movement replay separately checks that the
-vanished cells are the ones actually standing. -/
-def burstShapeOk (steps : List TStep) : Bool := burstKindsOk (steps.map burstKind)
+/-- After erasing only the two bookkeeping records, a scaffold may occur only in one
+complete `S [S] P U [U]` atom; every other *physical* step is admitted only between atoms.
+Thus a walk or return still interrupts a burst, while synchronous `K`/`A` records do not.
+The movement replay separately checks that the vanished cells are the ones standing. -/
+def burstShapeOk (steps : List TStep) : Bool := burstKindsOk (steps.filterMap burstKind)
+
+/-- Regression: synchronous pillar bookkeeping is invisible to the physical grammar. -/
+theorem burstShapeOk_erases_bookkeeping (b p pes c target : C3) (f pey : Int)
+    (cert : Cert) :
+    burstShapeOk [.scaffold b f pes pey cert, .pillarChoice target "diag2" false [],
+      .place p f pes pey cert, .pillarAbandon target [], .unscaffold c] = true := by
+  rfl
+
+/-- Regression: actual movement remains visible and cannot interrupt a draining burst. -/
+theorem burstShapeOk_rejects_walk_in_burst (b p pes c w : C3) (f pey : Int)
+    (cert : Cert) :
+    burstShapeOk [.scaffold b f pes pey cert, .place p f pes pey cert, .walk w,
+      .unscaffold c] = false := by
+  rfl
+
+/-- Regression: a return maneuver is likewise a physical interruption, not metadata. -/
+theorem burstShapeOk_rejects_return_in_burst (b p pes c r : C3) (f pey : Int)
+    (cert : Cert) (descend : Bool) :
+    burstShapeOk [.scaffold b f pes pey cert, .place p f pes pey cert, .ret r descend,
+      .unscaffold c] = false := by
+  rfl
 
 /-- Replay a trace: the ingestion contract first, then the replay proper. A trace whose
 world is not in the model's frame is an input-contract violation, not a plan defect, so it

@@ -8463,7 +8463,7 @@ inductive KindEvents : List Conformance.BurstKind → List Event → Prop
 
 theorem ReplayEvents.toKindEvents {steps : List Conformance.TStep} {es : List Event}
     (h : ReplayEvents steps es) :
-    KindEvents (steps.map Conformance.burstKind) es := by
+    KindEvents (steps.filterMap Conformance.burstKind) es := by
   induction h with
   | nil => exact .nil
   | @cons a as ea es ha hr ih =>
@@ -8473,9 +8473,9 @@ theorem ReplayEvents.toKindEvents {steps : List Conformance.TStep} {es : List Ev
     | scaffold b f pes pey cert => simp [ArmEvents] at ha; subst ea; exact .scaffold ih
     | unscaffold c => simp [ArmEvents] at ha; subst ea; exact .unscaffold ih
     | pillarChoice target name forced cells =>
-        simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
+        simp [ArmEvents] at ha; subst ea; simpa [Conformance.burstKind] using ih
     | pillarAbandon target cells =>
-        simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
+        simp [ArmEvents] at ha; subst ea; simpa [Conformance.burstKind] using ih
     | ret c descend => simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
 
 theorem KindEvents.burstShape {ks : List Conformance.BurstKind} {es : List Event}
@@ -9951,7 +9951,7 @@ theorem burstShapeOk_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
 
 def traceBurstShape_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
     (h : Conformance.replay t = .pass b k n) :
-    TraceBurstShape (t.steps.toList.map Conformance.burstKind) :=
+    TraceBurstShape (t.steps.toList.filterMap Conformance.burstKind) :=
   burstKindsOk_sound _ (burstShapeOk_of_pass h)
 
 theorem replayEvents_burstShape_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
@@ -19185,14 +19185,15 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
           (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post []
           (by rw [hsplit, hrest]; simp)
         have hk : TraceBurstShape
-            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).map
+            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).filterMap
               Conformance.burstKind) :=
           (traceBurstShape_of_pass h).scaffoldSuffix
-            (pre.map Conformance.burstKind) ((mid ++ post).map Conformance.burstKind) (by
+            (pre.filterMap Conformance.burstKind)
+            ((mid ++ post).filterMap Conformance.burstKind) (by
               rw [hsplit, hrest]
               simp [Conformance.burstKind])
         have heAll : KindEvents
-            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).map
+            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).filterMap
               Conformance.burstKind) (es ++ fs) := by
           simpa only [List.cons_append] using
             (hevents.append heventsPost).toKindEvents
