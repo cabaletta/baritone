@@ -8278,18 +8278,19 @@ theorem move_run_gen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : S
     {σ : State} {p t : Pos}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI : I ⟨σ.built, σ.scaf, p⟩) (h : Move σ p t) :
-    ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ := by
+    ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ ∧
+      Event.scaffold ∉ es := by
   induction h with
-  | refl => exact ⟨[], .nil hI⟩
+  | refl => exact ⟨[], .nil hI, by simp⟩
   | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
-    obtain ⟨es, hrun⟩ := ih
+    obtain ⟨es, hrun, hnone⟩ := ih
     have hIq : I (⟨σ.built, σ.scaf, q⟩ : State) := hrun.last_inv
     have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.move r) ⟨σ.built, σ.scaf, r⟩ :=
       .move hadj hy hstand hcell hhead hdesc hasc
     have hone : WalkRun Ext schematic I ⟨σ.built, σ.scaf, q⟩ [.move r]
         ⟨σ.built, σ.scaf, r⟩ :=
       .cons hIq hstep trivial (.nil (hpres _ _ _ hIq hstep))
-    exact ⟨es ++ [.move r], hrun.append hone⟩
+    exact ⟨es ++ [.move r], hrun.append hone, by simpa using hnone⟩
 
 /-! ## The run-level composition: the movement pass as a `WalkRun`
 
@@ -8340,6 +8341,343 @@ def OrderSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
       toPos b ∉ schematic ∧ ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built
   | _ => True
 
+abbrev TraceBurstShape := Conformance.BurstKindShape
+
+def burstKindsOk_sound : ∀ ks : List Conformance.BurstKind,
+    Conformance.burstKindsOk ks = true → TraceBurstShape ks
+  | ks, h => by
+      cases hp : Conformance.parseBurstKinds ks with
+      | none => simp [Conformance.burstKindsOk, hp] at h
+      | some hs => exact hs
+
+/-- A scaffold-headed suffix of a well-shaped trace is itself well-shaped.  At the
+second scaffold of a two-cell atom, the suffix parses as a one-cell atom followed by
+the remaining bare unscaffold, which the idle grammar deliberately admits. -/
+noncomputable def TraceBurstShape.scaffoldSuffix {ks : List Conformance.BurstKind}
+    (h : TraceBurstShape ks) : ∀ pre rest,
+      ks = pre ++ .scaffold :: rest → TraceBurstShape (.scaffold :: rest) := by
+  induction h with
+  | nil =>
+      intro pre rest heq
+      simp at heq
+  | @skip k ks hne h ih =>
+      intro pre rest heq
+      cases pre with
+      | nil =>
+          simp only [List.nil_append, List.cons.injEq] at heq
+          exact absurd heq.1 hne
+      | cons a pre' =>
+          simp only [List.cons_append, List.cons.injEq] at heq
+          exact ih pre' rest heq.2
+  | @burst1 ks h ih =>
+      intro pre rest heq
+      cases pre with
+      | nil =>
+          simp only [List.nil_append, List.cons.injEq] at heq
+          rw [← heq.2]
+          exact .burst1 h
+      | cons a pre' =>
+          simp only [List.cons_append, List.cons.injEq] at heq
+          have heq := heq.2
+          cases pre' with
+          | nil => simp at heq
+          | cons a' pre'' =>
+              simp only [List.cons_append, List.cons.injEq] at heq
+              have heq := heq.2
+              cases pre'' with
+              | nil => simp at heq
+              | cons a'' pre''' =>
+                  simp only [List.cons_append, List.cons.injEq] at heq
+                  exact ih pre''' rest heq.2
+  | @burst2 ks h ih =>
+      intro pre rest heq
+      cases pre with
+      | nil =>
+          simp only [List.nil_append, List.cons.injEq] at heq
+          rw [← heq.2]
+          exact .burst2 h
+      | cons a pre' =>
+          simp only [List.cons_append, List.cons.injEq] at heq
+          have heq := heq.2
+          cases pre' with
+          | nil =>
+              simp only [List.nil_append, List.cons.injEq] at heq
+              rw [← heq.2]
+              exact .burst1 (.skip (by simp) h)
+          | cons a' pre'' =>
+              simp only [List.cons_append, List.cons.injEq] at heq
+              have heq := heq.2
+              cases pre'' with
+              | nil => simp at heq
+              | cons a'' pre''' =>
+                  simp only [List.cons_append, List.cons.injEq] at heq
+                  have heq := heq.2
+                  cases pre''' with
+                  | nil => simp at heq
+                  | cons a''' pre'''' =>
+                      simp only [List.cons_append, List.cons.injEq] at heq
+                      have heq := heq.2
+                      cases pre'''' with
+                      | nil => simp at heq
+                      | cons a'''' pre''''' =>
+                          simp only [List.cons_append, List.cons.injEq] at heq
+                          exact ih pre''''' rest heq.2
+
+/-- The exact burst-relevant event image of one accepted trace arm.  Walks may expand to
+many move events, but none can be a scaffold; bookkeeping expands to no event. -/
+def ArmEvents : Conformance.TStep → List Event → Prop
+  | .walk _, es => Event.scaffold ∉ es
+  | .place b _ _ _ _, es => es = [.placeBlock (toPos b)]
+  | .scaffold _ _ _ _ _, es => es = [.scaffold]
+  | .unscaffold c, es => es = [.unscaffold (toPos c)]
+  | .pillarChoice _ _ _ _, es => es = []
+  | .pillarAbandon _ _, es => es = []
+  | .ret c _, es => es = [.returnManeuver (toPos c)]
+
+/-- Per-arm images concatenate in the same order as trace steps. -/
+inductive ReplayEvents : List Conformance.TStep → List Event → Prop
+  | nil : ReplayEvents [] []
+  | cons {a : Conformance.TStep} {as : List Conformance.TStep} {ea es : List Event}
+      (ha : ArmEvents a ea) (hr : ReplayEvents as es) : ReplayEvents (a :: as) (ea ++ es)
+
+theorem ReplayEvents.append {as bs : List Conformance.TStep} {es fs : List Event}
+    (ha : ReplayEvents as es) (hb : ReplayEvents bs fs) :
+    ReplayEvents (as ++ bs) (es ++ fs) := by
+  induction ha with
+  | nil => exact hb
+  | cons h hr ih =>
+      simpa only [List.cons_append, List.append_assoc] using ReplayEvents.cons h ih
+
+/-- The same image relation after erasing trace coordinates and certificates. -/
+inductive KindEvents : List Conformance.BurstKind → List Event → Prop
+  | nil : KindEvents [] []
+  | scaffold {ks : List Conformance.BurstKind} {es : List Event} (h : KindEvents ks es) :
+      KindEvents (.scaffold :: ks) (.scaffold :: es)
+  | place {ks : List Conformance.BurstKind} {es : List Event} {b : Pos}
+      (h : KindEvents ks es) : KindEvents (.place :: ks) (.placeBlock b :: es)
+  | unscaffold {ks : List Conformance.BurstKind} {es : List Event} {c : Pos}
+      (h : KindEvents ks es) : KindEvents (.unscaffold :: ks) (.unscaffold c :: es)
+  | other {ks : List Conformance.BurstKind} {ea es : List Event}
+      (hnone : Event.scaffold ∉ ea) (h : KindEvents ks es) :
+      KindEvents (.other :: ks) (ea ++ es)
+
+theorem ReplayEvents.toKindEvents {steps : List Conformance.TStep} {es : List Event}
+    (h : ReplayEvents steps es) :
+    KindEvents (steps.map Conformance.burstKind) es := by
+  induction h with
+  | nil => exact .nil
+  | @cons a as ea es ha hr ih =>
+    cases a with
+    | walk c => exact .other ha ih
+    | place b f pes pey cert => simp [ArmEvents] at ha; subst ea; exact .place ih
+    | scaffold b f pes pey cert => simp [ArmEvents] at ha; subst ea; exact .scaffold ih
+    | unscaffold c => simp [ArmEvents] at ha; subst ea; exact .unscaffold ih
+    | pillarChoice target name forced cells =>
+        simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
+    | pillarAbandon target cells =>
+        simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
+    | ret c descend => simp [ArmEvents] at ha; subst ea; exact .other (by simp) ih
+
+theorem KindEvents.burstShape {ks : List Conformance.BurstKind} {es : List Event}
+    (hk : TraceBurstShape ks) (he : KindEvents ks es) : BurstShape es := by
+  induction hk generalizing es with
+  | nil => cases he; exact .nil
+  | skip hne hk ih =>
+    cases he with
+    | scaffold _ => exact absurd rfl hne
+    | place h => exact .skip nofun (ih h)
+    | unscaffold h => exact .skip nofun (ih h)
+    | other hnone h => exact (BurstShape.of_no_scaffold hnone).append (ih h)
+  | burst1 hk ih =>
+    cases he with
+    | scaffold h1 =>
+      cases h1 with
+      | place h2 =>
+        cases h2 with
+        | unscaffold h3 => exact .burst1 (ih h3)
+  | burst2 hk ih =>
+    cases he with
+    | scaffold h1 =>
+      cases h1 with
+      | scaffold h2 =>
+        cases h2 with
+        | place h3 =>
+          cases h3 with
+          | unscaffold h4 =>
+            cases h4 with
+            | unscaffold h5 => exact .burst2 (ih h5)
+
+/-- Any non-scaffold physics step preserves an empty scaffold set.  A bare
+unscaffold cannot be such a step, since its membership premise is then impossible. -/
+theorem Step.scaf_empty_of_ne_scaffold {schematic : Finset Pos} {σ σ' : State}
+    {e : Event} (hne : e ≠ .scaffold) (hσ : σ.scaf = ∅)
+    (h : Step schematic σ e σ') : σ'.scaf = ∅ := by
+  cases h with
+  | returnManeuver => exact hσ
+  | move => exact hσ
+  | scaffold => exact absurd rfl hne
+  | unscaffold hc => simp [hσ] at hc
+  | placeBlock => exact hσ
+
+theorem Step.scaf_empty_after_burst1 {schematic : Finset Pos} {σ₀ σ₁ σ₂ σ₃ : State}
+    {b c : Pos} (hσ : σ₀.scaf = ∅) (hs : Step schematic σ₀ .scaffold σ₁)
+    (hp : Step schematic σ₁ (.placeBlock b) σ₂)
+    (hu : Step schematic σ₂ (.unscaffold c) σ₃) : σ₃.scaf = ∅ := by
+  cases hs
+  cases hp
+  cases hu
+  simp_all
+
+theorem Step.scaf_empty_after_burst2 {schematic : Finset Pos}
+    {σ₀ σ₁ σ₂ σ₃ σ₄ σ₅ : State} {b c₁ c₂ : Pos} (hσ : σ₀.scaf = ∅)
+    (hs₁ : Step schematic σ₀ .scaffold σ₁) (hs₂ : Step schematic σ₁ .scaffold σ₂)
+    (hp : Step schematic σ₂ (.placeBlock b) σ₃)
+    (hu₁ : Step schematic σ₃ (.unscaffold c₁) σ₄)
+    (hu₂ : Step schematic σ₄ (.unscaffold c₂) σ₅) : σ₅.scaf = ∅ := by
+  cases hs₁
+  cases hs₂
+  cases hp
+  cases hu₁ with
+  | unscaffold hc₁ _ =>
+    cases hu₂ with
+    | unscaffold hc₂ _ =>
+      have hup : σ₀.feet.up ≠ σ₀.feet := by
+        intro heq
+        have := congrArg Pos.y heq
+        simp at this
+      apply Finset.card_eq_zero.mp
+      rw [Finset.card_erase_of_mem hc₂, Finset.card_erase_of_mem hc₁]
+      simp [hσ, hup]
+
+theorem Step.scaf_nonempty_after_burst2_prefix4 {schematic : Finset Pos}
+    {σ₀ σ₁ σ₂ σ₃ σ₄ : State} {b c₁ : Pos} (hσ : σ₀.scaf = ∅)
+    (hs₁ : Step schematic σ₀ .scaffold σ₁) (hs₂ : Step schematic σ₁ .scaffold σ₂)
+    (hp : Step schematic σ₂ (.placeBlock b) σ₃)
+    (hu₁ : Step schematic σ₃ (.unscaffold c₁) σ₄) : σ₄.scaf ≠ ∅ := by
+  cases hs₁
+  cases hs₂
+  cases hp
+  cases hu₁ with
+  | unscaffold hc₁ _ =>
+    have hup : σ₀.feet.up ≠ σ₀.feet := by
+      intro heq
+      have := congrArg Pos.y heq
+      simp at this
+    intro hemp
+    have hcard := congrArg Finset.card hemp
+    rw [Finset.card_erase_of_mem hc₁] at hcard
+    simp [hσ, hup] at hcard
+
+/-- A prefix of a burst-shaped run that begins and ends scaffold-free stops at a
+grammar boundary, hence is burst-shaped in its own right. -/
+theorem BurstShape.prefix_of_scaf_empty {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {I : State → Prop} {all pre post : List Event}
+    {σ σ' : State} (hshape : BurstShape all) (hsplit : all = pre ++ post)
+    (hrun : WalkRun Ext schematic I σ pre σ') (hσ : σ.scaf = ∅)
+    (hσ' : σ'.scaf = ∅) : BurstShape pre := by
+  induction hshape generalizing pre post σ σ' with
+  | nil =>
+      cases pre with
+      | nil => exact .nil
+      | cons => simp at hsplit
+  | @skip e es hne htail ih =>
+      cases pre with
+      | nil => exact .nil
+      | cons a pre' =>
+          simp only [List.cons_append, List.cons.injEq] at hsplit
+          obtain ⟨rfl, hsplit⟩ := hsplit
+          cases hrun with
+          | cons _ hstep _ hrest =>
+              exact .skip hne (ih hsplit hrest
+                (Step.scaf_empty_of_ne_scaffold hne hσ hstep) hσ')
+  | @burst1 b c es htail ih =>
+      cases pre with
+      | nil => exact .nil
+      | cons a pre₁ =>
+          simp only [List.cons_append, List.cons.injEq] at hsplit
+          obtain ⟨rfl, hsplit⟩ := hsplit
+          cases hrun with
+          | cons _ hs _ hr₁ =>
+              cases pre₁ with
+              | nil =>
+                  cases hs
+                  cases hr₁
+                  simp_all
+              | cons a pre₂ =>
+                  simp only [List.cons_append, List.cons.injEq] at hsplit
+                  obtain ⟨rfl, hsplit⟩ := hsplit
+                  cases hr₁ with
+                  | cons _ hp _ hr₂ =>
+                      cases pre₂ with
+                      | nil =>
+                          cases hs
+                          cases hp
+                          cases hr₂
+                          simp_all
+                      | cons a pre₃ =>
+                          simp only [List.cons_append, List.cons.injEq] at hsplit
+                          obtain ⟨rfl, hsplit⟩ := hsplit
+                          cases hr₂ with
+                          | cons _ hu _ hr₃ =>
+                              have hflat := Step.scaf_empty_after_burst1 hσ hs hp hu
+                              exact .burst1 (ih (post := post) hsplit hr₃ hflat hσ')
+  | @burst2 b c₁ c₂ es htail ih =>
+      cases pre with
+      | nil => exact .nil
+      | cons a pre₁ =>
+          simp only [List.cons_append, List.cons.injEq] at hsplit
+          obtain ⟨rfl, hsplit⟩ := hsplit
+          cases hrun with
+          | cons _ hs₁ _ hr₁ =>
+              cases pre₁ with
+              | nil =>
+                  cases hs₁
+                  cases hr₁
+                  simp_all
+              | cons a pre₂ =>
+                  simp only [List.cons_append, List.cons.injEq] at hsplit
+                  obtain ⟨rfl, hsplit⟩ := hsplit
+                  cases hr₁ with
+                  | cons _ hs₂ _ hr₂ =>
+                      cases pre₂ with
+                      | nil =>
+                          cases hs₁
+                          cases hs₂
+                          cases hr₂
+                          simp_all
+                      | cons a pre₃ =>
+                          simp only [List.cons_append, List.cons.injEq] at hsplit
+                          obtain ⟨rfl, hsplit⟩ := hsplit
+                          cases hr₂ with
+                          | cons _ hp _ hr₃ =>
+                              cases pre₃ with
+                              | nil =>
+                                  cases hs₁
+                                  cases hs₂
+                                  cases hp
+                                  cases hr₃
+                                  simp_all
+                              | cons a pre₄ =>
+                                  simp only [List.cons_append, List.cons.injEq] at hsplit
+                                  obtain ⟨rfl, hsplit⟩ := hsplit
+                                  cases hr₃ with
+                                  | cons _ hu₁ _ hr₄ =>
+                                      cases pre₄ with
+                                      | nil =>
+                                          cases hr₄
+                                          exact absurd hσ'
+                                            (Step.scaf_nonempty_after_burst2_prefix4
+                                              hσ hs₁ hs₂ hp hu₁)
+                                      | cons a pre₅ =>
+                                          simp only [List.cons_append, List.cons.injEq] at hsplit
+                                          obtain ⟨rfl, hsplit⟩ := hsplit
+                                          cases hr₄ with
+                                          | cons _ hu₂ _ hr₅ =>
+                                              have hflat := Step.scaf_empty_after_burst2
+                                                hσ hs₁ hs₂ hp hu₁ hu₂
+                                              exact .burst2 (ih (post := post) hsplit hr₅
+                                                hflat hσ')
+
 theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ maxZ : Int}
     {σ : State} {solid sealing : Std.HashSet C3} {player c corridor : C3}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
@@ -8354,7 +8692,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
     (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es
-      ⟨σ.built, σ.scaf, toPos c⟩ := by
+      ⟨σ.built, σ.scaf, toPos c⟩ ∧ es = [.returnManeuver (toPos c)] := by
   have hcy : 0 ≤ c.y := canStand_nonneg hsolid.floor hstand
   have hdesc : (toPos c).y ≤ σ.feet.y := by
     rw [hfeet]
@@ -8364,7 +8702,7 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     · simp only [Conformance.MC3] at hle; omega
   have hstep := ret_step (schematic := schematic) hsolid hscaf hdesc hstand
   have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
-  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj⟩
+  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj, rfl⟩
 
 set_option maxHeartbeats 1000000 in
 -- Seven arms, each split into every branch of its early-return chain and each survivor
@@ -8375,7 +8713,8 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     (hI : I σ) (hinv : MReplay σ r) (hst : MStand r) (hord : OrderSide schematic σ step)
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ fill step r = .yield r') :
-    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) := by
+    ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) ∧
+      ArmEvents step es := by
   obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
   cases step with
   | walk c =>
@@ -8401,7 +8740,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
                Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 b d.1 1 d.2))
                = true := bool_of_not_not (by assumption)
            have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate
-           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial⟩)
+           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial, rfl⟩)
   | scaffold b f es ey cert =>
     obtain ⟨hschem, hgate⟩ := hord
     simp only [mbody] at h
@@ -8419,7 +8758,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            simp only [Conformance.canStand, Bool.and_eq_true] at hcs
            have hftb : σ.feet = toPos b := by rw [hft, hpb]
            have hstep := scaffold_step hsol hftb hair hcs.1.1 hpost hschem hgate
-           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial⟩)
+           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial, rfl⟩)
   | unscaffold c =>
     simp only [mbody] at h
     (repeat' split at h)
@@ -8432,7 +8771,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            have h0c : (0:ℤ) ≤ c.y := hpos c hc
            refine ⟨[.unscaffold (toPos c)],
              walkRun_single hpres hI
-               (unscaffold_step (schematic := schematic) hsc hc ?_) trivial⟩)
+               (unscaffold_step (schematic := schematic) hsc hc ?_) trivial, rfl⟩)
     -- under-feet: sneak off the edge `d` whose whole four-cell sight column is open
     · rename_i hunder hpeek
       have hce : c = (mPlayer r).down 2 := (c3_beq_iff _ _).mp hunder
@@ -8522,8 +8861,8 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
         exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs3
       · rw [hft, ← toPos_side, ← toPos_down_one, ← hup1]
         exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs1
-  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI⟩
-  | pillarAbandon tg ce => exact ⟨[], .nil hI⟩
+  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI, rfl⟩
+  | pillarAbandon tg ce => exact ⟨[], .nil hI, rfl⟩
   | ret c descend =>
     have hpy : 0 ≤ (mPlayer r).y := canStand_nonneg hsol.floor hst
     simp only [mbody] at h
@@ -8570,7 +8909,7 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
     (fun a s r hp hS hy => by
       obtain ⟨es, σ, hrun, hIσ, hmr, hms⟩ := hp
       obtain ⟨hfloor, hordA⟩ := hS
-      obtain ⟨es', hrun'⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hsch hy
+      obtain ⟨es', hrun', -⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hsch hy
       exact ⟨es ++ es', mstep σ a, hrun.append hrun',
         hrun'.last_inv,
         replayInv_yield hmr hms hy,
@@ -9598,9 +9937,27 @@ theorem replayInFrame_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
     (h : Conformance.replay t = .pass b k n) :
     Conformance.replayInFrame t = .pass b k n := by
   unfold Conformance.replay at h
-  split at h
-  · exact h
-  · injection h
+  repeat' split at h
+  all_goals first | exact h | injection h
+
+/-- Java's test validator and the executable Lean mirror agree on the atomic scaffold
+grammar before any trace is admitted to the semantic replay. -/
+theorem burstShapeOk_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
+    (h : Conformance.replay t = .pass b k n) :
+    Conformance.burstShapeOk t.steps.toList = true := by
+  unfold Conformance.replay at h
+  repeat' split at h
+  all_goals first | assumption | injection h
+
+def traceBurstShape_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
+    (h : Conformance.replay t = .pass b k n) :
+    TraceBurstShape (t.steps.toList.map Conformance.burstKind) :=
+  burstKindsOk_sound _ (burstShapeOk_of_pass h)
+
+theorem replayEvents_burstShape_of_pass {t : Conformance.Trace} {b : Bool} {k n : ℕ}
+    {es : List Event} (h : Conformance.replay t = .pass b k n)
+    (he : ReplayEvents t.steps.toList es) : BurstShape es :=
+  KindEvents.burstShape (traceBurstShape_of_pass h) he.toKindEvents
 
 /-- **The entry point a consumer wants.** `oprologue` is a small explicit chain, so a
 `.pass` verdict forces every one of its branches: the schematic is non-empty, the movement
@@ -15567,9 +15924,22 @@ theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) r = .yield r') :
     PlacedRun Ext schematic σ (toPos p) := by
-  obtain ⟨es, hrun⟩ :=
-    replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hinv hst hord hsch h
-  exact ⟨es, mstep σ (.place p f pes pey cert), walkRun_extMono hext hrun, rfl, rfl, rfl⟩
+  obtain ⟨_, hsol, -, -, hft, -, -, -⟩ := hinv
+  obtain ⟨hb, hgate⟩ := hord
+  have hm := h
+  simp only [mbody] at hm
+  (repeat' split at hm)
+  all_goals (first | (injection hm with hm; subst hm) | injection hm)
+  all_goals
+    have hair : (mSolid r).contains p = false := bool_of_not (by assumption)
+    have hstance : ((mPlayer r == p) || ((mPlayer r).y == p.y + 1 &&
+        Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 p d.1 1 d.2)) = true :=
+      bool_of_not_not (by assumption)
+    have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate
+    have hrun := walkRun_single (Ext := OutOfBounds minX maxX minZ maxZ)
+      (fun _ _ _ hI' hs => Inv.step hI' hs) hI hstep trivial
+    exact ⟨[.placeBlock (toPos p)], mstep σ (.place p f pes pey cert),
+      walkRun_extMono hext hrun, rfl, rfl, rfl, .skip nofun .nil, by simp⟩
 
 /-! ## Adjudication: the raised exit, LANDED with the imprintable domain
 
@@ -16805,7 +17175,7 @@ theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State
     (ho : obody t step c = .yield c') :
     JRen t (mstep σ step) b' c' := by
   obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
-  obtain ⟨es', hrun'⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
+  obtain ⟨es', hrun', -⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
     (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
   refine ⟨replayInv_yield hmr hms hm, mstand_yield hms (mbody_noSelfFloor hm) hm,
     obody_render hsh hren ho ?_ ?_ ?_, obody_bsub hsub ho, osync_yield hpos hsync hm ho,
@@ -18440,10 +18810,11 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         = none →
       (∃ y k m, otail t (stepRun (obody t) (mid ++ rest2) c) = .pass y k m) →
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
-          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) := by
+          (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) ∧
+        ReplayEvents mid es := by
   intro mid
   induction mid with
-  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2⟩
+  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2, .nil⟩
   | cons a mid' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
@@ -18463,12 +18834,13 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         simp only [hm] at hmacc
         simp only [ho] at hoacc
         obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
-        obtain ⟨es₁, hrun₁⟩ :=
+        obtain ⟨es₁, hrun₁, hevents₁⟩ :=
           replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
             (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
-        obtain ⟨es₂, hrun₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
+        obtain ⟨es₂, hrun₂, hevents₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
           (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI⟩ hm ho) hmacc hoacc
-        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂⟩
+        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂,
+          .cons hevents₁ hevents₂⟩
 
 /-- **The span run at an accepted trace.** Between any two decomposition points of an
 accepted trace the model states the run visits are joined by a `WalkRun`. This is
@@ -18482,7 +18854,7 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
     ∀ pre mid post : List Conformance.TStep, t.steps.toList = pre ++ mid ++ post →
       ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks)) (mrun σ₀ pre) es
-          (mrun σ₀ (pre ++ mid)) := by
+          (mrun σ₀ (pre ++ mid)) ∧ ReplayEvents mid es := by
   intro pre mid post hsplit
   have hsh := oShift_eq_zero hterr hempty h0
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
@@ -18510,13 +18882,13 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
       (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
       (by rw [hsplit]; simp) hoall]
     exact hoall
-  obtain ⟨es, hrun⟩ := jren_run hpos hsh mid post
+  obtain ⟨es, hrun, hevents⟩ := jren_run hpos hsh mid post
     (post ++ [Conformance.TStep.walk t.start]) (mrun σ₀ pre)
     (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
     (stepRun (obody t) pre (oinit t))
     (replay_render hterr hpos hI0 hempty h0 hs0 h pre (mid ++ post) (by rw [hsplit]; simp))
     hmacc hoacc
-  exact ⟨es, by rw [mrun_append]; exact hrun⟩
+  exact ⟨es, by rw [mrun_append]; exact hrun, hevents⟩
 
 set_option maxHeartbeats 1000000 in
 -- The assembly threads a dozen list identities through two nested `stepRun` splits, and the
@@ -18745,6 +19117,32 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
     oburst_span_after_serve (t := t) (bt := pair.1.target)
       (midR ++ [Conformance.TStep.unscaffold cc])
       (post ++ [Conformance.TStep.walk t.start]) rp hinvP hlive₂ hacc₂ hbtrue hbuiltP
+  have hJpre := replay_render hterr hpos hI0 hempty h0 hs0 h pre
+    (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: rest) hsplit
+  have hrenPre : ORender t (stepRun (obody t) pre (oinit t)) (mrun σ₀ pre) :=
+    hJpre.2.2.1
+  obtain ⟨ci, cs, cS, cfirst, hcsl, -, -, -, -, hcside, -⟩ :=
+    checkPillarChoice_side (t.blocks.map (oSh t)) hrenPre.1 hrenPre.2.2.1
+      hrenPre.2.2.2.1 hcp
+  have hci : ci < (Conformance.mkWld (t.blocks.map (oSh t))).slices.size :=
+    mkWld_sliceOf_lt (t.blocks.map (oSh t)) hcsl
+  have htargetComponent :
+      toPos pair.1.target ∈ component (SchemOf (t.blocks.map (oSh t)))
+        (toPos (((Conformance.mkWld (t.blocks.map (oSh t))).slices[ci]!)[0]!)) := by
+    rw [← TofOf_eq_component (t.blocks.map (oSh t)) hci]
+    exact hcside.block
+  have hfreshShift : SliceFresh (SchemOf (t.blocks.map (oSh t)))
+      (mrun σ₀ pre) (toPos pair.1.target) := by
+    intro q hq hpath hqb
+    apply hcside.unbeg
+    refine ⟨q, ?_, hqb⟩
+    rw [TofOf_eq_component (t.blocks.map (oSh t)) hci]
+    exact (component_eq_of_mem htargetComponent
+      (toPos_seed_mem_SchemOf (t.blocks.map (oSh t)) hci)) ▸
+        mem_component.mpr ⟨hq, hpath⟩
+  have hfresh : SliceFresh (SchemOf t.blocks) (mrun σ₀ pre) (toPos p) := by
+    rw [← oSchem_eq hterr hempty h0, ← oSh_id hsh p, htgt]
+    exact hfreshShift
   have e3 : pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid
       = (((pre ++ [Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀]) ++ mid₀)
           ++ [Conformance.TStep.place p f pes pey cert])
@@ -18776,13 +19174,33 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
     · exact hno₀' s hs' p' f' pes' pey' cert'
     · exact hno₁ s hs' p' f' pes' pey' cert'
   · rw [hr₁, hb₁, htgt]
-  · obtain ⟨es, hrun⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
+  · obtain ⟨es, hrun, hevents⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
       (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post
       (by rw [hsplit, hrest]; simp)
     rw [oSchem_eq hterr hempty h0, oSh_id hsh p]
     exact ⟨es, mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid),
       walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hrun,
-      hbuiltRun, hfeetRun, hscafRun⟩
+      hbuiltRun, hfeetRun, hscafRun, by
+        obtain ⟨fs, -, heventsPost⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h
+          (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post []
+          (by rw [hsplit, hrest]; simp)
+        have hk : TraceBurstShape
+            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).map
+              Conformance.burstKind) :=
+          (traceBurstShape_of_pass h).scaffoldSuffix
+            (pre.map Conformance.burstKind) ((mid ++ post).map Conformance.burstKind) (by
+              rw [hsplit, hrest]
+              simp [Conformance.burstKind])
+        have heAll : KindEvents
+            ((Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid ++ post).map
+              Conformance.burstKind) (es ++ fs) := by
+          simpa only [List.cons_append] using
+            (hevents.append heventsPost).toKindEvents
+        have hshapeAll : BurstShape (es ++ fs) := KindEvents.burstShape hk heAll
+        have hpreFlat : (mrun σ₀ pre).scaf = ∅ := hflat.1 pre _ hsplit hemp
+        exact BurstShape.prefix_of_scaf_empty hshapeAll rfl hrun hpreFlat
+          (hscafRun.trans hpreFlat),
+      fun _ => hfresh⟩
 
 /-! ### The burst window: the burst's tracked pair, and where its obligations discharge
 
@@ -20826,22 +21244,30 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
-      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ := by
+      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ ∧ BurstShape es ∧
+      ReplayEvents t.steps.toList es := by
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
-  obtain ⟨es, σ, hrun, hIσ, hmr, hbuilt⟩ :=
-    replay_physics_exact hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0 hs0 h
+  let σ₀ : State := ⟨∅, ∅, toPos t.start⟩
+  obtain ⟨es, hrun, hevents⟩ := replay_span_run hterr (hpos_of_pass h)
+    (inv_of_empty_start rfl rfl) rfl h0 hs0 h [] t.steps.toList [] (by simp)
+  let σ := mrun σ₀ t.steps.toList
+  have hIσ : Inv (SchemOf t.blocks) σ := hrun.last_inv
+  have hren := replay_render hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl
+    h0 hs0 h t.steps.toList [] (by simp)
+  have hmr : MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t)
+      (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t)) := hren.1
+  have hsub := schemOf_sub_built hterr (hpos_of_pass h) h0 hs0 hmr h
+  have hsup := walkRun_built_sub hrun
+  have hbuilt : σ.built = SchemOf t.blocks := by
+    apply Finset.Subset.antisymm
+    · simpa [σ₀] using hsup
+    · exact hsub
   have hflat := replay_flat hterr (hpos_of_pass h) rfl h0 hs0 h
-  have hmrun : (mrun (⟨∅, ∅, toPos t.start⟩ : State) t.steps.toList).scaf = ∅ :=
+  have hmrun : σ.scaf = ∅ :=
     hflat.1 t.steps.toList [] (by simp) hflat.2.2
-  have hmr' := (replay_render hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl h0
-    hs0 h t.steps.toList [] (by simp)).1
-  refine ⟨es, σ, hrun, hIσ, hmr, hbuilt, ?_⟩
-  refine Finset.eq_empty_iff_forall_notMem.mpr fun p hp => ?_
-  have hc := (hmr.hscaf (ofPos p)).mpr (by simpa using hp)
-  have hm := (hmr'.hscaf (ofPos p)).mp hc
-  rw [hmrun] at hm
-  simp at hm
+  exact ⟨es, σ, hrun, hIσ, hmr, hbuilt, hmrun,
+    replayEvents_burstShape_of_pass h hevents, hevents⟩
 
 /-- **The menu end theorem, on acceptance alone.** `replay_menu` with the same discharge:
 for a trace the checker accepts, every schematic placement is a block-tier menu item at the

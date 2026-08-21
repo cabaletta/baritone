@@ -89,8 +89,9 @@ strategy. The theorems are stated in [`TraceSoundness.lean`](TraceSoundness.lean
 three take acceptance as their only hypothesis about the trace; the executable floor
 check is reflected to `BottomSupported` inside the proof:
 
-* `accepted_trace_builds_the_schematic` — an accepted trace is a valid plan: a legal,
-  walk-justified, block-by-block run that builds exactly the schematic;
+* `accepted_trace_builds_the_schematic` — an accepted trace is a valid plan: its exact
+  action-by-action event image is a legal, walk-justified run that builds exactly the
+  schematic and obeys the atomic scaffold grammar `S [S] P U [U]`;
 * `accepted_trace_on_the_menu` — every placement of an accepted trace is a menu item,
   judged at the state the replayed run actually visits. The predicate is a
   `StrategyStep`: the exact guarded ordinary-or-retained `StrategyItem` consumed by

@@ -1601,11 +1601,11 @@ band — keep the tower's conclusions honest: accessible means placeable. -/
 theorem move_run_aux {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {p t : Pos} (hI : Inv schematic σ) (h : Move σ p t) :
     ∃ es, WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, p⟩ es
-      ⟨σ.built, σ.scaf, t⟩ := by
+      ⟨σ.built, σ.scaf, t⟩ ∧ Event.scaffold ∉ es := by
   induction h with
-  | refl => exact ⟨[], .nil ⟨hI.gateSound, hI.scafFree⟩⟩
+  | refl => exact ⟨[], .nil ⟨hI.gateSound, hI.scafFree⟩, by simp⟩
   | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
-    obtain ⟨es, hrun⟩ := ih
+    obtain ⟨es, hrun, hnone⟩ := ih
     have hIq : Inv schematic (⟨σ.built, σ.scaf, q⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
     have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.move r)
@@ -1614,13 +1614,22 @@ theorem move_run_aux {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     have hone : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, q⟩ [.move r]
         ⟨σ.built, σ.scaf, r⟩ :=
       .cons hIq hstep trivial (.nil ⟨hI.gateSound, hI.scafFree⟩)
-    exact ⟨es ++ [.move r], hrun.append hone⟩
+    exact ⟨es ++ [.move r], hrun.append hone, by simpa using hnone⟩
 
 /-- **A move executes.** A `Move` from the current feet is a walk run of move
 events: the built set and the scaffolds never change, and the feet end at the target. -/
 theorem move_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State} {t : Pos}
     (hI : Inv schematic σ) (h : Move σ σ.feet t) :
-    ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ :=
+    ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ := by
+  obtain ⟨es, hrun, -⟩ := move_run_aux hI h
+  exact ⟨es, hrun⟩
+
+/-- `move_run` with the syntactic fact used by strategy-act composition: navmesh moves
+emit only `.move` events, never a scaffold event. -/
+theorem move_run_clean {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State} {t : Pos}
+    (hI : Inv schematic σ) (h : Move σ σ.feet t) :
+    ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ ∧
+      Event.scaffold ∉ es :=
   move_run_aux hI h
 
 /-- **The landing leg of the return.** From the exit corridor's mouth the maneuver
@@ -1674,14 +1683,16 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     (hacc : AccessibleFrom Ext σ owed σ.feet w) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-      σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf := by
+      σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf ∧
+      BurstShape es ∧ Event.scaffold ∉ es := by
   classical
   -- the closing move, shared by every arm: place `w` from a standable stance
   have hplace : ∀ s : Pos, workStance w s →
       σ.solid s.down → ¬ σ.solid s.up →
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, s⟩ es σ' ∧
-        σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf := by
+        σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf ∧
+        BurstShape es ∧ Event.scaffold ∉ es := by
     intro s hws hstand hhead
     have hIs : Inv schematic (⟨σ.built, σ.scaf, s⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
@@ -1691,7 +1702,7 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       · exact .placeBlock hw hairw (Or.inl rfl) hstand hhead hgatew
       · exact .placeBlock hw hairw (Or.inr ⟨d, hd, hsd⟩) hstand hhead hgatew
     exact ⟨[.placeBlock w], _, .cons hIs hstep trivial (.nil (hIs.step hstep)),
-      rfl, rfl, rfl⟩
+      rfl, rfl, rfl, .skip nofun .nil, by simp⟩
   -- an endpoint of a move from the feet is standable (the feet themselves included)
   have hend : ∀ {s : Pos}, Move σ σ.feet s →
       σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up := by
@@ -1701,13 +1712,15 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     · exact h
   rcases hacc with ⟨s, hws, hcl⟩ | ⟨e, hce, hesc, l, hl, sl, hland, sw, hwsw, hclsw⟩
   · -- the move arm
-    obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hcl
+    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hcl
     obtain ⟨hstand, -, hhead⟩ := hend hcl
-    obtain ⟨es₂, σ', hrun₂, hb, hf, hs⟩ := hplace s hws hstand hhead
-    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs⟩
+    obtain ⟨es₂, σ', hrun₂, hb, hf, hs, -, hno₂⟩ := hplace s hws hstand hhead
+    have hno : Event.scaffold ∉ es₁ ++ es₂ := by simpa [hno₁, hno₂]
+    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs,
+      BurstShape.of_no_scaffold hno, hno⟩
   · -- the return: exit move, one maneuver returnManeuver, land, move, place
     obtain ⟨hlub, h0l⟩ := howed l hl
-    obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hce
+    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hce
     have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
     -- the landing maneuver and the stance facts, per landing form
@@ -1744,16 +1757,20 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     -- move from the landing stance to the work stance, and place
     have hclsw₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl sw :=
       Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hclsw
-    obtain ⟨es₃, hrun₃⟩ :=
-      move_run (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩) ⟨hI.gateSound, hI.scafFree⟩
+    obtain ⟨es₃, hrun₃, hno₃⟩ :=
+      move_run_clean (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
+        ⟨hI.gateSound, hI.scafFree⟩
         hclsw₃
     have hstw : σ.solid sw.down ∧ ¬ σ.solid sw.up := by
       rcases hclsw.endpoint with rfl | h
       · exact ⟨hsOK.1, hsOK.2.2⟩
       · exact ⟨h.1, h.2.2⟩
-    obtain ⟨es₄, σ', hrun₄, hb, hf, hs⟩ := hplace sw hwsw hstw.1 hstw.2
+    obtain ⟨es₄, σ', hrun₄, hb, hf, hs, -, hno₄⟩ := hplace sw hwsw hstw.1 hstw.2
+    have hno : Event.scaffold ∉ es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)) := by
+      simpa [hno₁, hno₃, hno₄]
     exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
-      hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb, hf, hs⟩
+      hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb, hf, hs,
+      BurstShape.of_no_scaffold hno, hno⟩
 
 /-- **Handle-accessible means burst-placeable.** A `HandleAccessibleFrom` route from the
 current feet to a fitting pillar shape's base stance executes exactly as `access_place`'s
@@ -1781,7 +1798,8 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     (hacc : HandleAccessibleFrom Ext σ owed σ.feet ((sh.support b).up)) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
-      σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
+      σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
+      BurstShape es := by
   classical
   -- the base is the head pillar cell, so it is a free cell above ground on the support
   have hbase : (sh.support b).up ∈ sh.cells b := by
@@ -1801,27 +1819,31 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       (sh.support b).y < x.y →
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, x⟩ es σ' ∧
-        σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf := by
+        σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
+        BurstShape es := by
     intro x hm hdesc
     have hIx : Inv schematic (⟨σ.built, σ.scaf, x⟩ : State) := ⟨hI.gateSound, hI.scafFree⟩
     have hfitx : ShapeFits schematic (⟨σ.built, σ.scaf, x⟩ : State) b sh :=
       ⟨hfit.hdir, hfit.hsupp, hfit.hcells, hfit.hbreak⟩
-    obtain ⟨es, σ', hrun, hb', hf', hs', -, es₀, hes, hnone⟩ :=
+    obtain ⟨es, σ', hrun, hb', hf', hs', hshape, es₀, hes, hnone⟩ :=
       hfitx.placeEntryBlock habove hbschem hairb hgateb hcgate
         (fun d _ _ _ => by
           rw [show (⟨σ.built, σ.scaf, x⟩ : State).scaf = σ.scaf from rfl, hscaf]
           exact ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
         hIx hscaf hdesc
-    exact ⟨es, σ', hes ▸ WalkRun.of_head_walk (hes ▸ hrun) hm hnone, hb', hf', hs'⟩
+    exact ⟨es, σ', hes ▸ WalkRun.of_head_walk (hes ▸ hrun) hm hnone,
+      hb', hf', hs', hshape⟩
   have hdesc_a : (sh.support b).y < (sh.support b).up.y := by
     simp only [Pos.up_y]
     omega
   rcases hacc with hmv | ⟨e, hce, hesc, harm⟩
   · -- the direct move: walk to the base's jump stance, burst from it
-    obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hmv
-    obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ := hburst _ (.walk .refl) hdesc_a
-    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
-  · obtain ⟨es₁, hrun₁⟩ := move_run (Ext := Ext) hI hce
+    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hmv
+    obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ :=
+      hburst _ (.walk .refl) hdesc_a
+    exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
+      (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
+  · obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hce
     have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
       Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc
     obtain ⟨c₀, hc₀, hwout⟩ := hesc_e.walk_out
@@ -1846,8 +1868,9 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           refine .drop ((he_eq ▸ hwout).trans hwin) hadj
             (by change (sh.support b).up.y = (sh.support b).up.y + 1 - 1; omega) ?_ hopen
           exact ⟨h0a, fun hmem => hfree.1 (Or.inr (Or.inl hmem)), hopen.2.1⟩
-      obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ := hburst e hman hdesc_e
-      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ := hburst e hman hdesc_e
+      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
+        (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
     · -- the flat leap: in along the corridor at the base's own plane and column, the
       -- returnManeuver ending in the stance itself
       have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
@@ -1859,9 +1882,10 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       have hdesc_e : (sh.support b).y < e.y := by
         simp only [Pos.up_y] at hlle
         omega
-      obtain ⟨es₂, σ', hrun₂, hb', hf', hs'⟩ :=
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ :=
         hburst e (.walk ((he_eq ▸ hwout).trans hwin)) hdesc_e
-      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs'⟩
+      exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
+        (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
     · -- the reunion: land at an owed block either way, move to the base, burst from it
       obtain ⟨hlub, h0l⟩ := howed l hl
       have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
@@ -1891,12 +1915,18 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
       have hmv₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl ((sh.support b).up) :=
         Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hmv2
-      obtain ⟨es₃, hrun₃⟩ :=
-        move_run (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩) ⟨hI.gateSound, hI.scafFree⟩
+      obtain ⟨es₃, hrun₃, hno₃⟩ :=
+        move_run_clean (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
+          ⟨hI.gateSound, hI.scafFree⟩
           hmv₃
-      obtain ⟨es₄, σ', hrun₄, hb', hf', hs'⟩ := hburst _ (.walk .refl) hdesc_a
+      obtain ⟨es₄, σ', hrun₄, hb', hf', hs', hshape₄⟩ :=
+        hburst _ (.walk .refl) hdesc_a
+      have hno : Event.scaffold ∉ es₁ ++ ([.returnManeuver sl] ++ es₃) := by
+        simpa [hno₁, hno₃]
       exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
-        hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb', hf', hs'⟩
+        hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb', hf', hs',
+        by simpa only [List.append_assoc] using
+          (BurstShape.of_no_scaffold hno).append hshape₄⟩
 
 /-! ## The mount: from the contact to the shape's entry stance -/
 

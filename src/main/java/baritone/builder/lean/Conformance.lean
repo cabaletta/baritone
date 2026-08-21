@@ -2359,11 +2359,55 @@ def ingestOk (t : Trace) : Bool :=
   !t.terrain.isEmpty && t.terrain.all (fun c => c.y == -1) && t.start.y == 0 &&
     t.terrain.contains ⟨t.start.x, -1, t.start.z⟩
 
+/-- The four symbols relevant to the test validator's independent burst-phase pass. -/
+inductive BurstKind where
+  | scaffold | place | unscaffold | other
+  deriving DecidableEq
+
+def burstKind : TStep → BurstKind
+  | .walk _ => .other
+  | .scaffold _ _ _ _ _ => .scaffold
+  | .place _ _ _ _ _ => .place
+  | .unscaffold _ => .unscaffold
+  | .pillarChoice _ _ _ _ => .other
+  | .pillarAbandon _ _ => .other
+  | .ret _ _ => .other
+
+/-- The proof object produced by the test validator's `burstPhase` recognizer. -/
+inductive BurstKindShape : List BurstKind → Type
+  | nil : BurstKindShape []
+  | skip {k : BurstKind} {ks : List BurstKind} (hne : k ≠ .scaffold)
+      (h : BurstKindShape ks) : BurstKindShape (k :: ks)
+  | burst1 {ks : List BurstKind} (h : BurstKindShape ks) :
+      BurstKindShape (.scaffold :: .place :: .unscaffold :: ks)
+  | burst2 {ks : List BurstKind} (h : BurstKindShape ks) :
+      BurstKindShape (.scaffold :: .scaffold :: .place :: .unscaffold :: .unscaffold :: ks)
+
+def parseBurstKinds : (ks : List BurstKind) → Option (BurstKindShape ks)
+  | [] => some .nil
+  | .scaffold :: .scaffold :: .place :: .unscaffold :: .unscaffold :: rest =>
+      (parseBurstKinds rest).map BurstKindShape.burst2
+  | .scaffold :: .place :: .unscaffold :: rest =>
+      (parseBurstKinds rest).map BurstKindShape.burst1
+  | .scaffold :: _ => none
+  | .place :: rest => (parseBurstKinds rest).map (BurstKindShape.skip (by simp))
+  | .unscaffold :: rest => (parseBurstKinds rest).map (BurstKindShape.skip (by simp))
+  | .other :: rest => (parseBurstKinds rest).map (BurstKindShape.skip (by simp))
+
+def burstKindsOk (ks : List BurstKind) : Bool := (parseBurstKinds ks).isSome
+
+/-- A scaffold may occur only in one complete `S [S] P U [U]` atom; every other trace
+step is admitted only between atoms.  The movement replay separately checks that the
+vanished cells are the ones actually standing. -/
+def burstShapeOk (steps : List TStep) : Bool := burstKindsOk (steps.map burstKind)
+
 /-- Replay a trace: the ingestion contract first, then the replay proper. A trace whose
 world is not in the model's frame is an input-contract violation, not a plan defect, so it
 is skipped rather than failed - the same treatment the terrain-below-schematic filter gets. -/
 def replay (t : Trace) : Verdict :=
-  if ingestOk t then replayInFrame t
+  if ingestOk t then
+    if burstShapeOk t.steps.toList then replayInFrame t
+    else .fail ["burst discipline: expected S [S] P U [U] with nothing interleaved"]
   else .skip "ingestion: terrain is not one ground-row plate with the start standing on it"
 
 /-- The menu, evaluated at an instant: replay the first `k` schematic placements (with

@@ -221,7 +221,7 @@ theorem strategy_completes_any_schematic (schematic : Finset Pos)
     ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
       (∀ q ∈ schematic, start.x < q.x) ∧
       ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
-        σ'.built = schematic ∧ σ'.scaf = ∅ :=
+        σ'.built = schematic ∧ σ'.scaf = ∅ ∧ BurstShape es :=
   braid_buildable_from_the_plain schematic habove hbottom
 
 end Builder

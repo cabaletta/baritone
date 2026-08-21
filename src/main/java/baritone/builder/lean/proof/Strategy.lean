@@ -53,6 +53,18 @@ everything is derived, nothing adds a rule.
 
 namespace Builder
 
+/-- The target's entire same-level schematic component is untouched in `σ`.  This is
+the strategy-level freshness condition Java checks whenever a schematic block is served
+inside a scaffold burst: once any member of a slice has landed, the rest of that slice
+must be continued from its ordinary frontier rather than by erecting a stale pillar.
+
+This is deliberately not placement physics.  `Shape.everBreakable` and `BreakSight`
+state the exact local geometry needed to recover a pillar; `SliceFresh` is the stronger
+planner policy which keeps a committed gap's opening from being consumed and rules out
+pointless diagonal pillars beside an already-begun slice. -/
+def SliceFresh (schematic : Finset Pos) (σ : State) (b : Pos) : Prop :=
+  ∀ q ∈ schematic, Relation.ReflTransGen (sliceAdj schematic) b q → q ∉ σ.built
+
 /-- **Every placed block lands against an existing solid face** — the placement physics
 made explicit. A `placeBlock` step stands the player either at the block's own cell
 (jump stance: the solid footing is the cell directly below) or one above a cardinal

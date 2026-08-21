@@ -46,7 +46,8 @@ open Conformance (C3)
 /-- **An accepted trace is a valid plan.** For a trace the checker accepts, there is a
 legal, walk-justified run from the empty world at the trace's own start whose
 final built set is EXACTLY the schematic, visiting the very states the checker's
-movement pass replays (`MReplay`). -/
+movement pass replays (`MReplay`). Its events are the exact image of the trace arms and
+obey Java's atomic scaffold-burst discipline. -/
 theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
     {k n : Nat} (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
@@ -56,7 +57,8 @@ theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)
           (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
-      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ :=
+      σ.built = SchemOf t.blocks ∧ σ.scaf = ∅ ∧ BurstShape es ∧
+      ReplayEvents t.steps.toList es :=
   replay_physics_exact_of_pass h
 
 /-- **Every placement of an accepted trace has the raw structural item.** For every schematic
