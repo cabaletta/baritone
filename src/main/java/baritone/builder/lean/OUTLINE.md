@@ -582,8 +582,45 @@ placement is such a step; the old raw `BlockItem` decomposition remains availabl
 calling the actual strategy single-armed, because `StrategyItem` correctly uses the
 candidate's landing guard rather than requiring dominance of retained choices.
 
-Open, deferred by the owner: 93 of 1,132,353 measured unlocks in the Java corpus are
-eye-level (+2 above the placement); all 93 are inside pillar bursts and none is of begun
-work. The owner's position is that a danger hold should have made each a +1, i.e. that
-they are a Java bug rather than a feature the model must render — nothing in the Lean
-depends on the answer (`guard_top_landing`'s wake taxonomy already admits +2).
+## The eye-level (+2) unlock, settled (2026-08-20)
+
+The earlier census — "93 of 1,132,353 unlocks are eye-level (+2 above the placement), all
+inside pillar bursts" — was an instrument artifact, and the +2 unlock is a modelled feature
+rather than a Java bug. Both halves are machine-checked over a 4,000-seed `PlannerFuzzTest`
+run (387,934 unlock events, 304,694 of them at a placement).
+
+* **The instrument.** The live-transition probe read a slice's menu presence at the END of
+  the admit batch, and `SliceManager.pillarCommitted` sets `slice.unlocked = false` the
+  moment the planner commits a pillar to a freshly unlocked slice. A +2 unlock is exactly
+  the shape that needs a pillar (below), so almost every one of them was pillared inside
+  the same batch and read as never having woken. Both instruments in ONE binary: 23,654
+  unlock events at +2 versus 13 live transitions. The in-tree `builder.unlockAudit` census
+  (`Planner.java`) is separately mis-attributed — `auditCurrentPlacement` is set only in
+  `placeWork` and never cleared, so the `pillarLanded` and `pillarCommitted`-shed admit
+  sites are charged to a stale placement; that is where its phantom delta 3/4/5 rows come
+  from. With attribution fixed and the bound checked by throw, **no unlock is ever more
+  than +2 above the placement, and none is ever more than +1 above the player's feet**
+  (max over all 387,934 events).
+* **Not a peel unlock at a distance.** 23,622 of the 23,654 are proximity (a gate
+  completing); 32 are peel, and `Planner.handlePeelUnlock` already asserts that a peel
+  release above the player is exactly `playerY + 1` and `seeded` (assertions are live in
+  the fuzz). 19,349 are at ordinary scheduler placements, not inside bursts.
+* **Why it happens.** `SliceManager.gateBoxBelow` spans `dy ∈ {1,2}`: a slice at level L is
+  gated at L-1 (support) and at L-2 (open-sky protection). When the LAST gate to complete
+  is an L-2 one, the birth is +2. That gate's column is then always an AIR GAP at L-1:
+  were `(c, L-1)` schematic, its slice D would be a gate of the freed slice too (`dy = 1`,
+  same plus offset) and the completing L-2 slice S would be a gate of D (`dy = 1`, offset
+  zero), so D could not already be complete when S completes — contradicting the unlock.
+  Measured 23,654/23,654 with every completing gate column gapped, 0 exceptions; 8,886 of
+  the gates sit directly two below a block of the freed slice (the gap shape, one scaffold
+  in the gap) and 14,768 sideways (the diagonal shapes). All 23,654 are `seeded` — the seed
+  predicate tests that same geometry.
+* **So the owner's model holds exactly, in the player's frame.** The player ends every
+  placement standing on `blockPos.up()`, so a +2-above-the-placement birth is +1 above the
+  feet with an air gap beneath it: the work is at eye level, reached by the one scaffold
+  cell the planner immediately commits. 273 of the 23,654 free a slice that is not wholly
+  floating (some other block of it has built schematic support directly below), but the
+  BIRTH COLUMN is gapped in every one of them.
+* **The Lean already derives the same taxonomy.** `proof/Planes.lean`'s newly-live bound is
+  `b.y + 1 ≤ lvl T' ∧ lvl T' ≤ b.y + 2`, read straight off `scratch_gateBox_y` — the same
+  two values Java produces, for the same reason.
