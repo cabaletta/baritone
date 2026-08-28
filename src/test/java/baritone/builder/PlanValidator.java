@@ -98,7 +98,7 @@ final class PlanValidator {
                 case PLACE_AT:
                     check(!replay.hasBlock(step.pos), "placing into solid " + step.pos);
                     check(new Work(step.pos).potentialStances().contains(player), "player at " + player + " is not a stance of " + step.pos);
-                    check(Planner.supportable(replay, step.pos), "no support face at " + step.pos);
+                    check(Planner.supportable(replay, step.pos), "no support face at " + step.pos); // (this is basically redundant to the ^ stance check)
                     if (!scaffolds.isEmpty()) {
                         // mid-burst placement: the pillar exists because this block's whole slice offered no stance,
                         // and the sight-lines of the unscaffolds below lean on exactly that - a placed slice-mate
