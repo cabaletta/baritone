@@ -815,6 +815,49 @@ closed here; the fourth (`fillableOf`) is measured, demonstrated and declared ab
   fuzz failure. The remaining question is sharp and purpose-buildable, the way the audit
   asked for: can a dangerously-held ring sit one level above a pillar-committed slice at
   the moment its commitment is abandoned?
+* **Fabricated pillar commitments: what a `K` line can actually buy (2026-08-27).** The
+  audit's other unfalsifiable-bookkeeping item, settled by experiment. A `K` record's
+  EXISTENCE cannot be checked against the world, so a trace can record a commitment it
+  never runs and drop it later with an `A`. It is accepted: inserting a duplicate of one of
+  `baseline`'s own four commitments early, with a matching `A` beside the genuine record,
+  passes in 12 of the 28 (record × insertion point) pairs tried — e.g. the `(9,3,8)` diag2
+  commitment recorded eleven steps before its real one. The fabrication is BOUNDED by the
+  menu test, which is the interesting half of the negative result: the other 16 die at
+  `PILLAR CHOICE … OFF-MENU: target slice N has incomplete schematic gates`, so a trace can
+  only pre-declare a commitment at an instant where Java could genuinely have made it.
+  What the accepted window buys is exactly one thing: `guardOwed` (and only `guardOwed`)
+  passes the live `pillarHeld`, so the target slice leaves the UNIVERSAL ordinary strand
+  row — every unbuilt cell, or a begun slice's minted frontier, reachable — for the
+  EXISTENTIAL pillar row, where one fitting shape with a reachable base suffices. Nothing
+  else moves: `guardTopSlice` and `guardPillar` both call `owedReady` lock-free, so the
+  dominance domain is untouched; `deliveryDomains` and `escViolation` never consult locks,
+  so no delivery or residency obligation is silenced; and `bornAbove` is inert (`owedReady`
+  takes it and ignores it). The swap is therefore an ENFORCEMENT-STRENGTH choice, not a
+  soundness hole: `accepted_step_guard` is a theorem that builds `GuardTop` out of
+  whichever row passed, the pillar row IS `GuardTop`'s handle arm
+  (`HandleAccessibleFrom`), and the ordinary row is strictly stronger than the model asks
+  for. A trace that fabricates a commitment steers the checker to the weaker of two
+  genuine obligations and still discharges the model's. The docstring at `owedReady`
+  already anticipated this — "spelling the monotone-release rule here keeps the
+  quantification domain independent of that bookkeeping invariant" — and the experiment is
+  what turns that from an intention into a measured fact.
+* **The tied-max asymmetry, measured (2026-08-27).** The audit's third surface: the
+  checker's no-strand target domain spans EVERY ready slice at the top level
+  (`guardTopSlice` admits ties — `lvl[k] ≤ lvl[j]`, and `guardOwed` unions their cells),
+  while Java's `descentThreat` guards the single highest-stance work. The checker is the
+  STRICTER side here, so the exposure is a false rejection of a legitimate trace, never an
+  unsound acceptance — and the question that decides whether that exposure is real is
+  whether the ties ever happen. They do, constantly. A census in the instrumented copy, at
+  every placement of 20,000 seeds × 5 shapes (7,737,766 placements): the top ready level
+  carries one slice 7,119,199 times, TWO 497,968 times, three 101,897, four 16,485, five
+  1,994, six 191, seven 30, and eight twice. Ties at **8.0% of placements**, up to
+  eight-way. So the checker's universal demand is exercised on 618,567 states, and the
+  corpora say every one of them passes: Java's highest-only guard empirically supplies the
+  stronger form the checker asks for, across every tie the fuzzer can build. That is not a
+  proof — the entailment is still open, and the census reads Java's own `unlocked ∧
+  ¬complete ∧ ¬pillared` rather than the checker's `owedReady` — but the surface is no
+  longer "an untested asymmetry": it is a tested one with 618,567 witnesses and no
+  counterexample.
 * **Still dangling, deliberately**: the citations inside `Conformance.lean` itself
   (`PillarConforming`, `stepPillar`/`stepPillarRetained`, `strandReason`,
   `SliceManager.abandonPillarColumn`, `components_single_level`,
