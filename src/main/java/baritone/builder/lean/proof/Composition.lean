@@ -35,7 +35,7 @@ scaffolded, and the player stands on top of it. That state is
 `σ'.scaf = σ.scaf`, `σ'.feet = b.up`), it is the state `replay_burst_atom_of_pass` proves
 the run visits at the close of every act (`Reflect.lean:21464-21469`), and it is Java's own
 scheduler state — Java runs its escape ratchet and its `descentThreat` check only at
-`burstClaim == null` instants (`Planner.java:496-517`, loop top `:264-278`). Stating the
+`burstClaim == null` instants (`Planner.java:499-521`, loop top `:284-300`). Stating the
 thread anywhere else is what made the previous round expensive.
 
 Everything that mentions the FEET is free at a perch, and nothing else is:
@@ -59,7 +59,7 @@ Everything that mentions the FEET is free at a perch, and nothing else is:
 
 The plane is act `k + 1`'s emitted stance, NOT act `k`'s own emitted `pey`, and that is a
 frame correction rather than a proof trick. Java ratchets `escapeY` only at
-`burstClaim == null` loop tops (`Planner.java:496-517`, `:264-278`) — that is, at a PERCH —
+`burstClaim == null` loop tops (`Planner.java:499-521`, `:284-300`) — that is, at a PERCH —
 so the guarantee held at perch `k` is the one act `k + 1` carries; act `k`'s own `pey` is
 perch `k − 1`'s. The checker then judges act `k + 1`'s guarantee against exactly perch `k`'s
 world: at a scaffold-free instant `vSolid`/`vSealing`/`vPlayer` are the live sets and the live
@@ -454,8 +454,8 @@ theorem escape_built_congr {Ext : ℤ × ℤ → Prop} {σ σ' : State} {y : ℤ
 /-- **The perch's raised exit, taken from the NEXT act's guarantee.** This is the threading
 repair the residue's diagnosis called for, as a theorem.
 
-Java ratchets `escapeY` only at `burstClaim == null` loop tops (`Planner.java:496-517`,
-`:264-278`) — that is, at a perch — so the guarantee that is true AT perch `k` is the one act
+Java ratchets `escapeY` only at `burstClaim == null` loop tops (`Planner.java:499-521`,
+`:284-300`) — that is, at a perch — so the guarantee that is true AT perch `k` is the one act
 `k + 1` emits, not the one act `k` emitted (which is perch `k - 1`'s). And the checker judges
 act `k + 1`'s guarantee against exactly perch `k`'s world: at a scaffold-free instant
 `vSolid`/`vSealing` are the live sets (`Conformance.lean:1518-1520`), `.walk` writes neither
@@ -3430,7 +3430,7 @@ instants (`replay_menu_folded_of_pass`):
 * `escY` — the perch, raised to the NEXT act's emitted stance and capped at `certY` when the
   threading route is open (`replay_perch_exit_of_next`), and the perch's own cover otherwise;
   the next act's pair is Java's `escapeY` AT this perch, since the ratchet fires only at
-  `burstClaim == null` loop tops (`Planner.java:496-517`);
+  `burstClaim == null` loop tops (`Planner.java:499-521`);
 * `certY := Conformance.deliveryPlane (oAnchor rC) (f - oShift t)` — the anchor raised to the
   placement's verified feet hint, which is Java's delivery entitlement, and the item's own
   certified plane;

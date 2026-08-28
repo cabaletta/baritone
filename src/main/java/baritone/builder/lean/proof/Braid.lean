@@ -1894,7 +1894,7 @@ the `Cont` prefix re-anchored on the window, plus the sealed suspension: a slice
 begun blocker's columns (`SealedOn`) owes no arm until the blocker completes. The pillar
 arm is ANCHOR-KEYED: a scaffold-suspended slice is excused only as the standing pin
 (`StandingDep`) or as a mint born strictly above the anchor — `handlePeelUnlock`'s plane test
-(`Planner.java:640`). At or below the anchor an owed mint is *delivered* by its own fit
+(`Planner.java:1423`). At or below the anchor an owed mint is *delivered* by its own fit
 (`pillared_split_low`), so the arm excuses nothing there. -/
 structure BraidSched (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop certY : ℤ)
@@ -2558,7 +2558,7 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY
       (windowStep W b) (T \ insert b σ.built)
   -- Java-faithful wake domain: `settle` structurally cannot wake a live-locked slice
-  -- (`SliceManager.java:861-863`), and the serving target's landing refusal is unreachable because
+  -- (`SliceManager.java:814-818`), and the serving target's landing refusal is unreachable because
   -- burst-run selection is freeze-aware; a committed column is runnable only while every
   -- owner re-locked behind its top cell is not `reserveFrozen`, consulted by both the
   -- menu condition (`chainFrozen`) and the serving choice (`Planner.columnRunnable`) so
@@ -3390,12 +3390,12 @@ higher pending slice. `heldAbove` is the tier's trigger, the exact negation of
 `BraidConforming.braid` (the checker's `braidOk`); it is GEOMETRY, never a wake event,
 because Java's chooser also returns to an already-open lower slice's tail mid-braid with
 no lock release anywhere near (`Planner.nearestWork` has no altitude ordering,
-`Planner.java:293-308`). The abstract altitude and window are RETAINED: every delivery
+`Planner.java:846-852`). The abstract altitude and window are RETAINED: every delivery
 obligation concludes at the certified plane `certY` (with `atop ≤ certY`, `certLe`)
 over the retained window `W`, and the residency certificate rides `(W, atop, certY)`,
 never re-based to the landing — Java keeps `escapeStance`/`escapeY` across the dive
-(`Planner.java:493-513`)
-and the loop-top descent invariant (`:271-276`) certifies the move back, which is what
+(`Planner.java:499-521`)
+and the loop-top descent invariant (`:288-300`) certifies the move back, which is what
 the checker has always judged at the superposition plane (`Data.preemptOk`). The premise
 lists of `guard`/`wake`/`unseals` are `BraidConforming`'s verbatim; only the conclusion's
 plane/window pair differs, plus the wake exemption's key, which tracks the plane the
@@ -4523,7 +4523,7 @@ escape the caller derives from the drain's leave-rank erasure), and the owed pil
 jump-placed and broken inside the placement's own run (`ShapeFits.placeEntryBlock`). No new
 physics: this is a `ContB` rider, transported to consumption by `ContB.mono_level`. Java
 reaches the same blocks the other way round — `handlePeelUnlock` refuses to register a
-release above the feet (`Planner.java:639`) and re-locks the ring behind the pillar
+release above the feet (`Planner.java:1423`) and re-locks the ring behind the pillar
 (`pillarCommitted`) — the population here IS
 that re-lock's subject, which is the reason the model may not follow Java's
 bookkeeping at this site. -/

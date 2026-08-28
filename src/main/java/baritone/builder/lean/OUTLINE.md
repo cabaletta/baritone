@@ -247,9 +247,25 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`f71548625e8391193ba250776cf901f8` (the burstShapeOk round; previous pins
+`21dcfa4b56a7f033756d53b8b5d4be27` (the ValidatorRun ambient row plus the frozen-abandon
+note; previous pins `f71548625e8391193ba250776cf901f8` (burstShapeOk),
 `ffe07a3552e7508562f609887a582431` (retained-reunion), `1ccec2ca36a9e220eee0e784fdd2a4fe`,
 `05e8266737455b0fb0e7880ddb22c518`, `dccb3e7cd3c37f4a4b25b3f8d095410f`).
+
+**Pin update (2026-08-28)**: two checker edits rode the day's rounds. The ValidatorRun
+upgrade added the scaffold-perch ambient row (`9fd497c1…`) — `movementReplay` now floods
+`flatEscapes` at the perch of every `PLACE_SCAFFOLD_AT`, the PlanValidator assert the
+`AmbientRun` reflection owes — a reject-only semantic tightening; the frozen-abandon fix
+then landed a comment-only note (`21dcfa4b…`, binary-equivalent: the order pass derives
+`frozen` from the built world, so the Java-side restore change needed no checker mirror).
+Gates, run against the `9fd497c1`-built binary the comment edit shares: full library
+rebuild sorry-free; axiom audit — every printed theorem exactly
+`[propext, Classical.choice, Quot.sound]`; the 31-fixture tamper suite byte-clean (the
+new row moves no message); the 273,740-trace audit corpus AND the 273,740-trace corpus
+regenerated from the current planner (`/var/tmp/baritone-traces-audit2`) both at
+0 skip / 0 fail; and the 1,154-trace PlannerTest dump under the frozen-abandon fix — the
+first traces ever to exercise an abandoned-into-freeze schedule
+(`theBurstsOwnServeCanFreezeTheSiblingItAbandons`, three runs) — all pass.
 
 **Pin reconciliation (2026-08-27)**: the burstShapeOk round landed at `f7154862…` without
 recording its pin. Its corpus gate is discharged by the 2026-08-25 trust-chain audit's
@@ -329,7 +345,7 @@ or pinned order changed.
 **The previous jump-bonus round (2026-08-20)**: `checkCert` used to READ the certificate's `j` flag
 and allow the claimed feet to sit one plane above the cited stance without ever testing
 that the bonus was earned — its own docstring promised the test that was not there. Java
-earns it exactly at `w.equals(owedTop.blockPos)` (`Planner.java:1090,1101`), the jump-place
+earns it exactly at `w.equals(owedTop.blockPos)` (`Planner.java:1076,1090`), the jump-place
 stance of owed work. Demonstrated live: the `baseline` fixture with one line rewritten from
 `P 9 1 7 2 8 2 7 2 1 8 2 7 0` to `… 3 … 1` — a bonus claimed at `(8,2,7)`, which the plan
 never fills — PASSED the old pin. The inflated plane feeds `deliveryPlane` and is exported
@@ -735,7 +751,7 @@ run (387,934 unlock events, 304,694 of them at a placement).
 The 2026-08-25 trust-chain audit's criterion-0 finding, closed in the direction the owner
 ruled: PlanValidator.java GOVERNS, so the physics layer renders its check instead of
 recording a divergence. The validator's mid-burst placed-slice-mate sweep
-(`PlanValidator.java:102-110`, `sameLevelSlice` under `!scaffolds.isEmpty()`) is now
+(`PlanValidator.java:105-113`, `sameLevelSlice` under `!scaffolds.isEmpty()`) is now
 `Step.placeBlock`'s `hmate` (`Rules.lean`): `σ.scaf ≠ ∅ → SliceFresh schematic σ b`, the
 trigger literally the validator's, with `SliceFresh` (moved from `proof/Strategy.lean`
 into `Rules.lean`) the recomputed same-level component relation. A validator-illegal

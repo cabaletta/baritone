@@ -5,7 +5,7 @@ import Braid
 
 `BraidSched` judges its certificate's EXIT at `σ.feet.y + 1` — the plane the player's own
 perch covers — and its POPULATION arms at the ratcheted `certY`. That pins the exit cover to
-the feet, which is strictly weaker than what Java maintains. `Planner.java:496-517` ratchets
+the feet, which is strictly weaker than what Java maintains. `Planner.java:499-521` ratchets
 `escapeY` on two explicit branches only (`escapeY = playerSuperposition.y`); the fall-through
 — the player descended and `navmesh.connected(escapeStance, playerSuperposition)` came back
 true — leaves `escapeY` where it was, i.e. STRICTLY ABOVE the perch. So Java guarantees a
@@ -15,7 +15,7 @@ throws that away the moment the feet drop.
 This file names the three-plane schedule `BraidSchedE`, which records the escape plane `escY`
 as its own parameter between the perch and the delivery plane, together with the LOOP-TOP
 ACCESSIBILITY INVARIANT `access` — Java's per-instant assert that the highest owed work
-keeps a landing (`Planner.java:281-295`, `Navmesh.descentThreat`), rendered per owed block
+keeps a landing (`Planner.java:288-300`, `Navmesh.descentThreat`), rendered per owed block
 over the imprintable domain (`OwedNow`, the checker's `strandReason` domain) — and states
 the completion theorem over it. The proven flat driver `BraidSched.complete_flat` is the
 diagonal `escY = certY = atop` instance of the base class, which is what makes the
@@ -80,7 +80,7 @@ theorem ResidentCert.raise_cover {Ext : ℤ × ℤ → Prop} {schematic : Finset
 
 /-- **Java's escape ratchet at a landing, split classically.** Java keeps `escapeY` high
 across a dive exactly when the retained escape stance is still connected
-(`Planner.java:496-520`); severed, it re-bases onto the perch. The model's landing sites
+(`Planner.java:499-521`); severed, it re-bases onto the perch. The model's landing sites
 prove an existential, so the split needs no construction: EITHER the old plane's exit
 survives at the landing — some exit reachable from the new perch covers `escY` — and the
 plane is KEPT at `max escY (b.y + 1)` (`ResidentCert.raise_cover` on the item's own
@@ -283,7 +283,7 @@ as before, and `base.certLe` still supplies `atop ≤ certY`. What is added is t
 `escY` rather than merely the perch's own `σ.feet.y + 1` (`escapeE`), its population arms still
 judged at `certY`.
 
-`escY` is Java's maintained `escapeY` (`Planner.java:496-520`), the RATCHET: it refreshes onto a
+`escY` is Java's maintained `escapeY` (`Planner.java:499-521`), the RATCHET: it refreshes onto a
 rising perch, and across a dive it is KEPT wherever the retained escape stance stays connected —
 `em_ratchet` renders exactly that split at every landing — re-basing onto the perch only when
 the old exit genuinely died. A kept plane may exceed the CURRENT item's delivery plane (the old
@@ -2253,7 +2253,7 @@ source theorem has no arm — its serving lemmas read the class's delivery promi
 player's own plane, and the movement repertoire has no ascent in it (`Walk` is level or
 descending, `Rules.lean:161-166`; `Maneuver` adds one terminal drop) — so what carries a
 deep perch is Java's own maintained fact, not a new case: `BraidSchedE.access`, the
-per-work descent invariant (`Planner.java:281-295`), whose witness at the served block IS
+per-work descent invariant (`Planner.java:288-300`), whose witness at the served block IS
 the route (`access_place`). With a perch at the anchor the branch is
 `progress_park_of_anchorPerch`; without one, `progress_park_noperch` re-anchors onto the
 live work's own top and serves the min-level pick along the invariant
@@ -3766,7 +3766,7 @@ theorem newly_live_top_arm {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   · exact Or.inr ⟨hpostUnbeg, harm⟩
 
 /-- **The head's guard, re-established at the top serve's landing** — the
-self-justification (`Planner.java:420-429`): serving the top work lands the player atop
+self-justification (`Planner.java:426-435`): serving the top work lands the player atop
 it, so every remaining head candidate sits at or below one plane over the landing
 (`hdelta`, the dispatch-supplied landing cap) and its arm closes over the landed corridor
 lemmas — `pending_corridor` for an owed head at or below the placement, `pending_slide`'s

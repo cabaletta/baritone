@@ -3124,19 +3124,19 @@ public class PlannerTest {
 
     @Test
     public void theBurstsOwnServeCanFreezeTheSiblingItAbandons() {
-        // TDD RED (2026-08-28 audit witness, minimized 394 -> 52 blocks, single- and pair-removal minimal). The
-        // The former pillarAbandoned restore assumed "the only ledger motion in the window is that placement's" - but
-        // that placement IS enough motion: two forced proximity pillars share one base under T1=(3,7,5) and T2=(5,7,5)
-        // (holes kill the gap arm and every other diag2), the burst serves T1, and blockPlaced(T1) starts S1,
-        // dropping ring R=(4,8,5)'s unstartedDirectGates 2 -> 1 with S2 the surviving wholly-unstarted direct
-        // gate. R is unseeded and rank 0 while the perch-isolated cap (10,6,5) under its level-8 rim still owes a
-        // rank-1 leave (the cap's serve 2-splits and defers behind the pen-0 handle, so it survives the nearest
-        // race), so dangerousBeyond holds - and the sibling abandon of S2's column lands in reserveFrozen(S2):
-        // "pillar commitment ... is abandoned into a direct-support reserve freeze it acquired while the
-        // commitment stood". The world is benign: abandonment must leave S2 ledger-locked, the cap's drain then
-        // thaws it through the ordinary settle, and only that re-emitted unlock may pillar it again. The resulting
-        // 599-step plan validates clean on the unminimized parent - so the fix owes this world a completing solve,
-        // not a sharper refusal or an immediate off-menu re-commit of the frozen target.
+        // The 2026-08-28 audit witness (found as a 394-block purpose-built world, minimized to these 52 blocks -
+        // no single- or pair-removal keeps it failing): a burst's own served block is enough ledger motion to
+        // freeze the sibling that same burst abandons. Two forced proximity pillars share one base under
+        // T1=(3,7,5) and T2=(5,7,5) (holes kill the gap arm and every other diag2), the burst serves T1, and
+        // blockPlaced(T1) starts S1, dropping ring R=(4,8,5)'s unstartedDirectGates 2 -> 1 with S2 the surviving
+        // wholly-unstarted direct gate. R is unseeded and rank 0 while the perch-isolated cap (10,6,5) under its
+        // level-8 rim still owes a rank-1 leave (the cap's serve 2-splits and defers behind the pen-0 handle, so
+        // it survives the nearest race), so dangerousBeyond holds - the sibling abandon of S2's column lands in
+        // reserveFrozen(S2). This once threw "pillar commitment ... is abandoned into a direct-support reserve
+        // freeze it acquired while the commitment stood" and must now complete: abandonment leaves S2
+        // ledger-locked, the cap's drain thaws it through the ordinary settle, and only that re-emitted unlock
+        // may pillar it again - never a sharper refusal, and never an immediate off-menu re-commit of the frozen
+        // target.
         solveAndValidate(AsciiWorld.parseLevels(
                 new String[]{
                         "..............",
