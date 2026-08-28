@@ -145,7 +145,8 @@ public class SliceManager {
         boolean complete;
         // A committed pillar bundle owns this slice's delivery ({@link #pillarCommitted}): the slice is off the menu
         // until the bundle's column tops out ({@link #pillarLanded}) or the commitment is dropped
-        // ({@link #pillarAbandoned}). This is what stops the slice being reached by some other route and orphaning
+        // ({@link #pillarAbandoned}, immediately unless a reserve migrated onto it). This is what stops the slice
+        // being reached by some other route and orphaning
         // the pillar the planner committed to.
         boolean pillared;
         boolean seeded;   // re-enters on its own when dangerously held (decided once from the band flood): no reserve
@@ -1114,8 +1115,8 @@ public class SliceManager {
      * ({@link Planner#scaffoldOnto}) and calls this: the slice takes the pillared mark, so it is not truly placeable -
      * not "hard unlocked" - until the bundle's column tops out. This is what stops the slice being reached by some
      * other route and orphaning the pillar we committed to. The slice re-emits its {@link Unlock} through
-     * {@link #pillarLanded} when the column lands, or returns to the menu through {@link #pillarAbandoned} when the
-     * commitment is dropped.
+     * {@link #pillarLanded} when the column lands, or sheds the commitment through {@link #pillarAbandoned} when the
+     * commitment is dropped. An abandoned target that acquired a reserve remains locked until the reserve thaws.
      * <p>
      * The slice's charges are then weighed against the detour. A charge of its - inherited or its own direct rank -
      * that holds a floor over one of the bundle's prerequisites (the incomplete slices in the pillar cells' gate
@@ -1219,33 +1220,29 @@ public class SliceManager {
     }
 
     /**
-     * Drop a pillar commitment the planner decided not to run: put the slice back where {@link #pillarCommitted} found
-     * it - unlocked, peel released, gates complete - so it can be pillared to again. No {@link Unlock} re-emits; the
-     * planner re-runs the pillar search itself, at the scaffold-free state the abandonment belongs to.
+     * Drop a pillar commitment the planner decided not to run. Normally this puts the slice back where
+     * {@link #pillarCommitted} found it - unlocked, peel released, gates complete - so the caller can re-run the
+     * pillar search at the scaffold-free state the abandonment belongs to.
      * <p>
-     * This is the one restore that does not run through {@link #settle}, and {@link #settle} is where the
-     * direct-support reservation is re-read - so the hand-rolled restore is only equivalent to the settle it skips
-     * while the slice cannot have ACQUIRED a freeze under its own commitment. It cannot: a burst's interior places
-     * only scaffold cells, and a sibling abandon runs immediately after the served block, so the only ledger motion
-     * in the window is that placement's. Asserted rather than argued, because a serve inside the window would be a
-     * plan Java accepts and lean/Conformance.lean's reserve-frozen row rejects. Measured over 100,000 seeds x 5
-     * shapes: 288,525 abandonments, 8,970 of them with a live ring exactly one level above the target (the
-     * reservation's own geometry), and not one where that ring was {@link #dangerousBeyond} - the freeze's domain
-     * never even opens here.
+     * A sibling serve can, however, start another direct support of a dangerously held ring and thereby make this
+     * slice the ring's last unstarted support while the commitment stands. In that case the direct-support reserve
+     * has migrated onto the abandoned target: lifting {@code pillared} must leave {@code unlocked} false, exactly as
+     * {@link #settle} would while {@link #reserveFrozen} holds. The foreign drain's later completion runs
+     * {@code settle}, observes the thaw, and re-emits the ordinary {@link Unlock}; no special wake bookkeeping is
+     * needed. Returning false tells callers that no immediate registration or re-pillar is permitted.
+     *
+     * @return whether the slice was re-admitted immediately
      */
-    public void pillarAbandoned(BetterBlockPos sliceBlock) {
+    public boolean pillarAbandoned(BetterBlockPos sliceBlock) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());
         if (slice == null || !slice.pillared) {
             throw new IllegalStateException("pillarAbandoned on " + sliceBlock + " which carries no pillar commitment");
         }
         slice.pillared = false;
-        if (!slice.complete && slice.gatesRemaining == 0 && slice.peelReleased) {
-            if (reserveFrozen(slice)) {
-                throw new IllegalStateException("pillar commitment on " + slice.blocks + " is abandoned into a"
-                        + " direct-support reserve freeze it acquired while the commitment stood: re-admitting it"
-                        + " unlocked would put a frozen slice back on the menu, which settle would refuse");
-            }
+        if (!slice.complete && slice.gatesRemaining == 0 && slice.peelReleased && !reserveFrozen(slice)) {
             slice.unlocked = true;
+            return true;
         }
+        return false;
     }
 }

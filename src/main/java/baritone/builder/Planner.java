@@ -726,8 +726,9 @@ public class Planner {
         }
         placeWork(served, burstClaim);
         // Un-commit every other column rooted here BEFORE the cells vanish: a second served block would be a second
-        // unit of build growth inside one step, so the sibling's target goes back on the menu and is pillared to
-        // afresh below, at the scaffold-free state.
+        // unit of build growth inside one step. A normal sibling goes back on the menu and is pillared to afresh below,
+        // at the scaffold-free state. One the served placement just made reserve-frozen instead stays ledger-locked;
+        // the drain's later settle re-emits it, and pillarUpTo below deliberately no-ops while that lock holds.
         for (PillarChoice abandoned : choices) {
             if (abandoned == serving) {
                 continue;
@@ -1653,7 +1654,12 @@ public class Planner {
                 pillarByCell.remove(cell);
             }
             recordPillarAbandon(choice);
-            sliceManager.pillarAbandoned(choice.target);
+            // A target that became reserve-frozen while its commitment stood remains locked. Its eventual thaw emits
+            // the ordinary unlock, so registering its newly visible stance here would put an off-menu slice back into
+            // the work set and diverge from the same Frozen suspension used by the guaranteed-progress strategy.
+            if (!sliceManager.pillarAbandoned(choice.target)) {
+                continue;
+            }
             for (BetterBlockPos block : sliceManager.sliceBlocks(choice.target)) {
                 if (placed.contains(block) || !supportable(navmesh, block)) {
                     continue;

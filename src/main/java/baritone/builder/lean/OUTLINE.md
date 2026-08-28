@@ -797,8 +797,8 @@ closed here; the fourth (`fillableOf`) is measured, demonstrated and declared ab
   `Composition`'s "one imported open obligation" (there is none), and
   `PlanValidator`'s class javadoc claim that the trace carries no planner bookkeeping (it
   carries plenty; the point is that none of it is believed).
-* **The `pillarAbandoned` window, narrowed and then asserted.** The audit's top-ranked open
-  surface: `pillarAbandoned` (`SliceManager.java`) hand-restores `unlocked = true` without
+* **The `pillarAbandoned` window, narrowed, asserted, then closed by a minimized witness.** The audit's top-ranked open
+  surface: `pillarAbandoned` (`SliceManager.java`) hand-restored `unlocked = true` without
   re-reading the direct-support reservation, and it is the ONE restore that skips `settle`
   — which is exactly where the reserve is re-read. A serve in that window is a criterion-2
   event by construction: Java's validator knows nothing of reserves and passes, the
@@ -808,13 +808,15 @@ closed here; the fourth (`fillableOf`) is measured, demonstrated and declared ab
   the abandon, ZERO frozen serves anywhere in the run. The probe has teeth — of those
   abandonments 32,555 targets carry dependents at all, 33,742 dependent rings sit exactly
   one level above the target (the reservation's own geometry) and 8,970 of those rings are
-  live — and the population dies at the LAST conjunct: not one live ring one level up was
-  `dangerousBeyond`. The freeze's domain never opens here. That is a measurement, not a
-  proof, so the restore now ASSERTS it: `pillarAbandoned` throws if the slice it is about
-  to re-admit is `reserveFrozen`, which turns a silent Java/checker divergence into a loud
-  fuzz failure. The remaining question is sharp and purpose-buildable, the way the audit
-  asked for: can a dangerously-held ring sit one level above a pillar-committed slice at
-  the moment its commitment is abandoned?
+  live — and the measured population died at the LAST conjunct: not one live ring one level
+  up was `dangerousBeyond`. The assertion made that empirical gap loud, and
+  `theBurstsOwnServeCanFreezeTheSiblingItAbandons` then answered the remaining question yes:
+  two forced columns can share one base, serving the first can start one of a ring's two
+  direct supports, and the second target becomes the surviving reserve before its sibling
+  commitment is abandoned. The restore is now state-aware: it lifts `pillared` but leaves a
+  newly `reserveFrozen` target locked, so the existing drain-completion `settle` performs
+  the thaw and re-emits the slice. This is the model's `Frozen` route verbatim; immediately
+  re-committing the frozen target would instead record an off-menu pillar choice.
 * **Fabricated pillar commitments: what a `K` line can actually buy (2026-08-27).** The
   audit's other unfalsifiable-bookkeeping item, settled by experiment. A `K` record's
   EXISTENCE cannot be checked against the world, so a trace can record a commitment it

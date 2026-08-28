@@ -1955,6 +1955,9 @@ def replayInFrame (t : Trace) : Verdict := Id.run do
   -- as locked as a live one's. When the running column shares the cells (two targets, one base,
   -- one shape), placing them lands the pillar and releases the target right there; otherwise
   -- the release is `pillarAbandoned`, which Java runs immediately before the top-down vanishing.
+  -- If the served placement made that sibling reserve-frozen, abandonment only removes the
+  -- pillar ownership: after the first vanishing clears this bookkeeping lock, `frozen` itself
+  -- keeps the target off-menu until the foreign drain's ordinary settle re-emits it.
   let mut abandonedLocks : List (RecordedPillarChoice × Nat) := []
   let mut scafLive : Std.HashSet C3 := ∅ -- cells a burst is standing on right now
   -- THE BURST'S SHAPE, verified rather than assumed. A burst is not a stretch of plan the checker

@@ -2558,7 +2558,7 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     DeliveredB Ext schematic ⟨insert b σ.built, σ.scaf, b.up⟩ certY
       (windowStep W b) (T \ insert b σ.built)
   -- Java-faithful wake domain: `settle` structurally cannot wake a live-locked slice
-  -- (`SliceManager.java:861-863`), and the release assert is unreachable because
+  -- (`SliceManager.java:861-863`), and the serving target's landing refusal is unreachable because
   -- burst-run selection is freeze-aware; a committed column is runnable only while every
   -- owner re-locked behind its top cell is not `reserveFrozen`, consulted by both the
   -- menu condition (`chainFrozen`) and the serving choice (`Planner.columnRunnable`) so
