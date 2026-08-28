@@ -11,8 +11,8 @@ theorems below say what a `pass` verdict *means*. Acceptance
 checker-side floor test is reflected to `BottomSupported` rather than repeated as a premise.
 
 * `accepted_trace_builds_the_schematic` — an accepted trace is a legal, walk-justified,
-  block-by-block run (`WalkRun`, `Rules.lean`) from the trace's own start that builds
-  EXACTLY the schematic.
+  validator-strength block-by-block run (`ValidatorRun`, `Rules.lean`) from the trace's
+  own start that builds EXACTLY the schematic.
 * `accepted_trace_on_the_menu` — every schematic placement of an accepted trace is a
   `StrategyStep`, judged at the state the run visits at the placement's own opening
   instant. Its `StrategyItem` is the same guarded ordinary-or-retained predicate that
@@ -51,8 +51,8 @@ obey Java's atomic scaffold-burst discipline. -/
 theorem accepted_trace_builds_the_schematic {t : Conformance.Trace} {x : Bool}
     {k n : Nat} (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (SchemOf t.blocks) (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)
           (Conformance.fillableOf t))
@@ -140,7 +140,7 @@ theorem accepted_trace_never_stuck {t : Conformance.Trace} {x : Bool} {k n : Nat
       (post : List Conformance.TStep),
       t.steps.toList = pre ++ .place p f pes pey cert :: post →
       ∃ preO mid₀ : List Conformance.TStep, preO ++ mid₀ = pre ∧
-        ∃ es σ', WalkRun (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+        ∃ es σ', ValidatorRun (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
             (Inv (SchemOf t.blocks))
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) es σ' ∧

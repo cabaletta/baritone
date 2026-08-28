@@ -1800,6 +1800,8 @@ def movementReplay (t : Trace) : Option String := Id.run do
       player := MC3 b 0 1 0
       if !canStand solid player then
         return some s!"player stranded unstandable atop scaffold {b.str}"
+      if !flatEscapes sealing minX maxX minZ maxZ player then
+        return some s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"
     | .unscaffold c =>
       if !scafStanding.contains c then
         return some s!"unscaffolding {c.str} which is no standing scaffold of ours"

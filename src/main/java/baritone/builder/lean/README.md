@@ -48,7 +48,7 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   theorem adds is that every invariant survives the step and the build can still finish;
 * `any_retained_choice_safe` — the same for a *retained-altitude* placement: one made
   below the player's anchor while begun work remains above it. **Java makes them** —
-  9,331 of the 92,068 corpus traces contain one — and they are the retained arm of the
+  9,330 of the 92,067 corpus traces contain one — and they are the retained arm of the
   same `StrategyItem`. Such a placement must pass the planner's own no-strand
   filter at its landing, the speculative check Java runs before it will offer a block
   (`Navmesh.imagineDescentThreatIfPlacedAt`), stated in the model as `LandingGuard`. It
@@ -62,8 +62,10 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   legal, the scheduler is preserved, and completion remains possible;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor whose every gateless slice rests on it, a legal, walk-justified,
-  block-by-block run builds exactly that schematic, from a start the theorem constructs
-  rather than assumes. Every burst in that run serves a wholly untouched slice — the
+  validator-strength block-by-block run builds exactly that schematic, from a start the
+  theorem constructs rather than assumes. It includes Java's exterior flood after every
+  block/scaffold placement and on both sides of every return. Every burst in that run
+  serves a wholly untouched slice — the
   validator's mid-burst slice-mate rule is a hypothesis of the placement step itself
   (`Step.placeBlock`'s `hmate`), so the guaranteed schedule is validator-clean by
   construction, not by inspection.
@@ -84,7 +86,7 @@ a trace carries is independently derivable: a pillar commitment's existence, for
 not falsifiable from the world alone. Where a hint could otherwise be inflated it is tied
 back to the world — a certificate's jump bonus, for instance, is admissible only at a cell
 the plan actually fills.) It agrees with every single placement the Java planner
-produced across `PlannerTest` and `PlannerFuzzTest`: 92,068 traces — every one passes,
+produced across `PlannerTest` and `PlannerFuzzTest`: 92,067 traces — every one passes,
 0 skipped, 0 failed. (A trace violating the input contract — no flat terrain plate under
 the schematic — would be *skipped*, never judged; none is. And the validator genuinely
 rejects: the tamper suite mutates accepted traces' placements, certificates, and reserves
@@ -96,8 +98,9 @@ three take acceptance as their only hypothesis about the trace; the executable f
 check is reflected to `BottomSupported` inside the proof:
 
 * `accepted_trace_builds_the_schematic` — an accepted trace is a valid plan: its exact
-  action-by-action event image is a legal, walk-justified run that builds exactly the
-  schematic and obeys the atomic scaffold grammar `S [S] P U [U]`;
+  action-by-action event image is a legal, walk-justified `ValidatorRun` that builds
+  exactly the schematic, satisfies every exterior-flood row, and obeys the atomic
+  scaffold grammar `S [S] P U [U]`;
 * `accepted_trace_on_the_menu` — every placement of an accepted trace is a menu item,
   judged at the state the replayed run actually visits. The predicate is a
   `StrategyStep`: the exact guarded ordinary-or-retained `StrategyItem` consumed by
@@ -109,15 +112,15 @@ check is reflected to `BottomSupported` inside the proof:
 
 ## Verifying it
 
-The build cache lives **outside this tree**, at `/var/tmp/baritone-lean/lake` (11 GB of
+The build cache lives **outside this tree**, at `/var/tmp/baritone-lean-ra/lake` (11 GB of
 mathlib artifacts; the bind mount keeps it off Dropbox and on local NVMe). `-u` keeps
 artifacts owned by the invoking user, and non-root needs a writable `HOME`.
 
 ```sh
-mkdir -p /var/tmp/baritone-lean/lake
+mkdir -p /var/tmp/baritone-lean-ra/lake
 docker build -t builder-lean4 .
 alias leanrun='docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
-    -v "$PWD":/work -v /var/tmp/baritone-lean/lake:/work/.lake -w /work builder-lean4'
+    -v "$PWD":/work -v /var/tmp/baritone-lean-ra/lake:/work/.lake -w /work builder-lean4'
 leanrun lake build
 leanrun lake env lean AxiomCheck.lean
 ```
@@ -136,7 +139,7 @@ JAVA_HOME=... ./gradlew test --tests 'baritone.builder.Planner*' \
     '-Dbuilder.traceDump=/path/to/traces'
 # Lean side: replay every trace against the menu (the trace dir needs its own mount)
 docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
-    -v "$PWD":/work -v /var/tmp/baritone-lean/lake:/work/.lake \
+    -v "$PWD":/work -v /var/tmp/baritone-lean-ra/lake:/work/.lake \
     -v /path/to/traces:/traces -w /work builder-lean4 \
     sh -c "lake build conformance && ./.lake/build/bin/conformance /traces"
 ```
@@ -160,7 +163,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
   universal refinement of the Java code. (The traces carry the planner's movement and
   escape data, and the validator movement-verifies all of it against the built world,
   so a passing trace cannot rest on Java's bookkeeping.)
-* **The corpus result is a measurement**, decided by running the checker over 92,068
+* **The corpus result is a measurement**, decided by running the checker over 92,067
   traces, not a kernel fact. What the kernel guarantees is what a `pass` means.
 * `strategy_completes_any_schematic` carries the `BottomSupported` input contract for an
   arbitrary schematic. `accepted_trace_never_stuck` does not repeat it: a passing trace's

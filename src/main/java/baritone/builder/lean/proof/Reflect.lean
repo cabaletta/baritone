@@ -6924,12 +6924,11 @@ looked like a diagnostic.** It also explains why `EscapeCert` was narrowed to th
 the ambient assert *is* the invariant, at the feet plane, with no raised arm anywhere near
 it.
 
-One residue, recorded rather than chased. The `.scaffold` arm carries no ambient test, so
-no `EscapeCert` is available at a post-scaffold state — which is consistent, because
-the schedule judges only scaffold-free states and a
-mid-burst state is not one of them. And `.ret` with `descend` verifies its landing corridor
-at `c.up`'s plane rather than `c`'s, so it does not itself re-establish the flat form at the
-new feet; the next placement's ambient assert does. -/
+The `.scaffold` arm carries the same post-jump test. Its flood uses `sealing`, not `solid`,
+exactly like Java: player-owned scaffold cells can be broken during escape and do not
+obstruct the flat corridor. A descending `.ret` instead verifies the travel corridor at
+`c.up`'s plane rather than at the eventual feet `c`; `AmbientAfter` retains that exact
+two-spelling distinction. -/
 
 /-! ## The fold: what the loop's invariant has to say
 
@@ -7562,6 +7561,10 @@ def mbody (minX maxX minZ maxZ : Int) (fill : Std.HashSet C3) (step : Conformanc
           if !Conformance.canStand solid player then
             .done ⟨some (some s!"player stranded unstandable atop scaffold {b.str}"),
               burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
+          else if !Conformance.flatEscapes sealing minX maxX minZ maxZ player then
+            .done ⟨some (some
+                s!"ambiently stuck: {player.str} cannot walk flat out of the schematic bounds"),
+              burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
           else
             .yield ⟨none,
               burstPlayer, burstSealing, burstSolid, player, scafStanding, sealing, solid⟩
@@ -7818,6 +7821,19 @@ def mstep (σ : State) : Conformance.TStep → State
 /-- `ReplayInv` at a loop state. -/
 def MReplay (σ : State) (r : MSt) : Prop :=
   ReplayInv σ (mSolid r) (mSealing r) (mScaf r) (mBurstSolid r) (mPlayer r)
+
+/-- Read a successful flat-flood test at the movement replay's live player as the model's
+ambient escape at its corresponding feet. -/
+theorem escape_of_mReplay_flat {σ : State} {r : MSt} {minX maxX minZ maxZ : ℤ}
+    (hmr : MReplay σ r) (hy : 0 ≤ (mPlayer r).y)
+    (hflat : Conformance.flatEscapes (mSealing r) minX maxX minZ maxZ
+      (mPlayer r) = true) :
+    Escape (OutOfBounds minX maxX minZ maxZ) σ σ.feet.y σ.feet.col := by
+  have hesc := (flatEscapes_iff (σ := σ)
+    (Ext := OutOfBounds minX maxX minZ maxZ) (mPlayer r) hy
+    (hseal_rows hmr.hseal hy) (fun _ => Iff.rfl)).mp hflat
+  rw [hmr.hfeet]
+  exact hesc
 
 /-! ## Every accepted arm preserves the correspondence
 
@@ -8281,25 +8297,29 @@ theorem move_run_gen {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : S
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI : I ⟨σ.built, σ.scaf, p⟩) (h : Move σ p t) :
     ∃ es, WalkRun Ext schematic I ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ ∧
+      AmbientRun Ext schematic ⟨σ.built, σ.scaf, p⟩ es ⟨σ.built, σ.scaf, t⟩ ∧
       Event.scaffold ∉ es := by
   induction h with
-  | refl => exact ⟨[], .nil hI, by simp⟩
+  | refl => exact ⟨[], .nil hI, .nil, by simp⟩
   | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
-    obtain ⟨es, hrun, hnone⟩ := ih
+    obtain ⟨es, hrun, hamb, hnone⟩ := ih
     have hIq : I (⟨σ.built, σ.scaf, q⟩ : State) := hrun.last_inv
     have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.move r) ⟨σ.built, σ.scaf, r⟩ :=
       .move hadj hy hstand hcell hhead hdesc hasc
     have hone : WalkRun Ext schematic I ⟨σ.built, σ.scaf, q⟩ [.move r]
         ⟨σ.built, σ.scaf, r⟩ :=
       .cons hIq hstep trivial (.nil (hpres _ _ _ hIq hstep))
-    exact ⟨es ++ [.move r], hrun.append hone, by simpa using hnone⟩
+    have haone : AmbientRun Ext schematic ⟨σ.built, σ.scaf, q⟩ [.move r]
+        ⟨σ.built, σ.scaf, r⟩ := .cons hstep trivial .nil
+    exact ⟨es ++ [.move r], hrun.append hone, hamb.append haone, by simpa using hnone⟩
 
-/-! ## The run-level composition: the movement pass as a `WalkRun`
+/-! ## The run-level composition: the movement pass as a `ValidatorRun`
 
 The physics end theorem's composition row, assembled. `replay_events` is the per-event
-lemma — every accepted arm is a legal, walk-justified fragment of a `WalkRun` from the model
-state the correspondence names to `mstep`'s successor — and `movementReplay_walkRun` runs it
-over `stepRun` through `stepRun_accept'`, gluing with `WalkRun.append`.
+lemma — every accepted arm is a legal, walk-justified fragment carrying its ambient row
+from the model state the correspondence names to `mstep`'s successor — and
+`movementReplay_walkRun` runs it over `stepRun` through `stepRun_accept'`, gluing both
+halves of `ValidatorRun`.
 
 **What each arm contributes.** `.walk` is a whole chain: `walkConnected_sound` turns the
 checker's BFS into a `Move` and `move_run_gen` realizes it as `Step.move` events, one per
@@ -8703,7 +8723,10 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     (hlaunch : Conformance.flatEscapes sealing minX maxX minZ maxZ player = true)
     (hland : Conformance.flatEscapes sealing minX maxX minZ maxZ corridor = true) :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es
-      ⟨σ.built, σ.scaf, toPos c⟩ ∧ es = [.returnManeuver (toPos c)] := by
+      ⟨σ.built, σ.scaf, toPos c⟩ ∧
+      AmbientRun (OutOfBounds minX maxX minZ maxZ) schematic σ es
+        ⟨σ.built, σ.scaf, toPos c⟩ ∧
+      es = [.returnManeuver (toPos c)] := by
   have hcy : 0 ≤ c.y := canStand_nonneg hsolid.floor hstand
   have hdesc : (toPos c).y ≤ σ.feet.y := by
     rw [hfeet]
@@ -8713,7 +8736,30 @@ theorem ret_events {schematic : Finset Pos} {I : State → Prop} {minX maxX minZ
     · simp only [Conformance.MC3] at hle; omega
   have hstep := ret_step (schematic := schematic) hsolid hscaf hdesc hstand
   have hj := ret_justified hsub hseal hfeet hpy hcy hcorr hstand hle hlaunch hland
-  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj, rfl⟩
+  have hlaunchE : Escape (OutOfBounds minX maxX minZ maxZ) σ σ.feet.y σ.feet.col := by
+    have he := (flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
+      player hpy (hseal_rows hseal hpy) (fun _ => Iff.rfl)).mp hlaunch
+    rw [hfeet]
+    exact he
+  have hlandE : Escape (OutOfBounds minX maxX minZ maxZ) σ (toPos c).y (toPos c).col ∨
+      Escape (OutOfBounds minX maxX minZ maxZ) σ ((toPos c).y + 1) (toPos c).col := by
+    rcases hcorr with hcorr | hcorr
+    · subst corridor
+      exact Or.inl ((flatEscapes_iff (σ := σ)
+        (Ext := OutOfBounds minX maxX minZ maxZ) c hcy
+        (hseal_rows hseal hcy) (fun _ => Iff.rfl)).mp hland)
+    · subst corridor
+      refine Or.inr ?_
+      have hcy1 : 0 ≤ (Conformance.MC3 c 0 1 0).y := by
+        simp only [Conformance.MC3]
+        omega
+      change Escape (OutOfBounds minX maxX minZ maxZ) σ (c.y + 1) (c.x, c.z)
+      simpa only [Conformance.MC3, add_zero] using
+        ((flatEscapes_iff (σ := σ) (Ext := OutOfBounds minX maxX minZ maxZ)
+          (Conformance.MC3 c 0 1 0) hcy1 (hseal_rows hseal hcy1)
+          (fun _ => Iff.rfl)).mp hland)
+  exact ⟨[.returnManeuver (toPos c)], walkRun_single hpres hI hstep hj,
+    .cons hstep (Or.inr ⟨hlaunchE, hlandE⟩) .nil, rfl⟩
 
 set_option maxHeartbeats 1000000 in
 -- Seven arms, each split into every branch of its early-return chain and each survivor
@@ -8726,8 +8772,10 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ fill step r = .yield r') :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) ∧
+      AmbientRun (OutOfBounds minX maxX minZ maxZ) schematic σ es (mstep σ step) ∧
       ArmEvents step es := by
   obtain ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩ := hinv
+  have hmr0 : MReplay σ r := ⟨hlive, hsol, hsc, hse, hft, hsub, hfr, hpos⟩
   cases step with
   | walk c =>
     simp only [mbody] at h
@@ -8742,6 +8790,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            exact move_run_gen hpres hI hcl)
   | place b f es ey cert =>
     obtain ⟨hb, hgate⟩ := hord
+    have hmr' := replayInv_yield hmr0 hst h
     simp only [mbody] at h
     (repeat' split at h)
     all_goals (first | (injection h with h; subst h) | injection h)
@@ -8752,9 +8801,19 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
                Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 b d.1 1 d.2))
                = true := bool_of_not_not (by assumption)
            have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate hmateS
-           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial, rfl⟩)
+           have hy' : 0 ≤ (Conformance.MC3 b 0 1 0).y := by
+             have hby : 0 ≤ b.y := by simpa only [toPos] using hsch _ hb
+             simp only [Conformance.MC3]
+             omega
+           have hflat' : Conformance.flatEscapes ((mSealing r).insert b)
+               minX maxX minZ maxZ (Conformance.MC3 b 0 1 0) = true := by
+             exact bool_of_not_not (by assumption)
+           have hesc := escape_of_mReplay_flat hmr' hy' hflat'
+           exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial,
+             .cons hstep (by simpa only [AmbientAfter, mstep] using hesc) .nil, rfl⟩)
   | scaffold b f es ey cert =>
     obtain ⟨hschem, hgate⟩ := hord
+    have hmr' := replayInv_yield hmr0 hst h
     simp only [mbody] at h
     (repeat' split at h)
     all_goals (first | (injection h with h; subst h) | injection h)
@@ -8770,7 +8829,14 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            simp only [Conformance.canStand, Bool.and_eq_true] at hcs
            have hftb : σ.feet = toPos b := by rw [hft, hpb]
            have hstep := scaffold_step hsol hftb hair hcs.1.1 hpost hschem hgate
-           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial, rfl⟩)
+           have hy' : 0 ≤ (Conformance.MC3 b 0 1 0).y :=
+             canStand_nonneg hmr'.hsolid.floor hpost
+           have hflat' : Conformance.flatEscapes (mSealing r) minX maxX minZ maxZ
+               (Conformance.MC3 b 0 1 0) = true := by
+             exact bool_of_not_not (by assumption)
+           have hesc := escape_of_mReplay_flat hmr' hy' hflat'
+           exact ⟨[.scaffold], walkRun_single hpres hI hstep trivial,
+             .cons hstep (by simpa only [AmbientAfter, mstep] using hesc) .nil, rfl⟩)
   | unscaffold c =>
     simp only [mbody] at h
     (repeat' split at h)
@@ -8781,9 +8847,12 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
         (
            have hc : (mScaf r).contains c = true := bool_of_not_not (by assumption)
            have h0c : (0:ℤ) ≤ c.y := hpos c hc
-           refine ⟨[.unscaffold (toPos c)],
-             walkRun_single hpres hI
-               (unscaffold_step (schematic := schematic) hsc hc ?_) trivial, rfl⟩)
+           refine (fun hsight : BreakSight σ (toPos c) => ?_) ?_
+           have hstep : Step schematic σ (.unscaffold (toPos c))
+               (mstep σ (.unscaffold c)) :=
+             unscaffold_step (schematic := schematic) hsc hc hsight
+           exact ⟨[.unscaffold (toPos c)], walkRun_single hpres hI hstep trivial,
+             .cons hstep trivial .nil, rfl⟩)
     -- under-feet: sneak off the edge `d` whose whole four-cell sight column is open
     · rename_i hunder hpeek
       have hce : c = (mPlayer r).down 2 := (c3_beq_iff _ _).mp hunder
@@ -8873,8 +8942,8 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
         exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs3
       · rw [hft, ← toPos_side, ← toPos_down_one, ← hup1]
         exact solidCorr_air hsol (by simp only [Conformance.MC3]; omega) hs1
-  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI, rfl⟩
-  | pillarAbandon tg ce => exact ⟨[], .nil hI, rfl⟩
+  | pillarChoice tg shp fo ce => exact ⟨[], .nil hI, .nil, rfl⟩
+  | pillarAbandon tg ce => exact ⟨[], .nil hI, .nil, rfl⟩
   | ret c descend =>
     have hpy : 0 ≤ (mPlayer r).y := canStand_nonneg hsol.floor hst
     simp only [mbody] at h
@@ -8911,30 +8980,33 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
       (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        schematic I σ₀ es σ ∧ I σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) := by
   replace h := movementReplay_accept h
   have key := stepRun_accept'
     (g := mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
     (P := fun r => ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧ MReplay σ r ∧ MStand r)
+      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧
+        AmbientRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+          schematic σ₀ es σ ∧ I σ ∧ MReplay σ r ∧ MStand r)
     (Q := fun r => mtail r = none)
     (S := fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r ∧
       FreshAlong schematic step r)
     (fun a s r hd => by obtain ⟨m, hm⟩ := mbody_done_msg hd; simp [mtail, hm])
     (fun a s r hp hS hy => by
-      obtain ⟨es, σ, hrun, hIσ, hmr, hms⟩ := hp
+      obtain ⟨es, σ, hrun, hamb, hIσ, hmr, hms⟩ := hp
       obtain ⟨hfloor, hordA, hfreshA⟩ := hS
-      obtain ⟨es', hrun', -⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr)
+      obtain ⟨es', hrun', hamb', -⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr)
         (hfreshA σ hmr) hsch hy
-      exact ⟨es ++ es', mstep σ a, hrun.append hrun',
+      exact ⟨es ++ es', mstep σ a, hrun.append hrun', hamb.append hamb',
         hrun'.last_inv,
         replayInv_yield hmr hms hy,
         mstand_yield hms hfloor hy⟩)
-    t.steps.toList (minit t) ⟨[], σ₀, .nil hI0, hI0, h0, hs0⟩ hside h
-  obtain ⟨es, σ, hrun, hIσ, hmr, -⟩ := key
-  exact ⟨es, σ, hrun, hIσ, hmr⟩
+    t.steps.toList (minit t) ⟨[], σ₀, .nil hI0, .nil, hI0, h0, hs0⟩ hside h
+  obtain ⟨es, σ, hrun, hamb, hIσ, hmr, -⟩ := key
+  exact ⟨es, σ, ⟨hrun, hamb⟩, hIσ, hmr⟩
 
 /-- **The physics end theorem at the model's real invariant.** The run invariant the
 composition abstracted over can simply be `Inv schematic`: `Progress.Inv.step` is the
@@ -8950,7 +9022,7 @@ theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} 
       (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic
         (Inv schematic) σ₀ es σ ∧ Inv schematic σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) :=
@@ -10659,8 +10731,8 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
       t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) :=
   movementReplay_physics hI0 (schemOf_nonneg hpos) h0 hs0
@@ -11334,14 +11406,14 @@ theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {k n : Nat} {
       t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       SchemOf t.blocks ⊆ σ.built ∧ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks := by
-  obtain ⟨es, σ, hrun, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 hfreshA h
-  exact ⟨es, σ, hrun, hIσ, hmr, schemOf_sub_built hterr hpos h0 hs0 hmr h,
-    walkRun_built_sub hrun⟩
+  obtain ⟨es, σ, hvalid, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 hfreshA h
+  exact ⟨es, σ, hvalid, hIσ, hmr, schemOf_sub_built hterr hpos h0 hs0 hmr h,
+    walkRun_built_sub hvalid.walk⟩
 
 /-- **The equality, at an empty start.** `σ₀.built = ∅` is not decoration: `MReplay σ₀
 (minit t)` reads the terrain fold through `hseal`, so at the raw frame this hypothesis says
@@ -11355,8 +11427,8 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
       t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ₀ es σ ∧ Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks := by
@@ -14992,6 +15064,25 @@ theorem mbody_place_ambient {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} 
              (Conformance.MC3 b 0 1 0)) = true))⟩)
       | simp at h
 
+/-- The `.scaffold` arm has the same post-jump ambient row as `.place`.  Scaffolds are
+absent from `sealing`, matching Java's validator: they may be broken while escaping and
+therefore do not obstruct the flat flood. -/
+theorem mbody_scaffold_ambient {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3}
+    {b : C3} {f : Int} {es : C3} {ey : Int} {cert : Conformance.Cert} {r r' : MSt}
+    (h : mbody minX maxX minZ maxZ fill (.scaffold b f es ey cert) r = .yield r') :
+    mPlayer r' = Conformance.MC3 b 0 1 0 ∧
+      mSealing r' = mSealing r ∧
+      Conformance.flatEscapes (mSealing r) minX maxX minZ maxZ
+        (Conformance.MC3 b 0 1 0) = true := by
+  simp only [mbody] at h
+  (repeat' split at h) <;>
+    first
+      | (injection h with h; subst h;
+         exact ⟨rfl, rfl, by simpa using (by assumption :
+           ¬ ((!Conformance.flatEscapes (mSealing r) minX maxX minZ maxZ
+             (Conformance.MC3 b 0 1 0)) = true))⟩)
+      | simp at h
+
 /-- **The scaffold-free dispatch at a caller-supplied exit** — `resident_of_noscaf`'s
 body with the exit witness handed in rather than pinned to the feet: whatever position
 the caller can move to, at or above the feet, with the flat corridor at its OWN row
@@ -16105,6 +16196,28 @@ theorem walkRun_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c �
   | nil hI => exact .nil hI
   | cons hI hstep hj _ ih => exact .cons hI hstep (justified_extMono hmono hj) ih
 
+theorem ambientAfter_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
+    {σ σ' : State} {e : Event} (h : AmbientAfter Ext σ e σ') :
+    AmbientAfter Ext' σ e σ' := by
+  cases e with
+  | returnManeuver t =>
+    rcases h with hnoop | ⟨hlaunch, htarget⟩
+    · exact Or.inl hnoop
+    · exact Or.inr ⟨escape_extMono hmono hlaunch,
+        htarget.elim (fun h => Or.inl (escape_extMono hmono h))
+          (fun h => Or.inr (escape_extMono hmono h))⟩
+  | scaffold => exact escape_extMono hmono h
+  | placeBlock b => exact escape_extMono hmono h
+  | move t => trivial
+  | unscaffold c => trivial
+
+theorem ambientRun_extMono {Ext Ext' : ℤ × ℤ → Prop} (hmono : ∀ c, Ext c → Ext' c)
+    {schematic : Finset Pos} {σ σ' : State} {es : List Event}
+    (h : AmbientRun Ext schematic σ es σ') : AmbientRun Ext' schematic σ es σ' := by
+  induction h with
+  | nil => exact .nil
+  | cons hstep hamb _ ih => exact .cons hstep (ambientAfter_extMono hmono hamb) ih
+
 /-- **`route`, at one accepted `.place`** — the block tiers' second disjunct, read off the
 movement pass. The run is the arm's own verified movement, widened to the model's exterior
 through the ingestion bounds. -/
@@ -16132,8 +16245,16 @@ theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate hmate
     have hrun := walkRun_single (Ext := OutOfBounds minX maxX minZ maxZ)
       (fun _ _ _ hI' hs => Inv.step hI' hs) hI hstep trivial
+    have hamb : Escape Ext (mstep σ (.place p f pes pey cert)) ((toPos p).y + 1)
+          (toPos p).col →
+        AmbientRun Ext schematic σ [.placeBlock (toPos p)]
+          (mstep σ (.place p f pes pey cert)) := by
+      intro hpost
+      exact .cons hstep (by simpa only [AmbientAfter, mstep, Pos.up_y, Pos.up_col]
+        using hpost) .nil
     exact ⟨[.placeBlock (toPos p)], mstep σ (.place p f pes pey cert),
-      walkRun_extMono hext hrun, rfl, rfl, rfl, .skip nofun .nil, by simp⟩
+      walkRun_extMono hext hrun, rfl, rfl, rfl, .skip nofun .nil, by simp,
+      fun hpost _ => hamb hpost⟩
 
 /-! ## Adjudication: the raised exit, LANDED with the imprintable domain
 
@@ -17369,7 +17490,7 @@ theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State
     (ho : obody t step c = .yield c') :
     JRen t (mstep σ step) b' c' := by
   obtain ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ := hj
-  obtain ⟨es', hrun', -⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
+  obtain ⟨es', hrun', -, -⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
     (orderSide_of_sync hsync hmr ho) (freshSide_of_jren hsh hren hbi hfi ho)
     (schemOf_nonneg hpos) hm
   refine ⟨replayInv_yield hmr hms hm, mstand_yield hms (mbody_noSelfFloor hm) hm,
@@ -19006,12 +19127,13 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
       mtail (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) (mid ++ rest1) b)
         = none →
       (∃ y k m, otail t (stepRun (obody t) (mid ++ rest2) c) = .pass y k m) →
-      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      ∃ es, ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks)) σ es (mrun σ mid) ∧
         ReplayEvents mid es := by
   intro mid
   induction mid with
-  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2.1, .nil⟩
+  | nil => intro rest1 rest2 σ b c hj _ _
+           exact ⟨[], ⟨.nil hj.2.2.2.2.2.1, .nil⟩, .nil⟩
   | cons a mid' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
@@ -19031,17 +19153,18 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         simp only [hm] at hmacc
         simp only [ho] at hoacc
         obtain ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ := hj
-        obtain ⟨es₁, hrun₁, hevents₁⟩ :=
+        obtain ⟨es₁, hrun₁, hamb₁, hevents₁⟩ :=
           replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
             (orderSide_of_sync hsync hmr ho) (freshSide_of_jren hsh hren hbi hfi ho)
             (schemOf_nonneg hpos) hm
-        obtain ⟨es₂, hrun₂, hevents₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
+        obtain ⟨es₂, hvalid₂, hevents₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
           (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ hm ho) hmacc hoacc
-        exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂,
+        exact ⟨es₁ ++ es₂, ⟨by simpa only [mrun_cons] using hrun₁.append hvalid₂.walk,
+          by simpa only [mrun_cons] using hamb₁.append hvalid₂.ambient⟩,
           .cons hevents₁ hevents₂⟩
 
 /-- **The span run at an accepted trace.** Between any two decomposition points of an
-accepted trace the model states the run visits are joined by a `WalkRun`. This is
+accepted trace the model states the run visits are joined by a `ValidatorRun`. This is
 what turns a span-level statement about the checker into a run-level statement about the
 model, and it costs no premise `replay_physics` does not already carry. -/
 theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State}
@@ -19050,7 +19173,7 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∀ pre mid post : List Conformance.TStep, t.steps.toList = pre ++ mid ++ post →
-      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      ∃ es, ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks)) (mrun σ₀ pre) es
           (mrun σ₀ (pre ++ mid)) ∧ ReplayEvents mid es := by
   intro pre mid post hsplit
@@ -19080,13 +19203,13 @@ theorem replay_span_run {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : 
       (t.steps.toList ++ [Conformance.TStep.walk t.start]) (oinit t)
       (by rw [hsplit]; simp) hoall]
     exact hoall
-  obtain ⟨es, hrun, hevents⟩ := jren_run hpos hsh mid post
+  obtain ⟨es, hvalid, hevents⟩ := jren_run hpos hsh mid post
     (post ++ [Conformance.TStep.walk t.start]) (mrun σ₀ pre)
     (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) pre (minit t))
     (stepRun (obody t) pre (oinit t))
     (replay_render hterr hpos hI0 hempty h0 hs0 h pre (mid ++ post) (by rw [hsplit]; simp))
     hmacc hoacc
-  exact ⟨es, by rw [mrun_append]; exact hrun, hevents⟩
+  exact ⟨es, by rw [mrun_append]; exact hvalid, hevents⟩
 
 set_option maxHeartbeats 1000000 in
 -- The assembly threads a dozen list identities through two nested `stepRun` splits, and the
@@ -19372,14 +19495,15 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
     · exact hno₀' s hs' p' f' pes' pey' cert'
     · exact hno₁ s hs' p' f' pes' pey' cert'
   · rw [hr₁, hb₁, htgt]
-  · obtain ⟨es, hrun, hevents⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
+  · obtain ⟨es, hvalid, hevents⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h pre
       (Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post
       (by rw [hsplit, hrest]; simp)
     rw [oSchem_eq hterr hempty h0, oSh_id hsh p]
     exact ⟨es, mrun σ₀ (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid),
-      walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hrun,
+      walkRun_extMono (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc))
+        hvalid.walk,
       hbuiltRun, hfeetRun, hscafRun, by
-        obtain ⟨fs, -, heventsPost⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h
+        obtain ⟨fs, hvalidPost, heventsPost⟩ := replay_span_run hterr hpos hI0 hempty h0 hs0 h
           (pre ++ Conformance.TStep.scaffold c₀ f₀ pes₀ pey₀ cert₀ :: mid) post []
           (by rw [hsplit, hrest]; simp)
         have hk : TraceBurstShape
@@ -19397,9 +19521,11 @@ theorem replay_burst_atom {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ 
             (hevents.append heventsPost).toKindEvents
         have hshapeAll : BurstShape (es ++ fs) := KindEvents.burstShape hk heAll
         have hpreFlat : (mrun σ₀ pre).scaf = ∅ := hflat.1 pre _ hsplit hemp
-        exact BurstShape.prefix_of_scaf_empty hshapeAll rfl hrun hpreFlat
+        exact BurstShape.prefix_of_scaf_empty hshapeAll rfl hvalid.walk hpreFlat
           (hscafRun.trans hpreFlat),
-      fun _ => hfresh⟩
+      fun _ => hfresh,
+      fun _ _ => ambientRun_extMono
+        (fun c hc => (oSchem_eq hterr hempty h0) ▸ (outOfBounds_extOf t hc)) hvalid.ambient⟩
 
 /-! ### The burst window: the burst's tracked pair, and where its obligations discharge
 
@@ -21509,8 +21635,8 @@ the trace is that the checker accepted it. -/
 theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
-      WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
-        (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
+      ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        (SchemOf t.blocks) (Inv (SchemOf t.blocks)) ⟨∅, ∅, toPos t.start⟩ es σ ∧
       Inv (SchemOf t.blocks) σ ∧
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
@@ -21519,16 +21645,16 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
   obtain ⟨hterr, -, -, -⟩ := ingest_parts (ingestOk_of_pass h)
   obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
   let σ₀ : State := ⟨∅, ∅, toPos t.start⟩
-  obtain ⟨es, hrun, hevents⟩ := replay_span_run hterr (hpos_of_pass h)
+  obtain ⟨es, hvalid, hevents⟩ := replay_span_run hterr (hpos_of_pass h)
     (inv_of_empty_start rfl rfl) rfl h0 hs0 h [] t.steps.toList [] (by simp)
   let σ := mrun σ₀ t.steps.toList
-  have hIσ : Inv (SchemOf t.blocks) σ := hrun.last_inv
+  have hIσ : Inv (SchemOf t.blocks) σ := hvalid.walk.last_inv
   have hren := replay_render hterr (hpos_of_pass h) (inv_of_empty_start rfl rfl) rfl
     h0 hs0 h t.steps.toList [] (by simp)
   have hmr : MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t)
       (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t)) := hren.1
   have hsub := schemOf_sub_built hterr (hpos_of_pass h) h0 hs0 hmr h
-  have hsup := walkRun_built_sub hrun
+  have hsup := walkRun_built_sub hvalid.walk
   have hbuilt : σ.built = SchemOf t.blocks := by
     apply Finset.Subset.antisymm
     · simpa [σ₀] using hsup
@@ -21536,7 +21662,7 @@ theorem replay_physics_exact_of_pass {t : Conformance.Trace} {x : Bool} {k n : N
   have hflat := replay_flat hterr (hpos_of_pass h) rfl h0 hs0 h
   have hmrun : σ.scaf = ∅ :=
     hflat.1 t.steps.toList [] (by simp) hflat.2.2
-  exact ⟨es, σ, hrun, hIσ, hmr, hbuilt, hmrun,
+  exact ⟨es, σ, hvalid, hIσ, hmr, hbuilt, hmrun,
     replayEvents_burstShape_of_pass h hevents, hevents⟩
 
 /-- **The menu end theorem, on acceptance alone.** `replay_menu` with the same discharge:

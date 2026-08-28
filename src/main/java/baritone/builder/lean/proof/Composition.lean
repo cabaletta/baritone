@@ -1671,7 +1671,7 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       ((∃ c, a = Conformance.TStep.walk c) ∨ (∃ c d, a = Conformance.TStep.ret c d) ∨
         (∃ tg nm fo ce, a = Conformance.TStep.pillarChoice tg nm fo ce) ∨
         (∃ tg ce, a = Conformance.TStep.pillarAbandon tg ce)) →
-      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      ∃ es, ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ [a])) ∧
@@ -1695,11 +1695,14 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hfrS : FreshSide (SchemOf t.blocks) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) a := by
     rcases hmv with ⟨c, rfl⟩ | ⟨c, d, rfl⟩ | ⟨tg, nm, fo, ce, rfl⟩ | ⟨tg, ce, rfl⟩ <;>
       trivial
-  obtain ⟨es, hrun, hevents⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
+  obtain ⟨es, hrun, hamb, hevents⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
     hjren.2.2.2.2.2.1 hjren.1 hjren.2.1 hord hfrS (schemOf_nonneg hpos) hm
   refine ⟨es, ?_, ?_⟩
-  · rw [mrun_append]
-    exact hrun
+  · constructor
+    · rw [mrun_append]
+      exact hrun
+    · rw [mrun_append]
+      exact hamb
   · rcases hmv with ⟨c, rfl⟩ | ⟨c, d, rfl⟩ | ⟨tg, nm, fo, ce, rfl⟩ |
         ⟨tg, ce, rfl⟩
     · simpa only [ArmEvents] using hevents
@@ -1724,7 +1727,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       (∀ s ∈ l, ∀ p f pes pey cert, s ≠ Conformance.TStep.place p f pes pey cert) →
       (oScaf (stepRun (obody t) pre (oinit t))).isEmpty = true →
       (oScaf (stepRun (obody t) (pre ++ l) (oinit t))).isEmpty = true →
-      ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+      ∃ es, ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ l)) ∧
@@ -1740,7 +1743,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [List.append_nil]
     have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h pre
       post (by rw [hts]; simp)
-    exact ⟨[], .nil hjren.2.2.2.2.2.1, by simp⟩
+    exact ⟨[], ⟨.nil hjren.2.2.2.2.2.1, .nil⟩, by simp⟩
   | cons a l' ih =>
     intro pre post hts hnp hscP hscE
     have htsA : t.steps.toList = pre ++ (a :: (l' ++ post)) := by rw [hts]; simp
@@ -1766,7 +1769,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           (∃ tg nm fo ce, a = Conformance.TStep.pillarChoice tg nm fo ce) ∨
           (∃ tg ce, a = Conformance.TStep.pillarAbandon tg ce)) →
         oScaf r₁ = oScaf (stepRun (obody t) pre (oinit t)) →
-        ∃ es, WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
+        ∃ es, ValidatorRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t))
           (SchemOf t.blocks) (Inv (SchemOf t.blocks))
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) es
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) (pre ++ a :: l')) ∧
@@ -1941,7 +1944,8 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       (a := Conformance.TStep.place p f pes pey cert)
       (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
       (oaccept_of_pass hterr h _ (by rw [hts]; simp))
-    obtain ⟨es₂, hrun₂, hevents₂⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
+    obtain ⟨es₂, hrun₂, hamb₂, hevents₂⟩ :=
+      replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
       hjren.2.2.2.2.2.1 hjren.1 hjren.2.1 (orderSide_of_sync hjren.2.2.2.2.1 hjren.1 hoP)
       (freshSide_of_jren hsh hjren.2.2.1 hjren.2.2.2.2.2.2.1 hjren.2.2.2.2.2.2.2 hoP)
       (schemOf_nonneg hpos) hmP
@@ -1961,14 +1965,16 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     refine ⟨es₁ ++ es₂,
       mstep (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀))
         (Conformance.TStep.place p f pes pey cert),
-      walkRun_extMono hextm (hrun₁.append hrun₂), ?_, rfl, ?_,
-      BurstShape.of_no_scaffold hno, fun hs => absurd hs hno⟩
+      walkRun_extMono hextm (hrun₁.walk.append hrun₂), ?_, rfl, ?_,
+      BurstShape.of_no_scaffold hno, (fun hs => absurd hs hno), ?_⟩
     · change insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀)).built
         = insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built
       rw [hbuiltP]
     · change (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ mid₀)).scaf
         = (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).scaf
       rw [hflatP, hflatO]
+    · intro _ _
+      exact ambientRun_extMono hextm (hrun₁.ambient.append hamb₂)
   · -- the act is a burst: walk to the scaffold that opens it, then the burst atom
     have hnpm1 : ∀ s ∈ m1, ∀ p' f' pes' pey' cert',
         s ≠ Conformance.TStep.place p' f' pes' pey' cert' :=
@@ -2014,21 +2020,25 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     obtain ⟨w, hmid2⟩ := hmid2
     obtain ⟨-, hb0, -, -, -, -, -⟩ := place_decomp_unique hmidA hmid2 hnoSA
     rw [hblk, hb0, hps p] at hplaced
-    obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hshape₂, hfresh₂⟩ := hplaced
+    obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hshape₂, hfresh₂, hambuilder₂⟩ :=
+      hplaced
     have hbuiltB : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ m1)).built
         = (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built := by
       rw [mrun_append]
       exact mrun_built_of_noPlace m1 _ hnpm1
     have hflatB : (mrun (⟨∅, ∅, toPos t.start⟩ : State) (preO ++ m1)).scaf = ∅ :=
       (replay_flat_of_pass h).1 (preO ++ m1) _ htsB hscB
-    refine ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂, ?_, hf₂,
-      ?_, (BurstShape.of_no_scaffold hno₁).append hshape₂, ?_⟩
+    refine ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁.walk).append hrun₂, ?_, hf₂,
+      ?_, (BurstShape.of_no_scaffold hno₁).append hshape₂, ?_, ?_⟩
     · rw [hb₂, hbuiltB]
     · rw [hs₂, hflatB, hflatO]
     · intro hs
       rcases List.mem_append.mp hs with hs | hs
       · exact absurd hs hno₁
       · simpa only [SliceFresh, hbuiltB] using hfresh₂ hs
+    · intro hcenter hsides
+      exact (ambientRun_extMono hextm hrun₁.ambient).append
+        (hambuilder₂ hcenter hsides)
 
 /-- **ROUTE — the schedule's carried stance places the next act's block.** From act
 `k - 1`'s PERCH — the stance the opening schedule is carried at — act `k`'s block has a
@@ -2241,7 +2251,7 @@ theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (by rw [hts, hDE]; simp) hnpE hscCl (by rw [hwD]; exact hscO)
   rw [hwD, hstCl] at hrun₁
   -- (III) act `k`'s own leg, from the opening state the interval lands in
-  obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hshape₂, hfresh₂⟩ :=
+  obtain ⟨es₂, σ', hrun₂, hb₂, hf₂, hs₂, hshape₂, hfresh₂, hambuilder₂⟩ :=
     opening_place_run_of_pass h
       (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: D) mid₀ rest p pes f pey
       cert (by rw [hts]; simp) (fun s hs => hnp s (List.mem_append_right _ hs)) hscO
@@ -2251,12 +2261,14 @@ theorem block_route_of_sched {t : Conformance.Trace} {x : Bool} {k n : Nat}
     (replay_flat_of_pass h).1 (pre₁ ++ Conformance.TStep.place p₁ f₁ pes₁ pey₁ cert₁ :: D)
       (mid₀ ++ Conformance.TStep.place p f pes pey cert :: rest) (by rw [hts]; simp) hscO
   rw [hflatO] at hs₂ ⊢
-  exact ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁).append hrun₂,
+  exact ⟨es₁ ++ es₂, σ', (walkRun_extMono hextm hrun₁.walk).append hrun₂,
     hb₂, hf₂, hs₂, (BurstShape.of_no_scaffold hno₁).append hshape₂,
-    fun hs => by
-      rcases List.mem_append.mp hs with hs | hs
-      · exact absurd hs hno₁
-      · exact hfresh₂ hs⟩
+    (fun hs => by
+        rcases List.mem_append.mp hs with hs | hs
+        · exact absurd hs hno₁
+        · exact hfresh₂ hs),
+    fun hcenter hsides =>
+      (ambientRun_extMono hextm hrun₁.ambient).append (hambuilder₂ hcenter hsides)⟩
 
 /-- **Act `k`'s own ledger writes, read at the CALLER's instants.** The fold
 (`replay_menu_folded_of_pass`) re-derives the act's span from the placement alone, but at
@@ -2723,7 +2735,7 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
         rcases hitem₁ with hc₁ | hr₁
         · -- ordinary braid arm: the anchor re-bases to the landing, `step` writes the pair
           rcases hwrite₁ with ⟨-, hanW, hwinW⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-          · obtain ⟨_es, σ', _hrun, hb', hs', hf', -, hW'⟩ :=
+          · obtain ⟨_es, σ', _hrun, hb', hs', hf', -, -, hW'⟩ :=
               BraidSched.step habove hext hgood theSlices_conn theSlices_disj
                 theSlices_rkL hflatW₁ hsched₁ (braidConforming_feet hc₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
@@ -2745,9 +2757,10 @@ theorem opening_sched_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
           · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr₁.heldAbove
             exact absurd (hforall C hC hCne hCbeg) (by omega)
           · rw [hanch₁ hr₁.heldAbove] at hsched₁
-            obtain ⟨_es, σ', _hrun, hb', hs', hf', -, hW'⟩ :=
+            obtain ⟨_es, σ', _hrun, hb', hs', hf', -, -, hW'⟩ :=
               BraidSched.stepBlockRetained habove hext hgood theSlices_conn
-                theSlices_disj hflatW₁ hsched₁ (retainedBlockConforming_feet hr₁ hroute₁)
+                theSlices_disj theSlices_rkL hflatW₁ hsched₁
+                (retainedBlockConforming_feet hr₁ hroute₁)
             have hst : σ' = (⟨insert (toPos p₁)
                 (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO₁).built, ∅,
                 (toPos p₁).up⟩ : State) :=
@@ -2931,7 +2944,7 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
   rcases hitem with hc | hr
   · -- ### The ordinary braid item: the anchor re-bases, and `step` writes the pair
     rcases harm with ⟨-, rfl, rfl⟩ | ⟨⟨C, hC, hCne, hCbeg, hClvl⟩, -, -⟩
-    · obtain ⟨_es, σ', _hrun, hb', hs', hf', -, hW'⟩ :=
+    · obtain ⟨_es, σ', _hrun, hb', hs', hf', -, -, hW'⟩ :=
         BraidSched.step habove hext hgood theSlices_conn theSlices_disj theSlices_rkL
           hflatW hW (braidConforming_feet hc hroute)
       have hst : σ' = (⟨insert (toPos p)
@@ -2945,9 +2958,9 @@ theorem replay_braid_ledger_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
     · obtain ⟨C, hC, hCne, hCbeg, hClvl⟩ := hr.heldAbove
       exact absurd (hbr C hC hCne hCbeg) (by omega)
     · rw [hanch hex] at hW
-      obtain ⟨_es, σ', _hrun, hb', hs', hf', -, hW'⟩ :=
+      obtain ⟨_es, σ', _hrun, hb', hs', hf', -, -, hW'⟩ :=
         BraidSched.stepBlockRetained habove hext hgood theSlices_conn theSlices_disj
-          hflatW hW (retainedBlockConforming_feet hr hroute)
+          theSlices_rkL hflatW hW (retainedBlockConforming_feet hr hroute)
       have hst : σ' = (⟨insert (toPos p)
           (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅, (toPos p).up⟩ : State) :=
         State.ext hb' (by rw [hs']; exact hflat) hf'
@@ -3708,7 +3721,7 @@ theorem replay_never_stuck_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat
       (post : List Conformance.TStep),
       t.steps.toList = pre ++ .place p f pes pey cert :: post →
       ∃ preO mid₀ : List Conformance.TStep, preO ++ mid₀ = pre ∧
-        ∃ es σ', WalkRun (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
+        ∃ es σ', ValidatorRun (extOf (SchemOf t.blocks)) (SchemOf t.blocks)
             (Inv (SchemOf t.blocks))
             (⟨insert (toPos p) (mrun (⟨∅, ∅, toPos t.start⟩ : State) preO).built, ∅,
               (toPos p).up⟩ : State) es σ' ∧

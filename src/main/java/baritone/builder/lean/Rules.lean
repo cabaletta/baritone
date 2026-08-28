@@ -31,22 +31,20 @@ strategy content — nothing in this file names an order, a rank, or a menu.
 * `Escape`: a level walk between a column and the exterior — the validator's
   `assertOpenToTheOutside` flood, as a path witness rather than an assertion.
 * `WalkRun`: a `Run` whose every `returnManeuver` is `Justified` by a `Maneuver` — the
-  honest, on-foot reading of a plan. The tower's final theorems conclude in a `WalkRun`.
+  honest, on-foot reading of a plan.
+* `AmbientRun`/`ValidatorRun`: the validator's exterior-flood rows, paired with a
+  `WalkRun`. The tower's final theorems conclude in this validator-strength relation.
 * `BurstShape`: the validator's burst-discipline state machine as a shape of the event
   list — scaffolding appears only inside the atomic burst `S [S] P U [U]`, nothing
   interleaved.
 
-Two deliberate differences from the Java. First, the validator also rejects a return to
-a walk-connected target (`!replay.connected(player, pos)` — a return must be a *real*
-return); the model states no such negative-reachability hypothesis, because a
-walk-connected target's post-state is already reachable by a chain of `Step.move`
-events — omitting the check widens no state space — and the checker enforces Java's form
-on every trace. Second, the validator *asserts* openness to the outside at every return
-and rest, whereas here openness is never assumed: for the returns that is literally
-witness-carrying — the escape walks are constructed, so a `WalkRun` justifies each
-maneuver with its own `Maneuver` — while the rest-atop-a-placement openness witnesses
-live one layer up, in the strategy tower's escape certificates (`proof/Braid.lean`'s
-`EscapeCert`/`ResidentCert`) and in the checker's floods on traces. Placement
+One deliberate representational stutter remains. The validator rejects a return to a
+walk-connected target (`!replay.connected(player, pos)`), while the abstract entry helper
+always spells its first administrative transition as `returnManeuver`, even when the
+target is already the current feet. That equality case changes no state; Java emits no
+step there, and the concrete-trace checker still enforces Java's real-return test. Apart
+from that stutter, `ValidatorRun` carries the exterior checks Java asserts: both return
+corridors and the post-jump flat flood after every block or scaffold placement. Placement
 granularity matches the validator: `Step.placeBlock` is its block-by-block form (one
 cell, jump or perch stance, feet ending atop the block), and `proof/Strategy.lean`'s
 `placed_against_solid` makes the placement physics explicit — every block lands against
@@ -233,6 +231,49 @@ inductive WalkRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : Stat
   | cons {σ σ' σ'' : State} {e : Event} {es : List Event} (h : I σ)
       (hstep : Step schematic σ e σ') (hj : Justified Ext σ e)
       (hrest : WalkRun Ext schematic I σ' es σ'') : WalkRun Ext schematic I σ (e :: es) σ''
+
+/-! ## Validator-strength ambient rests
+
+`Step` is the local physics relation, so it deliberately does not mention an exterior:
+a physically legal placement in an arbitrary state need not be a sensible scheduler
+choice.  `PlanValidator`, however, additionally requires the live player to retain a
+flat route to the exterior after every schematic/scaffold placement and on both sides of
+every return maneuver.  This companion relation records exactly that strategy-level
+condition without parameterizing the generic physics by `Ext`.
+
+The model event erases Java's `descendOntoWork` bit.  Accordingly a return target carries
+the disjunction of the two validator corridor spellings: the target's own plane for a
+flat return, or its `+1` plane for the one terminal-drop return.  A concrete trace fixes
+one arm; an abstract strategy run need only exhibit the arm its `Maneuver` uses. -/
+
+/-- The ambient-flood obligation attached to one event and its post-state. -/
+def AmbientAfter (Ext : ℤ × ℤ → Prop) (σ : State) (e : Event) (σ' : State) : Prop :=
+  match e with
+  | .returnManeuver t =>
+      t = σ.feet ∨
+        (Escape Ext σ σ.feet.y σ.feet.col ∧
+          (Escape Ext σ t.y t.col ∨ Escape Ext σ (t.y + 1) t.col))
+  | .scaffold => Escape Ext σ' σ'.feet.y σ'.feet.col
+  | .placeBlock _ => Escape Ext σ' σ'.feet.y σ'.feet.col
+  | _ => True
+
+/-- The validator's ambient-flood row along the same state-indexed event sequence as a
+`Run`.  It is kept separate from `WalkRun` so the local physics remains reusable. -/
+inductive AmbientRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) :
+    State → List Event → State → Prop
+  | nil {σ : State} : AmbientRun Ext schematic σ [] σ
+  | cons {σ σ' σ'' : State} {e : Event} {es : List Event}
+      (hstep : Step schematic σ e σ') (hambient : AmbientAfter Ext σ e σ')
+      (hrest : AmbientRun Ext schematic σ' es σ'') :
+      AmbientRun Ext schematic σ (e :: es) σ''
+
+/-- The common valid-plan relation: honest movement plus every ambient flood asserted by
+Java's validator.  Terminal exactness and burst discipline remain theorem conjuncts,
+because they concern the whole plan rather than one transition. -/
+structure ValidatorRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (I : State → Prop)
+    (σ : State) (es : List Event) (σ' : State) : Prop where
+  walk : WalkRun Ext schematic I σ es σ'
+  ambient : AmbientRun Ext schematic σ es σ'
 
 /-! ## The burst grammar
 

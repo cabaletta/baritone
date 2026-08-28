@@ -993,6 +993,19 @@ theorem Escape.scaf_indifferent {Ext : ℤ × ℤ → Prop} {σ σ' : State} {y 
   | ext hc ho => exact .ext hc (hopen _ ho)
   | step _ hadj ho ih => exact .step ih hadj (hopen _ ho)
 
+/-- Removing built cells cannot close a flat escape corridor.  Feet and scaffolds are
+irrelevant to `openCol`; this is the backwards transport used to read a post-placement
+leave band in the burst's pre-placement world. -/
+theorem Escape.antitone_built {Ext : ℤ × ℤ → Prop} {σ σ' : State}
+    {y : ℤ} {c : ℤ × ℤ} (hbuilt : σ.built ⊆ σ'.built)
+    (h : Escape Ext σ' y c) : Escape Ext σ y c := by
+  have hopen : ∀ c', Builder.openCol σ' y c' → Builder.openCol σ y c' := by
+    intro c' ⟨h0, h1, h2⟩
+    exact ⟨h0, fun hb => h1 (hbuilt hb), fun hb => h2 (hbuilt hb)⟩
+  induction h with
+  | ext hc ho => exact .ext hc (hopen _ ho)
+  | step _ hadj ho ih => exact .step ih hadj (hopen _ ho)
+
 /-- Ranks are unique: the first-touch round is a function of the slice and band. -/
 theorem HasPeel.unique {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)} {y : ℤ} {S : Finset Pos} {p p' : ℕ}
@@ -1118,6 +1131,21 @@ theorem WalkRun.append {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I :
   | nil _ => exact fun h₂ => h₂
   | cons h hs hj _ ih => exact fun h₂ => .cons h hs hj (ih h₂)
 
+theorem AmbientRun.append {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {σ σ' σ'' : State} {l₁ l₂ : List Event} (h₁ : AmbientRun Ext schematic σ l₁ σ') :
+    AmbientRun Ext schematic σ' l₂ σ'' →
+      AmbientRun Ext schematic σ (l₁ ++ l₂) σ'' := by
+  induction h₁ with
+  | nil => exact fun h₂ => h₂
+  | cons hs ha _ ih => exact fun h₂ => .cons hs ha (ih h₂)
+
+theorem ValidatorRun.append {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {I : State → Prop} {σ σ' σ'' : State} {l₁ l₂ : List Event}
+    (h₁ : ValidatorRun Ext schematic I σ l₁ σ')
+    (h₂ : ValidatorRun Ext schematic I σ' l₂ σ'') :
+    ValidatorRun Ext schematic I σ (l₁ ++ l₂) σ'' :=
+  ⟨h₁.walk.append h₂.walk, h₁.ambient.append h₂.ambient⟩
+
 theorem WalkRun.last_inv {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {I : State → Prop}
     {σ σ' : State} {l : List Event} (h : WalkRun Ext schematic I σ l σ') : I σ' := by
   induction h with
@@ -1188,6 +1216,20 @@ theorem frontier_edge {S P : Finset Pos} (hconn : SliceConn S) (hPS : P ⊆ S)
       exact h m ih d hd (heq ▸ hmem)
   exact hwP (hclosed w (hconn u (hPS hu) w hwS))
 
+/-- The pre-placement corridor rows actually consumed by one entry shape.  This is
+shape-sensitive so the abstract proof does not demand irrelevant side columns merely
+to establish the validator's ambient checks. -/
+def EntryAmbientBands (Ext : ℤ × ℤ → Prop) (σ : State) (b : Pos) : Shape → Prop
+  | .direct => Escape Ext σ b.y b.col
+  | .lateral d => Escape Ext σ (b.y + 1) (b.side d).col
+  | .gap => Escape Ext σ b.y b.col
+  | .diag1 d =>
+      Escape Ext σ b.y (b.side d).col ∧
+        Escape Ext σ (b.y + 1) (b.side d).col
+  | .diag2 d =>
+      Escape Ext σ b.y (b.side d).col ∧
+        Escape Ext σ (b.y + 1) (b.side d).col
+
 /-- **Placing a slice's entry block.** The per-shape entry
 (returnManeuver onto the support, jump-place
 the pillar, break it behind), the block landing via `Step.placeBlock`. Every break has
@@ -1200,7 +1242,8 @@ exclusions, or off scaffold-freeness outright — with `hscaf` in hand it is vac
 kept as the burst's own named re-check). The run's head is
 the entry returnManeuver — launched scaffold-free (`hscaf`), which is also why the run's
 event list is one whole burst atom of the burst grammar (`BurstShape`). -/
-theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos}
+theorem ShapeFits.placeEntryBlock {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
+    {σ : State} {b : Pos}
     {sh : Shape} (hfit : ShapeFits schematic σ b sh)
     (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbschem : b ∈ schematic) (hairb : ¬ σ.solid b)
@@ -1213,12 +1256,20 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     (hdesc : (sh.support b).y < σ.feet.y) :
     ∃ (es : List Event) (σ' : State),
       Run schematic (Inv schematic) σ es σ' ∧
+      (((sh.support b).up = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b sh →
+        Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ es σ') ∧
       σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
       BurstShape es ∧
       ∃ es₀, es = .returnManeuver ((sh.support b).up) :: es₀ ∧
         ∀ t, Event.returnManeuver t ∉ es₀ := by
   have hsky : ∀ p, skyBox b p → ¬ σ.solid p :=
     hI.openSky habove b hbschem (fun h => hairb (Or.inr (Or.inl h)))
+  have hleavePost : Escape Ext σ (b.y + 1) b.col → ∀ (S : Finset Pos) (f : Pos),
+      Escape Ext (⟨insert b σ.built, S, f⟩ : State) (b.y + 1) b.col := by
+    intro hleave S f
+    exact escape_insert_offplane hleave (by omega) (by omega)
   cases sh with
   | direct =>
     have hsupp : σ.solid b.down := hfit.hsupp
@@ -1229,8 +1280,21 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgateb
         (fun hne => absurd hscaf hne)
+    have hamb : (b = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b .direct → Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ [.returnManeuver b, .placeBlock b]
+          ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+      intro hsource hpeel hleave
+      have ha₁ : AmbientAfter Ext σ (.returnManeuver b) ⟨σ.built, σ.scaf, b⟩ :=
+        hsource.elim Or.inl (fun h => Or.inr ⟨h, Or.inl hpeel⟩)
+      have ha₂ : AmbientAfter Ext ⟨σ.built, σ.scaf, b⟩ (.placeBlock b)
+          ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+        change Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (b.y + 1) b.col
+        exact hleavePost hleave σ.scaf b.up
+      exact .cons s₁ ha₁ (.cons s₂ ha₂ .nil)
     exact ⟨[.returnManeuver b, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
+      (fun hsrc => hamb (hsrc.imp (by simpa [Shape.support]) id)),
       rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
       [.placeBlock b], by simp [Shape.support], by simp⟩
   | lateral d =>
@@ -1247,8 +1311,26 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inr ⟨d, hd, rfl⟩) hstand
         (hsky _ (skyBox_side_upUp b hd)) hgateb (fun hne => absurd hscaf hne)
+    have hamb : ((b.side d).up = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b (.lateral d) → Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ [.returnManeuver (b.side d).up, .placeBlock b]
+          ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+      intro hsource hleaveSide hleave
+      change Escape Ext σ (b.y + 1) (b.side d).col at hleaveSide
+      have ha₁ : AmbientAfter Ext σ (.returnManeuver (b.side d).up)
+          ⟨σ.built, σ.scaf, (b.side d).up⟩ := by
+        rcases hsource with hnoop | hsource
+        · exact Or.inl hnoop
+        · refine Or.inr ⟨hsource, Or.inl ?_⟩
+          simpa only [Pos.up_y, Pos.side_y, Pos.up_col] using hleaveSide
+      have ha₂ : AmbientAfter Ext ⟨σ.built, σ.scaf, (b.side d).up⟩ (.placeBlock b)
+          ⟨insert b σ.built, σ.scaf, b.up⟩ := by
+        change Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (b.y + 1) b.col
+        exact hleavePost hleave σ.scaf b.up
+      exact .cons s₁ ha₁ (.cons s₂ ha₂ .nil)
     exact ⟨[.returnManeuver (b.side d).up, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
+      (fun hsrc => hamb (hsrc.imp (by simpa [Shape.support]) id)),
       rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
       [.placeBlock b], by simp [Shape.support], by simp⟩
   | gap =>
@@ -1335,11 +1417,38 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (.unscaffold b.down)
         ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _) hsight₄
+    have hamb : (b.down = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b .gap → Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ
+          [.returnManeuver b.down, .scaffold, .placeBlock b, .unscaffold b.down]
+          ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩ := by
+      intro hsource hpeel hleave
+      change Escape Ext σ b.y b.col at hpeel
+      have ha₁ : AmbientAfter Ext σ (.returnManeuver b.down)
+          ⟨σ.built, σ.scaf, b.down⟩ := by
+        rcases hsource with hnoop | hsource
+        · exact Or.inl hnoop
+        · refine Or.inr ⟨hsource, Or.inr ?_⟩
+          simpa [Pos.down, Pos.col] using hpeel
+      have ha₂ : AmbientAfter Ext ⟨σ.built, σ.scaf, b.down⟩ .scaffold
+          ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ := by
+        simp only [AmbientAfter]
+        simpa [Pos.down, Pos.up, Pos.col] using
+          (Escape.scaf_indifferent (σ := σ)
+            (σ' := (⟨σ.built, insert b.down σ.scaf, b.down.up⟩ : State)) rfl hpeel)
+      have ha₃ : AmbientAfter Ext
+          ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ (.placeBlock b)
+          ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ := by
+        change Escape Ext (⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ : State)
+          (b.y + 1) b.col
+        exact hleavePost hleave (insert b.down σ.scaf) b.up
+      exact .cons s₁ ha₁ (.cons s₂ ha₂ (.cons s₃ ha₃ (.cons s₄ trivial .nil)))
     exact ⟨[.returnManeuver b.down, .scaffold, .placeBlock b, .unscaffold b.down],
       ⟨insert b σ.built, (insert b.down σ.scaf).erase b.down, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
+      (fun hsrc => hamb (hsrc.imp (by simpa [Shape.support]) id)),
       rfl, rfl, Finset.erase_insert hnotin, .skip nofun (.burst1 .nil),
       [.scaffold, .placeBlock b, .unscaffold b.down], by simp [Shape.support], by simp⟩
   | diag1 d =>
@@ -1391,11 +1500,37 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         (.unscaffold (b.side d))
         ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩ :=
       .unscaffold (Finset.mem_insert_self _ _) hsight₄
+    have hamb : (b.side d = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b (.diag1 d) → Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ
+          [.returnManeuver (b.side d), .scaffold, .placeBlock b,
+            .unscaffold (b.side d)]
+          ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩ := by
+      intro hsource hbands hleave
+      have ha₁ : AmbientAfter Ext σ (.returnManeuver (b.side d))
+          ⟨σ.built, σ.scaf, b.side d⟩ := by
+        rcases hsource with hnoop | hsource
+        · exact Or.inl hnoop
+        · refine Or.inr ⟨hsource, Or.inl ?_⟩
+          simpa only [Pos.side_y] using hbands.1
+      have ha₂ : AmbientAfter Ext ⟨σ.built, σ.scaf, b.side d⟩ .scaffold
+          ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ := by
+        change Escape Ext (⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ : State)
+          (b.y + 1) (b.side d).col
+        exact Escape.scaf_indifferent (σ := σ) rfl hbands.2
+      have ha₃ : AmbientAfter Ext
+          ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩ (.placeBlock b)
+          ⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ := by
+        change Escape Ext (⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ : State)
+          (b.y + 1) b.col
+        exact hleavePost hleave (insert (b.side d) σ.scaf) b.up
+      exact .cons s₁ ha₁ (.cons s₂ ha₂ (.cons s₃ ha₃ (.cons s₄ trivial .nil)))
     exact ⟨[.returnManeuver (b.side d), .scaffold, .placeBlock b, .unscaffold (b.side d)],
       ⟨insert b σ.built, (insert (b.side d) σ.scaf).erase (b.side d), b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.cons ((hI.step s₁).step s₂) s₃
         (.cons (((hI.step s₁).step s₂).step s₃) s₄
           (.nil ((((hI.step s₁).step s₂).step s₃).step s₄))))),
+      (fun hsrc => hamb (hsrc.imp (by simpa [Shape.support]) id)),
       rfl, rfl, Finset.erase_insert hnotin, .skip nofun (.burst1 .nil),
       [.scaffold, .placeBlock b, .unscaffold (b.side d)], by simp [Shape.support], by simp⟩
   | diag2 d =>
@@ -1551,6 +1686,51 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
           ((b.side d).down) = σ.scaf := by
       rw [hscafA]
       exact Finset.erase_insert hnotin1
+    have hamb : ((b.side d).down = σ.feet ∨ Escape Ext σ σ.feet.y σ.feet.col) →
+        EntryAmbientBands Ext σ b (.diag2 d) → Escape Ext σ (b.y + 1) b.col →
+        AmbientRun Ext schematic σ
+          [.returnManeuver (b.side d).down, .scaffold, .scaffold, .placeBlock b,
+            .unscaffold (b.side d).down.up, .unscaffold (b.side d).down]
+          ⟨insert b σ.built, ((insert (b.side d).down.up
+            (insert (b.side d).down σ.scaf)).erase (b.side d).down.up).erase
+              (b.side d).down, b.up⟩ := by
+      intro hsource hbands hleave
+      have ha₁ : AmbientAfter Ext σ (.returnManeuver (b.side d).down)
+          ⟨σ.built, σ.scaf, (b.side d).down⟩ := by
+        rcases hsource with hnoop | hsource
+        · exact Or.inl hnoop
+        · refine Or.inr ⟨hsource, Or.inr ?_⟩
+          simpa [Pos.down, Pos.col] using hbands.1
+      have ha₂ : AmbientAfter Ext ⟨σ.built, σ.scaf, (b.side d).down⟩ .scaffold
+          ⟨σ.built, insert (b.side d).down σ.scaf, (b.side d).down.up⟩ := by
+        simp only [AmbientAfter]
+        simpa [Pos.down, Pos.up, Pos.side, Pos.col] using
+          (Escape.scaf_indifferent (σ := σ)
+            (σ' := (⟨σ.built, insert (b.side d).down σ.scaf,
+              (b.side d).down.up⟩ : State)) rfl hbands.1)
+      have ha₃ : AmbientAfter Ext
+          ⟨σ.built, insert (b.side d).down σ.scaf, (b.side d).down.up⟩ .scaffold
+          ⟨σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf),
+            (b.side d).down.up.up⟩ := by
+        simp only [AmbientAfter]
+        simpa [Pos.down, Pos.up, Pos.side, Pos.col] using
+          (Escape.scaf_indifferent (σ := σ)
+            (σ' := (⟨σ.built,
+              insert (b.side d).down.up (insert (b.side d).down σ.scaf),
+              (b.side d).down.up.up⟩ : State)) rfl hbands.2)
+      have ha₄ : AmbientAfter Ext
+          ⟨σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf),
+            (b.side d).down.up.up⟩ (.placeBlock b)
+          ⟨insert b σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf),
+            b.up⟩ := by
+        change Escape Ext
+          (⟨insert b σ.built,
+            insert (b.side d).down.up (insert (b.side d).down σ.scaf), b.up⟩ : State)
+          (b.y + 1) b.col
+        exact hleavePost hleave
+          (insert (b.side d).down.up (insert (b.side d).down σ.scaf)) b.up
+      exact .cons s₁ ha₁ (.cons s₂ ha₂ (.cons s₃ ha₃ (.cons s₄ ha₄
+        (.cons s₅ trivial (.cons s₆ trivial .nil)))))
     exact ⟨[.returnManeuver (b.side d).down, .scaffold, .scaffold, .placeBlock b,
       .unscaffold (b.side d).down.up, .unscaffold ((b.side d).down)],
       ⟨insert b σ.built, ((insert (b.side d).down.up
@@ -1561,6 +1741,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
           (.cons ((((hI.step s₁).step s₂).step s₃).step s₄) s₅
             (.cons (((((hI.step s₁).step s₂).step s₃).step s₄).step s₅) s₆
               (.nil ((((((hI.step s₁).step s₂).step s₃).step s₄).step s₅).step s₆))))))),
+      (fun hsrc => hamb (hsrc.imp (by simpa [Shape.support]) id)),
       rfl, rfl, hfinal, .skip nofun (.burst2 .nil),
       [.scaffold, .scaffold, .placeBlock b, .unscaffold (b.side d).down.up,
         .unscaffold ((b.side d).down)], by simp [Shape.support], by simp⟩
@@ -1606,11 +1787,14 @@ band — keep the tower's conclusions honest: accessible means placeable. -/
 theorem move_run_aux {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
     {p t : Pos} (hI : Inv schematic σ) (h : Move σ p t) :
     ∃ es, WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, p⟩ es
-      ⟨σ.built, σ.scaf, t⟩ ∧ Event.scaffold ∉ es := by
+      ⟨σ.built, σ.scaf, t⟩ ∧
+      AmbientRun Ext schematic ⟨σ.built, σ.scaf, p⟩ es
+        ⟨σ.built, σ.scaf, t⟩ ∧
+      Event.scaffold ∉ es := by
   induction h with
-  | refl => exact ⟨[], .nil ⟨hI.gateSound, hI.scafFree⟩, by simp⟩
+  | refl => exact ⟨[], .nil ⟨hI.gateSound, hI.scafFree⟩, .nil, by simp⟩
   | @step q r _ hadj hy hstand hcell hhead hdesc hasc ih =>
-    obtain ⟨es, hrun, hnone⟩ := ih
+    obtain ⟨es, hrun, hamb, hnone⟩ := ih
     have hIq : Inv schematic (⟨σ.built, σ.scaf, q⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
     have hstep : Step schematic ⟨σ.built, σ.scaf, q⟩ (.move r)
@@ -1619,14 +1803,16 @@ theorem move_run_aux {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     have hone : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, q⟩ [.move r]
         ⟨σ.built, σ.scaf, r⟩ :=
       .cons hIq hstep trivial (.nil ⟨hI.gateSound, hI.scafFree⟩)
-    exact ⟨es ++ [.move r], hrun.append hone, by simpa using hnone⟩
+    have hambOne : AmbientRun Ext schematic ⟨σ.built, σ.scaf, q⟩ [.move r]
+        ⟨σ.built, σ.scaf, r⟩ := .cons hstep trivial .nil
+    exact ⟨es ++ [.move r], hrun.append hone, hamb.append hambOne, by simpa using hnone⟩
 
 /-- **A move executes.** A `Move` from the current feet is a walk run of move
 events: the built set and the scaffolds never change, and the feet end at the target. -/
 theorem move_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State} {t : Pos}
     (hI : Inv schematic σ) (h : Move σ σ.feet t) :
     ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ := by
-  obtain ⟨es, hrun, -⟩ := move_run_aux hI h
+  obtain ⟨es, hrun, -, -⟩ := move_run_aux hI h
   exact ⟨es, hrun⟩
 
 /-- `move_run` with the syntactic fact used by strategy-act composition: navmesh moves
@@ -1634,6 +1820,18 @@ emit only `.move` events, never a scaffold event. -/
 theorem move_run_clean {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State} {t : Pos}
     (hI : Inv schematic σ) (h : Move σ σ.feet t) :
     ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ ∧
+      Event.scaffold ∉ es := by
+  obtain ⟨es, hrun, -, hclean⟩ := move_run_aux hI h
+  exact ⟨es, hrun, hclean⟩
+
+/-- `move_run_clean` together with the validator row for the identical event list.
+Move events carry no ambient obligation, so this is the neutral piece used when a
+placement act is assembled from movement prefixes. -/
+theorem move_run_clean_ambient {Ext : ℤ × ℤ → Prop}
+    {schematic : Finset Pos} {σ : State} {t : Pos}
+    (hI : Inv schematic σ) (h : Move σ σ.feet t) :
+    ∃ es, WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, t⟩ ∧
+      AmbientRun Ext schematic σ es ⟨σ.built, σ.scaf, t⟩ ∧
       Event.scaffold ∉ es :=
   move_run_aux hI h
 
@@ -1689,7 +1887,8 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf ∧
-      BurstShape es ∧ Event.scaffold ∉ es := by
+      BurstShape es ∧ Event.scaffold ∉ es ∧
+      (Escape Ext σ' (w.y + 1) w.col → AmbientRun Ext schematic σ es σ') := by
   classical
   -- the closing move, shared by every arm: place `w` from a standable stance
   have hplace : ∀ s : Pos, workStance w s →
@@ -1697,7 +1896,9 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, s⟩ es σ' ∧
         σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf ∧
-        BurstShape es ∧ Event.scaffold ∉ es := by
+        BurstShape es ∧ Event.scaffold ∉ es ∧
+        (Escape Ext σ' (w.y + 1) w.col →
+          AmbientRun Ext schematic ⟨σ.built, σ.scaf, s⟩ es σ') := by
     intro s hws hstand hhead
     have hIs : Inv schematic (⟨σ.built, σ.scaf, s⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
@@ -1708,8 +1909,14 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           (fun hne => absurd hscaf hne)
       · exact .placeBlock hw hairw (Or.inr ⟨d, hd, hsd⟩) hstand hhead hgatew
           (fun hne => absurd hscaf hne)
+    have hamb : Escape Ext (⟨insert w σ.built, σ.scaf, w.up⟩ : State)
+        (w.y + 1) w.col →
+        AmbientRun Ext schematic ⟨σ.built, σ.scaf, s⟩ [.placeBlock w]
+          ⟨insert w σ.built, σ.scaf, w.up⟩ := by
+      intro hpost
+      exact .cons hstep (by simpa only [AmbientAfter, Pos.up_y, Pos.up_col] using hpost) .nil
     exact ⟨[.placeBlock w], _, .cons hIs hstep trivial (.nil (hIs.step hstep)),
-      rfl, rfl, rfl, .skip nofun .nil, by simp⟩
+      rfl, rfl, rfl, .skip nofun .nil, by simp, hamb⟩
   -- an endpoint of a move from the feet is standable (the feet themselves included)
   have hend : ∀ {s : Pos}, Move σ σ.feet s →
       σ.solid s.down ∧ ¬ σ.solid s ∧ ¬ σ.solid s.up := by
@@ -1719,31 +1926,48 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     · exact h
   rcases hacc with ⟨s, hws, hcl⟩ | ⟨e, hce, hesc, l, hl, sl, hland, sw, hwsw, hclsw⟩
   · -- the move arm
-    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hcl
+    obtain ⟨es₁, hrun₁, hamb₁, hno₁⟩ := move_run_clean_ambient (Ext := Ext) hI hcl
     obtain ⟨hstand, -, hhead⟩ := hend hcl
-    obtain ⟨es₂, σ', hrun₂, hb, hf, hs, -, hno₂⟩ := hplace s hws hstand hhead
+    obtain ⟨es₂, σ', hrun₂, hb, hf, hs, -, hno₂, hamb₂⟩ :=
+      hplace s hws hstand hhead
     have hno : Event.scaffold ∉ es₁ ++ es₂ := by simpa [hno₁, hno₂]
     exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb, hf, hs,
-      BurstShape.of_no_scaffold hno, hno⟩
+      BurstShape.of_no_scaffold hno, hno, fun hpost => hamb₁.append (hamb₂ hpost)⟩
   · -- the return: exit move, one maneuver returnManeuver, land, move, place
     obtain ⟨hlub, h0l⟩ := howed l hl
-    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hce
+    obtain ⟨es₁, hrun₁, hamb₁, hno₁⟩ := move_run_clean_ambient (Ext := Ext) hI hce
     have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
       ⟨hI.gateSound, hI.scafFree⟩
     -- the landing maneuver and the stance facts, per landing form
-    obtain ⟨hwalk, hsOK, hsley⟩ :
+    obtain ⟨hwalk, hsOK, hsley, hescsl⟩ :
         Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl ∧ stanceOK σ sl ∧
-          sl.y ≤ e.y := by
+          sl.y ≤ e.y ∧
+          (Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) sl.y sl.col ∨
+            Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (sl.y + 1) sl.col) := by
       rcases hland with ⟨hl1, hescl, hwsl, hsOK⟩ | ⟨rfl, hlle, hescl, hsOK⟩
       · -- the ordinary landing: in along the approach corridor one above the block
+        have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+            (l.y + 1) l.col :=
+          Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl
         have hsly : sl.y ≤ l.y + 1 := by
           rcases hwsl with rfl | ⟨d, hd, rfl⟩
           · omega
           · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
+        have htarget : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) sl.y sl.col ∨
+            Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (sl.y + 1) sl.col := by
+          rcases hwsl with rfl | ⟨d, hd, rfl⟩
+          · exact Or.inr (by simpa only [Pos.col] using hescl_e)
+          · refine Or.inl ?_
+            have hopenSide : openCol (⟨σ.built, σ.scaf, e⟩ : State)
+                (l.side d).up.y (l.side d).up.col := by
+              refine ⟨by simp only [Pos.up_y, Pos.side_y]; omega, ?_, ?_⟩
+              · exact fun hb => hsOK.2.1 (Or.inr (Or.inl hb))
+              · exact fun hb => hsOK.2.2 (Or.inr (Or.inl hb))
+            simpa only [Pos.up_y, Pos.side_y, Pos.up_col] using
+              (Escape.step hescl_e (colAdj_side l hd) hopenSide)
         exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hlub h0l
           (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
-          (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
-          hwsl hsOK, hsOK, by omega⟩
+          hescl_e hwsl hsOK, hsOK, by omega, htarget⟩
       · -- the flat leap: in along the corridor at the block's own plane and column,
         -- the returnManeuver landing in its jump stance — the `+1` is consumed by the
         -- landing's own placement
@@ -1754,30 +1978,38 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
             (colPos sl.col sl.y) :=
           (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl
             hescl).walk_in hc₀ hlle
-        exact ⟨.walk (hwout.trans hwin), hsOK, hlle⟩
+        exact ⟨.walk (hwout.trans hwin), hsOK, hlle,
+          Or.inl (Escape.scaf_indifferent (σ := σ)
+            (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)⟩
     have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
         ⟨σ.built, σ.scaf, sl⟩ :=
       .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1 hscaf
     have hrun₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩
         [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
       .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
+    have hamb₂ : AmbientRun Ext schematic ⟨σ.built, σ.scaf, e⟩
+        [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
+      .cons hstept (Or.inr ⟨Escape.scaf_indifferent (σ := σ)
+        (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc, hescsl⟩) .nil
     -- move from the landing stance to the work stance, and place
     have hclsw₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl sw :=
       Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hclsw
-    obtain ⟨es₃, hrun₃, hno₃⟩ :=
-      move_run_clean (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
+    obtain ⟨es₃, hrun₃, hamb₃, hno₃⟩ :=
+      move_run_clean_ambient (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
         ⟨hI.gateSound, hI.scafFree⟩
         hclsw₃
     have hstw : σ.solid sw.down ∧ ¬ σ.solid sw.up := by
       rcases hclsw.endpoint with rfl | h
       · exact ⟨hsOK.1, hsOK.2.2⟩
       · exact ⟨h.1, h.2.2⟩
-    obtain ⟨es₄, σ', hrun₄, hb, hf, hs, -, hno₄⟩ := hplace sw hwsw hstw.1 hstw.2
+    obtain ⟨es₄, σ', hrun₄, hb, hf, hs, -, hno₄, hamb₄⟩ :=
+      hplace sw hwsw hstw.1 hstw.2
     have hno : Event.scaffold ∉ es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)) := by
       simpa [hno₁, hno₃, hno₄]
     exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
       hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb, hf, hs,
-      BurstShape.of_no_scaffold hno, hno⟩
+      BurstShape.of_no_scaffold hno, hno,
+      fun hpost => hamb₁.append (hamb₂.append (hamb₃.append (hamb₄ hpost)))⟩
 
 /-- **Handle-accessible means burst-placeable.** A `HandleAccessibleFrom` route from the
 current feet to a fitting pillar shape's base stance executes exactly as `access_place`'s
@@ -1807,7 +2039,10 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
-      BurstShape es := by
+      BurstShape es ∧
+      (EntryAmbientBands Ext σ b sh →
+        Escape Ext σ' (b.y + 1) b.col →
+        AmbientRun Ext schematic σ es σ') := by
   classical
   -- the base is the head pillar cell, so it is a free cell above ground on the support
   have hbase : (sh.support b).up ∈ sh.cells b := by
@@ -1828,31 +2063,83 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, x⟩ es σ' ∧
         σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
-        BurstShape es := by
+        BurstShape es ∧
+        (((sh.support b).up = x ∨
+            Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) x.y x.col) →
+          EntryAmbientBands Ext σ b sh →
+          Escape Ext σ' (b.y + 1) b.col →
+          AmbientRun Ext schematic (⟨σ.built, σ.scaf, x⟩ : State) es σ') := by
     intro x hm hdesc
     have hIx : Inv schematic (⟨σ.built, σ.scaf, x⟩ : State) := ⟨hI.gateSound, hI.scafFree⟩
     have hfitx : ShapeFits schematic (⟨σ.built, σ.scaf, x⟩ : State) b sh :=
       ⟨hfit.hdir, hfit.hsupp, hfit.hcells, hfit.hbreak⟩
-    obtain ⟨es, σ', hrun, hb', hf', hs', hshape, es₀, hes, hnone⟩ :=
-      hfitx.placeEntryBlock habove hbschem hairb hgateb hcgate
+    obtain ⟨es, σ', hrun, hamb, hb', hf', hs', hshape, es₀, hes, hnone⟩ :=
+      hfitx.placeEntryBlock (Ext := Ext) habove hbschem hairb hgateb hcgate
         (fun d _ _ _ => by
           rw [show (⟨σ.built, σ.scaf, x⟩ : State).scaf = σ.scaf from rfl, hscaf]
           exact ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
         (fun _ => hfresh)
         hIx hscaf hdesc
+    have hsub : (⟨σ.built, σ.scaf, x⟩ : State).built ⊆ σ'.built := by
+      rw [hb']
+      exact Finset.subset_insert _ _
+    have hamb' : ((sh.support b).up = x ∨
+          Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) x.y x.col) →
+        EntryAmbientBands Ext σ b sh →
+        Escape Ext σ' (b.y + 1) b.col →
+        AmbientRun Ext schematic (⟨σ.built, σ.scaf, x⟩ : State) es σ' := by
+      intro hsource hbands hpost
+      have hbandsx : EntryAmbientBands Ext (⟨σ.built, σ.scaf, x⟩ : State) b sh := by
+        cases sh with
+        | direct =>
+          change Escape Ext σ b.y b.col at hbands
+          change Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) b.y b.col
+          exact Escape.scaf_indifferent (σ := σ)
+            (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands
+        | lateral d =>
+          change Escape Ext σ (b.y + 1) (b.side d).col at hbands
+          change Escape Ext (⟨σ.built, σ.scaf, x⟩ : State)
+            (b.y + 1) (b.side d).col
+          exact Escape.scaf_indifferent (σ := σ)
+            (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands
+        | gap =>
+          change Escape Ext σ b.y b.col at hbands
+          change Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) b.y b.col
+          exact Escape.scaf_indifferent (σ := σ)
+            (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands
+        | diag1 d =>
+          change Escape Ext σ b.y (b.side d).col ∧
+            Escape Ext σ (b.y + 1) (b.side d).col at hbands
+          change Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) b.y (b.side d).col ∧
+            Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) (b.y + 1) (b.side d).col
+          exact ⟨Escape.scaf_indifferent (σ := σ)
+              (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands.1,
+            Escape.scaf_indifferent (σ := σ)
+              (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands.2⟩
+        | diag2 d =>
+          change Escape Ext σ b.y (b.side d).col ∧
+            Escape Ext σ (b.y + 1) (b.side d).col at hbands
+          change Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) b.y (b.side d).col ∧
+            Escape Ext (⟨σ.built, σ.scaf, x⟩ : State) (b.y + 1) (b.side d).col
+          exact ⟨Escape.scaf_indifferent (σ := σ)
+              (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands.1,
+            Escape.scaf_indifferent (σ := σ)
+              (σ' := ⟨σ.built, σ.scaf, x⟩) rfl hbands.2⟩
+      exact hamb hsource hbandsx (Escape.antitone_built hsub hpost)
     exact ⟨es, σ', hes ▸ WalkRun.of_head_walk (hes ▸ hrun) hm hnone,
-      hb', hf', hs', hshape⟩
+      hb', hf', hs', hshape, hamb'⟩
   have hdesc_a : (sh.support b).y < (sh.support b).up.y := by
     simp only [Pos.up_y]
     omega
   rcases hacc with hmv | ⟨e, hce, hesc, harm⟩
   · -- the direct move: walk to the base's jump stance, burst from it
-    obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hmv
-    obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ :=
+    obtain ⟨es₁, hrun₁, hamb₁, hno₁⟩ := move_run_clean_ambient (Ext := Ext) hI hmv
+    obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂, hamb₂⟩ :=
       hburst _ (.walk .refl) hdesc_a
     exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
-      (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
-  · obtain ⟨es₁, hrun₁, hno₁⟩ := move_run_clean (Ext := Ext) hI hce
+      (BurstShape.of_no_scaffold hno₁).append hshape₂,
+      fun hbands hpost => hamb₁.append (hamb₂ (Or.inl rfl) hbands hpost)⟩
+  · obtain ⟨es₁, hrun₁, hamb₁, hno₁⟩ := move_run_clean_ambient (Ext := Ext) hI hce
     have hesc_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) e.y e.col :=
       Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc
     obtain ⟨c₀, hc₀, hwout⟩ := hesc_e.walk_out
@@ -1877,9 +2164,11 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
           refine .drop ((he_eq ▸ hwout).trans hwin) hadj
             (by change (sh.support b).up.y = (sh.support b).up.y + 1 - 1; omega) ?_ hopen
           exact ⟨h0a, fun hmem => hfree.1 (Or.inr (Or.inl hmem)), hopen.2.1⟩
-      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ := hburst e hman hdesc_e
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂, hamb₂⟩ :=
+        hburst e hman hdesc_e
       exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
-        (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
+        (BurstShape.of_no_scaffold hno₁).append hshape₂,
+        fun hbands hpost => hamb₁.append (hamb₂ (Or.inr hesc_e) hbands hpost)⟩
     · -- the flat leap: in along the corridor at the base's own plane and column, the
       -- returnManeuver ending in the stance itself
       have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
@@ -1891,51 +2180,74 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
       have hdesc_e : (sh.support b).y < e.y := by
         simp only [Pos.up_y] at hlle
         omega
-      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂⟩ :=
+      obtain ⟨es₂, σ', hrun₂, hb', hf', hs', hshape₂, hamb₂⟩ :=
         hburst e (.walk ((he_eq ▸ hwout).trans hwin)) hdesc_e
       exact ⟨es₁ ++ es₂, σ', hrun₁.append hrun₂, hb', hf', hs',
-        (BurstShape.of_no_scaffold hno₁).append hshape₂⟩
+        (BurstShape.of_no_scaffold hno₁).append hshape₂,
+        fun hbands hpost => hamb₁.append (hamb₂ (Or.inr hesc_e) hbands hpost)⟩
     · -- the reunion: land at an owed block either way, move to the base, burst from it
       obtain ⟨hlub, h0l⟩ := howed l hl
       have hIσ₁ : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
         ⟨hI.gateSound, hI.scafFree⟩
-      obtain ⟨hwalk, hsOK, hsley⟩ :
+      obtain ⟨hwalk, hsOK, hsley, hescsl⟩ :
           Maneuver Ext (⟨σ.built, σ.scaf, e⟩ : State) e sl ∧ stanceOK σ sl ∧
-            sl.y ≤ e.y := by
+            sl.y ≤ e.y ∧
+            (Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) sl.y sl.col ∨
+              Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (sl.y + 1) sl.col) := by
         rcases hland with ⟨hl1, hescl, hwsl, hsOK⟩ | ⟨rfl, hlle, hescl, hsOK⟩
         · have hsly : sl.y ≤ l.y + 1 := by
             rcases hwsl with rfl | ⟨d, hd, rfl⟩
             · omega
             · exact le_of_eq (by simp only [Pos.up_y, Pos.side_y])
+          have hescl_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+              (l.y + 1) l.col :=
+            Escape.scaf_indifferent (σ := σ) rfl hescl
+          have htarget : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) sl.y sl.col ∨
+              Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) (sl.y + 1) sl.col := by
+            rcases hwsl with rfl | ⟨d, hd, rfl⟩
+            · exact Or.inr (by simpa only [Pos.col] using hescl_e)
+            · refine Or.inl ?_
+              have hopenSide : openCol (⟨σ.built, σ.scaf, e⟩ : State)
+                  (l.side d).up.y (l.side d).up.col := by
+                refine ⟨by simp only [Pos.up_y, Pos.side_y]; omega, ?_, ?_⟩
+                · exact fun hb => hsOK.2.1 (Or.inr (Or.inl hb))
+                · exact fun hb => hsOK.2.2 (Or.inr (Or.inl hb))
+              simpa only [Pos.up_y, Pos.side_y, Pos.up_col] using
+                (Escape.step hescl_e (colAdj_side l hd) hopenSide)
           exact ⟨walk_to_landing (σ := ⟨σ.built, σ.scaf, e⟩) hlub h0l
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hesc) hl1
-            (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl hescl)
-            hwsl hsOK, hsOK, by omega⟩
+            hescl_e hwsl hsOK, hsOK, by omega, htarget⟩
         · have hwin : Walk Ext (⟨σ.built, σ.scaf, e⟩ : State) (colPos c₀ e.y)
               (colPos sl.col sl.y) :=
             (Escape.scaf_indifferent (σ := σ) (σ' := ⟨σ.built, σ.scaf, e⟩) rfl
               hescl).walk_in hc₀ hlle
-          exact ⟨.walk ((he_eq ▸ hwout).trans hwin), hsOK, hlle⟩
+          exact ⟨.walk ((he_eq ▸ hwout).trans hwin), hsOK, hlle,
+            Or.inl (Escape.scaf_indifferent (σ := σ) rfl hescl)⟩
       have hstept : Step schematic ⟨σ.built, σ.scaf, e⟩ (.returnManeuver sl)
           ⟨σ.built, σ.scaf, sl⟩ :=
         .returnManeuver (by change sl.y ≤ e.y; exact hsley) hsOK.2.1 hsOK.2.2 hsOK.1 hscaf
       have hrun₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩
           [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
         .cons hIσ₁ hstept hwalk (.nil ⟨hI.gateSound, hI.scafFree⟩)
+      have hamb₂ : AmbientRun Ext schematic ⟨σ.built, σ.scaf, e⟩
+          [.returnManeuver sl] (⟨σ.built, σ.scaf, sl⟩ : State) :=
+        .cons hstept (Or.inr ⟨hesc_e, hescsl⟩) .nil
       have hmv₃ : Move (⟨σ.built, σ.scaf, sl⟩ : State) sl ((sh.support b).up) :=
         Move.of_fields (σ := σ) (σ' := ⟨σ.built, σ.scaf, sl⟩) rfl rfl hmv2
-      obtain ⟨es₃, hrun₃, hno₃⟩ :=
-        move_run_clean (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
+      obtain ⟨es₃, hrun₃, hamb₃, hno₃⟩ :=
+        move_run_clean_ambient (Ext := Ext) (σ := ⟨σ.built, σ.scaf, sl⟩)
           ⟨hI.gateSound, hI.scafFree⟩
           hmv₃
-      obtain ⟨es₄, σ', hrun₄, hb', hf', hs', hshape₄⟩ :=
+      obtain ⟨es₄, σ', hrun₄, hb', hf', hs', hshape₄, hamb₄⟩ :=
         hburst _ (.walk .refl) hdesc_a
       have hno : Event.scaffold ∉ es₁ ++ ([.returnManeuver sl] ++ es₃) := by
         simpa [hno₁, hno₃]
       exact ⟨es₁ ++ ([.returnManeuver sl] ++ (es₃ ++ es₄)), σ',
         hrun₁.append (hrun₂.append (hrun₃.append hrun₄)), hb', hf', hs',
         by simpa only [List.append_assoc] using
-          (BurstShape.of_no_scaffold hno).append hshape₄⟩
+          (BurstShape.of_no_scaffold hno).append hshape₄,
+        fun hbands hpost => hamb₁.append
+          (hamb₂.append (hamb₃.append (hamb₄ (Or.inl rfl) hbands hpost)))⟩
 
 /-! ## The mount: from the contact to the shape's entry stance -/
 
@@ -1972,6 +2284,51 @@ theorem porch_exists {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         (by rw [hTlev m hm]; exact h0) (hTun m hm)
       rwa [hTlev m hm] at hc
     exact ⟨m.col, colAdj_side m hd, .step hescn hn hopenm⟩
+
+/-- A peel corridor arriving beside an untouched slice cell opens the cell's own column
+and every cardinal side column in the peel band. Same-level schematic neighbours are
+members of the same closed slice and hence unbuilt; the upper side cells are in the
+target's open sky. These are exactly the lower-band rows consumed by gap/diagonal
+scaffold bursts. -/
+theorem peel_porch_band {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
+    {T : Finset Pos} {y : ℤ} {b : Pos} {n : ℤ × ℤ}
+    (hI : Inv schematic σ)
+    (habove : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hbuiltSub : σ.built ⊆ schematic)
+    (hTsub : ∀ q ∈ T, q ∈ schematic)
+    (hTlev : ∀ q ∈ T, q.y = y)
+    (hTun : ∀ q ∈ T, q ∉ σ.built)
+    (hclosed : ∀ a ∈ T, ∀ q ∈ schematic, q.y = a.y →
+      (∃ d ∈ dirs, q = a.side d) → q ∈ T)
+    (hb : b ∈ T) (hadj : colAdj n b.col) (hesc : Escape Ext σ y n) :
+    Escape Ext σ y b.col ∧
+      ∀ d ∈ dirs, Escape Ext σ y (b.side d).col := by
+  have hbs : b ∈ schematic := hTsub b hb
+  have h0 : 0 ≤ y := by
+    have := habove b hbs
+    rw [hTlev b hb] at this
+    exact this
+  have hopenb : openCol σ y b.col := by
+    have h := openCol_of_unbuilt hI.gateSound hbs
+      (by rw [hTlev b hb]; exact h0) (hTun b hb)
+    rwa [hTlev b hb] at h
+  have hescb : Escape Ext σ y b.col := .step hesc hadj hopenb
+  refine ⟨hescb, ?_⟩
+  intro d hd
+  have hopenside : openCol σ y (b.side d).col := by
+    refine ⟨h0, ?_, ?_⟩
+    · rw [show colPos (b.side d).col y = b.side d by
+        apply Pos.ext <;> simp [Pos.side, Pos.col, hTlev b hb]]
+      intro hbuilt
+      have hsideT : b.side d ∈ T :=
+        hclosed b hb _ (hbuiltSub hbuilt) (by simp only [Pos.side_y]) ⟨d, hd, rfl⟩
+      exact hTun _ hsideT hbuilt
+    · rw [show colPos (b.side d).col (y + 1) = (b.side d).up by
+        apply Pos.ext <;> simp [Pos.side, Pos.up, Pos.col, hTlev b hb]]
+      exact fun hbuilt =>
+        (hI.openSky habove b hbs (hTun b hb) _ (skyBox_side_up b hd))
+          (Or.inr (Or.inl hbuilt))
+  exact .step hescb (colAdj_side b hd) hopenside
 
 /-- **The mount.** From a walk ending in a column beside the block, the player steps
 into the shape's entry stance: the block's own unbuilt cell and its sky box supply the

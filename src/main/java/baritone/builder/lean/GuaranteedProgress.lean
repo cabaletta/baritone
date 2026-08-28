@@ -23,7 +23,7 @@ guarantee:
 
 The vocabulary, and where each piece is defined:
 
-* `WalkRun`, `Inv` (`Rules.lean`) — a legal run: every event is a `Step`
+* `ValidatorRun`, `Inv` (`Rules.lean`) — a legal run: every event is a `Step`
   (the placement physics and the gate constraint), every state keeps gate soundness,
   every return maneuver carries its own descent-only movement witness, every placement
   is a single block.
@@ -125,17 +125,17 @@ theorem any_menu_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     (hc : BraidConforming Ext schematic slices remaining remaining' W certY σ T b)
     (hcd : certY = b.y + 1 ∨ LandingGuard Ext schematic slices remaining' σ b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      ValidatorRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       b.y + 1 ≤ escY' ∧
       BraidSchedE Ext schematic slices remaining' (windowStep W b) (b.y + 1)
         escY' certY σ' ∧
       ParkedE (b.y + 1) σ' ∧
       (∃ (es' : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ' es' σ'' ∧
         σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) :=
   BraidSchedE.any_menu_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW hc hcd
 
@@ -165,17 +165,17 @@ theorem any_retained_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
       certY σ T b)
     (hguard : LandingGuard Ext schematic slices remaining' σ b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      ValidatorRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       b.y + 1 ≤ escY' ∧
       BraidSchedE Ext schematic slices remaining' W A' escY' certY
         σ' ∧
       ParkedE A' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ' es' σ'' ∧
         σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) :=
   BraidSchedE.any_retained_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hWd hc hguard
 
@@ -197,16 +197,16 @@ theorem any_strategy_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     (hW : BraidSchedE Ext schematic slices remaining W atop escY certY₀ σ)
     (hitem : StrategyItem Ext schematic slices remaining remaining' W atop certY σ T b) :
     ∃ (es : List Event) (σ' : State) (escY' : ℤ) (W' : Finset Pos) (atop' : ℤ),
-      WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      ValidatorRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = ∅ ∧ σ'.feet = b.up ∧
       b.y + 1 ≤ escY' ∧
       BraidSchedE Ext schematic slices remaining' W' atop' escY' certY σ' ∧
       ParkedE atop' σ' ∧
       (∃ (es' : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ' es' σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ' es' σ'' ∧
         σ''.built = schematic) ∧
       (∃ (esAll : List Event) (σ'' : State),
-        WalkRun Ext schematic (Inv schematic) σ esAll σ'' ∧
+        ValidatorRun Ext schematic (Inv schematic) σ esAll σ'' ∧
         σ''.built = schematic) :=
   BraidSchedE.any_strategy_item_safe habove hext hgood hconnS hdisj hrkP hrkL hscaf hW
     hitem
@@ -227,7 +227,8 @@ theorem strategy_completes_any_schematic (schematic : Finset Pos)
     (hbottom : BottomSupported schematic (theSlices schematic)) :
     ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
       (∀ q ∈ schematic, start.x < q.x) ∧
-      ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+      ∃ es σ', ValidatorRun (extOf schematic) schematic (Inv schematic)
+          ⟨∅, ∅, start⟩ es σ' ∧
         σ'.built = schematic ∧ σ'.scaf = ∅ ∧ BurstShape es :=
   braid_buildable_from_the_plain schematic habove hbottom
 

@@ -111,7 +111,10 @@ def PlacedRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : State) 
   ∃ (es : List Event) (σ' : State),
     WalkRun Ext schematic (Inv schematic) σ es σ' ∧
     σ'.built = insert w σ.built ∧ σ'.feet = w.up ∧ σ'.scaf = σ.scaf ∧
-    BurstShape es ∧ (Event.scaffold ∈ es → SliceFresh schematic σ w)
+    BurstShape es ∧ (Event.scaffold ∈ es → SliceFresh schematic σ w) ∧
+    (Escape Ext σ' (w.y + 1) w.col →
+      (∀ d ∈ dirs, Escape Ext σ' (w.y + 1) (w.side d).col) →
+      AmbientRun Ext schematic σ es σ')
 
 /-- A connected component is fresh when it lies in a same-level-closed slice which is
 wholly unbuilt.  The scheduler carries slices as explicit finite sets, while
@@ -163,10 +166,11 @@ theorem EscapeCert.exit_run {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hcert : EscapeCert Ext σ) :
     ∃ (es : List Event) (ex : Pos),
       WalkRun Ext schematic (Inv schematic) σ es ⟨σ.built, σ.scaf, ex⟩ ∧
+      AmbientRun Ext schematic σ es ⟨σ.built, σ.scaf, ex⟩ ∧
       σ.feet.y ≤ ex.y ∧ Escape Ext σ ex.y ex.col ∧ Event.scaffold ∉ es := by
   obtain ⟨e, hmove, hfe, hesc⟩ := hcert
-  obtain ⟨es₁, hrun₁, hnone⟩ := move_run_clean (Ext := Ext) hI hmove
-  exact ⟨es₁, e, hrun₁, hfe, hesc, hnone⟩
+  obtain ⟨es₁, hrun₁, hamb₁, hnone⟩ := move_run_clean_ambient (Ext := Ext) hI hmove
+  exact ⟨es₁, e, hrun₁, hamb₁, hfe, hesc, hnone⟩
 
 /-! ## Transport lemmas: what a single placement cannot disturb -/
 
@@ -2627,6 +2631,7 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
       BurstShape es ∧
+      AmbientRun Ext schematic σ es σ' ∧
       BraidSched Ext schematic slices remaining' (windowStep W b) (b.y + 1) certY σ' := by
   classical
   have hTs : T ∈ slices := hW.rsub T hc.mem
@@ -2641,18 +2646,21 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built :=
     fun q hq hgq => hc.gates.1 b hc.block q hq hgq
   -- the run: one placement, reached by the route
-  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hshape⟩ :
+  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hshape, hambuilder⟩ :
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) σ es σ' ∧
         σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
-        BurstShape es := by
-    rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3, hshape, -⟩
-    · obtain ⟨es, σ', hrun, hb, hf, hs, hshape, -⟩ :=
+        BurstShape es ∧
+        (Escape Ext σ' (b.y + 1) b.col →
+          (∀ d ∈ dirs, Escape Ext σ' (b.y + 1) (b.side d).col) →
+          AmbientRun Ext schematic σ es σ') := by
+    rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3, hshape, -, hamb⟩
+    · obtain ⟨es, σ', hrun, hb, hf, hs, hshape, -, hamb⟩ :=
         access_place hW.inv hscaf habove hext
         (fun l hl => ⟨hl.2, habove l hl.1⟩) hW.feetOK.1
         hW.feetOK.2.1 hW.feetOK.2.2 hbs hbair hgateb hacc
-      exact ⟨es, σ', hrun, hb, hf, hs, hshape⟩
-    · exact ⟨es, σ', hrun, h1, h2, h3, hshape⟩
+      exact ⟨es, σ', hrun, hb, hf, hs, hshape, fun hpost _ => hamb hpost⟩
+    · exact ⟨es, σ', hrun, h1, h2, h3, hshape, hamb⟩
   have hσ'eq : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
     State.ext hbuilt' hscaf' hfeet'
   subst hσ'eq
@@ -2753,6 +2761,8 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases Finset.mem_insert.mp h with heq | h
       · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
       · exact hsky _ (skyBox_side_upUp b hd) (Or.inr (Or.inl h))
+  have hamb : AmbientRun Ext schematic σ es
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) := hambuilder hcorrb hcorrside
   -- pre-begun-ness of a post-begun slice other than through the fresh cell
   have hbegPre : ∀ C ∈ remaining, C ≠ T →
       Begun (⟨insert b σ.built, σ.scaf, b.up⟩ : State) C → Begun σ C := by
@@ -2761,7 +2771,7 @@ theorem BraidSched.step {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     rcases Finset.mem_insert.mp hpb with rfl | h
     · exact absurd hpC (Finset.disjoint_left.mp (hdisjr C hC hCT) hc.block)
     · exact ⟨p, hpC, h⟩
-  refine ⟨es, _, hrun, rfl, rfl, rfl, hshape, ?_⟩
+  refine ⟨es, _, hrun, rfl, rfl, rfl, hshape, hamb, ?_⟩
   refine ⟨hrun.last_inv, hbSub',
     hW.grounded.mono (Finset.subset_insert _ _) rfl, ?_, ?_,
     fun U hU => hW.rsub U (hsub' U hU), ?_, ?_, ?_, ?_, hc.sep, ?_, ?_, ?_, ?_, ?_,
@@ -3469,6 +3479,7 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
     (hgood : ∀ S ∈ slices, GoodSlice schematic S)
     (hconnS : ∀ S ∈ slices, SliceConn S)
     (hdisj : slices.Pairwise (fun A B => Disjoint A B))
+    (hrkL : ∀ S ∈ slices, ∃ d, HasLeaveRank Ext schematic slices (lvl S + 1) S d)
     (hscaf : σ.scaf = ∅)
     (hW : BraidSched Ext schematic slices remaining W atop certY₀ σ)
     (hc : RetainedBlockConforming Ext schematic slices remaining remaining' W atop
@@ -3477,6 +3488,7 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
       σ'.built = insert b σ.built ∧ σ'.scaf = σ.scaf ∧ σ'.feet = b.up ∧
       BurstShape es ∧
+      AmbientRun Ext schematic σ es σ' ∧
       BraidSched Ext schematic slices remaining' W atop certY σ' := by
   classical
   have hTs : T ∈ slices := hW.rsub T hc.mem
@@ -3497,18 +3509,21 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
   have hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built :=
     fun q hq hgq => hc.gates.1 b hc.block q hq hgq
   -- the run: one placement, reached by the route
-  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hshape⟩ :
+  obtain ⟨es, σ', hrun, hbuilt', hfeet', hscaf', hshape, hambuilder⟩ :
       ∃ (es : List Event) (σ' : State),
         WalkRun Ext schematic (Inv schematic) σ es σ' ∧
         σ'.built = insert b σ.built ∧ σ'.feet = b.up ∧ σ'.scaf = σ.scaf ∧
-        BurstShape es := by
-    rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3, hshape, -⟩
-    · obtain ⟨es, σ', hrun, hb, hf, hs, hshape, -⟩ :=
+        BurstShape es ∧
+        (Escape Ext σ' (b.y + 1) b.col →
+          (∀ d ∈ dirs, Escape Ext σ' (b.y + 1) (b.side d).col) →
+          AmbientRun Ext schematic σ es σ') := by
+    rcases hc.route with hacc | ⟨es, σ', hrun, h1, h2, h3, hshape, -, hamb⟩
+    · obtain ⟨es, σ', hrun, hb, hf, hs, hshape, -, hamb⟩ :=
         access_place hW.inv hscaf habove hext
         (fun l hl => ⟨hl.2, habove l hl.1⟩) hW.feetOK.1
         hW.feetOK.2.1 hW.feetOK.2.2 hbs hbair hgateb hacc
-      exact ⟨es, σ', hrun, hb, hf, hs, hshape⟩
-    · exact ⟨es, σ', hrun, h1, h2, h3, hshape⟩
+      exact ⟨es, σ', hrun, hb, hf, hs, hshape, fun hpost _ => hamb hpost⟩
+    · exact ⟨es, σ', hrun, h1, h2, h3, hshape, hamb⟩
   have hσ'eq : σ' = (⟨insert b σ.built, σ.scaf, b.up⟩ : State) :=
     State.ext hbuilt' hscaf' hfeet'
   subst hσ'eq
@@ -3542,7 +3557,78 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
   have htops := tops_air_of_unbuilt hW.inv hbs hc.unbuilt
   have hconnT : SliceConn T := hconnS T hTs
   have hlevT : ∀ p ∈ T, p.y = lvl T := (hgood T hTs).lvl_lev
+  have hsubT : ∀ p ∈ T, p ∈ schematic := (hgood T hTs).sub
   have hsky := hW.inv.openSky habove b hbs hc.unbuilt
+  -- Retaining the old anchor does not change the served slice's leave band.  Re-run
+  -- the same rank argument as the ordinary step so the validator-strength event run
+  -- obtains the actual feet-plane corridor, independently of the retained certificate.
+  have htopsT' : ∀ p ∈ T, p.up ∉ insert b σ.built ∧ p.up.up ∉ insert b σ.built := by
+    intro p hp
+    have hlevp := hlevT p hp
+    have hpre : p.up ∉ σ.built ∧ p.up.up ∉ σ.built := by
+      by_cases hpb : p ∈ σ.built
+      · exact hW.opensTops T hc.mem ⟨p, hp, hpb⟩ p hp hpb
+      · exact tops_air_of_unbuilt hW.inv (hsubT p hp) hpb
+    refine ⟨fun h => ?_, fun h => ?_⟩
+    · rcases Finset.mem_insert.mp h with heq | h
+      · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+      · exact hpre.1 h
+    · rcases Finset.mem_insert.mp h with heq | h
+      · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y]; omega))
+      · exact hpre.2 h
+  have hopenT' : ∀ p ∈ T,
+      openCol (⟨insert b σ.built, σ.scaf, b.up⟩ : State) (lvl T + 1) p.col := by
+    intro p hp
+    refine ⟨by omega, ?_, ?_⟩
+    · rw [colPos_up_of_lev (hlevT p hp)]
+      exact (htopsT' p hp).1
+    · rw [colPos_upup_of_lev (hlevT p hp)]
+      exact (htopsT' p hp).2
+  obtain ⟨dT, hdT⟩ := hrkL T hTs
+  obtain ⟨cF, cF', hfl, hadjF, q₀, hq₀T, hq₀c⟩ := hdT.1
+  have hET : ∀ p ∈ erasedUpTo Ext schematic slices (lvl T + 1) dT,
+      p ∉ (⟨insert b σ.built, σ.scaf, b.up⟩ : State).built := by
+    intro p hp hpb
+    obtain ⟨S', hS's, hpS', p', hp'lt, hpeel'⟩ := mem_erasedUpTo_iff.mp hp
+    have hSX : S' ≠ T := by
+      rintro rfl
+      obtain ⟨-, -, -, -, q₂, hq₂, -, hq₂y⟩ := hpeel'.1
+      have := hlevT q₂ hq₂
+      omega
+    rcases Finset.mem_insert.mp hpb with rfl | hpb
+    · exact Finset.disjoint_left.mp (hdisj.forall hS's hTs hSX) hpS' hc.block
+    · have hch : Charges Ext schematic slices (lvl T + 1) T dT :=
+        Or.inr ⟨fun q₂ hq₂ => by have := hlevT q₂ hq₂; omega, hdT⟩
+      have := hW.psound S' hS's ⟨p, hpS', hpb⟩ (lvl T + 1) p' hpeel' T hc.mem
+        (fun h => hSX h.symm) dT hch
+      omega
+  have hesc0T : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+      (lvl T + 1) cF := hfl.escape (by omega) hbSub' hET hext
+  have hcorrT : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+      (lvl T + 1) b.col :=
+    escape_along_top hopenT' (hconnT q₀ hq₀T b hc.block)
+      (.step hesc0T (by rw [hq₀c]; exact hadjF) (hopenT' q₀ hq₀T))
+  have hcorrb : Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+      (b.y + 1) b.col := by
+    rw [show b.y + 1 = lvl T + 1 by omega]
+    exact hcorrT
+  have hcorrside : ∀ d ∈ dirs,
+      Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+        (b.y + 1) (b.side d).col := by
+    intro d hd
+    refine .step hcorrb (colAdj_side b hd) ⟨by omega, ?_, ?_⟩
+    · rw [colPos_up_of_lev (Pos.side_y b d)]
+      intro h
+      rcases Finset.mem_insert.mp h with heq | h
+      · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+      · exact hsky _ (skyBox_side_up b hd) (Or.inr (Or.inl h))
+    · rw [colPos_upup_of_lev (Pos.side_y b d)]
+      intro h
+      rcases Finset.mem_insert.mp h with heq | h
+      · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
+      · exact hsky _ (skyBox_side_upUp b hd) (Or.inr (Or.inl h))
+  have hamb : AmbientRun Ext schematic σ es
+      (⟨insert b σ.built, σ.scaf, b.up⟩ : State) := hambuilder hcorrb hcorrside
   -- pre-begun-ness of a post-begun slice other than through the fresh cell
   have hbegPre : ∀ C ∈ remaining, C ≠ T →
       Begun (⟨insert b σ.built, σ.scaf, b.up⟩ : State) C → Begun σ C := by
@@ -3551,7 +3637,7 @@ theorem BraidSched.stepBlockRetained {Ext : ℤ × ℤ → Prop} {schematic : Fi
     rcases Finset.mem_insert.mp hpb with rfl | h
     · exact absurd hpC (Finset.disjoint_left.mp (hdisjr C hC hCT) hc.block)
     · exact ⟨p, hpC, h⟩
-  refine ⟨es, _, hrun, rfl, rfl, rfl, hshape, ?_⟩
+  refine ⟨es, _, hrun, rfl, rfl, rfl, hshape, hamb, ?_⟩
   refine ⟨hrun.last_inv, hbSub',
     hW.grounded.mono (Finset.subset_insert _ _) rfl, ?_, ?_,
     fun U hU => hW.rsub U (hsub' U hU), ?_, ?_, ?_, ?_, hc.sep, ?_, ?_,
@@ -5054,7 +5140,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   have hescq : Escape Ext σ (lvl T + 1) q.col :=
     escape_along_top hopen (hconnT q₀ hq₀X q hqX) hescq₀
   -- the run: out through the certificate, in along the corridor, land on the support
-  obtain ⟨es₁, e, hrun₁, hfe, hesc, hno₁⟩ :=
+  obtain ⟨es₁, e, hrun₁, hamb₁, hfe, hesc, hno₁⟩ :=
     hW.escape.toEscapeCert.exit_run hW.inv
   have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
     ⟨hW.inv.gateSound, hW.inv.scafFree⟩
@@ -5128,8 +5214,21 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases List.mem_append.mp hs with hs | hs
       · exact hno₁ hs
       · simp at hs
+    have hamb : Escape Ext σ' (w.y + 1) w.col →
+        (∀ d ∈ dirs, Escape Ext σ' (w.y + 1) (w.side d).col) →
+        AmbientRun Ext schematic σ (es₁ ++ [.returnManeuver q.up, .placeBlock w]) σ' := by
+      intro hpost _
+      have haRet : AmbientAfter Ext (⟨σ.built, σ.scaf, e⟩ : State)
+          (.returnManeuver q.up) ⟨σ.built, σ.scaf, q.up⟩ := by
+        refine Or.inr ⟨hesc_e, Or.inl ?_⟩
+        simpa only [Pos.up_y, Pos.up_col, hlev q hqX] using hescq_e
+      have haPlace : AmbientAfter Ext (⟨σ.built, σ.scaf, q.up⟩ : State)
+          (.placeBlock w) σ' := by
+        change Escape Ext σ' (w.y + 1) w.col
+        exact hpost
+      exact hamb₁.append (.cons htel haRet (.cons hplace haPlace .nil))
     ⟨es₁ ++ [.returnManeuver q.up, .placeBlock w], σ', hrun, rfl, rfl, rfl,
-      BurstShape.of_no_scaffold hno, fun hs => absurd hs hno⟩
+      BurstShape.of_no_scaffold hno, fun hs => absurd hs hno, hamb⟩
   -- the post-placement top, corridor, and certificate
   have htops' : ∀ p ∈ T, p.up ∉ insert w σ.built ∧ p.up.up ∉ insert w σ.built := by
     intro p hp
@@ -6237,6 +6336,32 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
                 fun b hb c hpl hcsx hnbx => Or.inl (hout b hb c hpl hcsx hnbx), hseed⟩
         · exact Or.inl ⟨bR, hbR, cP, hplus, hcs, hsnb, E, hE, hsE, hEun, hET⟩
       · exact Or.inr hs
+  -- The selected slice is wholly unbuilt, so its peel reaches every possible entry
+  -- block and every side column a diagonal burst can occupy.  This is the lower half
+  -- of the validator's post-jump flood row; the leave rank supplies the upper half at
+  -- the landing.
+  obtain ⟨dP, hdP⟩ := hrkP T hTs
+  have hlowP : ∀ S' ∈ slices, ∀ p' < dP,
+      HasPeel Ext schematic slices (lvl T) S' p' → ∀ q ∈ S', q ∉ σ.built := by
+    intro S' hS' p' hp' hpeel' q hq hqb
+    by_cases hST : S' = T
+    · subst hST
+      have := HasPeel.unique hpeel' hdP
+      omega
+    · have := hW.psound S' hS' ⟨q, hq, hqb⟩ (lvl T) p' hpeel' T hT
+        (fun h => hST h.symm) dP (Or.inl ⟨hTlev, hdP⟩)
+      omega
+  obtain ⟨qP, hqPT, hescP⟩ := peel_access hW.inv.gateSound hW.builtSub hext h0T
+    hTsub hTlev hTun hdP hlowP
+  have hentryBands : ∀ b ∈ T,
+      Escape Ext σ b.y b.col ∧
+        ∀ d ∈ dirs, Escape Ext σ b.y (b.side d).col := by
+    intro b hb
+    obtain ⟨n, hadjn, hescn⟩ := porch_exists hW.inv.gateSound hext h0T hTsub hTlev
+      hTun hqPT (hconnT qP hqPT b hb) hescP
+    have hband := peel_porch_band hW.inv habove hW.builtSub hTsub hTlev hTun
+      hgoodT.closed hb hadjn hescn
+    simpa only [hTlev b hb] using hband
   -- the entry block and the run placing it, from the slice's own delivery arm
   obtain ⟨b, hbT, hbnb, hroute⟩ :
       ∃ b, b ∈ T ∧ b ∉ σ.built ∧ PlacedRun Ext schematic σ b := by
@@ -6267,7 +6392,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           rw [approachY_eq_of_ground hground] at happ
           exact happ
         have hby : b.y = lvl T := hTlev b hbT
-        obtain ⟨es₁, e, hrun₁, hfe, hesc, hno₁⟩ :=
+        obtain ⟨es₁, e, hrun₁, hamb₁, hfe, hesc, hno₁⟩ :=
           hW.escape.toEscapeCert.exit_run hW.inv
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
@@ -6306,8 +6431,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             omega
           · exact hbnb h
           · exact hW.inv.scafFree b h (hTsub b hbT)
-        obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
-          hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
+        obtain ⟨es₂, σ₂, hrun₂, hamb₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
+          hfit_e.placeEntryBlock (Ext := Ext) habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
             (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
             (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
@@ -6317,9 +6442,36 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) hmountw hnone
         have hfresh : SliceFresh schematic σ b :=
           SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun
+        obtain ⟨hpeelb, hpeelside⟩ := hentryBands b hbT
+        have hpeelb_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y b.col :=
+          Escape.scaf_indifferent (σ := σ) rfl hpeelb
+        have hpeelside_e : ∀ d ∈ dirs,
+            Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y (b.side d).col :=
+          fun d hd => Escape.scaf_indifferent (σ := σ) rfl (hpeelside d hd)
+        have hsube : (⟨σ.built, σ.scaf, e⟩ : State).built ⊆ σ₂.built := by
+          rw [hb₂]
+          exact Finset.subset_insert _ _
+        have hambAll : Escape Ext σ₂ (b.y + 1) b.col →
+            (∀ d ∈ dirs, Escape Ext σ₂ (b.y + 1) (b.side d).col) →
+            AmbientRun Ext schematic σ (es₁ ++ es₂) σ₂ := by
+          intro hpost hpostSide
+          have hleave_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+              (b.y + 1) b.col := Escape.antitone_built hsube hpost
+          have hbands : EntryAmbientBands Ext (⟨σ.built, σ.scaf, e⟩ : State) b sh := by
+            cases sh with
+            | direct => exact hpeelb_e
+            | lateral d => exact absurd ⟨d, rfl⟩ hlat
+            | gap => exact hpeelb_e
+            | diag1 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+            | diag2 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+          exact hamb₁.append (hamb₂ (Or.inr hesc_e) hbands hleave_e)
         exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
           hb₂, hf₂, hs₂, (BurstShape.of_no_scaffold hno₁).append hburst₂,
-          fun _ => hfresh⟩
+          fun _ => hfresh, hambAll⟩
       · -- a window rider: its carried corridor lands on the entry stance itself
         obtain ⟨b, hb, sh, hfit, hclean, hsuppW, hescS⟩ := hC
         obtain ⟨hbT, hbnb⟩ := Finset.mem_sdiff.mp hb
@@ -6336,7 +6488,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         case inr =>
           -- a standing pin cannot exist: nothing stands
           exact absurd (hscaf ▸ hsp.2.1) (Finset.notMem_empty _)
-        obtain ⟨es₁, e, hrun₁, hfe, hesc, hno₁⟩ :=
+        obtain ⟨es₁, e, hrun₁, hamb₁, hfe, hesc, hno₁⟩ :=
           hW.escape.toEscapeCert.exit_run hW.inv
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
@@ -6363,8 +6515,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · exact hW.inv.scafFree b h (hTsub b hbT)
         have hfit_e : ShapeFits schematic (⟨σ.built, σ.scaf, e⟩ : State) b sh :=
           ⟨hfit.hdir, hfit.hsupp, hfit.hcells, hfit.hbreak⟩
-        obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
-          hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
+        obtain ⟨es₂, σ₂, hrun₂, hamb₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
+          hfit_e.placeEntryBlock (Ext := Ext) habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
             (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
             (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
@@ -6374,9 +6526,36 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone
         have hfresh : SliceFresh schematic σ b :=
           SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun
+        obtain ⟨hpeelb, hpeelside⟩ := hentryBands b hbT
+        have hpeelb_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y b.col :=
+          Escape.scaf_indifferent (σ := σ) rfl hpeelb
+        have hpeelside_e : ∀ d ∈ dirs,
+            Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y (b.side d).col :=
+          fun d hd => Escape.scaf_indifferent (σ := σ) rfl (hpeelside d hd)
+        have hsube : (⟨σ.built, σ.scaf, e⟩ : State).built ⊆ σ₂.built := by
+          rw [hb₂]
+          exact Finset.subset_insert _ _
+        have hambAll : Escape Ext σ₂ (b.y + 1) b.col →
+            (∀ d ∈ dirs, Escape Ext σ₂ (b.y + 1) (b.side d).col) →
+            AmbientRun Ext schematic σ (es₁ ++ es₂) σ₂ := by
+          intro hpost hpostSide
+          have hleave_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+              (b.y + 1) b.col := Escape.antitone_built hsube hpost
+          have hbands : EntryAmbientBands Ext (⟨σ.built, σ.scaf, e⟩ : State) b sh := by
+            cases sh with
+            | direct => exact hpeelb_e
+            | lateral d => exact Escape.antitone_built hsube (hpostSide d hfit.hdir)
+            | gap => exact hpeelb_e
+            | diag1 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+            | diag2 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+          exact hamb₁.append (hamb₂ (Or.inr hesc_e) hbands hleave_e)
         exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
           hb₂, hf₂, hs₂, (BurstShape.of_no_scaffold hno₁).append hburst₂,
-          fun _ => hfresh⟩
+          fun _ => hfresh, hambAll⟩
       · -- the mint-touch arm: the carried corridor walks in at the fit plane, one
         -- step onto the fit's bottom cell — the per-shape entry stance — and the
         -- transient-pillar entry places the block over it
@@ -6408,7 +6587,7 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
               (Or.inr (Or.inl hm))
         obtain ⟨hsup_eq, hc₀up⟩ := hkey
         have h0f : 0 ≤ σ.feet.y := hEc.openCol.1
-        obtain ⟨es₁, e, hrun₁, hfe, hesc, hno₁⟩ :=
+        obtain ⟨es₁, e, hrun₁, hamb₁, hfe, hesc, hno₁⟩ :=
           hW.escape.toEscapeCert.exit_run hW.inv
         have hIe : Inv schematic (⟨σ.built, σ.scaf, e⟩ : State) :=
           ⟨hW.inv.gateSound, hW.inv.scafFree⟩
@@ -6442,8 +6621,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · exact hW.inv.scafFree b h (hTsub b hbT)
         have hfit_e : ShapeFits schematic (⟨σ.built, σ.scaf, e⟩ : State) b sh :=
           ⟨hfit.hdir, hfit.hsupp, hfit.hcells, hfit.hbreak⟩
-        obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
-          hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
+        obtain ⟨es₂, σ₂, hrun₂, hamb₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
+          hfit_e.placeEntryBlock (Ext := Ext) habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
             (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
             (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
@@ -6455,9 +6634,36 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           hes ▸ WalkRun.of_head_walk (hes ▸ hrun₂) (.walk hwalk) hnone
         have hfresh : SliceFresh schematic σ b :=
           SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun
+        obtain ⟨hpeelb, hpeelside⟩ := hentryBands b hbT
+        have hpeelb_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y b.col :=
+          Escape.scaf_indifferent (σ := σ) rfl hpeelb
+        have hpeelside_e : ∀ d ∈ dirs,
+            Escape Ext (⟨σ.built, σ.scaf, e⟩ : State) b.y (b.side d).col :=
+          fun d hd => Escape.scaf_indifferent (σ := σ) rfl (hpeelside d hd)
+        have hsube : (⟨σ.built, σ.scaf, e⟩ : State).built ⊆ σ₂.built := by
+          rw [hb₂]
+          exact Finset.subset_insert _ _
+        have hambAll : Escape Ext σ₂ (b.y + 1) b.col →
+            (∀ d ∈ dirs, Escape Ext σ₂ (b.y + 1) (b.side d).col) →
+            AmbientRun Ext schematic σ (es₁ ++ es₂) σ₂ := by
+          intro hpost hpostSide
+          have hleave_e : Escape Ext (⟨σ.built, σ.scaf, e⟩ : State)
+              (b.y + 1) b.col := Escape.antitone_built hsube hpost
+          have hbands : EntryAmbientBands Ext (⟨σ.built, σ.scaf, e⟩ : State) b sh := by
+            cases sh with
+            | direct => simp [Shape.cells] at hcells
+            | lateral d => simp [Shape.cells] at hcells
+            | gap => exact hpeelb_e
+            | diag1 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+            | diag2 d =>
+              exact ⟨hpeelside_e d hfit.hdir,
+                Escape.antitone_built hsube (hpostSide d hfit.hdir)⟩
+          exact hamb₁.append (hamb₂ (Or.inr hesc_e) hbands hleave_e)
         exact ⟨b, hbT, hbnb, es₁ ++ es₂, σ₂, hrun₁.append hW₂,
           hb₂, hf₂, hs₂, (BurstShape.of_no_scaffold hno₁).append hburst₂,
-          fun _ => hfresh⟩
+          fun _ => hfresh, hambAll⟩
     rcases hW.deliv T hT (Gates.toPlain hgT) with hD | hWt | hS | hH | hP
     · exact hserveDel hD
     · exact absurd hWt hnwT
@@ -7237,7 +7443,11 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
           (hgood T (hW.rsub T hT)).closed (fun q hq hqb => hnbeg ⟨q, hq, hqb⟩))
     exact ⟨[.placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hW.inv hstep trivial (.nil (hW.inv.step hstep)), rfl, rfl, rfl,
-      .skip nofun .nil, by simp⟩
+      .skip nofun .nil, by simp, fun hpost _ =>
+        .cons hstep (by
+          change Escape Ext (⟨insert b σ.built, σ.scaf, b.up⟩ : State)
+            (b.y + 1) b.col
+          exact hpost) .nil⟩
   have hbraid : ∀ C ∈ remaining, C ≠ T → Begun σ C → lvl C ≤ b.y := by
     intro C hC hne hbeg
     have := hW.braidLe C hC hbeg
@@ -8025,7 +8235,7 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
       (schematic \ σ.built).card ≤ n → σ.scaf = ∅ →
       BraidSched Ext schematic slices remaining W atop atop σ →
       LegacyParked Ext schematic slices remaining W atop σ →
-      ∃ es σ', WalkRun Ext schematic (Inv schematic) σ es σ' ∧
+      ∃ es σ', ValidatorRun Ext schematic (Inv schematic) σ es σ' ∧
         σ'.built = schematic ∧ σ'.scaf = ∅ ∧ BurstShape es := by
   intro n
   induction n with
@@ -8036,7 +8246,8 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
       by_contra hqb
       have h1 := Finset.card_pos.mpr ⟨q, Finset.mem_sdiff.mpr ⟨hq, hqb⟩⟩
       omega
-    exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, hscaf, .nil⟩
+    exact ⟨[], σ, ⟨.nil hW.inv, .nil⟩,
+      Finset.Subset.antisymm hW.builtSub hall, hscaf, .nil⟩
   | succ n ih =>
     intro remaining W atop σ hlen hscaf hW hparked
     by_cases hne : remaining = []
@@ -8046,10 +8257,11 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
         by_contra hqb
         obtain ⟨U, hU, -⟩ := hW.cover q hq hqb
         cases hU
-      exact ⟨[], σ, .nil hW.inv, Finset.Subset.antisymm hW.builtSub hall, hscaf, .nil⟩
+      exact ⟨[], σ, ⟨.nil hW.inv, .nil⟩,
+        Finset.Subset.antisymm hW.builtSub hall, hscaf, .nil⟩
     · obtain ⟨T, b, remaining', hc⟩ := BraidSched.progress habove hext hgood hconnS
         hdisj hrkP hrkL hW hparked (cornerServedAt_of_scaf_empty hscaf) hscaf hne
-      obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hshape₁, hW₁⟩ :=
+      obtain ⟨es₁, σ₁, hrun₁, hbuilt₁, hscaf₁, hfeet₁, hshape₁, hamb₁, hW₁⟩ :=
         BraidSched.step habove hext hgood hconnS hdisj hrkL hscaf hW hc
       have hparked₁ : LegacyParked Ext schematic slices remaining'
           (windowStep W b) (b.y + 1) σ₁ := by
@@ -8068,10 +8280,12 @@ theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset
         rw [hsd, Finset.card_erase_of_mem hmem]
         have := Finset.card_pos.mpr ⟨b, hmem⟩
         omega
-      obtain ⟨es₂, σ₂, hrun₂, hfin, hscaf₂, hshape₂⟩ :=
+      obtain ⟨es₂, σ₂, hvalid₂, hfin, hscaf₂, hshape₂⟩ :=
         ih remaining' (windowStep W b) (b.y + 1) σ₁ hlen₁
           (by rw [hscaf₁, hscaf]) hW₁ hparked₁
-      exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, hscaf₂,
+      exact ⟨es₁ ++ es₂, σ₂,
+        (⟨hrun₁, hamb₁⟩ : ValidatorRun Ext schematic (Inv schematic) σ es₁ σ₁).append
+          hvalid₂, hfin, hscaf₂,
         hshape₁.append hshape₂⟩
 
 /-- **The first block, from the exterior start.** The pristine minimal-level witness of
@@ -8105,6 +8319,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       WalkRun Ext schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ₁ ∧
       σ₁.scaf = ∅ ∧ σ₁.feet.y = atop ∧
       BurstShape es ∧
+      AmbientRun Ext schematic ⟨∅, ∅, start⟩ es σ₁ ∧
       BraidSched Ext schematic slices remaining' W atop atop σ₁ := by
   classical
   set σ₀ : State := ⟨∅, ∅, start⟩ with hσ₀def
@@ -8156,8 +8371,8 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       omega
     · exact hun₀ bT h
     · exact absurd h (Finset.notMem_empty _)
-  obtain ⟨es₂, σ₁, hrun₂, hb₁, hf₁, hs₁, hshape₂, es₀, hes, hnone⟩ :=
-    hfit.placeEntryBlock habove (hTsub bT hbT) hairT
+  obtain ⟨es₂, σ₁, hrun₂, hamb₂, hb₁, hf₁, hs₁, hshape₂, es₀, hes, hnone⟩ :=
+    hfit.placeEntryBlock (Ext := Ext) habove (hTsub bT hbT) hairT
       (fun r hr hgr => hgT.1 bT hbT r hr hgr) hclean
       (fun d hd _ _ => ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
       (fun _ => fun q _ _ => hun₀ q) hI₀ rfl
@@ -8312,6 +8527,35 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       rcases Finset.mem_insert.mp h with heq | h
       · exact absurd heq (Pos.ne_of_y (by simp only [Pos.up_y, Pos.side_y]; omega))
       · exact absurd h (Finset.notMem_empty _)
+  obtain ⟨hpeelbI, hpeelsideI⟩ :=
+    peel_porch_band hI₀ habove hbsub₀ hTsub hTlev (fun q _ => hun₀ q)
+      hgoodT.closed hbT hadjn hescn
+  have hsourceI : Escape Ext σ₀ σ₀.feet.y σ₀.feet.col := by
+    apply Escape.ext hstart
+    refine ⟨hstartY, ?_, ?_⟩
+    · exact fun h => hun₀ _ h
+    · exact fun h => hun₀ _ h
+  have hsubI : σ₀.built ⊆ (⟨insert bT ∅, ∅, bT.up⟩ : State).built :=
+    Finset.empty_subset _
+  have hleaveI : Escape Ext σ₀ (bT.y + 1) bT.col :=
+    Escape.antitone_built hsubI hcorrbI
+  have hbandsI : EntryAmbientBands Ext σ₀ bT sh := by
+    cases sh with
+    | direct =>
+      change Escape Ext σ₀ bT.y bT.col
+      simpa only [hbTy] using hpeelbI
+    | lateral d => exact Escape.antitone_built hsubI (hcorrsideI d hfit.hdir)
+    | gap =>
+      change Escape Ext σ₀ bT.y bT.col
+      simpa only [hbTy] using hpeelbI
+    | diag1 d =>
+      exact ⟨by simpa only [hbTy] using hpeelsideI d hfit.hdir,
+        Escape.antitone_built hsubI (hcorrsideI d hfit.hdir)⟩
+    | diag2 d =>
+      exact ⟨by simpa only [hbTy] using hpeelsideI d hfit.hdir,
+        Escape.antitone_built hsubI (hcorrsideI d hfit.hdir)⟩
+  have hambI : AmbientRun Ext schematic σ₀ es₂
+      (⟨insert bT ∅, ∅, bT.up⟩ : State) := hamb₂ (Or.inr hsourceI) hbandsI hleaveI
   -- delivery of every other unlocked slice, upgraded with the carried corridor
   have hdelivOther : ∀ T' ∈ slices, T' ≠ T →
       Gates schematic (⟨insert bT ∅, ∅, bT.up⟩ : State).built T' →
@@ -8486,7 +8730,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         · exact Or.inl h
         · exact Or.inr (Or.inl h)
     exact ⟨slices.filter (· ≠ T), insert bT ∅, bT.y + 1, es₂,
-      ⟨insert bT ∅, ∅, bT.up⟩, hrun, rfl, rfl, hshape₂, hB⟩
+      ⟨insert bT ∅, ∅, bT.up⟩, hrun, rfl, rfl, hshape₂, hambI, hB⟩
   case pos =>
     have hB : BraidSched Ext schematic slices slices (insert bT ∅) (bT.y + 1)
         (bT.y + 1)
@@ -8612,7 +8856,7 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
           · exact Or.inl h
           · exact Or.inr (Or.inl h)
     exact ⟨slices, insert bT ∅, bT.y + 1, es₂, ⟨insert bT ∅, ∅, bT.up⟩,
-      hrun, rfl, rfl, hshape₂, hB⟩
+      hrun, rfl, rfl, hshape₂, hambI, hB⟩
 
 /-- **Conditional buildability for the stack-braid class.** The slices are computed
 (`theSlices`), their structure and every band rank are theorems, and the exterior is
@@ -8635,29 +8879,34 @@ theorem braid_buildable_on_foot (schematic : Finset Pos) (start : Pos)
     (hbottom : BottomSupported schematic (theSlices schematic))
     (hstart : extOf schematic start.col)
     (hstartY : 0 ≤ start.y) :
-    ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+    ∃ es σ', ValidatorRun (extOf schematic) schematic (Inv schematic)
+        ⟨∅, ∅, start⟩ es σ' ∧
       σ'.built = schematic ∧ σ'.scaf = ∅ ∧ BurstShape es := by
   have hgood := theSlices_good_of_bottom hbottom
   have hext : ∀ c, extOf schematic c → ∀ yy : ℤ, colPos c yy ∉ schematic :=
     fun c hc yy hmem => by rcases hc with h | h | h | h <;> · have h1 := h _ hmem; simp at h1
   by_cases hne : theSlices schematic = []
-  · refine ⟨[], _, .nil ⟨by rintro s (h | h) <;> exact absurd h (Finset.notMem_empty s),
-      fun p hp => absurd hp (Finset.notMem_empty p)⟩, ?_, rfl, .nil⟩
+  · refine ⟨[], _, ⟨.nil ⟨by
+        rintro s (h | h) <;> exact absurd h (Finset.notMem_empty s),
+      fun p hp => absurd hp (Finset.notMem_empty p)⟩, .nil⟩, ?_, rfl, .nil⟩
     change (∅ : Finset Pos) = schematic
     refine (Finset.eq_empty_iff_forall_notMem.mpr fun q hq => ?_).symm
     obtain ⟨S, hS, -⟩ := theSlices_cover q hq
     rw [hne] at hS
     cases hS
-  · obtain ⟨remaining', W, atop₁, es₁, σ₁, hrun₁, hscaf₁, hft₁, hshape₁, hW₁⟩ :=
+  · obtain ⟨remaining', W, atop₁, es₁, σ₁, hrun₁, hscaf₁, hft₁, hshape₁,
+        hamb₁, hW₁⟩ :=
       BraidSched.init habove hext
       hgood theSlices_conn theSlices_disj
       theSlices_cover theSlices_rkP theSlices_rkL hne hstart hbottom hstartY
-    obtain ⟨es₂, σ₂, hrun₂, hfin, hscaf₂, hshape₂⟩ := BraidSched.complete_flat habove hext
+    obtain ⟨es₂, σ₂, hvalid₂, hfin, hscaf₂, hshape₂⟩ := BraidSched.complete_flat habove hext
       hgood theSlices_conn theSlices_disj
       theSlices_rkP theSlices_rkL
       (schematic \ σ₁.built).card
       remaining' W atop₁ σ₁ le_rfl hscaf₁ hW₁ (Or.inl hft₁)
-    exact ⟨es₁ ++ es₂, σ₂, hrun₁.append hrun₂, hfin, hscaf₂,
+    exact ⟨es₁ ++ es₂, σ₂,
+      (⟨hrun₁, hamb₁⟩ : ValidatorRun (extOf schematic) schematic (Inv schematic)
+        ⟨∅, ∅, start⟩ es₁ σ₁).append hvalid₂, hfin, hscaf₂,
       hshape₁.append hshape₂⟩
 
 /-- **Unconditional buildability for the stack-braid class.** `braid_buildable_on_foot`
@@ -8671,7 +8920,8 @@ theorem braid_buildable_from_the_plain (schematic : Finset Pos)
     (hbottom : BottomSupported schematic (theSlices schematic)) :
     ∃ start : Pos, start.y = 0 ∧ extOf schematic start.col ∧
       (∀ q ∈ schematic, start.x < q.x) ∧
-      ∃ es σ', WalkRun (extOf schematic) schematic (Inv schematic) ⟨∅, ∅, start⟩ es σ' ∧
+      ∃ es σ', ValidatorRun (extOf schematic) schematic (Inv schematic)
+          ⟨∅, ∅, start⟩ es σ' ∧
         σ'.built = schematic ∧ σ'.scaf = ∅ ∧ BurstShape es := by
   classical
   obtain ⟨x₀, hx₀⟩ : ∃ x₀ : ℤ, ∀ q ∈ schematic, x₀ < q.x := by
