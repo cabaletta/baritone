@@ -1222,6 +1222,16 @@ public class SliceManager {
      * Drop a pillar commitment the planner decided not to run: put the slice back where {@link #pillarCommitted} found
      * it - unlocked, peel released, gates complete - so it can be pillared to again. No {@link Unlock} re-emits; the
      * planner re-runs the pillar search itself, at the scaffold-free state the abandonment belongs to.
+     * <p>
+     * This is the one restore that does not run through {@link #settle}, and {@link #settle} is where the
+     * direct-support reservation is re-read - so the hand-rolled restore is only equivalent to the settle it skips
+     * while the slice cannot have ACQUIRED a freeze under its own commitment. It cannot: a burst's interior places
+     * only scaffold cells, and a sibling abandon runs immediately after the served block, so the only ledger motion
+     * in the window is that placement's. Asserted rather than argued, because a serve inside the window would be a
+     * plan Java accepts and lean/Conformance.lean's reserve-frozen row rejects. Measured over 100,000 seeds x 5
+     * shapes: 288,525 abandonments, 8,970 of them with a live ring exactly one level above the target (the
+     * reservation's own geometry), and not one where that ring was {@link #dangerousBeyond} - the freeze's domain
+     * never even opens here.
      */
     public void pillarAbandoned(BetterBlockPos sliceBlock) {
         Slice slice = sliceByBlock.get(sliceBlock.toLong());
@@ -1230,6 +1240,11 @@ public class SliceManager {
         }
         slice.pillared = false;
         if (!slice.complete && slice.gatesRemaining == 0 && slice.peelReleased) {
+            if (reserveFrozen(slice)) {
+                throw new IllegalStateException("pillar commitment on " + slice.blocks + " is abandoned into a"
+                        + " direct-support reserve freeze it acquired while the commitment stood: re-admitting it"
+                        + " unlocked would put a frozen slice back on the menu, which settle would refuse");
+            }
             slice.unlocked = true;
         }
     }

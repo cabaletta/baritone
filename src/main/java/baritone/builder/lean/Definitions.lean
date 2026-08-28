@@ -100,9 +100,10 @@ structure GoodSlice (schematic : Finset Pos) (S : Finset Pos) : Prop where
 /-- A slice's logical gate cells are complete. This is the cell-level condition needed
 for open sky and placement legality. Java's `gatesRemaining == 0` is deliberately more
 conservative: `SliceManager` records the entire slice containing each gate cell and waits
-for that whole lower slice to complete. `BraidSched.javaSliceGateReady_of_min` proves the
-stronger Java condition for every prospective work cell at or below the minimum ready
-owner; nonminimum owners may be delayed behind an explicit lower pending slice.
+for that whole lower slice to complete. The scheduler class carries the stronger Java
+condition as an invariant (`BraidSched.javaGatesInv`: no begun slice sits in another live
+slice's gate box), so a serve at the minimum ready owner meets it; nonminimum owners may be
+delayed behind an explicit lower pending slice.
 
 The logical gate has **two** populations of cells under the slice, and both are stated
 identically — a cell is owed until it is *placed*, and the only difference is where
@@ -122,7 +123,7 @@ placed cells live:
 
 `owed` is the cells the slice's entry must rise through. The pillar *candidates* are
 alternatives, not requirements — the gap cell beneath, a cell beside in any of four
-directions, or the two-tall variant (`Planner.diagonalPillar`; `Planner.scaffoldOnto`)
+directions, or the two-tall variant (`Planner.offerDiagonalPillars`; `Planner.scaffoldOnto`)
 are mutually redundant standing positions and Java builds exactly
 one — so `owed` names the cells actually committed to, never the whole candidate set.
 `owed = ∅` (the default) is the gate reading of a slice with no pillar committed, which is

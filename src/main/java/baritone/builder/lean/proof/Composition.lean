@@ -15,15 +15,16 @@ item Java chose together with the full parked successor schedule. `replay_never_
 spends that schedule against `BraidSchedE.complete`. That is both the refinement statement
 and the "Java never paints itself into a corner" statement.
 
-**This file carries no sorry of its own.** Every piece of the thread is a theorem — the
-ROUTE is proved TRACE-side, forward through the trace's own steps, rather than
-model-side from the schedule's fields; see the ROUTE section for the shape — with one
-imported open obligation: the schedule's two loop-top accessibility fields
-(`BraidSchedE.guardTop`) is supplied at the perch through `accepted_step_guard` (below)
-and `Builder.retained_landing_guard` (`Planes.lean`), whose discharges
-are ESCALATION-marked there — they need the item-guard fields and the
-`strandReason = none → AccessibleFrom` soundness reflection, the checker's own P3
-acceptance read model-side.
+**This file carries no sorry of its own, and imports no open obligation.** Every piece of
+the thread is a theorem — the ROUTE is proved TRACE-side, forward through the trace's own
+steps, rather than model-side from the schedule's fields; see the ROUTE section for the
+shape. The schedule's loop-top accessibility field (`BraidSchedE.guardTop`) is not derived
+from the schedule here either: it is supplied at the perch by `accepted_step_guard`
+(below), the checker's own no-strand row read model-side through the
+`strandReason = none → AccessibleFrom` soundness reflection. The retained arm needs the
+same fact under its other name — `LandingGuard`, a HYPOTHESIS of that item on the model
+side (Java's speculative filter) and a theorem here, since acceptance already paid for
+it.
 
 ## THE FRAME: PERCHES, not opening states
 

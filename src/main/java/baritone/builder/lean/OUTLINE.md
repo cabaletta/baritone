@@ -12,7 +12,7 @@ each layer as it is built.
 |---|---|---|
 | [`Definitions.lean`](Definitions.lean) | the world model: grid, ground, schematic, the plus-shaped gate/sky boxes and the pillar box, player state, columns, slices with their gates | the vocabulary shared by planner, slicer, and validator |
 | [`Rules.lean`](Rules.lean) | what a valid plan is — definitions only, no proofs: `Step` (placement physics plus the gate constraint), `Walk`/`Maneuver`/`Escape`/`Move` (movement), `AccessibleFrom` (the no-strand guard's reachability), `WalkRun` (every return maneuver justified by its own movement witness) | `PlanValidator.java` |
-| [`Strategy.lean`](proof/Strategy.lean) | small derived facts about the rules (`placed_against_solid`, move composition and transport) and the arithmetic model of the descent guard (`ImprintedWork`, `WorkCell`); then what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop, `Navmesh.descentThreat`'s arithmetic |
+| [`Strategy.lean`](proof/Strategy.lean) | small derived facts about the rules (`placed_against_solid`, move composition and transport) and the arithmetic model of the descent guard (`ImprintedWork` and its `approachY`); then what a conforming strategy may do next: the delivery shapes, the band flood with peels and leave ranks, the charge ledger, the direct-support reservation, the suspensions, the `Conforming` menu | `SliceManager.java` and `Planner.java`'s serve loop, `Navmesh.descentThreat`'s arithmetic |
 | [`Progress.lean`](proof/Progress.lean) | the physical foundation: shapes executed cell by cell, the return maneuver as a real walk, band accessibility, the executed access route, and the slicer (`theSlices`) with its structure proven | — |
 | [`Braid.lean`](proof/Braid.lean) | the block-granular vocabulary the tower speaks (`Begun`, the per-block ledger, continuation corridors, the escape certificate), then the stack-braid tower: `BraidSched`/`BraidConforming`, any number of co-open slices across levels, suspensions and wakes, the reservation, and the end-to-end `braid_buildable_on_foot` / `braid_buildable_from_the_plain` | `Planner.java`'s per-block judgments and its slice-granular unlock discipline |
 | [`Planes.lean`](proof/Planes.lean) | the three-plane class `BraidSchedE` (anchor / escape plane / delivery plane disentangled) and the headline theorems `progress`, `step_any`, `complete`, `any_menu_safe` | `playerSuperposition` / `escapeY` / the delivery entitlement |
@@ -87,11 +87,13 @@ Two layers of foundation, then one tower with a widened class on top:
 * **Three-plane class** (`Planes.lean`): the braid class had pinned the escape plane
   to the perch; Java maintains three distinct planes — the anchor `atop`
   (`playerSuperposition`), the retained escape `escY` (`escapeY`, ratcheted at loop
-  tops), and the delivery plane `certY` (the entitlement `deliveryPlane`), with
-  `atop ≤ escY ≤ certY`. `BraidSchedE` carries all three (`base`, `feetLe`, `escLe`,
-  and a `ResidentCert` at the escape plane) plus the loop-top accessibility invariant
-  `access` — Java's per-instant `descentThreat == null` assert, per owed block over the
-  imprintable domain `OwedNow`; `rebase` trades the plane gap for parking
+  tops), and the delivery plane `certY` (the entitlement `deliveryPlane`).
+  `BraidSchedE` carries all three, but through its actual fields rather than a chain of
+  plane inequalities: `base` (the two-plane class at `atop`/`certY`), `feetLe`
+  (`σ.feet.y ≤ escY`), `escapeE` (a `ResidentCert` at the escape plane), and `guardTop` —
+  the loop-top descent invariant, `GuardTop` (Java's highest-only `descentThreat`) or the
+  flat state `σ.feet.y = atop = certY` where it is free. There is deliberately no
+  `escY ≤ certY` field. `rebase` trades the plane gap for parking
   depth, `progress` re-derives menu non-emptiness at the widened class (the deep branch
   serves the minimum-level slice along the invariant's own route), `step_any` proves ANY menu item
   at ANY certified plane preserves the class, and `complete` is the measure induction
@@ -219,12 +221,14 @@ printed in file order), so a whole-corpus sweep is minutes, not hours.
 
 ### The tamper suite (`diagnostic_traces/`)
 
-The checker's negative tests live in the repo: 28 fixtures under
+The checker's negative tests live in the repo: 31 fixtures under
 `diagnostic_traces/tamper/`, each one accepted-trace-shaped with a single targeted
 mutation (a moved placement, a forged certificate, a violated reserve, a deleted
 unscaffold, a two-cell pillar broken bottom-first — `blindlower`, a break relocated
 after a walk — `farbreak`, a certificate claiming a jump bonus at a cell the plan never
-fills — `certjumpbonus`/`certjumpmaneuver`, …). Twenty-five must FAIL — with the exact reasons
+fills — `certjumpbonus`/`certjumpmaneuver`, a bundle that jump-places its own block and
+so cannot reach its column's base again — `jumpserve`, a bundle serving a real block of
+the wrong slice — `burstwrongblock`, …). Twenty-eight must FAIL — with the exact reasons
 byte-pinned — and three are benign controls that must PASS (`baseline`, the untouched
 trace; `braidok` and `braidokbase`, legal reorderings that exercise the retained arm).
 The whole contract is one file, `diagnostic_traces/expected.txt`:
@@ -235,7 +239,7 @@ leanrun sh -c "./.lake/build/bin/conformance diagnostic_traces/tamper/* \
 ```
 
 An empty diff is the suite passing: verdicts AND reasons, byte for byte (the summary
-line pins the 3 pass / 25 fail split). `expected.txt` is the checker's behavioral twin —
+line pins the 3 pass / 28 fail split). `expected.txt` is the checker's behavioral twin —
 it is re-recorded only in a deliberate checker round, next to the corpus sweep and the
 new pin, and a diff outside such a round means the checker's behavior moved when it
 should not have.
@@ -251,11 +255,64 @@ should not have.
 recording its pin. Its corpus gate is discharged by the 2026-08-25 trust-chain audit's
 fresh sweep — 273,740 traces (the 92,068 canonical corpus plus a 200k-trace 60k-seed
 audit corpus at `/var/tmp/baritone-traces-audit`), 273,740 pass / 0 skip / 0 fail through
-this exact binary. STILL OWED by that round: eight re-recorded `expected.txt` rows with
-no negative tamper fixture (unscaffold-reach ×3, scaffold-left-standing,
-walk-after-serve ×2, wrong-burst-target, cert-stance-unstandable) — the jump-bonus
-round's debt pattern; each wants a hand-built physically-legal trace tripping exactly
-its row.
+this exact binary. Its fixture debt — eight re-recorded `expected.txt` rows left with no
+negative tamper fixture — is discharged below.
+
+**The grammar gate's shadow, and the fixtures owed to it (2026-08-27).** `burstShapeOk` is
+a PRE-pass: `replay` runs it before `replayInFrame`, so a corruption that breaks the
+`S [S] P U [U]` grammar never reaches the movement or the order pass. That is what
+re-recorded those eight rows — `deletedU`, `farbreak`, `floorless`, `truncated`,
+`twoplace`, `twoplacefeet`, `walkafterserve` and `wrongtarget` are every one of them a
+SHAPE corruption, so the gate is now their first failure and they still test exactly what
+they were built to test. What lost coverage is the five deeper rows they used to reach on
+the way. Three of those are still reachable with the grammar intact, and each now has a
+fixture — all three single-line rewrites of `baseline`, none of which moves any other
+fixture's message:
+
+- `certstance`: the first placement's direct certificate cites a floating stance —
+  `cert: claimed stance (9,2,7) not standable` (was `deletedU`'s row).
+- `jumpserve`: the two-cell burst at `(9,2,7)`/`(9,3,7)` serves by jump-placing at its own
+  perch instead of the block beside it, which puts the player two above the column top and
+  its base three below the feet — `unscaffolding (9,1,7) out of reach from (9,4,7)`. The
+  break whitelist reaches one below the feet beside the player, two below in a side
+  column, and the feet's own floor by sneaking; never three (was `farbreak`/`floorless`/
+  `twoplacefeet`'s row).
+- `burstwrongblock`: from the same perch, the burst on `(7,5,7)` serves `(8,5,7)` — a real
+  schematic block of another slice — instead of its column's target `(7,5,6)`:
+  `block (8,4,7) is placed mid-burst but is not (7,4,6), the target the burst's own pillar
+  column was committed for`. The trace stops at the atom's close so the movement pass stays
+  clean, and the shape row fires ahead of every schematic and ledger question, which is the
+  point of asking it first (was `wrongtarget`'s row).
+
+The other two rows are UNREACHABLE while the gate stands, and no fixture is owed. A `W` or
+an `R` inside an atom is a physical step to the grammar (`burstKind` erases only the
+synchronous `K`/`A` records), so walk-after-serve and maneuver-after-serve are rejected one
+pass earlier; their negative tests live in the kernel and are stronger than a fixture,
+`burstShapeOk_rejects_walk_in_burst` and `burstShapeOk_rejects_return_in_burst`, both `rfl`
+on exactly those step lists. The same argument retires the second-placement row (`S P P U`
+matches no atom). And leaves-scaffolding-standing — the movement tail and the order tail
+both — cannot happen either: an atom carries as many `U`s as `S`s, `scaffold into solid`
+forbids raising a cell that already stands, and a `U` must name a standing cell, so every
+atom ends with the scaffold set empty and nothing survives to the tail; a stray `U` between
+atoms dies at `no standing scaffold of ours` (`bogus`'s row).
+
+Evidence, not just argument: a 435-mutant single-edit sweep of `baseline` — every step line
+deleted, duplicated, and swapped with its successor, plus every prefix truncation — through
+the pinned binary reaches 20 distinct rows, among them wrong-burst-target six times (by
+deleting the `A 8 5 7` abandon record or duplicating a `K`, so the burst's opening cell
+selects the other commitment sharing that cell) and `cert: claimed stance not standable`
+twice, and reaches walk-after-serve, second-placement, out-of-reach and leaves-standing
+ZERO times. 77 mutants still PASS, and every one is a legal plan for the same schematic:
+deleting a walk passes for exactly the 17 self-walks `dumpTrace` emits after a placement
+and for none of the 8 real moves (every real move is load-bearing), duplicating any walk
+passes at all 25 (a walk to where you already stand is legal), and the rest are bookkeeping
+reorderings — a duplicated `A`, a `K` whose column is never raised, adjacent `K`/`A`/`U`/`W`
+records swapped, and one `P`/`K` swap whose commitment passes the pillar menu at the
+pre-placement world too.
+
+This round is fixtures only: `Conformance.lean` is byte-identical (`f7154862…` stands, no
+corpus regeneration owed), and `expected.txt` grows by exactly the three new rows and its
+summary line.
 
 **The retained-reunion round (2026-08-20)**: a minimized black-box schedule exposed one
 missing checker door after `(4,4,7)`. Java descended through retained earlier-frontier
@@ -293,6 +350,33 @@ schematic jump-places occur for real; a schematic-only `fillableOf` rejected the
 fixture at `(9,2,7)`, a committed pillar cell (`K 9 3 8 diag2 1 2 9 2 7 9 3 7`), which is
 what forced the union. Two new fixtures pin the two arms: `certjumpbonus` (direct) and
 `certjumpmaneuver` (maneuver).
+
+**The residual hole in `fillableOf`, demonstrated and measured (2026-08-27) — DECLARED, NOT
+YET CLOSED.** `fillableOf` folds the WHOLE trace: every cell of every `K` record the trace
+ever carries, no matter where that record sits. The set is therefore NOT CAUSAL, and a
+certificate can claim its jump bonus at a cell whose column is committed later (or already
+abandoned) — a cell Java cannot have earned it at, because at that instant no `Work` has
+that `blockPos`. Demonstrated the same way the closed hole was, one ring out: in `baseline`,
+rewriting line 152 from `P 9 1 6 2 9 2 7 2 1 9 2 7 0` to `P 9 1 6 3 9 2 7 2 1 9 2 7 1` (feet
+hint 2 → 3, `j` 0 → 1) PASSES the pinned binary. The cited stance `(9,2,7)` is no schematic
+cell, and its column is committed TEN LINES LATER (`K 9 3 8 diag2 1 2 9 2 7 9 3 7`, line
+162), so the bonus is unearned and buys exactly the plane of `certY` the closed hole bought.
+Sweeping that family over `baseline` — every direct certificate with `j = 0` against every
+recorded pillar cell, 255 mutants — accepts 28, of which 8 cite a cell no commitment live at
+that instant owns (the other 20 cite a live column's base, where the finer question, whether
+that handle was Java's `owedTop`, the probe does not ask).
+
+Its INCIDENCE IS ZERO, which is both why closing it can wait for a deliberate checker round
+and why it will cost no legitimate trace. An out-of-checker probe (Python over the raw
+traces, so the pinned binary is untouched) read every `j`/`bj`/`cf` claim in 365,807 accepted
+traces — the 92,067 canonical corpus and the 273,740-trace audit corpus, 3,545,252 claims —
+and found NOT ONE whose cited cell falls outside the causal set: an unbuilt schematic block,
+or the base cell of a column committed and not yet abandoned at that moment. The fix is to
+make the set live — the movement pass already walks the `K`/`A` records in its own step
+stream, so it can carry `schem ∪ liveBases` and drop the static fold — and that is a checker
+round (new pin, corpus regeneration, `expected.txt` re-record) plus a reflection round
+(`Reflect.mbody` takes `fillableOf t` as a fixed parameter today; a live set has to be
+threaded through the certificate lemmas), not a documentation fix.
 
 **DEBT owed by this round.** Closing the certificate hole moved two fixtures' first failure
 upstream, and the rows they used to exercise now have NO negative test:
@@ -674,3 +758,69 @@ burst PlanValidator throws on) is now Rules-illegal too.
   every accepted placement. No new rejection row, no corpus or tamper churn.
 * Rules.lean's header divergence note updated (the check is rendered, not a difference);
   README claim 1/2 updated to match.
+
+## The audit's process debts, worked off (2026-08-27)
+
+The 2026-08-25 trust-chain audit left four process findings beside criterion 0. Three are
+closed here; the fourth (`fillableOf`) is measured, demonstrated and declared above.
+
+* **The eight orphaned rows** — closed in the tamper-suite section: three new fixtures
+  (`certstance`, `jumpserve`, `burstwrongblock`) for the reachable rows, and a proof of
+  subsumption for the rest, with a 435-mutant sweep as evidence. Suite now 31 fixtures,
+  3 pass / 28 fail; `Conformance.lean` untouched.
+* **The open-sky base case, wired in.** `PlanValidator.assertOpenSkyOverPendingSchematic`
+  was defined, documented as the base case of `assertGateBoxBelow`'s induction, and CALLED
+  BY NOBODY — the induction's step ran on every placement while its base never ran. It is
+  now called once, on the untouched terrain, before the replay loop; `PlannerTest` +
+  `PlannerFuzzTest` stay green. Its cost is one sweep per plan, not one per placement,
+  which is what made the original per-placement sweep a 5× regression. On the flat plate
+  the check is vacuous (a schematic cell's sky box sits at `y ≥ 2`, terrain at `y = 0`),
+  so it bites only in a hand-drawn world with terrain above the schematic's base — which
+  is exactly the case the induction's argument silently assumed away.
+* **The stale citations.** A sweep of every backticked identifier in `README.md`,
+  `OUTLINE.md` and the `.lean` docstrings against the actual Lean and Java sources found
+  ~30 that name nothing. The Java-correspondence ones are the ones that matter, and they
+  are fixed: `Planner.diagonalPillar` → `offerDiagonalPillars` (10 sites),
+  `dependSliceOnScaffold` → `SliceManager.pillarCommitted`/`cellGateBoxClear` (9 sites plus
+  one in a `PlannerTest` comment), `addScaffold` → `cellGateBoxClear` /
+  `Planner.placePillarBundle`, `pillarColumnRunnable` → `Planner.columnRunnable`. Lean-side:
+  `Escape.mono_built_below` → `escape_mono_built_below`, `orender_init_model` →
+  `orender_init`, `exists_readyTop` → `exists_liveTop`, `braid_min_serve` →
+  `progress_park_noperch_top`, `BraidSchedE.serveable` → `Serviceable`,
+  `BraidSched.javaSliceGateReady_of_min` → the `javaGatesInv` field, and four sentences
+  reworded to stop naming things that no longer exist (`TopServe`, `stepPillar`,
+  `stepPillarRetained`, `toOperational`, `oOwed`). Also corrected: `GuaranteedProgress`'s
+  and the README's claim that `BottomSupported` is "the same check Java enforces by
+  throwing" (Java tests a solid face under the initially unlocked slice and refuses more
+  than one gateless slice; the model asks neither, so the two differ in both directions),
+  `OUTLINE`'s `BraidSchedE` field list (`escLe`/`access` for `escapeE`/`guardTop`),
+  `Composition`'s "one imported open obligation" (there is none), and
+  `PlanValidator`'s class javadoc claim that the trace carries no planner bookkeeping (it
+  carries plenty; the point is that none of it is believed).
+* **The `pillarAbandoned` window, narrowed and then asserted.** The audit's top-ranked open
+  surface: `pillarAbandoned` (`SliceManager.java`) hand-restores `unlocked = true` without
+  re-reading the direct-support reservation, and it is the ONE restore that skips `settle`
+  — which is exactly where the reserve is re-read. A serve in that window is a criterion-2
+  event by construction: Java's validator knows nothing of reserves and passes, the
+  checker's reserve-frozen row rejects. An instrumented copy of the tree
+  (`/var/tmp/baritone-wake`, never the real one) counted the window over 100,000 seeds ×
+  5 shapes: 288,525 abandonments, every one of them restoring the unlock, ZERO frozen at
+  the abandon, ZERO frozen serves anywhere in the run. The probe has teeth — of those
+  abandonments 32,555 targets carry dependents at all, 33,742 dependent rings sit exactly
+  one level above the target (the reservation's own geometry) and 8,970 of those rings are
+  live — and the population dies at the LAST conjunct: not one live ring one level up was
+  `dangerousBeyond`. The freeze's domain never opens here. That is a measurement, not a
+  proof, so the restore now ASSERTS it: `pillarAbandoned` throws if the slice it is about
+  to re-admit is `reserveFrozen`, which turns a silent Java/checker divergence into a loud
+  fuzz failure. The remaining question is sharp and purpose-buildable, the way the audit
+  asked for: can a dangerously-held ring sit one level above a pillar-committed slice at
+  the moment its commitment is abandoned?
+* **Still dangling, deliberately**: the citations inside `Conformance.lean` itself
+  (`PillarConforming`, `stepPillar`/`stepPillarRetained`, `strandReason`,
+  `SliceManager.abandonPillarColumn`, `components_single_level`,
+  `Reflect.deliveredB_of_pillaredMint`, `Reflect.serviceable_of_domain`) — the file is
+  PINNED, and a comment-only edit would re-pin it, regenerate the corpus and re-record
+  `expected.txt` for nothing. They are owed by the next deliberate checker round, along
+  with `Reflect.lean:9684`'s comment, which quotes one of them verbatim on purpose.
+  Historical round records in this file that name since-deleted declarations are left
+  alone: each says, in place, that the thing was deleted.

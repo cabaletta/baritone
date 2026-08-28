@@ -34,8 +34,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * When {@code BUILDER_TRACE_DUMP} (env) or {@code builder.traceDump} (system property) names a directory, every plan
  * that validates clean is also dumped there as a text trace (terrain, schematic, start, placements, pillar vanishings,
  * and historical pillar commitments) - the PLAN §13 conformance-harness feed, replayed by
- * {@code lean/Conformance.lean}. The trace carries ACTIONS and the world, never the planner's own bookkeeping: the
- * checker judges soundness, and a claim it took on Java's word would not be one.
+ * {@code lean/Conformance.lean}. Alongside the actions and the world the trace does carry planner claims - the feet
+ * hint, the escape stance and plane, the escape certificate, and the pillar commitments - but never as evidence: the
+ * checker re-derives every one of them from the world it replays, and a claim it took on Java's word would not be
+ * soundness.
  */
 final class PlanValidator {
 
@@ -55,6 +57,7 @@ final class PlanValidator {
         Navmesh replay = world.buildNavmesh();
         BetterBlockPos player = world.start;
         check(replay.canStand(player), "start stance " + player + " is not standable - standing holds from step zero");
+        assertOpenSkyOverPendingSchematic(replay, world);
         Set<BetterBlockPos> scaffolds = new HashSet<>();
         // Burst discipline: scaffolding exists only inside the atomic burst, whose exact step shape is
         // S [S] P U [U] with nothing interleaved - one or two scaffold cells jump-placed back to back, the

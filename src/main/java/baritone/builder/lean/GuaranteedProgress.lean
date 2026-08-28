@@ -47,8 +47,14 @@ slices they are theorems (`theSlices_good_of_bottom`, `theSlices_conn`,
 `theSlices_disj`, `theSlices_rkP`, `theSlices_rkL` in `proof/Progress.lean`), which is how
 the end-to-end theorem discharges them. The one genuine input contract left standing
 is `BottomSupported`: after terrain normalization, every connected slice with no
-schematic gate rests on the floor — the same check Java's own solve-time registration
-enforces by throwing.
+schematic gate rests on the floor. Java asks a related question at solve time and throws:
+`Planner.solve` demands a solid face under every block of the initially unlocked slice
+(`supportable`), which on the single-plate terrain the model normalizes to is exactly
+`p.y = 0`. The two intakes are not the same test, and the difference costs this theorem
+nothing in either direction — Java additionally refuses a schematic with more than one
+gateless slice (`SliceManager`'s "expected exactly one bottommost slice"), a restriction
+the statement here never needs, and away from the flat-plate scope `supportable` is the
+weaker of the two.
 
 Each theorem is stated here in full and proved by a one-line application of its
 original in `proof/Planes.lean`/`proof/Braid.lean` — this file contains no proof of
@@ -206,10 +212,11 @@ theorem any_strategy_choice_safe {Ext : ℤ × ℤ → Prop} {schematic : Finset
     hitem
 
 /-- **The strategy completes any schematic.** For a schematic that sits at or above the
-floor and passes Java's own solve-time terrain check (`BottomSupported` — every connected
-slice with no schematic gate rests on the floor), there is a legal, walk-justified,
-block-by-block run that builds exactly the schematic. The start is constructed, not
-assumed: feet on the terrain surface one column west of the schematic's western face.
+floor with every gateless connected slice resting on it (`BottomSupported`, the model-side
+reading of Java's solve-time intake — this file's header says how the two differ), there is
+a legal, walk-justified, block-by-block run that builds exactly the schematic. The start is
+constructed, not assumed: feet on the terrain surface one column west of the schematic's
+western face.
 Nothing about the player or the world beyond the two schematic facts is a hypothesis.
 
 The slices, their structure, every band rank, and the exterior are computed and proven

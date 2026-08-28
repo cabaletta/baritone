@@ -370,8 +370,8 @@ statements — and both are now theorems:
   `BraidSchedE.progress_park`, whose strictly-below branch — the player under the LIVE
   WORK's own delivery top with no perch at its plane — is the min-level serve routed by
   the loop-top invariant: the anchor's own arithmetic is spent by `BraidSched.reanchor`,
-  and `braid_min_serve` assembles the item over the route `access` supplies
-  (`BraidSchedE.progress_park_noperch_top`).
+  and `BraidSchedE.progress_park_noperch_top` assembles the item over the route the
+  class's `guardTop` supplies.
 * **`BraidSchedE.step_any` — any menu item preserves the class.** Universally quantified over
   the item: an ARBITRARY `BraidConforming` at an arbitrary certified plane, from an arbitrary
   state of the class, executes as one run and lands back in the class. Fully proven.
@@ -959,7 +959,7 @@ stated guarantee ("the peel order keeps every pending work's plane flat-open unt
 placed", `Navmesh.commit`'s docstring), probed exact over 81,140,011 loop-top judgments
 (0 fails, both column variants, handles included — the P905 rows): the flood at an owed
 block's approach plane `w.y + 1` reaches the block's own column from the exterior. The
-serve-time corridor is a UNIVERSAL STATE FACT — `BraidSchedE.serveable`'s arms stay bare
+serve-time corridor is a UNIVERSAL STATE FACT — `Serviceable`'s arms stay bare
 and no flood is ever transported across a placement; whoever holds a bare corridor or
 leap arm re-reads the flood here, at the state it is spent in. The proof is
 `frontier_corridor` at the block's own slice: the leave-band erased set is unbuilt by
@@ -1167,7 +1167,8 @@ retained-altitude block item carried with the diagonal class at its retained anc
 
 The ordinary arm additionally records ONE provable emission fact: either the item's
 certified plane is the landing perch itself (the flat serves), or the pick dominates
-every live slice (the top serves — `TopServe`, the dispatch's own context). The datum
+every live slice (the top serves — `MenuE`'s second disjunct, written inline there,
+which is the dispatch's own context). The datum
 costs every emitter nothing and is what lets the landing re-establish the class's
 `guardTop` field without any per-item guard conjunct: a perch-plane item lands on a
 diagonal frame (the field's second disjunct, free), and a top serve's landing guard is
@@ -1327,7 +1328,7 @@ refutations; the freeze's dangered-ring case closes against `¬ Held` by
 `dangerHold_held`, with no level comparison at all) and the pick-free reserve witness
 (`hsepT`: every dangered ring keeps an untouched reserve OUTSIDE the pick, or its own
 wake — the RU probe: `ReserveUntouched` is exact in Java, 541,313/0, and a sole unbegun
-owner is never the live pick, `soleUnlocked = 0/258,923`). `braid_min_serve` below
+owner is never the live pick, `soleUnlocked = 0/258,923`). `progress_park_noperch_top` below
 instantiates both from minimality, byte-preserving the old callers; the guard's top pick
 instantiates `hlive` from `GuardTop`'s own conjunct, and its `hsepT` discharge is the
 open item of the swap (REV 5.5). The plane asymmetry (`b.y + 2 ≤ A`) is what pays for
@@ -2134,7 +2135,7 @@ the retained-altitude item with its matching re-anchored class — and the proof
 re-anchoring above, with no hole of its own.
 
 The anchor is re-based onto `A`, the ready set's own attained delivery top
-(`exists_readyTop`, `BraidSched.reanchor`), the window emptied, and the resulting item
+(`exists_liveTop`, `BraidSched.reanchor`), the window emptied, and the resulting item
 carried back to the real window by `BraidConforming.mono_window`. Three cases:
 
 * `A ≤ σ.feet.y` — the player is at or above the whole ready set. Re-base the anchor onto
@@ -2210,7 +2211,7 @@ per-work descent invariant (`Planner.java:281-295`), whose witness at the served
 the route (`access_place`). With a perch at the anchor the branch is
 `progress_park_of_anchorPerch`; without one, `progress_park_noperch` re-anchors onto the
 live work's own top and serves the min-level pick along the invariant
-(`progress_park_noperch_top`, `braid_min_serve`).
+(`progress_park_noperch_top`).
 
 It is an EXISTENTIAL, so no consumer may read anything off the block it names. -/
 theorem BraidSchedE.progress_park {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}

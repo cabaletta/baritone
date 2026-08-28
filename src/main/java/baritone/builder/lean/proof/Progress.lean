@@ -349,7 +349,7 @@ gap arm carries `gapEverBreakable`, and its failure promotes the same way: with 
 direction ever open, the probed direction's own cells serve — a solid side is a lateral
 contact, a solid side-down is the diag1 footing, and a schematic side over that footing
 is a slice-mate resting directly on it. This
-is why the Java scan (`touchesSlice` first, then `diagonalPillar` with `pillarViable`)
+is why the Java scan (`touchesSlice` first, then `offerDiagonalPillars` with `pillarViable`)
 cannot run out of candidates. -/
 theorem shape_exists (schematic : Finset Pos) (σ : State) (S : Finset Pos)
     (hgate : ∀ b ∈ S, ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
@@ -717,11 +717,11 @@ The four kinds of wait edges and their level behaviour — the argument that kil
 a block waits on the schematic in its gate box (strictly below); a block waits on the
 pillar cells of its shapes (at or below its own level — the one edge that can stay level,
 and it crosses from block to scaffold only); a scaffold waits on the schematic in its own
-gate box (strictly below — the `addScaffold` gate); an upper pillar cell waits on the one
+gate box (strictly below — the `cellGateBoxClear` gate); an upper pillar cell waits on the one
 beneath it (strictly below). Ranking a cell at twice its height plus one when it is a
 block makes every edge strictly decreasing, so no chain of waits returns to its origin.
 This is the termination measure for discharging progress with *waiting* pillars — the
-model-side `dependSliceOnScaffold`. -/
+model-side `SliceManager.pillarCommitted`. -/
 
 /-- The endpoint of a walk is itself open. -/
 theorem Escape.openCol {Ext : ℤ × ℤ → Prop} {σ : State} {y : ℤ} {c : ℤ × ℤ}

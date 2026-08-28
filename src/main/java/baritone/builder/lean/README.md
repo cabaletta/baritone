@@ -61,7 +61,7 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
   two-arm `StrategyItem`; whichever guarded item the black box selects, the step is
   legal, the scheduler is preserved, and completion remains possible;
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
-  floor that passes Java's own solve-time terrain check, a legal, walk-justified,
+  floor whose every gateless slice rests on it, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
   rather than assumes. Every burst in that run serves a wholly untouched slice — the
   validator's mid-burst slice-mate rule is a hypothesis of the placement step itself
@@ -88,7 +88,7 @@ produced across `PlannerTest` and `PlannerFuzzTest`: 92,068 traces — every one
 0 skipped, 0 failed. (A trace violating the input contract — no flat terrain plate under
 the schematic — would be *skipped*, never judged; none is. And the validator genuinely
 rejects: the tamper suite mutates accepted traces' placements, certificates, and reserves
-28 ways — the 25 real corruptions all fail, the 3 benign controls still pass.)
+31 ways — the 28 real corruptions all fail, the 3 benign controls still pass.)
 
 And it is proven, in Lean, that this validator only passes a trace that followed the
 strategy. The theorems are stated in [`TraceSoundness.lean`](TraceSoundness.lean); the
@@ -165,7 +165,11 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
 * `strategy_completes_any_schematic` carries the `BottomSupported` input contract for an
   arbitrary schematic. `accepted_trace_never_stuck` does not repeat it: a passing trace's
   prologue already checked the executable equivalent, and `bottomSupported_of_pass`
-  reflects that check into the model.
+  reflects that check into the model. Java's own intake is a related but different test —
+  a solid face under every block of the initially unlocked slice, and a refusal of any
+  schematic with more than one gateless slice — so the guarantee here reaches shapes the
+  planner declines to attempt, and on a world that is not one flat plate the Java test is
+  the weaker one.
 * **The safety and nonemptiness statements are judged at scaffold-free scheduler
   states** (`σ.scaf = ∅`) — the class accepted traces provably inhabit at every act
   boundary, because each pillar burst is verified to be a single atomic act

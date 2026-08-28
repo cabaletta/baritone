@@ -10,12 +10,12 @@ printer order") is never an acceptable assumption, as a strategy or as an extra 
 it trivializes every corridor argument and is not a build order the mod could ship.
 
 * **The five delivery shapes** (`Shape`, `ShapeFits`): `direct`/`lateral`
-  (`Planner.touchesSlice`) and `gap`/`diag1`/`diag2` (`Planner.diagonalPillar`), read
+  (`Planner.touchesSlice`) and `gap`/`diag1`/`diag2` (`Planner.offerDiagonalPillars`), read
   uniformly — the player enters on the support, the pillar is jump-placed feet by feet
   and broken again within the burst's own reach (`Shape.everBreakable`, the Java
   `gapEverBreakable` gate on the gap candidate).
   `Reach` is a clean shape entered at or below the feet (the preventive maxY guard);
-  `Waiting` is suspension on a pillar blocker (the Java `dependSliceOnScaffold`).
+  `Waiting` is suspension on a pillar blocker (the Java `SliceManager.pillarCommitted`).
 * **The band flood** (`FloodReach`, the Java G-7 flood): per feet height, over columns,
   from the exterior inward; a not-yet-erased schematic cell at either body row blocks.
   Slices erase whole, round by round (`erasedUpTo`); a slice's first-contact round is
@@ -47,7 +47,8 @@ The file opens with the derived facts about `Rules.lean`'s relations themselves 
 `placed_against_solid`, move composition and transport, the break-reach geometry
 (`BreakSight.stance_clear`) and its payoff `Step.standing` (a legal step never breaks
 the player's own stance) — and the
-arithmetic model of the Java planner's descent guard (`ImprintedWork`, `WorkCell`):
+arithmetic model of the Java planner's descent guard (`ImprintedWork` and its
+`approachY`):
 everything is derived, nothing adds a rule.
 -/
 
@@ -300,7 +301,7 @@ def freeCell (schematic : Finset Pos) (σ : State) (p : Pos) : Prop :=
 /-- The five ways the player reaches a block `b` of the next slice, exactly the Java
 planner's contact shapes: `direct`/`lateral` are `Planner.touchesSlice`'s resting and
 side contacts (no scaffold at all), and `gap`/`diag1`/`diag2` are
-`Planner.diagonalPillar`'s one- and two-tall pillars. -/
+`Planner.offerDiagonalPillars`'s one- and two-tall pillars. -/
 inductive Shape where
   | direct
   | gap
@@ -490,7 +491,7 @@ def Reach (schematic : Finset Pos) (σ : State) (T : Finset Pos) (h : ℤ) : Pro
 
 /-- Slice `T` is *waiting*: some block admits a fitting shape one of whose pillar cells
 is gated on unbuilt schematic. The pillar must wait for the blocker — the Java's
-`dependSliceOnScaffold` — and the slice is suspended: it imposes no altitude claim. -/
+`SliceManager.pillarCommitted` — and the slice is suspended: it imposes no altitude claim. -/
 def Waiting (schematic : Finset Pos) (σ : State) (T : Finset Pos) : Prop :=
   ∃ b ∈ T, ∃ sh, ShapeFits schematic σ b sh ∧
     ∃ c ∈ sh.cells b, ∃ q ∈ schematic, gateBox c q ∧ q ∉ σ.built
@@ -579,9 +580,9 @@ Schematic and scaffold Works share scheduling, accessibility, descent, and retur
 rules, but not placement stances. A schematic Work may be placed from any cardinal side
 stance, so a pending schematic cell protects its full two-high plus. A scaffold Work is
 jump-only, so another Work need only stay out of the two cells directly above it. This is
-exactly `SliceManager.addScaffold`: it gates a new scaffold on every pending schematic
-slice in its full gate box, but on another scaffold only when that scaffold is directly
-beneath it. -/
+exactly `SliceManager.cellGateBoxClear`: it gates a new scaffold cell on every pending
+schematic slice in its full gate box, while a scaffold's only dependence on another
+scaffold is the one directly beneath it, the order its own column is raised in. -/
 
 /-! ## The excuse: the proximity/peel cycle, pardoned
 

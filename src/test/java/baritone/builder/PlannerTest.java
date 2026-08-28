@@ -2976,7 +2976,7 @@ public class PlannerTest {
     @Test
     public void aPillarTargetsReserveFreezeMigratesMidDetourAndStagesTheBurst() {
         // The direct-support reservation binds by STATE, and unbuiltDirectGates is run-varying: a slice can be
-        // pillared (dependSliceOnScaffold) while its ring still has two unstarted direct supports, and a mid-detour
+        // pillared (pillarCommitted) while its ring still has two unstarted direct supports, and a mid-detour
         // placement of the OTHER support then drops the count to 1 with the danger still pending - the freeze
         // migrates onto the pillar-locked, wholly-unstarted target, and blockPlaced's re-lock scan skips it (it is
         // not unlocked). Nothing between commitment and landing re-checked the freeze, so the burst could land with

@@ -37,8 +37,8 @@ not minted its work — and it is provably never begun and never enterable, so i
 the placement that completes its blocker (Java's forced connection,
 `Planner.handleProximityUnlock`, the conforming `unseals` field): a depth-one
 dependent re-lands as a plain `WalkReach` with plane equality; a depth-two dependent
-is Java's pillar class (`Planner.diagonalPillar`) — still `Waiting` when its pillar
-cell is gated on unbuilt schematic (`dependSliceOnScaffold`), and otherwise a **parked
+is Java's pillar class (`Planner.offerDiagonalPillars`) — still `Waiting` when its pillar
+cell is gated on unbuilt schematic (`SliceManager.cellGateBoxClear`), and otherwise a **parked
 rider**: `ContB`'s anchor admits a direct pin `(support).y + 1 = plane` beside the two
 window forms, the corridor carried along the completed blocker's open top, and the
 rider's usual consumer serves it — `walk_in` lands the feet on the support and
@@ -493,7 +493,7 @@ been minted (`Planner.handleProximityUnlock` fires only at the last gating slice
 menu), and it unseals exactly at the placement that completes its last blocker, where
 the feet stand atop the completed surface — Java's forced connection: the delivering
 shape's support IS the witness gate cell (`direct`/`gap` when it sits under `T`'s own
-column, `diag1`/`diag2` under a plus-side column — `Planner.diagonalPillar`, whose
+column, `diag1`/`diag2` under a plus-side column — `Planner.offerDiagonalPillars`, whose
 support must be a block of the just-completed slice). -/
 def SealedOn (σ : State) (remaining : List (Finset Pos)) (T : Finset Pos) : Prop :=
   ∃ C ∈ remaining, C ≠ T ∧ Begun σ C ∧ ∃ p ∈ T, ∃ q ∈ C, gateBox p q
@@ -797,7 +797,7 @@ theorem DeliveredB.raise_le {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
 
 /-- A rider survives a same-window placement: the shape's pillar cells are
 non-schematic (never placed), the support stays solid, the window only grows, and the
-corridor rides `Escape.mono_built_below`. -/
+corridor rides `escape_mono_built_below`. -/
 theorem ContB.mono_level {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ σ' : State}
     {h : ℤ} {P P' R : Finset Pos}
     (hbuilt : ∀ p ∈ σ'.built, p ∈ σ.built ∨ (p ∈ schematic ∧ p.y < h))
@@ -886,7 +886,7 @@ theorem ScafGrounded.mono {σ σ' : State} (hb : σ.built ⊆ σ'.built)
 
 /-- **The scaffold-work suspension** — the pillar world's delivery arm: the slice owes
 no corridor because its entry runs through scaffold work — a clean fit whose cells are
-an owed pillar (Java: `dependSliceOnScaffold`'s re-lock, the cells minted bottom-up as
+an owed pillar (Java: `pillarCommitted`'s re-lock, the cells minted bottom-up as
 one-cell scaffold slices), or one whose support is a STANDING pillar (served by the
 pillar tier with live corridor data). The pillar
 steps and the pillar tier are what unlock this suspension. -/
@@ -932,7 +932,7 @@ def PlacedPillarRun (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos) (σ : S
 of every cell-owing shape rests directly on the fit's own support and sits at the block's
 plane or one under it, free, non-schematic, with both head cells clear — `Step.scaffold`'s
 premises in full, uniformly. This is the jump-place Java performs bottom-up
-(`Planner.diagonalPillar`'s `gap`/`d1`/`d2` bases). -/
+(`Planner.offerDiagonalPillars`'s `gap`/`d1`/`d2` bases). -/
 theorem lowCell_data {schematic : Finset Pos} {σ : State} {b c : Pos} {sh : Shape}
     (hI : Inv schematic σ) (habove : ∀ p ∈ schematic, 0 ≤ p.y)
     (hbs : b ∈ schematic) (hbnb : b ∉ σ.built)
@@ -996,7 +996,7 @@ theorem lowCell_data {schematic : Finset Pos} {σ : State} {b c : Pos} {sh : Sha
   exact ⟨hcd.1, hcd.2, hfit.hcells c hcm, hcd.1 ▸ hfit.hsupp, hhead.1, hhead.2⟩
 
 /-- The owed-mint form of the scaffold suspension: a clean fitting shape with pillar
-cells still to place — `dependSliceOnScaffold`'s re-locked chain. Declared beside the
+cells still to place — `pillarCommitted`'s re-locked chain. Declared beside the
 physical producer that consumes it. -/
 def PillaredMint (schematic : Finset Pos) (σ : State) (R : Finset Pos) : Prop :=
   ∃ b ∈ R, ∃ sh, ShapeFits schematic σ b sh ∧
@@ -1034,7 +1034,7 @@ theorem PillaredMint.mono_insert {schematic : Finset Pos} {σ : State} {b : Pos}
 owes pillar cells, so its shape is `gap`/`diag1`/`diag2`, and for all three the approach band
 IS the block plane (`approachY`) — the re-lock's clean fit is a `WalkReach` witness at any
 anchor at or above the slice. Java places the same pillar base at or under the feet
-(`diagonalPillar`'s `d1`, `Planner.java:602-605`), and the entry run jump-places it inside
+(`offerDiagonalPillars`'s `d1`), and the entry run jump-places it inside
 the placement (`ShapeFits.placeEntryBlock`). 764,491 of the corpus's 1,062,378 re-locks are
 in this bucket, 760,315 of them exactly AT the feet. -/
 theorem relocked_low_delivered {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : State}
@@ -1287,8 +1287,8 @@ delivered, exit-served at a witness of the slice's own choosing (Java protects o
 `approachOf`, never every stale plane at once), or anchor-near AND re-mintable
 (`PillaredMint` — Java's re-lock world, the thaw-migrant and seal-evaporation landing
 form; the `Waiting` arm is gone because Waiting bearers are exempt below: a dirty-box
-re-lock is never unlocked in Java — `dependSliceOnScaffold` literally adds the
-scaffold as a gate — so it imposes no altitude claim until the box completes, which
+re-lock is never unlocked in Java — `pillarCommitted` suspends the slice behind
+its column (`Slice.pillared`) — so it imposes no altitude claim until the box completes, which
 lands anchor-near by `born_support_gated`); **M1**
 (owed non-gap-seeded mints) are covered at the exit or anchor-near exactly when Java's
 imprint gate admits them (gates, unsealed, box-clean, peel-released, reserve-released)
@@ -1842,7 +1842,7 @@ theorem EscapeCert.resident_of_noscaf {Ext : ℤ × ℤ → Prop} {schematic : F
 placed in the feet's own column, and one action at the LITERAL feet re-tops the anchor.
 Either the gap dependent (jump-placeable at the feet cell — the fresh pillar is its
 support) or the diag2 upper cell (scaffold-placeable at the feet — the lower cell just
-landed). Constructed by `stepPillar` from the mint's own data, consumed by the progress
+landed). Constructed from the mint's own data, consumed by the progress
 tier as the immediate offer. -/
 def PillarFollowUp (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (W : Finset Pos) (atop : ℤ) (σ : State) :
@@ -2557,7 +2557,7 @@ structure BraidConforming (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
   -- (`SliceManager.java:861-863`), and the release assert is unreachable because
   -- burst-run selection is freeze-aware; a committed column is runnable only while every
   -- owner re-locked behind its top cell is not `reserveFrozen`, consulted by both the
-  -- menu condition (`chainFrozen`) and the serving choice (`pillarColumnRunnable`) so
+  -- menu condition (`chainFrozen`) and the serving choice (`Planner.columnRunnable`) so
   -- they cannot disagree; the freeze cannot change between selection and landing because
   -- a burst's interior places only scaffold cells, which never move the ring conditions
   -- (`unstartedDirectGates` moves only at schematic first blocks, `pendingLeavesByLevel`
@@ -3299,7 +3299,8 @@ theorem DeliveredB.mono_scaf_insert {Ext : ℤ × ℤ → Prop} {schematic : Fin
         hcl w sh hclean, c₀, rest, hcells, hc₀y, ct,
         Escape.scaf_indifferent hb hesc, hadj⟩))
 
-/-- **The pillar menu item** — Java's `addScaffold` work, braided: place scaffold cell
+/-- **The pillar menu item** — one cell of Java's pillar bundle
+(`Planner.placePillarBundle`), braided: place scaffold cell
 `c`, the lowest cell of the fitting pillar shape `sh` serving pending slice `T`'s entry
 block `b` at the anchor. The post-state is the single-field delta
 `⟨σ.built, insert c σ.scaf, c.up⟩`: the ledger and the stack fields transport
@@ -3314,7 +3315,7 @@ the item, and every suspension the pre-state carried is still one afterwards
 block menu's is.
 
 `gates` is the SCHEMATIC population only, deliberately: the item is the scaffold cell, and the
-dependent `T` is the slice `dependSliceOnScaffold` locked. What `T` owes the item is that its
+dependent `T` is the slice `pillarCommitted` locked. What `T` owes the item is that its
 own gate boxes are clean, which is what this field says. -/
 /- The ordinary scaffold action required by the structural scheduler. The two
 one-low continuation certificates used only by `LegacyParked` are deliberately not
@@ -3448,7 +3449,7 @@ structure RetainedBlockConforming (Ext : ℤ × ℤ → Prop) (schematic : Finse
   esc : ResidentCert Ext schematic slices remaining' W atop (b.y + 2)
     ⟨insert b σ.built, σ.scaf, b.up⟩ certY
 
-/-- **The retained-altitude block step** — the block twin of `stepPillarRetained`. The
+/-- **The retained-altitude block step** — the retained twin of `BraidSched.step`. The
 literal placement lands the feet atop the fresh block, strictly below the retained
 anchor (`heldAbove` plus `braidLe` pin it two planes under `atop`), and every scheduler
 field is re-established at the SAME `(W, atop)`: `braidLe` survives verbatim (the anchor
@@ -4437,7 +4438,7 @@ jump-placed and broken inside the placement's own run (`ShapeFits.placeEntryBloc
 physics: this is a `ContB` rider, transported to consumption by `ContB.mono_level`. Java
 reaches the same blocks the other way round — `handlePeelUnlock` refuses to register a
 release above the feet (`Planner.java:639`) and re-locks the ring behind the pillar
-(`dependSliceOnScaffold`) — the population here IS
+(`pillarCommitted`) — the population here IS
 that re-lock's subject, which is the reason the model may not follow Java's
 bookkeeping at this site. -/
 theorem gap_seed_endgame_serve {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
@@ -5619,7 +5620,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
             (fun hb => by omega))
         (h_remint w hwX)
     -- the unseal: a slice parked over this completion re-lands at the landing plane.
-    -- The witness gate cell IS the delivering shape's support (`Planner.diagonalPillar`,
+    -- The witness gate cell IS the delivering shape's support (`Planner.offerDiagonalPillars`,
     -- whose support must be a block of the just-completed slice): an own-column witness
     -- lands directly (depth one, plane equality) or as the gap pillar class (depth two);
     -- a plus-side witness whose top cell is schematic is a slice-mate by closure and
@@ -8009,7 +8010,7 @@ what `PlacedRun` (and `step`) demand — so a schematic whose blocks admit only 
 is `diag1`, approach `b.y`, hence a `WalkReach` at any anchor at or above its level) is
 built here with real scaffold placements and an empty scaffold set between steps. What
 `σ.scaf ≠ ∅` models is a pillar left STANDING across placements — Java's persistent
-scaffold works, the `ScafPin`/`stepPillar` world — and that is the tier this driver never
+scaffold works, the `ScafPin` world — and that is the tier this driver never
 enters. -/
 theorem BraidSched.complete_flat {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     {slices : List (Finset Pos)}

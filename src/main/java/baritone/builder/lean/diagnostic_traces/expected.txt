@@ -7,6 +7,8 @@ FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBa
   MOVEMENT: unscaffolding (999,8,999) which is no standing scaffold of ours
 PASS tamper-braidok [diagnostic_traces/tamper/braidok/t.txt] (4 slices)
 PASS tamper-braidok-base [diagnostic_traces/tamper/braidokbase/t.txt] (4 slices)
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/burstwrongblock/t.txt]
+  block (8,4,7) is placed mid-burst but is not (7,4,6), the target the burst's own pillar column was committed for
 FAIL PlannerFuzzTest.lambda$run$0 [diagnostic_traces/tamper/certanticipatory/t.txt]
   MOVEMENT: cert: anticipatory exit plane over (4,4,4) - escape pairs are flat
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/certdeliveryplane/t.txt]
@@ -15,6 +17,8 @@ FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBa
   MOVEMENT: cert: jump bonus at (8,1,7), which is not a pending fillable cell
 FAIL PlannerFuzzTest.lambda$run$0 [diagnostic_traces/tamper/certjumpmaneuver/t.txt]
   MOVEMENT: cert: jump bonus at (7,4,4), which is not a pending fillable cell
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/certstance/t.txt]
+  MOVEMENT: cert: claimed stance (9,2,7) not standable
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/cuthere/t.txt]
   pillar choice for (6,5,7) was not fully placed: [(7,4,7), (7,5,7)]
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/deletedU/t.txt]
@@ -56,6 +60,8 @@ FAIL tamper-farbreak [diagnostic_traces/tamper/farbreak/t.txt]
   burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/floorless/t.txt]
   burst discipline: expected S [S] P U [U] with nothing interleaved
+FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/jumpserve/t.txt]
+  MOVEMENT: unscaffolding (9,1,7) out of reach from (9,4,7)
 FAIL tamper-reserveburst [diagnostic_traces/tamper/reserveburst/t.txt]
   PILLAR CHOICE forced gap@(1,2,3) OFF-MENU: target slice 3 is reserve-frozen
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/truncated/t.txt]
@@ -70,4 +76,4 @@ FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBa
   burst discipline: expected S [S] P U [U] with nothing interleaved
 FAIL PlannerTest.aTransientPillarCellIsRebuiltRatherThanReusedAsTheNextPillarsBase [diagnostic_traces/tamper/wrongtarget/t.txt]
   burst discipline: expected S [S] P U [U] with nothing interleaved
-== conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 25 fail (28 traces)
+== conformance: 3 pass (0 interleaved, 1 retained), 0 skip, 28 fail (31 traces)

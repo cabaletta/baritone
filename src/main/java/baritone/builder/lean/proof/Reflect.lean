@@ -12240,8 +12240,9 @@ theorem traceShape_sound {target : C3} {name : String} {pcells : List C3} {sh : 
   exact hp.2
 
 /-- **What `checkPillarChoice` gives, in the model's vocabulary** — ten of
-`PillarOperational`'s fields, named after them. The six it does not give are the hypotheses
-of `toOperational`; see the section header for why each is missing. -/
+`PillarOperational`'s fields, named after them. The six it does not give are the caller's
+own obligations on the way to a `PillarOperational`; see the section header for why each is
+missing. -/
 structure PillarChoiceSide (Ext : ℤ × ℤ → Prop) (schematic : Finset Pos)
     (slices remaining : List (Finset Pos)) (σ : State)
     (T : Finset Pos) (b c : Pos) (S : Shape) : Prop where
@@ -14848,7 +14849,7 @@ traces that separated the per-cell reading from Java's are model-conformant thro
 seal arm: the plus-side gate cell's owner is begun and pending across the window, the
 dependent rides `deliv`'s `SealedOn` disjunct, and its debt comes due at the owner's
 completion, where `braid_frontier`'s unseal serves it with the shape footed on the witness
-cell — `diag1`/`diag2` for a plus-side column, exactly `Planner.diagonalPillar`, whose
+cell — `diag1`/`diag2` for a plus-side column, exactly `Planner.offerDiagonalPillars`, whose
 support must be a block of the just-completed slice. -/
 
 /-- **A pending owner of a built gate cell seals** — the wide form, at any witness cell of
@@ -17292,7 +17293,7 @@ Its step is `replayInv_yield`, `obody_render` and `obody_bsub` in one breath, an
 `jren_prefix` walks it
 to any decomposition point of an accepted run. What this buys is the standing rule: the
 render at a mid-run state is not an assumption but a consequence of ONE ingestion-shaped
-premise at the initial state (`ORender t (oinit t) σ₀`, `orender_init_model` below). -/
+premise at the initial state (`ORender t (oinit t) σ₀`, `orender_init` below). -/
 
 /-- The model state after replaying a prefix of the trace's steps — literally the state
 `movementReplay_walkRun`'s induction carries. -/
@@ -17713,7 +17714,7 @@ theorem sealedWide_congr (D : Data) {b1 b2 : Std.HashSet Nat}
 The (f5) consumption template, run. At every scaffold-free `.place` of an accepted trace
 the schedule's own act is a MENU ITEM of the model's block tier — the ordinary braid row
 when the checker's router says so, the retained-altitude row when it does not — at the
-rendered pending menu, the rendered live-lock population (`oOwed`), the rendered delivery
+rendered pending menu, the rendered live-lock population, the rendered delivery
 window (`WinOf`) and the checker's own certified plane (`Conformance.deliveryPlane` at the
 tracked anchor and the placement's verified feet hint).
 
