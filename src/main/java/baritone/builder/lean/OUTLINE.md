@@ -594,13 +594,12 @@ run (387,934 unlock events, 304,694 of them at a placement).
   moment the planner commits a pillar to a freshly unlocked slice. A +2 unlock is exactly
   the shape that needs a pillar (below), so almost every one of them was pillared inside
   the same batch and read as never having woken. Both instruments in ONE binary: 23,654
-  unlock events at +2 versus 13 live transitions. The in-tree `builder.unlockAudit` census
-  (`Planner.java`) is separately mis-attributed — `auditCurrentPlacement` is set only in
-  `placeWork` and never cleared, so the `pillarLanded` and `pillarCommitted`-shed admit
-  sites are charged to a stale placement; that is where its phantom delta 3/4/5 rows come
-  from. With attribution fixed and the bound checked by throw, **no unlock is ever more
-  than +2 above the placement, and none is ever more than +1 above the player's feet**
-  (max over all 387,934 events).
+  unlock events at +2 versus 13 live transitions. The `builder.unlockAudit` census was
+  separately mis-attributed (its admit sites for `pillarLanded` and the
+  `pillarCommitted` shed were charged to a stale placement — the phantom delta 3/4/5
+  rows); it is deleted. With attribution fixed and the bound checked by throw, **no
+  unlock is ever more than +2 above the placement, and none is ever more than +1 above
+  the player's feet** (max over all 387,934 events).
 * **Not a peel unlock at a distance.** 23,622 of the 23,654 are proximity (a gate
   completing); 32 are peel, and `Planner.handlePeelUnlock` already asserts that a peel
   release above the player is exactly `playerY + 1` and `seeded` (assertions are live in
@@ -624,3 +623,15 @@ run (387,934 unlock events, 304,694 of them at a placement).
 * **The Lean already derives the same taxonomy.** `proof/Planes.lean`'s newly-live bound is
   `b.y + 1 ≤ lvl T' ∧ lvl T' ≤ b.y + 2`, read straight off `scratch_gateBox_y` — the same
   two values Java produces, for the same reason.
+* **The invariant is now an assert at the mint sites** (the owner's condition, measured
+  strictly stronger). Candidate condition: a freshly available work satisfies
+  `pos.y ≤ feet.y ∨ connected(stance, feet)`, with a burst's work read as its base
+  handle. Measured at all seven places a work is minted or re-imprinted (`register`,
+  forced register, the pillar-handle mint, the two parked-work wakes, the unscaffold
+  re-home) over the full 20,000-seed fuzz plus the whole crafted suite: 8,339,376
+  events, **every one at `pos.y ≤ feet.y`** — the connectivity disjunct never fired,
+  even at a staged column's thaw. The `builder.unlockAudit` experiment is replaced by
+  the stronger single-disjunct form asserted at the two sites every new work flows
+  through: `Planner.register` (`work minted above the player`) and
+  `refreshPillarHandles` (`pillar handle minted above the player`). A violation now
+  fails the fuzz with a minimized witness instead of needing a census.

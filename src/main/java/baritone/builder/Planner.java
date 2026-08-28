@@ -157,7 +157,6 @@ public class Planner {
     }
 
     static final boolean TRACE = Boolean.getBoolean("planTrace"); // debug: -DplanTrace=true dumps the placement/defer/return schedule
-    static final String UNLOCK_AUDIT = System.getProperty("builder.unlockAudit"); // experiment: census of unlock levels vs the completing placement's level
     // Witness mining: -Dbuilder.tripwire=<name> turns the named interesting-but-handled state into a throw, so
     // PlannerFuzzTest finds AND MINIMIZES a world exhibiting it. Names: pen0-strand (the descent guard fires on a
     // penalty-0 placement), guard-preempt (the guard's connected arm fires), guard-return (the guard's return arm
@@ -223,8 +222,6 @@ public class Planner {
     // the pair fresh at its perch.
     private BetterBlockPos escapeStance;
     private int escapeY;
-    private final StringBuilder unlockAudit = UNLOCK_AUDIT == null ? null : new StringBuilder();
-    private BetterBlockPos auditCurrentPlacement; // the placement whose completion transitively produced the unlocks being admitted
 
     public Planner(Navmesh navmesh, Set<BetterBlockPos> schematic, BetterBlockPos playerStart) {
         this(navmesh, schematic, playerStart, null, null);
@@ -471,14 +468,6 @@ public class Planner {
             throw new IllegalStateException("plan ended with " + remaining.size()
                     + " blocks unplaced (floating, or gated beyond v0's reach):" + diagnosis + sliceManager.describeBands());
         }
-        if (unlockAudit != null) {
-            synchronized (Planner.class) {
-                try (java.io.FileWriter w = new java.io.FileWriter(UNLOCK_AUDIT, true)) {
-                    w.write(unlockAudit.toString());
-                } catch (java.io.IOException ignored) {
-                }
-            }
-        }
         return plan;
     }
 
@@ -532,7 +521,6 @@ public class Planner {
         }
         placed.add(work.blockPos);
         // gates first: completing this block's slice unlocks its dependents, whose blocks over it are now supported.
-        auditCurrentPlacement = work.blockPos;
         SliceManager.Placement placement = sliceManager.blockPlaced(work.blockPos);
         for (BetterBlockPos block : placement.retracted) {
             // the state-bound direct-support freeze re-locked a reserve gate that had already unlocked and minted its
@@ -1137,6 +1125,12 @@ public class Planner {
         Work work = new Work(block);
         registered.put(block, work);
         navmesh.registerNewlyUnlockedWork(work, playerSuperposition, forceImprint);
+        // The unlock altitude invariant: every work is minted at or below the player's feet. Gates reach two levels
+        // down, so a completion CAN free a slice one above the feet (eye level, its birth column always an air gap at
+        // the feet plane) - but such a slice never mints a work here: nothing about it is standable, so it is
+        // pillared instead, and its work is the burst's base handle, rooted at or below the feet on the completed
+        // surface it rises from. A peel release registers back at its baseline, below the player by definition.
+        assert block.y <= playerSuperposition.y : "work " + block + " minted above the player at " + playerSuperposition;
         return work;
     }
 
@@ -1162,23 +1156,6 @@ public class Planner {
     }
 
     private void admitUnlocksInner(List<SliceManager.Unlock> unlocks, BetterBlockPos justCompleted, boolean outermost) {
-        if (unlockAudit != null && auditCurrentPlacement != null) {
-            for (SliceManager.Unlock freed : unlocks) {
-                int level = freed.blocks.get(0).y;
-                unlockAudit.append("UNLOCK kind=").append(freed.peelAdvanced ? 'P' : 'X')
-                        .append(" level=").append(level)
-                        .append(" placedY=").append(auditCurrentPlacement.y)
-                        .append(" delta=").append(level - auditCurrentPlacement.y)
-                        .append(" playerY=").append(playerSuperposition.y).append('\n');
-                if (freed.peelAdvanced && level - auditCurrentPlacement.y >= 2) {
-                    unlockAudit.append("P2WORLD freed=").append(freed.blocks.get(0)).append(" placed=").append(auditCurrentPlacement);
-                    for (BetterBlockPos b : schematic) {
-                        unlockAudit.append(' ').append(b.x).append(',').append(b.y).append(',').append(b.z);
-                    }
-                    unlockAudit.append('\n');
-                }
-            }
-        }
         for (SliceManager.Unlock freed : unlocks) {
             if (freed.peelAdvanced) {
                 handlePeelUnlock(freed);
@@ -1721,6 +1698,9 @@ public class Planner {
                 handle = new Work(base, serving.target);
                 pillarHandles.put(base, handle);
                 navmesh.registerNewlyUnlockedWork(handle, playerSuperposition, true);
+                // the mint-side half of the altitude invariant: a base is committed at or below the feet
+                // (pillarUpTo's assert), and a staged column's thaw never finds the player below it either
+                assert base.y <= playerSuperposition.y : "pillar handle " + base + " minted above the player at " + playerSuperposition;
             }
         }
     }
