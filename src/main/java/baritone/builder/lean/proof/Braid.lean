@@ -5100,6 +5100,7 @@ theorem braid_frontier {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
       ⟨insert w σ.built, σ.scaf, w.up⟩ := by
     refine Step.placeBlock hwschem ?_
       (Or.inr ⟨d', hd', by change q.up = (w.side d').up; rw [hrev q]⟩) ?_ ?_ ?_
+      (fun hne => absurd hscaf hne)
     · rintro (h | h | h)
       · omega
       · exact hwnb h
@@ -6307,7 +6308,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
           hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
-            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2) hIe hscaf
+            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
+            (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
             (by change (sh.support b).y < e.y
                 omega)
         have hW₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ es₂ σ₂ :=
@@ -6363,7 +6365,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
           hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
-            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2) hIe hscaf
+            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
+            (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
             (by change (sh.support b).y < e.y
                 omega)
         have hW₂ : WalkRun Ext schematic (Inv schematic) ⟨σ.built, σ.scaf, e⟩ es₂ σ₂ :=
@@ -6441,7 +6444,8 @@ theorem braid_entry {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
         obtain ⟨es₂, σ₂, hrun₂, hb₂, hf₂, hs₂, hburst₂, es₀, hes, hnone⟩ :=
           hfit_e.placeEntryBlock habove (hTsub b hbT) hairb
             (fun r hr hgr => hgT.1 b hbT r hr hgr) hclean
-            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2) hIe hscaf
+            (fun d hd h1 h2 => hsneakscaf b hbT d hd h1 h2)
+            (fun _ => SliceFresh.of_closed hbT hgoodT.sub hgoodT.closed hTun) hIe hscaf
             (by change (sh.support b).y < e.y
                 have h1 : (sh.support b).up.y = c₀.y := by rw [hsup_eq]
                 simp only [Pos.up_y] at h1
@@ -7228,6 +7232,8 @@ theorem braid_followup_block {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos
     have hstep : Step schematic σ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inl hfeet) hW.feetOK.1 hW.feetOK.2.2 hgateb
+        (fun _ => SliceFresh.of_closed hbT (hgood T (hW.rsub T hT)).sub
+          (hgood T (hW.rsub T hT)).closed (fun q hq hqb => hnbeg ⟨q, hq, hqb⟩))
     exact ⟨[.placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hW.inv hstep trivial (.nil (hW.inv.step hstep)), rfl, rfl, rfl,
       .skip nofun .nil, by simp⟩
@@ -8152,7 +8158,8 @@ theorem BraidSched.init {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
   obtain ⟨es₂, σ₁, hrun₂, hb₁, hf₁, hs₁, hshape₂, es₀, hes, hnone⟩ :=
     hfit.placeEntryBlock habove (hTsub bT hbT) hairT
       (fun r hr hgr => hgT.1 bT hbT r hr hgr) hclean
-      (fun d hd _ _ => ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩) hI₀ rfl
+      (fun d hd _ _ => ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
+      (fun _ => fun q _ _ => hun₀ q) hI₀ rfl
       (by change (sh.support bT).y < start.y
           omega)
   have hrun : WalkRun Ext schematic (Inv schematic) σ₀ es₂ σ₁ :=

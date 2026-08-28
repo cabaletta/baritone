@@ -6733,6 +6733,7 @@ The premise split, by constructor:
 | `placeBlock.hstand`/`hhead` | the certificate's `walkConnected … player …` |
 | `placeBlock.hb` | ingestion (the trace's block list) |
 | `placeBlock.hgate` | **order pass** (`gatesOk`, per slice) |
+| `placeBlock.hmate` | **order pass** (`OFreshInv`, the open burst's freshness) |
 | `scaffold.hcell` | movement `if solid.contains b` |
 | `scaffold.hstand` | the certificate (`burstSolid ⊆ solid` carries this conjunct) |
 | `scaffold.hhead1`/`hhead2` | the arm's **closing** `canStand` at `b.up` |
@@ -6761,12 +6762,13 @@ theorem place_step {solid : Std.HashSet C3} {σ : State} {schematic : Finset Pos
         Conformance.dirs.any fun d => player == Conformance.MC3 b d.1 1 d.2)) = true)
     (hstand : Conformance.canStand solid player = true)
     (hb : toPos b ∈ schematic)
-    (hgate : ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built) :
+    (hgate : ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built)
+    (hmate : σ.scaf ≠ ∅ → SliceFresh schematic σ (toPos b)) :
     Step schematic σ (.placeBlock (toPos b))
       ⟨insert (toPos b) σ.built, σ.scaf, (toPos b).up⟩ := by
   have hst := canStand_sound player hsolid hstand
   rw [← hfeet] at hst
-  refine Step.placeBlock hb ?_ ?_ hst.1 hst.2.2 hgate
+  refine Step.placeBlock hb ?_ ?_ hst.1 hst.2.2 hgate hmate
   · exact solidCorr_air hsolid hby hair
   · rw [hfeet]
     simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hstance
@@ -8341,6 +8343,15 @@ def OrderSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
       toPos b ∉ schematic ∧ ∀ q ∈ schematic, gateBox (toPos b) q → q ∈ σ.built
   | _ => True
 
+/-- The freshness half of a placement's premises — `Step.placeBlock`'s `hmate` as a
+per-step payload at the movement state: a mid-burst serve's whole same-level schematic
+component is unbuilt. Supplied by the order pass's open-burst invariant (`OFreshInv`
+below), which carries `checkPillarChoice`'s `begun` row from the scaffold that opened
+the column to the serve. Non-place arms carry nothing. -/
+def FreshSide (schematic : Finset Pos) (σ : State) : Conformance.TStep → Prop
+  | .place b _ _ _ _ => σ.scaf ≠ ∅ → SliceFresh schematic σ (toPos b)
+  | _ => True
+
 abbrev TraceBurstShape := Conformance.BurstKindShape
 
 def burstKindsOk_sound : ∀ ks : List Conformance.BurstKind,
@@ -8711,6 +8722,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
     {minX maxX minZ maxZ : Int} {fill : Std.HashSet C3} {σ : State} {step : Conformance.TStep} {r r' : MSt}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI : I σ) (hinv : MReplay σ r) (hst : MStand r) (hord : OrderSide schematic σ step)
+    (hmateS : FreshSide schematic σ step)
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ fill step r = .yield r') :
     ∃ es, WalkRun (OutOfBounds minX maxX minZ maxZ) schematic I σ es (mstep σ step) ∧
@@ -8739,7 +8751,7 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
            have hstance : ((mPlayer r == b) || ((mPlayer r).y == b.y + 1 &&
                Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 b d.1 1 d.2))
                = true := bool_of_not_not (by assumption)
-           have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate
+           have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate hmateS
            exact ⟨[.placeBlock (toPos b)], walkRun_single hpres hI hstep trivial, rfl⟩)
   | scaffold b f es ey cert =>
     obtain ⟨hschem, hgate⟩ := hord
@@ -8886,12 +8898,16 @@ theorem replay_events {schematic : Finset Pos} {I : State → Prop}
 def OrderAlong (schematic : Finset Pos) (step : Conformance.TStep) (r : MSt) : Prop :=
   ∀ σ : State, MReplay σ r → OrderSide schematic σ step
 
+def FreshAlong (schematic : Finset Pos) (step : Conformance.TStep) (r : MSt) : Prop :=
+  ∀ σ : State, MReplay σ r → FreshSide schematic σ step
+
 theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
     {I : State → Prop} {σ₀ : State}
     (hpres : ∀ (s : State) (e : Event) (s' : State), I s → Step schematic s e s' → I s')
     (hI0 : I σ₀) (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r ∧
+        FreshAlong schematic step r)
       (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
@@ -8904,12 +8920,14 @@ theorem movementReplay_walkRun {t : Conformance.Trace} {schematic : Finset Pos}
     (P := fun r => ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) schematic I σ₀ es σ ∧ I σ ∧ MReplay σ r ∧ MStand r)
     (Q := fun r => mtail r = none)
-    (S := fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+    (S := fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r ∧
+      FreshAlong schematic step r)
     (fun a s r hd => by obtain ⟨m, hm⟩ := mbody_done_msg hd; simp [mtail, hm])
     (fun a s r hp hS hy => by
       obtain ⟨es, σ, hrun, hIσ, hmr, hms⟩ := hp
-      obtain ⟨hfloor, hordA⟩ := hS
-      obtain ⟨es', hrun', -⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr) hsch hy
+      obtain ⟨hfloor, hordA, hfreshA⟩ := hS
+      obtain ⟨es', hrun', -⟩ := replay_events hpres hIσ hmr hms (hordA σ hmr)
+        (hfreshA σ hmr) hsch hy
       exact ⟨es ++ es', mstep σ a, hrun.append hrun',
         hrun'.last_inv,
         replayInv_yield hmr hms hy,
@@ -8927,7 +8945,8 @@ induction was already a theorem. -/
 theorem movementReplay_physics {t : Conformance.Trace} {schematic : Finset Pos} {σ₀ : State}
     (hI0 : Inv schematic σ₀) (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
-    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r)
+    (hside : Along (fun step r => NoSelfFloor step r ∧ OrderAlong schematic step r ∧
+        FreshAlong schematic step r)
       (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t)) t.steps.toList (minit t))
     (h : Conformance.movementReplay t = none) :
     ∃ (es : List Event) (σ : State),
@@ -10635,6 +10654,9 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
     (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (hI0 : Inv (SchemOf t.blocks) σ₀)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (hfreshA : Along (FreshAlong (SchemOf t.blocks))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
+      t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
@@ -10645,7 +10667,7 @@ theorem replay_physics {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : S
     (along_and _ _
       (along_noSelfFloor _ _
         (movementReplay_accept (orderReplay_pass hterr h).1))
-      (orderAlong_of_pass hterr hpos h))
+      (along_and _ _ (orderAlong_of_pass hterr hpos h) hfreshA))
     (orderReplay_pass hterr h).1
 
 /-! ## The completeness tail: a passing trace builds the whole schematic
@@ -11307,6 +11329,9 @@ theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {k n : Nat} {
     (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (hI0 : Inv (SchemOf t.blocks) σ₀)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (hfreshA : Along (FreshAlong (SchemOf t.blocks))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
+      t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
@@ -11314,7 +11339,7 @@ theorem replay_physics_complete {t : Conformance.Trace} {x : Bool} {k n : Nat} {
       MReplay σ (stepRun (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
         t.steps.toList (minit t)) ∧
       SchemOf t.blocks ⊆ σ.built ∧ σ.built ⊆ σ₀.built ∪ SchemOf t.blocks := by
-  obtain ⟨es, σ, hrun, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 h
+  obtain ⟨es, σ, hrun, hIσ, hmr⟩ := replay_physics hterr hpos hI0 h0 hs0 hfreshA h
   exact ⟨es, σ, hrun, hIσ, hmr, schemOf_sub_built hterr hpos h0 hs0 hmr h,
     walkRun_built_sub hrun⟩
 
@@ -11325,6 +11350,9 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
     (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
     (hI0 : Inv (SchemOf t.blocks) σ₀) (hempty : σ₀.built = ∅)
     (h0 : MReplay σ₀ (minit t)) (hs0 : MStand (minit t))
+    (hfreshA : Along (FreshAlong (SchemOf t.blocks))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
+      t.steps.toList (minit t))
     (h : Conformance.replay t = .pass x k n) :
     ∃ (es : List Event) (σ : State),
       WalkRun (OutOfBounds (minXOf t) (maxXOf t) (minZOf t) (maxZOf t)) (SchemOf t.blocks)
@@ -11333,7 +11361,7 @@ theorem replay_physics_exact {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ�
         t.steps.toList (minit t)) ∧
       σ.built = SchemOf t.blocks := by
   obtain ⟨es, σ, hrun, hIσ, hmr, hsub, hsup⟩ :=
-    replay_physics_complete hterr hpos hI0 h0 hs0 h
+    replay_physics_complete hterr hpos hI0 h0 hs0 hfreshA h
   rw [hempty, Finset.empty_union] at hsup
   exact ⟨es, σ, hrun, hIσ, hmr, Finset.Subset.antisymm hsup hsub⟩
 
@@ -12901,6 +12929,170 @@ theorem obody_burstInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' 
   simp only [obody, obodyDeliv, oFail] at h
   repeat' split at h
   all_goals first | injection h | (refine oarms_burstInv ?_ h; exact hinv)
+
+/-- **The open burst's freshness invariant.** While a burst stands open and unserved, its
+target's slice is unbegun — `checkPillarChoice`'s `begun` row at the scaffold that opened
+(and every scaffold that advanced) the column, carried to the serve: no other `.place`
+yields inside the window (`oPlaceBurst_shape` forces the serve itself), so the `begun`
+register cannot move. This is the order pass's half of `Step.placeBlock`'s `hmate` — the
+validator's mid-burst placed-slice-mate sweep, rendered. -/
+def OFreshInv (t : Conformance.Trace) (r : OSt) : Prop :=
+  ∀ bt, oBurst r = some (bt, false) →
+    ∃ i, (oW t).sliceOf.get? bt = some i ∧ (oBegun r).contains i = false
+
+theorem ofreshInv_init (t : Conformance.Trace) : OFreshInv t (oinit t) := by
+  intro bt hbt
+  simp [oinit, oBurst] at hbt
+
+/-- A yielding `.place` never leaves an OPEN burst behind: outside a burst it stays
+outside, and inside one it serves — the flag flips to `true`. -/
+theorem oPlaceBurst_closes {t : Conformance.Trace} {p pes : C3} {f pey : Int} {r r' : OSt}
+    (h : oPlaceBurst t p pes f pey r = .yield r') :
+    ∀ bt, oBurst r' ≠ some (bt, false) := by
+  intro bt
+  simp only [oPlaceBurst, oFail] at h
+  split at h
+  · rename_i btarget bserved hb
+    split at h
+    · injection h
+    · split at h
+      · injection h
+      · have hh := oPlaceRest_keep h
+        rw [hh.1]
+        exact fun hx => by
+          have h2 := Option.some.inj (show some (btarget, true) = some (bt, false) from hx)
+          simp at h2
+  · rename_i hb
+    have hh := oPlaceRest_keep h
+    rw [hh.1, hb]
+    simp
+
+theorem oarms_freshInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OFreshInv t r) (h : oarms t step r = .yield r') : OFreshInv t r' := by
+  cases step
+  case walk c =>
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
+  case ret c d =>
+    simp only [oarms, oGo, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
+  case pillarAbandon target cells =>
+    simp only [oarms] at h
+    split at h <;> (injection h with h; subst h; exact hinv)
+  case pillarChoice target name forced pcells =>
+    simp only [oarms, oFail] at h
+    split at h
+    · injection h
+    · injection h with h; subst h; exact hinv
+  case unscaffold c =>
+    simp only [oarms, oFail] at h
+    split at h
+    · repeat' split at h
+      all_goals first
+        | (injection h; done)
+        | (injection h with h
+           subst h
+           intro bt hbt
+           simp [oBurst] at hbt)
+    · injection h with h
+      subst h
+      exact hinv
+  case scaffold bb ff pp pyy cc =>
+    simp only [oarms, oFail] at h
+    split at h
+    · injection h
+    · split at h
+      · injection h
+      · split at h
+        · rename_i pair hfind
+          split at h
+          · injection h
+          · split at h
+            · injection h
+            · rename_i hcp
+              split at h
+              · -- the burst opens: freshness is `checkPillarChoice`'s own rows at this state
+                injection h with h
+                subst h
+                intro bt hbt
+                have h2 := Option.some.inj
+                  (show some (pair.1.target, false) = some (bt, false) from hbt)
+                obtain ⟨i, sN, first, hsl, -, -, -, -, hbeg, -, -, -, -, -, -, -, -, -⟩ :=
+                  checkPillarChoice_none hcp
+                refine ⟨i, ?_, hbeg⟩
+                have hbtEq : pair.1.target = bt := by
+                  simpa using congrArg Prod.fst h2
+                rw [← hbtEq]
+                simpa only [oD, mkData_w] using hsl
+              · -- mid-burst cell: burst, begun and built all carried
+                injection h with h
+                subst h
+                exact hinv
+        · injection h
+  case place p f pes pey cert =>
+    simp only [oarms] at h
+    intro bt hbt
+    exact absurd hbt (oPlaceBurst_closes h bt)
+
+theorem obody_freshInv {t : Conformance.Trace} {step : Conformance.TStep} {r r' : OSt}
+    (hinv : OFreshInv t r) (h : obody t step r = .yield r') : OFreshInv t r' := by
+  simp only [obody, obodyDeliv, oFail] at h
+  repeat' split at h
+  all_goals first | injection h | (refine oarms_freshInv ?_ h; exact hinv)
+
+/-- The open-burst target's freshness, read as the model's `SliceFresh`: an unbegun
+slicer slice contains the whole same-level schematic component of any of its blocks. -/
+theorem sliceFresh_of_unbegun {t : Conformance.Trace} {σ : State} {p : C3} {i : ℕ}
+    (hsh : oShift t = 0)
+    (hsl : (oW t).sliceOf.get? (oSh t p) = some i)
+    (hnb : ¬ Begun σ (TofOf (oW t) i)) :
+    SliceFresh (SchemOf t.blocks) σ (toPos p) := by
+  have hoW : oW t = Conformance.mkWld t.blocks := by
+    show Conformance.mkWld (t.blocks.map (oSh t)) = _
+    rw [oBlocks_id hsh]
+  rw [hoW, oSh_id hsh] at hsl
+  rw [hoW] at hnb
+  intro q hq hpath hqb
+  refine hnb ⟨q, ?_, hqb⟩
+  have hci : i < (Conformance.mkWld t.blocks).slices.size := mkWld_sliceOf_lt t.blocks hsl
+  have htC : toPos p ∈ component (SchemOf t.blocks)
+      (toPos (((Conformance.mkWld t.blocks).slices[i]!)[0]!)) := by
+    rw [← TofOf_eq_component t.blocks hci]
+    exact mem_TofOf.mpr (mkWld_sliceOf_mem t.blocks hsl)
+  rw [TofOf_eq_component t.blocks hci,
+    ← component_eq_of_mem htC (toPos_seed_mem_SchemOf t.blocks hci)]
+  exact mem_component.mpr ⟨hq, hpath⟩
+
+/-- **`FreshSide`, read off the joint correspondence at a yielding step.** The whole
+supply for `Step.placeBlock`'s `hmate`: the model's standing scaffold set is the order
+pass's (`ORender`), a standing set means an open burst (`OBurstInv`), a yielding
+mid-burst `.place` is the open burst's own serve (`obody_place_burst`), and the open
+target's slice is unbegun (`OFreshInv`) — which is its whole component unbuilt. -/
+theorem freshSide_of_jren {t : Conformance.Trace} {σ : State} {c c' : OSt}
+    {step : Conformance.TStep}
+    (hsh : oShift t = 0) (hren : ORender t c σ) (hbi : OBurstInv c) (hfi : OFreshInv t c)
+    (ho : obody t step c = .yield c') : FreshSide (SchemOf t.blocks) σ step := by
+  cases step
+  case place p f pes pey cert =>
+    intro hscne
+    have hsc : (oScaf c).isEmpty = false := by
+      cases hsc : (oScaf c).isEmpty with
+      | false => rfl
+      | true => exact absurd (scaf_empty_of_render hren hsc) hscne
+    obtain ⟨⟨bt, bs⟩, hb⟩ := Option.isSome_iff_exists.mp (hbi.2 hsc)
+    obtain ⟨hbs, hbtEq⟩ := obody_place_burst ho bt bs hb
+    subst hbs
+    obtain ⟨i, hsl, hbeg⟩ := hfi bt hb
+    have hnb : ¬ Begun σ (TofOf (oW t) i) := fun hbg => by
+      rw [(hren.2.2.2.1 i).mpr hbg] at hbeg
+      exact absurd hbeg (by decide)
+    rw [← hbtEq] at hsl
+    exact sliceFresh_of_unbegun hsh hsl hnb
+  all_goals trivial
 
 /-! ### The payload, and the run -/
 
@@ -15921,6 +16113,7 @@ theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     (hext : ∀ c : Col, OutOfBounds minX maxX minZ maxZ c → Ext c)
     (hI : Inv schematic σ) (hinv : MReplay σ r) (hst : MStand r)
     (hord : OrderSide schematic σ (.place p f pes pey cert))
+    (hmate : σ.scaf ≠ ∅ → SliceFresh schematic σ (toPos p))
     (hsch : ∀ p ∈ schematic, 0 ≤ p.y)
     (h : mbody minX maxX minZ maxZ fill (.place p f pes pey cert) r = .yield r') :
     PlacedRun Ext schematic σ (toPos p) := by
@@ -15935,7 +16128,7 @@ theorem placedRun_of_mbody {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos}
     have hstance : ((mPlayer r == p) || ((mPlayer r).y == p.y + 1 &&
         Conformance.dirs.any fun d => mPlayer r == Conformance.MC3 p d.1 1 d.2)) = true :=
       bool_of_not_not (by assumption)
-    have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate
+    have hstep := place_step hsol hft (hsch _ hb) hair hstance hst hb hgate hmate
     have hrun := walkRun_single (Ext := OutOfBounds minX maxX minZ maxZ)
       (fun _ _ _ hI' hs => Inv.step hI' hs) hI hstep trivial
     exact ⟨[.placeBlock (toPos p)], mstep σ (.place p f pes pey cert),
@@ -17166,7 +17359,7 @@ sealing synchronization the movement pass's freshness test is read through, and 
 invariant `route` needs at the prefix. -/
 def JRen (t : Conformance.Trace) (σ : State) (b : MSt) (c : OSt) : Prop :=
   MReplay σ b ∧ MStand b ∧ ORender t c σ ∧ OBSub t c ∧ OSync t b c ∧
-    Inv (SchemOf t.blocks) σ
+    Inv (SchemOf t.blocks) σ ∧ OBurstInv c ∧ OFreshInv t c
 
 theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State}
     {b b' : MSt} {c c' : OSt}
@@ -17174,12 +17367,13 @@ theorem jren_step {t : Conformance.Trace} {step : Conformance.TStep} {σ : State
     (hm : mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t) step b = .yield b')
     (ho : obody t step c = .yield c') :
     JRen t (mstep σ step) b' c' := by
-  obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
+  obtain ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ := hj
   obtain ⟨es', hrun', -⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
-    (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
+    (orderSide_of_sync hsync hmr ho) (freshSide_of_jren hsh hren hbi hfi ho)
+    (schemOf_nonneg hpos) hm
   refine ⟨replayInv_yield hmr hms hm, mstand_yield hms (mbody_noSelfFloor hm) hm,
     obody_render hsh hren ho ?_ ?_ ?_, obody_bsub hsub ho, osync_yield hpos hsync hm ho,
-    hrun'.last_inv⟩
+    hrun'.last_inv, obody_burstInv hbi ho, obody_freshInv hfi ho⟩
   · rintro p f pes pey cert rfl
     exact mbody_place_floor hmr hms hm
   · rintro bb f pes pey cert rfl
@@ -17302,7 +17496,8 @@ theorem replay_render {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : St
   obtain ⟨hmove, htail⟩ := orderReplay_pass hterr h
   refine jren_prefix hpos hsh pre post (post ++ [Conformance.TStep.walk t.start]) σ₀
     (minit t) (oinit t)
-    ⟨h0, hs0, orender_init hterr hempty h0, obsub_init t, osync_init t (minit t), hI0⟩
+    ⟨h0, hs0, orender_init hterr hempty h0, obsub_init t, osync_init t (minit t), hI0,
+      oburstInv_init t, ofreshInv_init t⟩
     ?_ ⟨x, k, n, ?_⟩
   · rw [← hsplit]
     exact movementReplay_accept hmove
@@ -17602,8 +17797,8 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
     (by rw [← hsplit]; exact lockInvAlong_of_pass hterr h) hQ
   set r := stepRun (obody t) pre (oinit t) with hrdef
   set σ := mrun σ₀ pre with hσdef
-  obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hjpre
-  obtain ⟨hmr', hms', hren', hsub', hsync', hI'⟩ := hjpost
+  obtain ⟨hmr, hms, hren, hsub, hsync, hI, -, -⟩ := hjpre
+  obtain ⟨hmr', hms', hren', hsub', hsync', hI', -, -⟩ := hjpost
   have hsh : oShift t = 0 := oShift_eq_zero hterr hempty h0
   have hps : oSh t p = p := oSh_id hsh p
   have hSeq : SchemOf (t.blocks.map (oSh t)) = SchemOf t.blocks := oSchem_eq hterr hempty h0
@@ -17856,9 +18051,10 @@ theorem serve_item {t : Conformance.Trace} {x : Bool} {k n : Nat} {σ₀ : State
   have hroute : PlacedRun (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) σ (toPos (oSh t p)) := by
     rw [hps]
-    refine placedRun_of_mbody (fun c hc => outOfBounds_extOf t hc) ?_ hmr hms ?_ ?_ hm
+    refine placedRun_of_mbody (fun c hc => outOfBounds_extOf t hc) ?_ hmr hms ?_ ?_ ?_ hm
     · rw [hSeq]; exact hI
     · rw [hSeq]; exact orderSide_of_sync hsync hmr ho
+    · exact fun hne => absurd hscafσ hne
     · rw [hSeq]; exact schemOf_nonneg hpos
   have hsep : ReserveUntouched (extOf (SchemOf (t.blocks.map (oSh t))))
       (SchemOf (t.blocks.map (oSh t))) (theSlices (SchemOf (t.blocks.map (oSh t))))
@@ -18814,7 +19010,7 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
         ReplayEvents mid es := by
   intro mid
   induction mid with
-  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2, .nil⟩
+  | nil => intro rest1 rest2 σ b c hj _ _; exact ⟨[], .nil hj.2.2.2.2.2.1, .nil⟩
   | cons a mid' ih =>
     intro rest1 rest2 σ b c hj hmacc hoacc
     simp only [List.cons_append, stepRun] at hmacc hoacc
@@ -18833,12 +19029,13 @@ theorem jren_run {t : Conformance.Trace} (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
       | yield c' =>
         simp only [hm] at hmacc
         simp only [ho] at hoacc
-        obtain ⟨hmr, hms, hren, hsub, hsync, hI⟩ := hj
+        obtain ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ := hj
         obtain ⟨es₁, hrun₁, hevents₁⟩ :=
           replay_events (fun _ _ _ hI' hs => Inv.step hI' hs) hI hmr hms
-            (orderSide_of_sync hsync hmr ho) (schemOf_nonneg hpos) hm
+            (orderSide_of_sync hsync hmr ho) (freshSide_of_jren hsh hren hbi hfi ho)
+            (schemOf_nonneg hpos) hm
         obtain ⟨es₂, hrun₂, hevents₂⟩ := ih rest1 rest2 (mstep σ a) b' c'
-          (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI⟩ hm ho) hmacc hoacc
+          (jren_step hpos hsh ⟨hmr, hms, hren, hsub, hsync, hI, hbi, hfi⟩ hm ho) hmacc hoacc
         exact ⟨es₁ ++ es₂, by simpa only [mrun_cons] using hrun₁.append hrun₂,
           .cons hevents₁ hevents₂⟩
 
@@ -21230,6 +21427,77 @@ theorem bottomSupported_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hs := bottomSupported_sound (t.blocks.map (oSh t)) (by
     simpa only [oW] using hb)
   rwa [hblk] at hs
+
+/-- `Along` from its per-prefix reading: the property at every prefix state of the fold. -/
+theorem along_of_prefix {α β : Type} {S : α → β → Prop} {g : α → β → ForInStep β} :
+    ∀ (l : List α) (s : β),
+      (∀ pre a rest, l = pre ++ a :: rest → S a (stepRun g pre s)) → Along S g l s := by
+  intro l
+  induction l with
+  | nil => intro s _; trivial
+  | cons a tl ih =>
+    intro s hall
+    rw [Along]
+    refine ⟨hall [] a tl rfl, ?_⟩
+    cases hg : g a s with
+    | done r => trivial
+    | yield r =>
+      refine ih r ?_
+      intro pre a' rest hsp
+      have hx := hall (a :: pre) a' rest (by simp [hsp])
+      rwa [show stepRun g (a :: pre) s = stepRun g pre r from by
+        simp only [stepRun, hg]] at hx
+
+/-- `FreshSide` transfers between any two model states the movement machine renders: the
+machine pins the scaffold set completely and the built set at every schematic altitude. -/
+theorem freshSide_transfer {schematic : Finset Pos} {σ σ' : State} {r : MSt}
+    {step : Conformance.TStep}
+    (hpos : ∀ p ∈ schematic, 0 ≤ p.y)
+    (hmr : MReplay σ r) (hmr' : MReplay σ' r)
+    (hf : FreshSide schematic σ' step) : FreshSide schematic σ step := by
+  cases step
+  case place b f es ey cert =>
+    intro hscne
+    have hsc' : σ'.scaf ≠ ∅ := by
+      obtain ⟨p, hp⟩ := Finset.nonempty_iff_ne_empty.mpr hscne
+      have hc := (hmr.hscaf (ofPos p)).mpr (by simpa using hp)
+      have hc' := (hmr'.hscaf (ofPos p)).mp hc
+      intro he
+      rw [he] at hc'
+      exact absurd hc' (Finset.notMem_empty _)
+    intro q hq hpath hqb
+    refine hf hsc' q hq hpath ?_
+    have hy : 0 ≤ q.y := hpos q hq
+    have hs1 := (hmr.hseal q.col q.y hy).mpr (show colPos q.col q.y ∈ σ.built from hqb)
+    exact (hmr'.hseal q.col q.y hy).mp hs1
+  all_goals trivial
+
+/-- **The freshness side, on acceptance alone** — `FreshAlong` at every step of an
+accepted trace, from the joint correspondence at each prefix (`replay_render`) and the
+order pass's open-burst invariant (`freshSide_of_jren`), transferred to every rendered
+model state (`freshSide_transfer`). The supply for `replay_physics`'s `hfreshA`. -/
+theorem freshAlong_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
+    (hterr : t.terrain.isEmpty = false) (hpos : ∀ p ∈ t.blocks, 0 ≤ p.y)
+    (h : Conformance.replay t = .pass x k n) :
+    Along (FreshAlong (SchemOf t.blocks))
+      (mbody (minXOf t) (maxXOf t) (minZOf t) (maxZOf t) (Conformance.fillableOf t))
+      t.steps.toList (minit t) := by
+  obtain ⟨h0, hs0⟩ := mreplay_of_ingest (ingestOk_of_pass h)
+  have hI0 : Inv (SchemOf t.blocks) (⟨∅, ∅, toPos t.start⟩ : State) :=
+    inv_of_empty_start rfl rfl
+  refine along_of_prefix t.steps.toList (minit t) ?_
+  intro pre a rest hsplit σ hmr
+  obtain ⟨hmrC, -, hrenC, -, -, -, hbiC, hfiC⟩ :=
+    replay_render hterr hpos hI0 rfl h0 hs0 h pre (a :: rest) hsplit
+  obtain ⟨r', ho, -⟩ := accepted_at (t := t) pre (a := a)
+    (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
+    ⟨x, k, n, by
+      rw [show pre ++ a :: (rest ++ [Conformance.TStep.walk t.start])
+          = t.steps.toList ++ [Conformance.TStep.walk t.start] from by
+        rw [hsplit]; simp, ← Array.toList_push]
+      exact (orderReplay_pass hterr h).2⟩
+  exact freshSide_transfer (schemOf_nonneg hpos) hmr hmrC
+    (freshSide_of_jren (oShift_eq_zero hterr rfl h0) hrenC hbiC hfiC ho)
 
 /-- **The physics end theorem, on acceptance alone.** `replay_physics_exact` with every
 ingestion premise discharged and `σ₀` instantiated at the empty state over the trace's own

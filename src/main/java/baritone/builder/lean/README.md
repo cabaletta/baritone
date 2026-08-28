@@ -14,11 +14,14 @@ The definition of a valid plan is implemented twice: executably in
 and formally in [`Rules.lean`](Rules.lean), over the world model of
 [`Definitions.lean`](Definitions.lean).
 Both are kept as simple as possible so they can be read side by side and checked against
-each other directly: the placement physics (stance, support, headroom, and the ten-cell
-gate box — the one dependency constraint), the movement (flat corridor walks, the
-descent-only return maneuver with its single terminal drop, the navmesh's twelve-move
-repertoire), and openness to the exterior. `Rules.lean` contains definitions only —
-no proofs — and nothing in it names a strategy, an order, or a menu.
+each other directly: the placement physics (stance, support, headroom, the ten-cell
+gate box — the one dependency constraint — and the mid-burst freshness sweep: a
+burst-served block's whole same-level schematic component must be untouched, the
+validator's placed-slice-mate check rendered as `Step.placeBlock`'s `hmate`), the
+movement (flat corridor walks, the descent-only return maneuver with its single terminal
+drop, the navmesh's twelve-move repertoire), and openness to the exterior. `Rules.lean`
+contains definitions only — no proofs — and nothing in it names a strategy, an order, or
+a menu.
 
 ## 2. The strategy is guaranteed to succeed
 
@@ -60,7 +63,10 @@ The theorems are stated in [`GuaranteedProgress.lean`](GuaranteedProgress.lean):
 * `strategy_completes_any_schematic` — end to end: for any schematic at or above the
   floor that passes Java's own solve-time terrain check, a legal, walk-justified,
   block-by-block run builds exactly that schematic, from a start the theorem constructs
-  rather than assumes.
+  rather than assumes. Every burst in that run serves a wholly untouched slice — the
+  validator's mid-burst slice-mate rule is a hypothesis of the placement step itself
+  (`Step.placeBlock`'s `hmate`), so the guaranteed schedule is validator-clean by
+  construction, not by inspection.
 
 **The menu is genuinely two-armed.** `StrategyItem` is either an ordinary
 `BraidConforming` item with a flat static proof or landing guard, or a guarded

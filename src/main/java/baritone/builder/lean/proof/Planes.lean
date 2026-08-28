@@ -2117,11 +2117,12 @@ theorem BraidSchedE.progress_park_noperch_top {Ext : ℤ × ℤ → Prop} {schem
           by_contra hqb
           exact hnw
             ⟨b0, Finset.mem_sdiff.mpr ⟨hb0T, hb0nb⟩, sh, hfit, c, hcx, q, hq, hgq, hqb⟩
+        have hTun : ∀ q ∈ Tg, q ∉ σ.built := fun q hq hqb => hnotbeg ⟨q, hq, hqb⟩
         obtain ⟨es, σ', hrun, hb', hf', hs', hshape⟩ :=
           handle_place hW.inv hscaf habove hext
             (fun _ hl => hl)
-            hfit hcne hbs hair (hTgun.1.box b0 hb0T) hcgate hacc
-        have hTun : ∀ q ∈ Tg, q ∉ σ.built := fun q hq hqb => hnotbeg ⟨q, hq, hqb⟩
+            hfit hcne hbs hair (hTgun.1.box b0 hb0T) hcgate
+            (SliceFresh.of_closed hb0T hgoodT.sub hgoodT.closed hTun) hacc
         exact ⟨b0, hb0T, hb0nb, es, σ', hrun, hb', hf', hs', hshape,
           fun _ => SliceFresh.of_closed hb0T hgoodT.sub hgoodT.closed hTun⟩
     exact braid_route_serve habove hext hgood hconnS hdisj hrkP hrkL hscaf hWA hbeg'

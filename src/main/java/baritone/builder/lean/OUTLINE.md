@@ -243,9 +243,19 @@ should not have.
 ### The pin, and what a checker change owes
 
 `Conformance.lean` is pinned: `md5sum Conformance.lean` =
-`ffe07a3552e7508562f609887a582431` (the 2026-08-20 retained-reunion round; previous pins
-`1ccec2ca36a9e220eee0e784fdd2a4fe`, `05e8266737455b0fb0e7880ddb22c518`,
-`dccb3e7cd3c37f4a4b25b3f8d095410f`).
+`f71548625e8391193ba250776cf901f8` (the burstShapeOk round; previous pins
+`ffe07a3552e7508562f609887a582431` (retained-reunion), `1ccec2ca36a9e220eee0e784fdd2a4fe`,
+`05e8266737455b0fb0e7880ddb22c518`, `dccb3e7cd3c37f4a4b25b3f8d095410f`).
+
+**Pin reconciliation (2026-08-27)**: the burstShapeOk round landed at `f7154862…` without
+recording its pin. Its corpus gate is discharged by the 2026-08-25 trust-chain audit's
+fresh sweep — 273,740 traces (the 92,068 canonical corpus plus a 200k-trace 60k-seed
+audit corpus at `/var/tmp/baritone-traces-audit`), 273,740 pass / 0 skip / 0 fail through
+this exact binary. STILL OWED by that round: eight re-recorded `expected.txt` rows with
+no negative tamper fixture (unscaffold-reach ×3, scaffold-left-standing,
+walk-after-serve ×2, wrong-burst-target, cert-stance-unstandable) — the jump-bonus
+round's debt pattern; each wants a hand-built physically-legal trace tripping exactly
+its row.
 
 **The retained-reunion round (2026-08-20)**: a minimized black-box schedule exposed one
 missing checker door after `(4,4,7)`. Java descended through retained earlier-frontier
@@ -635,3 +645,32 @@ run (387,934 unlock events, 304,694 of them at a placement).
   through: `Planner.register` (`work minted above the player`) and
   `refreshPillarHandles` (`pillar handle minted above the player`). A violation now
   fails the fuzz with a minimized witness instead of needing a census.
+
+## The mid-burst slice-mate render (2026-08-27, hmate)
+
+The 2026-08-25 trust-chain audit's criterion-0 finding, closed in the direction the owner
+ruled: PlanValidator.java GOVERNS, so the physics layer renders its check instead of
+recording a divergence. The validator's mid-burst placed-slice-mate sweep
+(`PlanValidator.java:102-110`, `sameLevelSlice` under `!scaffolds.isEmpty()`) is now
+`Step.placeBlock`'s `hmate` (`Rules.lean`): `σ.scaf ≠ ∅ → SliceFresh schematic σ b`, the
+trigger literally the validator's, with `SliceFresh` (moved from `proof/Strategy.lean`
+into `Rules.lean`) the recomputed same-level component relation. A validator-illegal
+burst is no longer a `Step` at all, so the guarantee family's constructed runs are
+validator-clean BY CONSTRUCTION — the audit's witness world (support/A/B, a Rules-legal
+burst PlanValidator throws on) is now Rules-illegal too.
+
+* **Guarantee side**: `placeEntryBlock`/`handle_place` take the freshness as a
+  hypothesis; every braid caller already held it (`SliceFresh.of_closed` over the parked
+  slice's `hTun` — the bundle-only-serves-unbegun-slices law). Scaffold-free placements
+  discharge vacuously. `strategy_completes_any_schematic` byte-identical.
+* **Trace side, checker binary UNCHANGED** (`Conformance.lean` still
+  `f71548625e8391193ba250776cf901f8`): the freshness at a mid-burst serve was already a
+  consequence of existing rows — `checkPillarChoice`'s `begun`/`built` rows re-run at
+  every scaffold cell plus the wrong-burst-target and second-placement rows. That
+  consequence is now packaged as the order-state invariant `OFreshInv`
+  (`proof/Reflect.lean`, `OBurstInv`-patterned: def, init, per-arm preservation), carried
+  by the extended `JRen`, and delivered to the step lift as `FreshSide`/`FreshAlong`
+  (`freshSide_of_jren`, `freshAlong_of_pass`), so `place_step` discharges `hmate` at
+  every accepted placement. No new rejection row, no corpus or tamper churn.
+* Rules.lean's header divergence note updated (the check is rendered, not a difference);
+  README claim 1/2 updated to match.

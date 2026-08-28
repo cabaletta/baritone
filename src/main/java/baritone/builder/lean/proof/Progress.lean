@@ -1208,6 +1208,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
     (hsneakscaf : ∀ d ∈ dirs, b.side d ∉ σ.built → (b.side d).down ∉ schematic →
       b.side d ∉ σ.scaf ∧ (b.side d).down ∉ σ.scaf)
+    (hfresh : sh.cells b ≠ [] → SliceFresh schematic σ b)
     (hI : Inv schematic σ) (hscaf : σ.scaf = ∅)
     (hdesc : (sh.support b).y < σ.feet.y) :
     ∃ (es : List Event) (σ' : State),
@@ -1227,6 +1228,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have s₂ : Step schematic ⟨σ.built, σ.scaf, b⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inl rfl) hsupp (hsky _ (skyBox_up b)) hgateb
+        (fun hne => absurd hscaf hne)
     exact ⟨[.returnManeuver b, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
@@ -1244,7 +1246,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have s₂ : Step schematic ⟨σ.built, σ.scaf, (b.side d).up⟩ (.placeBlock b)
         ⟨insert b σ.built, σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb (Or.inr ⟨d, hd, rfl⟩) hstand
-        (hsky _ (skyBox_side_upUp b hd)) hgateb
+        (hsky _ (skyBox_side_upUp b hd)) hgateb (fun hne => absurd hscaf hne)
     exact ⟨[.returnManeuver (b.side d).up, .placeBlock b], ⟨insert b σ.built, σ.scaf, b.up⟩,
       .cons hI s₁ (.cons (hI.step s₁) s₂ (.nil ((hI.step s₁).step s₂))),
       rfl, rfl, rfl, .skip nofun (.skip nofun .nil),
@@ -1275,6 +1277,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have s₃ : Step schematic ⟨σ.built, insert b.down σ.scaf, b.down.up⟩ (.placeBlock b)
         ⟨insert b σ.built, insert b.down σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb2 (Or.inl (by simp)) hstand2 hhead2 hgateb
+        (fun _ => hfresh (by simp [Shape.cells]))
     have hnotin : b.down ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
     -- the sneak sight: atop the fresh block, the fit's `gapEverBreakable` direction is
     -- open at the two lower cells — the burst's own scaffold re-check closing the
@@ -1365,6 +1368,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
     have s₃ : Step schematic ⟨σ.built, insert (b.side d) σ.scaf, (b.side d).up⟩
         (.placeBlock b) ⟨insert b σ.built, insert (b.side d) σ.scaf, b.up⟩ :=
       .placeBlock hbschem hairb2 (Or.inr ⟨d, hd, rfl⟩) hstand2 hhead2 hgateb
+        (fun _ => hfresh (by simp [Shape.cells]))
     have hnotin : b.side d ∉ σ.scaf := fun h => hcair (Or.inr (Or.inr h))
     -- the edge sight: the pillar stands beside the fresh block, one below the feet, and
     -- both sight cells over it are the block's own sky box
@@ -1467,6 +1471,7 @@ theorem ShapeFits.placeEntryBlock {schematic : Finset Pos} {σ : State} {b : Pos
         ⟨insert b σ.built, insert (b.side d).down.up (insert (b.side d).down σ.scaf),
           b.up⟩ :=
       .placeBlock hbschem hairb4 (Or.inr ⟨d, hd, hstance4⟩) hstand4 hhead4 hgateb
+        (fun _ => hfresh (by simp [Shape.cells]))
     have hnotin1 : (b.side d).down ∉ σ.scaf := fun h => h1air (Or.inr (Or.inr h))
     have hnotinA : (b.side d).down.up ∉ insert (b.side d).down σ.scaf := by
       intro h
@@ -1700,7 +1705,9 @@ theorem access_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         ⟨insert w σ.built, σ.scaf, w.up⟩ := by
       rcases hws with rfl | ⟨d, hd, hsd⟩
       · exact .placeBlock hw hairw (Or.inl rfl) hstand hhead hgatew
+          (fun hne => absurd hscaf hne)
       · exact .placeBlock hw hairw (Or.inr ⟨d, hd, hsd⟩) hstand hhead hgatew
+          (fun hne => absurd hscaf hne)
     exact ⟨[.placeBlock w], _, .cons hIs hstep trivial (.nil (hIs.step hstep)),
       rfl, rfl, rfl, .skip nofun .nil, by simp⟩
   -- an endpoint of a move from the feet is standable (the feet themselves included)
@@ -1795,6 +1802,7 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
     (hbschem : b ∈ schematic) (hairb : ¬ σ.solid b)
     (hgateb : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
     (hcgate : ∀ c ∈ sh.cells b, ∀ q ∈ schematic, gateBox c q → q ∈ σ.built)
+    (hfresh : SliceFresh schematic σ b)
     (hacc : HandleAccessibleFrom Ext σ owed σ.feet ((sh.support b).up)) :
     ∃ (es : List Event) (σ' : State),
       WalkRun Ext schematic (Inv schematic) σ es σ' ∧
@@ -1830,6 +1838,7 @@ theorem handle_place {Ext : ℤ × ℤ → Prop} {schematic : Finset Pos} {σ : 
         (fun d _ _ _ => by
           rw [show (⟨σ.built, σ.scaf, x⟩ : State).scaf = σ.scaf from rfl, hscaf]
           exact ⟨Finset.notMem_empty _, Finset.notMem_empty _⟩)
+        (fun _ => hfresh)
         hIx hscaf hdesc
     exact ⟨es, σ', hes ▸ WalkRun.of_head_walk (hes ▸ hrun) hm hnone,
       hb', hf', hs', hshape⟩

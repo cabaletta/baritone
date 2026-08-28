@@ -50,7 +50,13 @@ live one layer up, in the strategy tower's escape certificates (`proof/Braid.lea
 granularity matches the validator: `Step.placeBlock` is its block-by-block form (one
 cell, jump or perch stance, feet ending atop the block), and `proof/Strategy.lean`'s
 `placed_against_solid` makes the placement physics explicit — every block lands against
-an existing solid face, the cell below or a cardinal neighbour, ground included.
+an existing solid face, the cell below or a cardinal neighbour, ground included. The
+validator's remaining placement row is rendered too: a mid-burst `PLACE_AT` sweeps the
+served block's same-level schematic component and rejects a placed slice-mate
+(`PlanValidator.java`'s `sameLevelSlice` loop under `!scaffolds.isEmpty()`), and
+`Step.placeBlock`'s `hmate` is that check verbatim — `σ.scaf ≠ ∅`, the model's reading
+of a standing burst, triggers `SliceFresh`, so a validator-illegal burst is not a `Step`
+at all and the guaranteed runs are validator-clean by construction.
 
 This file contains definitions only. Every proof about these relations — and the
 arithmetic model of the Java descent guard — lives in `proof/Strategy.lean`.
@@ -83,6 +89,17 @@ def BreakSight (σ : State) (c : Pos) : Prop :=
   (c = σ.feet.down.down ∧ ∃ d ∈ dirs,
     ¬ σ.solid (σ.feet.side d) ∧ ¬ σ.solid (σ.feet.side d).up ∧
     ¬ σ.solid (σ.feet.side d).down ∧ ¬ σ.solid (σ.feet.side d).down.down)
+
+/-- The target's entire same-level schematic component is untouched in `σ` — the
+validator's mid-burst slice-mate check (`PlanValidator.java`'s `sameLevelSlice` sweep on a
+`PLACE_AT` with scaffolding standing), as the recomputed component relation. Java enforces
+it whenever a schematic block is served inside a scaffold burst: once any member of a
+slice has landed, the rest of that slice must be continued from its ordinary frontier
+rather than by erecting a stale pillar — and the sight-lines of the burst's own
+unscaffolds lean on exactly this, since a placed slice-mate would be a solid cell
+cardinally beside the block the player is about to stand on. -/
+def SliceFresh (schematic : Finset Pos) (σ : State) (b : Pos) : Prop :=
+  ∀ q ∈ schematic, Relation.ReflTransGen (sliceAdj schematic) b q → q ∉ σ.built
 
 /-- The physics plus THE constraint. A return maneuver may only go to the same height or
 lower — the idealized, descent-only reading of the planner's `RETURN_MANEUVER_TO`; its
@@ -133,7 +150,8 @@ inductive Step (schematic : Finset Pos) : State → Event → State → Prop
       (hstance : σ.feet = b ∨ ∃ d ∈ dirs, σ.feet = (b.side d).up)
       (hstand : σ.solid σ.feet.down)
       (hhead : ¬ σ.solid σ.feet.up)
-      (hgate : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built) :
+      (hgate : ∀ q ∈ schematic, gateBox b q → q ∈ σ.built)
+      (hmate : σ.scaf ≠ ∅ → SliceFresh schematic σ b) :
       Step schematic σ (.placeBlock b) ⟨insert b σ.built, σ.scaf, b.up⟩
 
 /-- A run whose every state (including the endpoints) satisfies the invariant `I`. -/

@@ -1691,8 +1691,11 @@ theorem replay_move_step_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
   have hord : OrderSide (SchemOf t.blocks) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) a := by
     rcases hmv with ⟨c, rfl⟩ | ⟨c, d, rfl⟩ | ⟨tg, nm, fo, ce, rfl⟩ | ⟨tg, ce, rfl⟩ <;>
       trivial
+  have hfrS : FreshSide (SchemOf t.blocks) (mrun (⟨∅, ∅, toPos t.start⟩ : State) pre) a := by
+    rcases hmv with ⟨c, rfl⟩ | ⟨c, d, rfl⟩ | ⟨tg, nm, fo, ce, rfl⟩ | ⟨tg, ce, rfl⟩ <;>
+      trivial
   obtain ⟨es, hrun, hevents⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
-    hjren.2.2.2.2.2 hjren.1 hjren.2.1 hord (schemOf_nonneg hpos) hm
+    hjren.2.2.2.2.2.1 hjren.1 hjren.2.1 hord hfrS (schemOf_nonneg hpos) hm
   refine ⟨es, ?_, ?_⟩
   · rw [mrun_append]
     exact hrun
@@ -1736,7 +1739,7 @@ theorem replay_moves_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
     rw [List.append_nil]
     have hjren := replay_render hterr hpos (inv_of_empty_start rfl rfl) rfl hmr hms h pre
       post (by rw [hts]; simp)
-    exact ⟨[], .nil hjren.2.2.2.2.2, by simp⟩
+    exact ⟨[], .nil hjren.2.2.2.2.2.1, by simp⟩
   | cons a l' ih =>
     intro pre post hts hnp hscP hscE
     have htsA : t.steps.toList = pre ++ (a :: (l' ++ post)) := by rw [hts]; simp
@@ -1938,7 +1941,8 @@ theorem opening_place_run_of_pass {t : Conformance.Trace} {x : Bool} {k n : Nat}
       (post := rest ++ [Conformance.TStep.walk t.start]) (s := oinit t)
       (oaccept_of_pass hterr h _ (by rw [hts]; simp))
     obtain ⟨es₂, hrun₂, hevents₂⟩ := replay_events (fun _ _ _ hI' hs => Inv.step hI' hs)
-      hjren.2.2.2.2.2 hjren.1 hjren.2.1 (orderSide_of_sync hjren.2.2.2.2.1 hjren.1 hoP)
+      hjren.2.2.2.2.2.1 hjren.1 hjren.2.1 (orderSide_of_sync hjren.2.2.2.2.1 hjren.1 hoP)
+      (freshSide_of_jren hsh hjren.2.2.1 hjren.2.2.2.2.2.2.1 hjren.2.2.2.2.2.2.2 hoP)
       (schemOf_nonneg hpos) hmP
     have hes₂ : es₂ = [.placeBlock (toPos p)] := hevents₂
     have hno₂ : Event.scaffold ∉ es₂ := by rw [hes₂]; simp
@@ -3482,7 +3486,7 @@ theorem replay_braid_thread_of_pass {t : Conformance.Trace} {x : Bool} {k n : Na
         (toPos p).up⟩ : State) := by
     refine ⟨fun s hs q hq hgq => ?_, fun s hs => absurd hs (Finset.notMem_empty s)⟩
     rcases hs with hs | hs
-    · have hg := hrenP.2.2.2.2.2.gateSound s (Or.inl (by rw [hstateP]; exact hs)) q hq hgq
+    · have hg := hrenP.2.2.2.2.2.1.gateSound s (Or.inl (by rw [hstateP]; exact hs)) q hq hgq
       rw [hstateP] at hg
       exact hg
     · exact absurd hs (Finset.notMem_empty s)
