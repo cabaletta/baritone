@@ -29,7 +29,9 @@ unimined {
     // upstream's fabric.mod.json references an icon that isn't in the repo —
     // pre-existing packaging wart, not a remap error
     remap {
-        footgunChecks.set(xyz.wagyourtail.unimined.remap.FootgunCheckLevel.WARN)
+        checks {
+            jarLint.set(xyz.wagyourtail.unimined.api.spec.CheckLevel.WARN)
+        }
     }
 }
 
