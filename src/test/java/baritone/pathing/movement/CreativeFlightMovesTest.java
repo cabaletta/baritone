@@ -17,6 +17,8 @@
 
 package baritone.pathing.movement;
 
+import baritone.api.utils.BetterBlockPos;
+import baritone.pathing.movement.movements.MovementFly;
 import org.junit.Test;
 
 import java.util.HashSet;
@@ -45,6 +47,23 @@ public class CreativeFlightMovesTest {
         }
         assertEquals(26, count);
         assertEquals(26, offsets.size());
+    }
+
+
+    @Test
+    public void diagonalFlightAcceptsEveryIntermediateBlockPosition() {
+        BetterBlockPos src = new BetterBlockPos(0, 64, 0);
+        BetterBlockPos dest = new BetterBlockPos(1, 65, 1);
+        Set<BetterBlockPos> valid = MovementFly.validPositions(src, dest);
+
+        assertEquals(8, valid.size());
+        for (int x = 0; x <= 1; x++) {
+            for (int y = 64; y <= 65; y++) {
+                for (int z = 0; z <= 1; z++) {
+                    assertTrue(valid.contains(new BetterBlockPos(x, y, z)));
+                }
+            }
+        }
     }
 
     @Test
