@@ -91,7 +91,19 @@ public final class MovementFly extends Movement {
 
     @Override
     protected Set<BetterBlockPos> calculateValidPositions() {
-        return ImmutableSet.of(src, dest);
+        return validPositions(src, dest);
+    }
+
+    static Set<BetterBlockPos> validPositions(BetterBlockPos src, BetterBlockPos dest) {
+        ImmutableSet.Builder<BetterBlockPos> positions = ImmutableSet.builder();
+        for (int x = Math.min(src.x, dest.x); x <= Math.max(src.x, dest.x); x++) {
+            for (int y = Math.min(src.y, dest.y); y <= Math.max(src.y, dest.y); y++) {
+                for (int z = Math.min(src.z, dest.z); z <= Math.max(src.z, dest.z); z++) {
+                    positions.add(new BetterBlockPos(x, y, z));
+                }
+            }
+        }
+        return positions.build();
     }
 
     @Override
