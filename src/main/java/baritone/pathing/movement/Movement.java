@@ -115,6 +115,18 @@ public abstract class Movement implements IMovement, MovementHelper {
         return getValidPositions().contains(ctx.playerFeet()) || getValidPositions().contains(((PathingBehavior) baritone.getPathingBehavior()).pathStart());
     }
 
+    protected boolean shouldDisableFlight() {
+        return true;
+    }
+
+    protected boolean shouldHandleLiquidMovement() {
+        return true;
+    }
+
+    protected boolean shouldHandleWallCollision() {
+        return true;
+    }
+
     /**
      * Handles the execution of the latest Movement
      * State, and offers a Status to the calling class.
@@ -123,9 +135,11 @@ public abstract class Movement implements IMovement, MovementHelper {
      */
     @Override
     public MovementStatus update() {
-        ctx.player().getAbilities().flying = false;
+        if (shouldDisableFlight()) {
+            ctx.player().getAbilities().flying = false;
+        }
         currentState = updateState(currentState);
-        if (MovementHelper.isLiquid(ctx, ctx.playerFeet()) || ctx.player().isInWater()) {
+        if (shouldHandleLiquidMovement() && (MovementHelper.isLiquid(ctx, ctx.playerFeet()) || ctx.player().isInWater())) {
             if (shouldSwim()) {
                 // sprint is what enters and keeps the swim state. vanilla only STARTS sprinting from
                 // the key while on the ground or eye-underwater, and actively cancels it at the water
@@ -154,7 +168,7 @@ public abstract class Movement implements IMovement, MovementHelper {
                 }
             }
         }
-        if (ctx.player().isInWall()) {
+        if (shouldHandleWallCollision() && ctx.player().isInWall()) {
             ctx.getSelectedBlock().ifPresent(pos -> MovementHelper.switchToBestToolFor(ctx, BlockStateInterface.get(ctx, pos)));
             currentState.setInput(Input.CLICK_LEFT, true);
         }

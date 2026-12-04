@@ -106,6 +106,9 @@ public final class AStarPathFinder extends AbstractNodeCostSearch {
                 return Optional.of(new Path(realStart, startNode, currentNode, numNodes, goal, calcContext));
             }
             for (Moves moves : allMoves) {
+                if (!moves.isAvailable(calcContext.canCreativeFly)) {
+                    continue;
+                }
                 int newX = currentNode.x + moves.xOffset;
                 int newZ = currentNode.z + moves.zOffset;
                 if ((newX >> 4 != currentNode.x >> 4 || newZ >> 4 != currentNode.z >> 4) && !calcContext.isLoaded(newX, newZ)) {

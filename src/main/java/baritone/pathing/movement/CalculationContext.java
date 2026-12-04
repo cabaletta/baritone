@@ -62,6 +62,8 @@ public class CalculationContext {
     public final boolean hasWaterBucket;
     public final boolean hasThrowaway;
     public final boolean canSprint;
+    /** Whether the player is currently authorized for and actively using Creative flight. */
+    public final boolean canCreativeFly;
     protected final double placeBlockCost; // protected because you should call the function instead
     public final boolean allowBreak;
     public final List<Block> allowBreakAnyway;
@@ -119,13 +121,18 @@ public class CalculationContext {
                 Baritone.settings().allowWaterBucketFall.value && Inventory.isHotbarSlot(baritone.getPlayerContext().player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER)) && baritone.getPlayerContext().world().dimension() != Level.NETHER,
                 Baritone.settings().allowSprint.value && baritone.getPlayerContext().player().getFoodData().getFoodLevel() > 6,
                 frostWalkerLevel(baritone.getPlayerContext().player()),
-                waterSpeedMultiplier(baritone.getPlayerContext().player())
+                waterSpeedMultiplier(baritone.getPlayerContext().player()),
+                activeCreativeFlight(baritone)
         );
     }
 
     // everything that needs a player or a world comes in as a parameter so you can build one of these with no game running
     // all the settings get snapshotted in here so nobody can accidentally read them differently
     protected CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, WorldData worldData, BlockStateInterface bsi, ToolSet toolSet, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier) {
+        this(baritone, forUseOnAnotherThread, world, worldData, bsi, toolSet, hasThrowaway, hasWaterBucket, canSprint, frostWalker, waterSpeedMultiplier, false);
+    }
+
+    private CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, WorldData worldData, BlockStateInterface bsi, ToolSet toolSet, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier, boolean canCreativeFly) {
         this.precomputedData = PrecomputedData.forCurrentSettings();
         this.safeForThreadedUse = forUseOnAnotherThread;
         this.baritone = baritone;
@@ -136,6 +143,7 @@ public class CalculationContext {
         this.hasThrowaway = hasThrowaway;
         this.hasWaterBucket = hasWaterBucket;
         this.canSprint = canSprint;
+        this.canCreativeFly = canCreativeFly;
         this.minY = bsi.minY;
         this.maxY = bsi.maxY;
         this.placeBlockCost = Baritone.settings().blockPlacementPenalty.value;
@@ -169,6 +177,11 @@ public class CalculationContext {
         // because if some movements are calculated one way and others are calculated another way,
         // then you get a wildly inconsistent path that isn't optimal for either scenario.
         this.worldBorder = bsi.worldBorder;
+    }
+
+    private static boolean activeCreativeFlight(IBaritone baritone) {
+        var abilities = baritone.getPlayerContext().player().getAbilities();
+        return abilities.mayfly && abilities.flying;
     }
 
     private static int frostWalkerLevel(LocalPlayer player) {
