@@ -15,10 +15,10 @@
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-package baritone.pathing.movement;
+package baritone.pathing.movement.movements;
 
 import baritone.api.utils.BetterBlockPos;
-import baritone.pathing.movement.movements.MovementFly;
+import baritone.pathing.movement.Moves;
 import org.junit.Test;
 
 import java.util.HashSet;
@@ -48,7 +48,6 @@ public class CreativeFlightMovesTest {
         assertEquals(26, count);
         assertEquals(26, offsets.size());
     }
-
 
     @Test
     public void diagonalFlightAcceptsEveryIntermediateBlockPosition() {
