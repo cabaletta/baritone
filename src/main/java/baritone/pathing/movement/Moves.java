@@ -100,6 +100,246 @@ public enum Moves {
         }
     },
 
+    FLY_NORTH_EAST(1, 0, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, 0, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, 0, -1);
+        }
+    },
+
+    FLY_NORTH_WEST(-1, 0, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, 0, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, 0, -1);
+        }
+    },
+
+    FLY_SOUTH_EAST(1, 0, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, 0, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, 0, 1);
+        }
+    },
+
+    FLY_SOUTH_WEST(-1, 0, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, 0, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, 0, 1);
+        }
+    },
+
+    FLY_UP_NORTH(0, 1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 0, 1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 0, 1, -1);
+        }
+    },
+
+    FLY_UP_SOUTH(0, 1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 0, 1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 0, 1, 1);
+        }
+    },
+
+    FLY_UP_EAST(1, 1, 0, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, 1, 0);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, 1, 0);
+        }
+    },
+
+    FLY_UP_WEST(-1, 1, 0, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, 1, 0);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, 1, 0);
+        }
+    },
+
+    FLY_DOWN_NORTH(0, -1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 0, -1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 0, -1, -1);
+        }
+    },
+
+    FLY_DOWN_SOUTH(0, -1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 0, -1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 0, -1, 1);
+        }
+    },
+
+    FLY_DOWN_EAST(1, -1, 0, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, -1, 0);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, -1, 0);
+        }
+    },
+
+    FLY_DOWN_WEST(-1, -1, 0, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, -1, 0);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, -1, 0);
+        }
+    },
+
+    FLY_UP_NORTH_EAST(1, 1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, 1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, 1, -1);
+        }
+    },
+
+    FLY_UP_NORTH_WEST(-1, 1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, 1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, 1, -1);
+        }
+    },
+
+    FLY_UP_SOUTH_EAST(1, 1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, 1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, 1, 1);
+        }
+    },
+
+    FLY_UP_SOUTH_WEST(-1, 1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, 1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, 1, 1);
+        }
+    },
+
+    FLY_DOWN_NORTH_EAST(1, -1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, -1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, -1, -1);
+        }
+    },
+
+    FLY_DOWN_NORTH_WEST(-1, -1, -1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, -1, -1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, -1, -1);
+        }
+    },
+
+    FLY_DOWN_SOUTH_EAST(1, -1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, 1, -1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, 1, -1, 1);
+        }
+    },
+
+    FLY_DOWN_SOUTH_WEST(-1, -1, 1, true) {
+        @Override
+        public Movement apply0(CalculationContext context, BetterBlockPos src) {
+            return flightMovement(context, src, -1, -1, 1);
+        }
+
+        @Override
+        public double cost(CalculationContext context, int x, int y, int z) {
+            return flightCost(context, x, y, z, -1, -1, 1);
+        }
+    },
+
     DOWNWARD(0, -1, 0) {
         @Override
         public Movement apply0(CalculationContext context, BetterBlockPos src) {
@@ -423,6 +663,14 @@ public enum Moves {
         this.dynamicXZ = dynamicXZ;
         this.dynamicY = dynamicY;
         this.creativeFlightMovement = creativeFlightMovement;
+    }
+
+    private static Movement flightMovement(CalculationContext context, BetterBlockPos src, int dx, int dy, int dz) {
+        return new MovementFly(context.getBaritone(), src, new BetterBlockPos(src.x + dx, src.y + dy, src.z + dz));
+    }
+
+    private static double flightCost(CalculationContext context, int x, int y, int z, int dx, int dy, int dz) {
+        return MovementFly.cost(context, x, y, z, x + dx, y + dy, z + dz);
     }
 
     public boolean isCreativeFlightMovement() {

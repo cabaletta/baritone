@@ -19,6 +19,9 @@ package baritone.pathing.movement;
 
 import org.junit.Test;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -26,16 +29,22 @@ import static org.junit.Assert.assertTrue;
 public class CreativeFlightMovesTest {
 
     @Test
-    public void creativeFlightMovesAreSixAxisAlignedSteps() {
+    public void creativeFlightMovesCoverAllTwentySixNeighborOffsets() {
         int count = 0;
+        Set<String> offsets = new HashSet<>();
         for (Moves move : Moves.values()) {
             if (move.isCreativeFlightMovement()) {
                 count++;
                 int manhattanOffset = Math.abs(move.xOffset) + Math.abs(move.yOffset) + Math.abs(move.zOffset);
-                assertEquals(1, manhattanOffset);
+                assertTrue(Math.abs(move.xOffset) <= 1);
+                assertTrue(Math.abs(move.yOffset) <= 1);
+                assertTrue(Math.abs(move.zOffset) <= 1);
+                assertTrue(manhattanOffset >= 1 && manhattanOffset <= 3);
+                assertTrue(offsets.add(move.xOffset + "," + move.yOffset + "," + move.zOffset));
             }
         }
-        assertEquals(6, count);
+        assertEquals(26, count);
+        assertEquals(26, offsets.size());
     }
 
     @Test
