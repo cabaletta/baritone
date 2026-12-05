@@ -305,6 +305,9 @@ public class PathExecutor implements IPathExecutor, Helper {
     }
 
     private boolean possiblyOffPath(Tuple<Double, BlockPos> status, double leniency) {
+        if (status.getA() <= leniency) {
+            return false;
+        }
         // A path position can become stale while the executor advances or recovers.
         // Do not index the path unless both the movement and its destination exist.
         boolean validPathPosition = pathPosition >= 0
