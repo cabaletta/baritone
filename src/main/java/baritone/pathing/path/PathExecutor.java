@@ -49,7 +49,6 @@ public class PathExecutor implements IPathExecutor, Helper {
 
     private static final double MAX_MAX_DIST_FROM_PATH = 3;
     private static final double MAX_DIST_FROM_PATH = 2;
-    private static final double MAX_TRAVERSE_VERTICAL_OFFSET = 1.5D;
 
     /**
      * Default value is equal to 10 seconds. It's find to decrease it, but it must be at least 5.5s (110 ticks).
@@ -130,9 +129,8 @@ public class PathExecutor implements IPathExecutor, Helper {
                 }
             }
         }
-        boolean airborneTraverse = isAirborneTraverse();
-        Tuple<Double, BlockPos> status = closestPathPos(path, airborneTraverse);
-        if (possiblyOffPath(status, airborneTraverse, MAX_DIST_FROM_PATH)) {
+        Tuple<Double, BlockPos> status = closestPathPos(path);
+        if (possiblyOffPath(status, MAX_DIST_FROM_PATH)) {
             ticksAway++;
             System.out.println("FAR AWAY FROM PATH FOR " + ticksAway + " TICKS. Current distance: " + status.getA() + ". Threshold: " + MAX_DIST_FROM_PATH);
             if (ticksAway > MAX_TICKS_AWAY) {
@@ -143,7 +141,7 @@ public class PathExecutor implements IPathExecutor, Helper {
         } else {
             ticksAway = 0;
         }
-        if (possiblyOffPath(status, airborneTraverse, MAX_MAX_DIST_FROM_PATH)) { // ok, stop right away, we're way too far.
+        if (possiblyOffPath(status, MAX_MAX_DIST_FROM_PATH)) { // ok, stop right away, we're way too far.
             logDebug("too far from path");
             cancel();
             return false;
@@ -258,35 +256,15 @@ public class PathExecutor implements IPathExecutor, Helper {
         return canCancel && flight == null; // movement is in progress, but if it reports cancellable, PathingBehavior is good to cut onto the next path
     }
 
-    private boolean isAirborneTraverse() {
-        return !ctx.player().onGround()
-                && pathPosition >= 0
-                && pathPosition < path.movements().size()
-                && path.movements().get(pathPosition) instanceof MovementTraverse;
-    }
-
     private Tuple<Double, BlockPos> closestPathPos(IPath path) {
-        return closestPathPos(path, false);
-    }
-
-    private Tuple<Double, BlockPos> closestPathPos(IPath path, boolean currentMovementOnly) {
         double best = -1;
-        double bestVerticalOffset = Double.MAX_VALUE;
         BlockPos bestPos = null;
-        Iterable<IMovement> movements = currentMovementOnly
-                ? Collections.singletonList(path.movements().get(pathPosition))
-                : path.movements();
-        for (IMovement movement : movements) {
+        for (IMovement movement : path.movements()) {
             for (BlockPos pos : ((Movement) movement).getValidPositions()) {
-                double dist = currentMovementOnly
-                        ? VecUtils.entityFlatDistanceToCenter(ctx.player(), pos)
-                        : VecUtils.entityDistanceToCenter(ctx.player(), pos);
-                double verticalOffset = Math.abs(ctx.player().position().y - (pos.getY() + 0.5D));
-                if (dist < best || best == -1
-                        || (currentMovementOnly && dist == best && verticalOffset < bestVerticalOffset)) {
+                double dist = VecUtils.entityDistanceToCenter(ctx.player(), pos);
+                if (dist < best || best == -1) {
                     best = dist;
                     bestPos = pos;
-                    bestVerticalOffset = verticalOffset;
                 }
             }
         }
@@ -326,44 +304,24 @@ public class PathExecutor implements IPathExecutor, Helper {
         return positions.contains(ctx.playerFeet());
     }
 
-    private boolean possiblyOffPath(Tuple<Double, BlockPos> status, boolean airborneTraverse, double leniency) {
-        boolean hasCurrentMovement = pathPosition >= 0
-                && pathPosition < path.movements().size()
-                && pathPosition + 1 < path.positions().size();
-
-        if (airborneTraverse) {
-            // Keep horizontal and vertical checks anchored to the active traverse,
-            // rather than allowing a nearby, unrelated path segment to mask deviation.
-            double verticalOffset = Math.abs(ctx.player().position().y - (status.getB().getY() + 0.5D));
-            if (!ctx.player().onClimbable() && verticalOffset > MAX_TRAVERSE_VERTICAL_OFFSET) {
-                return true;
-            }
-            return status.getA() >= leniency;
-        }
-
+    private boolean possiblyOffPath(Tuple<Double, BlockPos> status, double leniency) {
         if (status.getA() <= leniency) {
             return false;
         }
-        if (!hasCurrentMovement) {
+        // A path position can become stale while the executor advances or recovers.
+        // Do not index the path unless both the movement and its destination exist.
+        if (pathPosition < 0
+                || pathPosition >= path.movements().size()
+                || pathPosition + 1 >= path.positions().size()) {
             return true;
         }
-
-        IMovement current = path.movements().get(pathPosition);
-        if (current instanceof MovementFall) {
+        if (path.movements().get(pathPosition) instanceof MovementFall) {
             BlockPos fallDest = path.positions().get(pathPosition + 1);
             return VecUtils.entityFlatDistanceToCenter(ctx.player(), fallDest) >= leniency;
         }
-        if (current instanceof MovementTraverse && !ctx.player().onGround()) {
-            BlockPos traverseSrc = path.positions().get(pathPosition);
-            BlockPos traverseDest = path.positions().get(pathPosition + 1);
-            double distanceFromTraverse = Math.min(
-                    VecUtils.entityFlatDistanceToCenter(ctx.player(), traverseSrc),
-                    VecUtils.entityFlatDistanceToCenter(ctx.player(), traverseDest)
-            );
-            return distanceFromTraverse >= leniency;
-        }
         return true;
     }
+
     /**
      * Regardless of current path position, snap to the current player feet if possible
      *
