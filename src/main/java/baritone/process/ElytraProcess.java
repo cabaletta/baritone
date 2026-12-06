@@ -77,6 +77,8 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
     private boolean allowAboveRoof;
     private final Semaphore npfSema = new Semaphore(1);
 
+    private BetterBlockPos lastTakeoffAttempt;
+
     private static final int SHORT_LANDING_COLUMN_HEIGHT = 15;
     private static final int LONG_LANDING_COLUMN_HEIGHT = 39;
     private static final long LANDING_SEARCH_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(25); // half a tick
@@ -261,6 +263,15 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             this.state = State.AUTO_TAKEOFF;
         }
 
+        if (this.state == State.AUTO_TAKEOFF || this.state == State.MANUAL_TAKEOFF) {
+            BetterBlockPos playerPos = ctx.playerFeet();
+            if (this.behavior.pathManager.getPath().isEmpty()
+                    && (this.lastTakeoffAttempt == null || playerPos.distanceSq(this.lastTakeoffAttempt) > 100)) {
+                this.lastTakeoffAttempt = playerPos;
+                this.behavior.pathManager.pathToDestination(playerPos);
+            }
+        }
+
         if (this.state == State.AUTO_TAKEOFF) {
             if (shouldLandForSafety()) {
                 logDirect("Not taking off, because elytra durability or fireworks are so low that I would immediately emergency land anyway.");
@@ -382,6 +393,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         this.allowAboveBuildLimit = Baritone.settings().elytraAllowAboveBuildLimit.value;
         this.allowAboveRoof = Baritone.settings().elytraAllowAboveRoof.value;
         this.behavior = new ElytraBehavior(this.baritone, this, getNpfContext(), destination, appendDestination);
+        this.lastTakeoffAttempt = ctx.playerFeet();
 
         if (ctx.world() != null) {
             this.repackChunks();
