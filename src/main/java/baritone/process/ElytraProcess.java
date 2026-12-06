@@ -24,7 +24,9 @@ import baritone.api.event.events.type.EventState;
 import baritone.api.event.listener.AbstractGameEventListener;
 import baritone.api.pathing.goals.Goal;
 import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.pathing.goals.GoalNear;
 import baritone.api.pathing.goals.GoalXZ;
+import baritone.api.pathing.movement.ActionCosts;
 import baritone.api.pathing.movement.IMovement;
 import baritone.api.pathing.path.IPathExecutor;
 import baritone.api.process.IBaritoneProcess;
@@ -278,9 +280,23 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
                 onLostControl();
                 return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
-            if (this.behavior.pathManager.getPath().isEmpty()) {
+
+            Goal goal = new GoalTakeoff(new GoalNear(currentDestination(), 48));
+            if (goal.isInGoal(ctx.playerFeet())) {
+                logDirect("Reached destination before takeoff. Done :)");
+                onLostControl();
                 return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
+
+            if (calcFailed) {
+                logDirect("Takeoff failed.");
+                onLostControl();
+                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
+            }
+            if (this.behavior.pathManager.getPath().isEmpty()) {
+                return new PathingCommand(goal, PathingCommandType.SET_GOAL_AND_PATH);
+            }
+
             baritone.getInputOverrideHandler().clearAllKeys();
             final boolean isJumpBlocked = ctx.world().getBlockCollisions(ctx.player(), ctx.player().getBoundingBox().move(0, 0.5, 0)).iterator().hasNext();
             if (ctx.player().onGround() && !isJumpBlocked) {
@@ -289,14 +305,14 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             } else if (!ctx.player().onGround()) {
                 this.state = State.START_FLYING;
             } else {
-                onLostControl();
-                // TODO walk to a suitable location ourselves
-                logDirect("Takeoff failed. Try again in a position with more space or disable elytraAutoJump and manually start flying.");
-                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
+                return new PathingCommand(goal, PathingCommandType.SET_GOAL_AND_PATH);
             }
         }
 
         if (this.state == State.START_FLYING) {
+            if (!isSafeToCancel) {
+                baritone.getPathingBehavior().secretInternalSegmentCancel();
+            }
             baritone.getInputOverrideHandler().clearAllKeys();
             if (!ctx.player().onGround() && !ctx.player().input.keyPresses.jump()) {
                 baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, true);
@@ -482,6 +498,21 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
         State(String desc) {
             this.description = desc;
+        }
+    }
+
+    // do NOT inherit from GoalNear or PathingBehavior will simplify to GoalXZ
+    private static record GoalTakeoff(Goal destGoal) implements Goal {
+        @Override
+        public boolean isInGoal(int x, int y, int z) {
+            return destGoal().isInGoal(x, y, z);
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            // Arbitrary bias towards high y levels
+            // Definitely not consistent but should actually be admissible
+            return destGoal().heuristic(x, y, z) - y * ActionCosts.JUMP_ONE_BLOCK_COST;
         }
     }
 
