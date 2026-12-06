@@ -258,9 +258,19 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         }
 
         if (this.state == State.FLYING || this.state == State.START_FLYING) {
-            this.state = ctx.player().onGround() && Baritone.settings().elytraAutoJump.value
-                    ? State.LOCATE_JUMP
-                    : State.START_FLYING;
+            if (ctx.player().onGround()) {
+                // crashed or something, takeoff again
+                this.state = Baritone.settings().elytraAutoJump.value
+                        ? State.LOCATE_JUMP
+                        : State.MANUAL_TAKEOFF;
+            } else {
+                // try resuming flight before we hit the ground
+                this.state = State.START_FLYING;
+            }
+        }
+
+        if (this.state == State.MANUAL_TAKEOFF && Baritone.settings().elytraAutoJump.value) {
+            this.state = State.LOCATE_JUMP;
         }
 
         if (this.state == State.LOCATE_JUMP) {
@@ -327,11 +337,11 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
                 baritone.getPathingBehavior().secretInternalSegmentCancel();
             }
             baritone.getInputOverrideHandler().clearAllKeys();
-            // TODO 1.21.5: replace `ctx.player().getDeltaMovement().y < -0.377` with `ctx.player().fallDistance > 1.0f`
-            if (ctx.player().getDeltaMovement().y < -0.377) {
+            if (!ctx.player().onGround() && !ctx.player().input.keyPresses.jump()) {
                 baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, true);
             }
         }
+
         return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
     }
 
@@ -504,6 +514,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         PAUSE("Waiting for elytra path"),
         GET_TO_JUMP("Walking to takeoff"),
         START_FLYING("Begin flying"),
+        MANUAL_TAKEOFF("Waiting for manual takeoff"),
         FLYING("Flying"),
         LANDING("Landing");
 
