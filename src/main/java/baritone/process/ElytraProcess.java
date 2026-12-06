@@ -24,8 +24,9 @@ import baritone.api.event.events.type.EventState;
 import baritone.api.event.listener.AbstractGameEventListener;
 import baritone.api.pathing.goals.Goal;
 import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.pathing.goals.GoalNear;
 import baritone.api.pathing.goals.GoalXZ;
-import baritone.api.pathing.goals.GoalYLevel;
+import baritone.api.pathing.movement.ActionCosts;
 import baritone.api.pathing.movement.IMovement;
 import baritone.api.pathing.path.IPathExecutor;
 import baritone.api.process.IBaritoneProcess;
@@ -70,7 +71,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
     private boolean goingToLandingSpot;
     private BetterBlockPos landingSpot;
     private boolean reachedGoal; // this basically just prevents potential notification spam
-    private Goal goal;
     private ElytraBehavior behavior;
     private NetherPathfinderContext npfContext;
     private boolean predictingTerrain;
@@ -78,6 +78,8 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
     private boolean allowAboveBuildLimit;
     private boolean allowAboveRoof;
     private final Semaphore npfSema = new Semaphore(1);
+
+    private BetterBlockPos lastTakeoffAttempt;
 
     private static final int SHORT_LANDING_COLUMN_HEIGHT = 15;
     private static final int LONG_LANDING_COLUMN_HEIGHT = 39;
@@ -97,7 +99,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         this.landingSpot = null;
         this.landingSearchState = null;
         this.reachedGoal = false;
-        this.goal = null;
         destroyBehaviorAsync();
         if (destroyNpf) {
             destroyNpfContextAsync();
@@ -127,8 +128,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             this.repackChunks();
         }
     }
-
-    private static final String AUTO_JUMP_FAILURE_MSG = "Failed to compute a walking path to a spot to jump off from. Consider starting from a higher location, near an overhang. Or, you can disable elytraAutoJump and just manually begin gliding.";
 
     @Override
     public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
@@ -164,12 +163,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         }
 
         this.behavior.onTick();
-
-        if (calcFailed) {
-            onLostControl();
-            logDirect(AUTO_JUMP_FAILURE_MSG);
-            return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
-        }
 
         boolean safetyLanding = false;
         if (ctx.player().isFallFlying() && shouldLandForSafety()) {
@@ -235,7 +228,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
         if (ctx.player().isFallFlying()) {
             behavior.landingMode = this.state == State.LANDING;
-            this.goal = null;
             baritone.getInputOverrideHandler().clearAllKeys();
             if (this.behavior.npfContext.tryAcquireReadLock()) {
                 try {
@@ -258,80 +250,75 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         }
 
         if (this.state == State.FLYING || this.state == State.START_FLYING) {
-            this.state = ctx.player().onGround() && Baritone.settings().elytraAutoJump.value
-                    ? State.LOCATE_JUMP
-                    : State.START_FLYING;
+            if (ctx.player().onGround()) {
+                // crashed or something, takeoff again
+                this.state = Baritone.settings().elytraAutoJump.value
+                        ? State.AUTO_TAKEOFF
+                        : State.MANUAL_TAKEOFF;
+            } else {
+                // try resuming flight before we hit the ground
+                this.state = State.START_FLYING;
+            }
         }
 
-        if (this.state == State.LOCATE_JUMP) {
+        if (this.state == State.MANUAL_TAKEOFF && Baritone.settings().elytraAutoJump.value) {
+            this.state = State.AUTO_TAKEOFF;
+        }
+
+        if (this.state == State.AUTO_TAKEOFF || this.state == State.MANUAL_TAKEOFF) {
+            BetterBlockPos playerPos = ctx.playerFeet();
+            if (this.behavior.pathManager.getPath().isEmpty()
+                    && (this.lastTakeoffAttempt == null || playerPos.distanceSq(this.lastTakeoffAttempt) > 100)) {
+                this.lastTakeoffAttempt = playerPos;
+                this.behavior.pathManager.pathToDestination(playerPos);
+            }
+        }
+
+        if (this.state == State.AUTO_TAKEOFF) {
             if (shouldLandForSafety()) {
                 logDirect("Not taking off, because elytra durability or fireworks are so low that I would immediately emergency land anyway.");
                 onLostControl();
                 return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
-            if (this.goal == null) {
-                this.goal = new GoalYLevel(31);
+
+            Goal goal = new GoalTakeoff(new GoalNear(currentDestination(), 48));
+            if (goal.isInGoal(ctx.playerFeet())) {
+                logDirect("Reached destination before takeoff. Done :)");
+                onLostControl();
+                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
-            final IPathExecutor executor = baritone.getPathingBehavior().getCurrent();
-            if (executor != null && executor.getPath().getGoal() == this.goal) {
-                final IMovement fall = executor.getPath().movements().stream()
-                        .filter(movement -> movement instanceof MovementFall)
-                        .findFirst().orElse(null);
 
-                if (fall != null) {
-                    final BetterBlockPos from = new BetterBlockPos(
-                            (fall.getSrc().x + fall.getDest().x) / 2,
-                            (fall.getSrc().y + fall.getDest().y) / 2,
-                            (fall.getSrc().z + fall.getDest().z) / 2
-                    );
-                    behavior.pathManager.pathToDestination(from).whenComplete((result, ex) -> {
-                        if (ex == null) {
-                            this.state = State.GET_TO_JUMP;
-                            return;
-                        }
-                        onLostControl();
-                    });
-                    this.state = State.PAUSE;
-                } else {
-                    onLostControl();
-                    logDirect(AUTO_JUMP_FAILURE_MSG);
-                    return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
-                }
+            if (calcFailed) {
+                logDirect("Takeoff failed.");
+                onLostControl();
+                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
             }
-            return new PathingCommandContext(this.goal, PathingCommandType.SET_GOAL_AND_PAUSE, new WalkOffCalculationContext(baritone));
-        }
+            if (this.behavior.pathManager.getPath().isEmpty()) {
+                return new PathingCommand(goal, PathingCommandType.SET_GOAL_AND_PATH);
+            }
 
-        // yucky
-        if (this.state == State.PAUSE) {
-            return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
-        }
-
-        if (this.state == State.GET_TO_JUMP) {
-            final IPathExecutor executor = baritone.getPathingBehavior().getCurrent();
-            // TODO 1.21.5: replace `ctx.player().getDeltaMovement().y < -0.377` with `ctx.player().fallDistance > 1.0f`
-            final boolean canStartFlying = ctx.player().getDeltaMovement().y < -0.377
-                    && !isSafeToCancel
-                    && executor != null
-                    && executor.getPath().movements().get(executor.getPosition()) instanceof MovementFall;
-
-            if (canStartFlying) {
+            baritone.getInputOverrideHandler().clearAllKeys();
+            final boolean isJumpBlocked = ctx.world().getBlockCollisions(ctx.player(), ctx.player().getBoundingBox().move(0, 0.5, 0)).iterator().hasNext();
+            if (ctx.player().onGround() && !isJumpBlocked) {
+                baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, true);
+                return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
+            } else if (!ctx.player().onGround()) {
                 this.state = State.START_FLYING;
             } else {
-                return new PathingCommand(null, PathingCommandType.SET_GOAL_AND_PATH);
+                return new PathingCommand(goal, PathingCommandType.SET_GOAL_AND_PATH);
             }
         }
 
         if (this.state == State.START_FLYING) {
             if (!isSafeToCancel) {
-                // owned
                 baritone.getPathingBehavior().secretInternalSegmentCancel();
             }
             baritone.getInputOverrideHandler().clearAllKeys();
-            // TODO 1.21.5: replace `ctx.player().getDeltaMovement().y < -0.377` with `ctx.player().fallDistance > 1.0f`
-            if (ctx.player().getDeltaMovement().y < -0.377) {
+            if (!ctx.player().onGround() && !ctx.player().input.keyPresses.jump()) {
                 baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, true);
             }
         }
+
         return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
     }
 
@@ -422,6 +409,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         this.allowAboveBuildLimit = Baritone.settings().elytraAllowAboveBuildLimit.value;
         this.allowAboveRoof = Baritone.settings().elytraAllowAboveRoof.value;
         this.behavior = new ElytraBehavior(this.baritone, this, getNpfContext(), destination, appendDestination);
+        this.lastTakeoffAttempt = ctx.playerFeet();
 
         if (ctx.world() != null) {
             this.repackChunks();
@@ -500,10 +488,9 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
     }
 
     public enum State {
-        LOCATE_JUMP("Finding spot to jump off"),
-        PAUSE("Waiting for elytra path"),
-        GET_TO_JUMP("Walking to takeoff"),
+        AUTO_TAKEOFF("Takeoff"),
         START_FLYING("Begin flying"),
+        MANUAL_TAKEOFF("Waiting for manual takeoff"),
         FLYING("Flying"),
         LANDING("Landing");
 
@@ -511,6 +498,21 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
         State(String desc) {
             this.description = desc;
+        }
+    }
+
+    // do NOT inherit from GoalNear or PathingBehavior will simplify to GoalXZ
+    private static record GoalTakeoff(Goal destGoal) implements Goal {
+        @Override
+        public boolean isInGoal(int x, int y, int z) {
+            return destGoal().isInGoal(x, y, z);
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            // Arbitrary bias towards high y levels
+            // Definitely not consistent but should actually be admissible
+            return destGoal().heuristic(x, y, z) - y * ActionCosts.JUMP_ONE_BLOCK_COST;
         }
     }
 
@@ -546,34 +548,6 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
     public void onPostTick(TickEvent event) {
         IBaritoneProcess procThisTick = baritone.getPathingControlManager().mostRecentInControl().orElse(null);
         if (this.behavior != null && procThisTick == this) this.behavior.onPostTick(event);
-    }
-
-    /**
-     * Custom calculation context which makes the player fall into lava
-     */
-    public static final class WalkOffCalculationContext extends CalculationContext {
-
-        public WalkOffCalculationContext(IBaritone baritone) {
-            super(baritone, true);
-            this.allowFallIntoLava = true;
-            this.minFallHeight = 8;
-            this.maxFallHeightNoWater = 10000;
-        }
-
-        @Override
-        public double costOfPlacingAt(int x, int y, int z, BlockState current) {
-            return COST_INF;
-        }
-
-        @Override
-        public double breakCostMultiplierAt(int x, int y, int z, BlockState current) {
-            return COST_INF;
-        }
-
-        @Override
-        public double placeBucketCost() {
-            return COST_INF;
-        }
     }
 
     private static boolean isInBounds(Level dim, BlockPos pos) {
