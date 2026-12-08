@@ -23,6 +23,7 @@ import net.minecraft.core.Direction;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class BetterBlockPosTest {
@@ -75,6 +76,22 @@ public class BetterBlockPosTest {
             assertEquals(pos.west(i), better.west(i));
         }
         assertTrue(better.relative((Direction) null, 0) == better);
+    }
+
+    /**
+     * equals must return false for objects that are not positions, as the Object contract requires,
+     * instead of throwing.
+     */
+    @Test
+    public void testEqualsWithUnrelatedTypes() {
+        BetterBlockPos better = new BetterBlockPos(1, 2, 3);
+        assertFalse(better.equals(null));
+        assertFalse(better.equals("not a position"));
+        assertFalse(better.equals(new Object()));
+        // same coordinates in a plain BlockPos still compare equal, in both directions
+        BlockPos pos = new BlockPos(1, 2, 3);
+        assertTrue(better.equals(pos));
+        assertTrue(pos.equals(better));
     }
 
     public void benchOne() {
