@@ -113,6 +113,8 @@ public final class CachedChunk {
 
     public final int height;
 
+    private final int minY;
+
     /**
      * The size of the chunk data in bits. Equal to 16 KiB.
      * <p>
@@ -155,7 +157,7 @@ public final class CachedChunk {
 
     public final long cacheTimestamp;
 
-    CachedChunk(int x, int z, int height, BitSet data, BlockState[] overview, Map<String, List<BlockPos>> specialBlockLocations, long cacheTimestamp) {
+    CachedChunk(int x, int z, int height, int minY, BitSet data, BlockState[] overview, Map<String, List<BlockPos>> specialBlockLocations, long cacheTimestamp) {
         this.size = size(height);
         this.sizeInBytes = sizeInBytes(size);
         validateSize(data);
@@ -163,6 +165,7 @@ public final class CachedChunk {
         this.x = x;
         this.z = z;
         this.height = height;
+        this.minY = minY;
         this.data = data;
         this.overview = overview;
         this.heightMap = new int[256];
@@ -188,7 +191,8 @@ public final class CachedChunk {
     private final void setSpecial() {
         for (Map.Entry<String, List<BlockPos>> entry : specialBlockLocations.entrySet()) {
             for (BlockPos pos : entry.getValue()) {
-                special.put(getPositionIndex(pos.getX(), pos.getY(), pos.getZ()), entry.getKey());
+                // specialBlockLocations stores world y, but the index is chunk-local (see CachedRegion#getBlock)
+                special.put(getPositionIndex(pos.getX(), pos.getY() - minY, pos.getZ()), entry.getKey());
             }
         }
     }
@@ -219,7 +223,7 @@ public final class CachedChunk {
                 // nether roof is always unbreakable
                 return Blocks.BEDROCK.defaultBlockState();
             }
-            if (y < -59 && dimension.natural()) {
+            if (y + dimension.minY() < -59 && dimension.natural()) {
                 // solid blocks below 5 are commonly bedrock
                 // however, returning bedrock always would be a little yikes
                 // discourage paths that include breaking blocks below 5 a little more heavily just so that it takes paths breaking what's known to be stone (at 5 or above) instead of what could maybe be bedrock (below 5)
