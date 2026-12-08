@@ -40,9 +40,11 @@ public class GoalNear implements Goal, IGoalRenderPos {
 
     @Override
     public boolean isInGoal(int x, int y, int z) {
-        int xDiff = x - this.x;
-        int yDiff = y - this.y;
-        int zDiff = z - this.z;
+        // long, not int: the squared distance to a node far from the goal does not fit in an int,
+        // and the wrapped sum can compare as inside the goal
+        long xDiff = (long) x - this.x;
+        long yDiff = (long) y - this.y;
+        long zDiff = (long) z - this.z;
         return xDiff * xDiff + yDiff * yDiff + zDiff * zDiff <= rangeSq;
     }
 
