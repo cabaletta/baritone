@@ -38,7 +38,9 @@ public class BetterWorldBorder {
     }
 
     public boolean entirelyContains(int x, int z) {
-        return x + 1 > minX && x < maxX && z + 1 > minZ && z < maxZ;
+        // the border edges are doubles, so a block that only overlaps the edge of the border,
+        // such as the one the edge cuts through when the size is odd, is not entirely inside it
+        return x >= minX && x + 1 <= maxX && z >= minZ && z + 1 <= maxZ;
     }
 
     public boolean canPlaceAt(int x, int z) {
