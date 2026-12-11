@@ -65,9 +65,9 @@ public class GuiClick extends Screen implements Helper {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor grapics, int mouseX, int mouseY, float partialTicks) {
-        double mx = mc.mouseHandler.xpos();
-        double my = mc.mouseHandler.ypos();
+    public void extractRenderState(GuiGraphicsExtractor grapics) {
+        double mx = mc.mouseHandler.getScaledXPos(mc.getWindow()) * mc.getWindow().getScreenWidth() / mc.getWindow().getGuiScaledWidth();
+        double my = mc.mouseHandler.getScaledYPos(mc.getWindow()) * mc.getWindow().getScreenHeight() / mc.getWindow().getGuiScaledHeight();
 
         my = mc.getWindow().getScreenHeight() - my;
         my *= mc.getWindow().getHeight() / (double) mc.getWindow().getScreenHeight();
@@ -88,7 +88,7 @@ public class GuiClick extends Screen implements Helper {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor grapics, int mouseX, int mouseY, float partialTicks) {
+    public void extractBackground(GuiGraphicsExtractor grapics) {
         // Prevent default background rendering
     }
 
