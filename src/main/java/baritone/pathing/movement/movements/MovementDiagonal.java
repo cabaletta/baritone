@@ -206,9 +206,13 @@ public class MovementDiagonal extends Movement {
             boolean BLow = MovementHelper.canWalkThrough(context, destX, y, z, pb2);
             ALow &= !isBlockingDoor(pb0, x, destZ, destX, z);
             BLow &= !isBlockingDoor(pb2, destX, z, x, destZ);
+            BlockState pb1Ascend = context.get(x, y + 1, destZ);
+            BlockState pb3Ascend = context.get(destX, y + 1, z);
             if ((!(ATop && AMid && ALow) && !(BTop && BMid && BLow)) // no option
                     || MovementHelper.avoidWalkingInto(pb0) // bad
                     || MovementHelper.avoidWalkingInto(pb2) // bad
+                    || MovementHelper.avoidWalkingInto(pb1Ascend) // bad
+                    || MovementHelper.avoidWalkingInto(pb3Ascend) // bad
                     || (ATop && AMid && MovementHelper.canWalkOn(context, x, y, destZ, pb0)) // we could just ascend
                     || (BTop && BMid && MovementHelper.canWalkOn(context, destX, y, z, pb2)) // we could just ascend
                     || (!ATop && AMid && ALow) // head bonk A
