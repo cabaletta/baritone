@@ -419,7 +419,7 @@ public interface MovementHelper extends ActionCosts, Helper {
         if (block instanceof StairBlock) {
             return YES;
         }
-        if (isWater(state) && !isWaterloggedSolidTop(state)) {
+        if (isWater(state) && !isWaterloggedSolidTop(state) && !(block instanceof SlabBlock)) {
             return MAYBE;
         }
         if (MovementHelper.isLava(state) && Baritone.settings().assumeWalkOnLava.value) {
