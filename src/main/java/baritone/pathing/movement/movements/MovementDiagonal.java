@@ -146,7 +146,7 @@ public class MovementDiagonal extends Movement {
             frostWalker &= !context.assumeWalkOnWater; // do this after checking for descends because jesus can't prevent the water from freezing, it just prevents us from relying on the water freezing
         }
         BlockState startState = context.get(x, y, z);
-        if (isBlockingDoor(startState, x, z, destX, destZ) || isBlockingDoor(ascend ? destIntoUpper : destInto, destX, destZ, x, y)) {
+        if (isBlockingDoor(startState, x, z, destX, destZ) || isBlockingDoor(ascend ? destIntoUpper : destInto, destX, destZ, x, z)) {
             return; // Easier to just traverse instead
         }
         double multiplier = WALK_ONE_BLOCK_COST;
