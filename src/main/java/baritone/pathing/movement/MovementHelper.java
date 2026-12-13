@@ -264,6 +264,10 @@ public interface MovementHelper extends ActionCosts, Helper {
                 || block instanceof TrapDoorBlock
                 || block instanceof EndPortalBlock
                 || block instanceof SkullBlock
+                || block == Blocks.HONEY_BLOCK
+                || block == Blocks.SWEET_BERRY_BUSH
+                || block == Blocks.BIG_DRIPLEAF
+                || block instanceof AmethystClusterBlock
                 || block instanceof ShulkerBoxBlock) {
             return NO;
         }
