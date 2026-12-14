@@ -118,7 +118,7 @@ public class MovementAscend extends Movement {
         // we can jump from soul sand, but not from a bottom slab
         boolean jumpingFromBottomSlab = MovementHelper.isBottomSlab(srcDown);
         boolean jumpingToBottomSlab = MovementHelper.isBottomSlab(toPlace);
-        if (jumpingFromBottomSlab && !jumpingToBottomSlab) {
+        if (jumpingFromBottomSlab && !jumpingToBottomSlab && !MovementHelper.isWater(context.get(x, y, z))) {
             return COST_INF;// the only thing we can ascend onto from a bottom slab is another bottom slab
         }
         double walk;
