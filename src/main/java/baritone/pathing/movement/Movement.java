@@ -31,6 +31,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.phys.AABB;
 
 public abstract class Movement implements IMovement, MovementHelper {
@@ -125,6 +126,8 @@ public abstract class Movement implements IMovement, MovementHelper {
     public MovementStatus update() {
         ctx.player().getAbilities().flying = false;
         currentState = updateState(currentState);
+        BetterBlockPos feet = ctx.playerFeet();
+        boolean onSlab = ctx.player().onGround() && (BlockStateInterface.get(ctx, feet).getBlock() instanceof SlabBlock || BlockStateInterface.get(ctx, feet.below()).getBlock() instanceof SlabBlock);
         if (MovementHelper.isLiquid(ctx, ctx.playerFeet()) || ctx.player().isInWater()) {
             if (shouldSwim()) {
                 // sprint is what enters and keeps the swim state. vanilla only STARTS sprinting from
@@ -137,7 +140,7 @@ public abstract class Movement implements IMovement, MovementHelper {
                 if (currentState.getStatus() == MovementStatus.RUNNING && ctx.player().isSwimming() && !ctx.player().onGround()) {
                     holdWaterline();
                     preTurnIntoTheBend();
-                } else if (!ctx.player().isSwimming() && ctx.player().onGround() && ctx.player().position().y < dest.y + 0.6) {
+                } else if (!ctx.player().isSwimming() && ctx.player().onGround() && !onSlab && ctx.player().position().y < dest.y + 0.6) {
                     // swim state hasn't latched yet and we're on the bottom: the old bob, for one tick
                     currentState.setInput(Input.JUMP, true);
                 }
@@ -149,7 +152,7 @@ public abstract class Movement implements IMovement, MovementHelper {
                     currentState.setInput(Input.SPRINT, false);
                     ctx.player().setSprinting(false);
                 }
-                if (ctx.player().position().y < dest.y + 0.6) {
+                if (!onSlab && ctx.player().position().y < dest.y + 0.6) {
                     currentState.setInput(Input.JUMP, true);
                 }
             }
