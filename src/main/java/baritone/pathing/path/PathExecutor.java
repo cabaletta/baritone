@@ -755,7 +755,11 @@ public class PathExecutor implements IPathExecutor, Helper {
 
     private PathExecutor cutIfTooLong() {
         if (pathPosition > Baritone.settings().maxPathHistoryLength.value) {
-            int cutoffAmt = Baritone.settings().pathHistoryCutoffAmount.value;
+            int cutoffAmt = Math.max(0, Baritone.settings().pathHistoryCutoffAmount.value);
+            cutoffAmt = Math.min(cutoffAmt, pathPosition);
+            if (costEstimateIndex != null) {
+                cutoffAmt = Math.min(cutoffAmt, costEstimateIndex);
+            }
             CutoffPath newPath = new CutoffPath(path, cutoffAmt, path.length() - 1);
             if (!newPath.getDest().equals(path.getDest())) {
                 throw new IllegalStateException(String.format(
