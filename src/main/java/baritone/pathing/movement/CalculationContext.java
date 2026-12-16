@@ -191,13 +191,13 @@ public class CalculationContext {
             for (Holder<Enchantment> enchant : itemEnchantments.keySet()) {
                 List<EnchantmentAttributeEffect> effects = enchant.value().getEffects(EnchantmentEffectComponents.ATTRIBUTES);
                 for (EnchantmentAttributeEffect effect : effects) {
-                    if (effect.attribute().is(Attributes.WATER_MOVEMENT_EFFICIENCY.unwrapKey().get())) {
+                    if (effect.attribute().is(Attributes.WATER_MOVEMENT_EFFICIENCY.unwrapKey().get()) && enchant.value().matchingSlot(slot)) {
                         return effect.amount().calculate(itemEnchantments.getLevel(enchant));
                     }
                 }
             }
         }
-        return 1.0f;
+        return 0.0f;
     }
 
     // the memo and the bsi's block cache used to be allocated in the constructor. that's 2.8mb, and PathingBehavior
