@@ -130,9 +130,14 @@ public class ProguardTask extends BaritoneGradleTask {
         template.add(0, "-injars '" + this.artifactPath.toString() + "'");
         template.add(1, "-outjars '" + this.getTemporaryFile(PROGUARD_EXPORT_PATH) + "'");
 
-        template.add(2, "-libraryjars  <java.home>/jmods/java.base.jmod(!**.jar;!module-info.class)");
-        template.add(3, "-libraryjars  <java.home>/jmods/java.desktop.jmod(!**.jar;!module-info.class)");
-        template.add(4, "-libraryjars  <java.home>/jmods/jdk.unsupported.jmod(!**.jar;!module-info.class)");
+        // Some JDK distributions only ship the runtime image. Accept modules extracted with jimage.
+        Object extractedModules = getProject().findProperty("jdkModules");
+        for (String module : List.of("java.base", "java.desktop", "jdk.unsupported")) {
+            String library = extractedModules == null
+                    ? "<java.home>/jmods/" + module + ".jmod(!**.jar;!module-info.class)"
+                    : "'" + new File(extractedModules.toString(), module) + "'(!module-info.class)";
+            template.add("-libraryjars " + library);
+        }
 
         {
             final Stream<File> libraries;
