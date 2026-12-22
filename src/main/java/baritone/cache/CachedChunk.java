@@ -208,7 +208,8 @@ public final class CachedChunk {
             return overview[internalPos];
         }
         if (special != null) {
-            String str = special.get(index);
+            // keyed by world y like specialBlockLocations is, and y here counts up from the bottom of the world
+            String str = special.get(getPositionIndex(x, y + dimension.minY(), z));
             if (str != null) {
                 return BlockUtils.stringToBlockRequired(str).defaultBlockState();
             }
@@ -219,8 +220,8 @@ public final class CachedChunk {
                 // nether roof is always unbreakable
                 return Blocks.BEDROCK.defaultBlockState();
             }
-            if (y < -59 && dimension.natural()) {
-                // solid blocks below 5 are commonly bedrock
+            if (y < 5 && dimension.natural()) {
+                // y counts up from the bottom of the world, and solid blocks in the bottom 5 layers are commonly bedrock
                 // however, returning bedrock always would be a little yikes
                 // discourage paths that include breaking blocks below 5 a little more heavily just so that it takes paths breaking what's known to be stone (at 5 or above) instead of what could maybe be bedrock (below 5)
                 return Blocks.OBSIDIAN.defaultBlockState();

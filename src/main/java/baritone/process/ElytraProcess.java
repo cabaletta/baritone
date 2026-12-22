@@ -41,7 +41,6 @@ import baritone.pathing.movement.movements.MovementFall;
 import baritone.process.elytra.*;
 import baritone.utils.BaritoneProcessHelper;
 import baritone.utils.PathingCommandContext;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
@@ -55,6 +54,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkSource;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
@@ -81,10 +81,16 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
     private static final int SHORT_LANDING_COLUMN_HEIGHT = 15;
     private static final int LONG_LANDING_COLUMN_HEIGHT = 39;
-    private static final long LANDING_SEARCH_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(25); // half a tick
+    private static final int LANDING_BUBBLE_RADIUS = 4; // how far the air around the aim point has to reach in each direction
+    private static final long LANDING_SEARCH_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
+    private static final int LANDING_SEARCH_RETRY_TICKS = 200;
+    private static final int BAD_LANDING_SPOT_RADIUS = 8;
     private int landingColumnHeight = SHORT_LANDING_COLUMN_HEIGHT;
     private Set<BetterBlockPos> badLandingSpots = new HashSet<>();
-    private LandingSearchState landingSearchState;
+    private LandingSearch landingSearch;
+    private int landingSearchPause; // ticks left before looking again, after a search that found nothing
+    private boolean landingSearchCameUpEmpty;
+    private ElytraBehavior landingApproach; // has a landing spot for a destination, and no path to it yet
 
     @Override
     public void onLostControl() {
@@ -95,9 +101,12 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         this.state = State.START_FLYING; // TODO: null state?
         this.goingToLandingSpot = false;
         this.landingSpot = null;
-        this.landingSearchState = null;
+        this.landingSearch = null;
+        this.landingSearchPause = 0;
+        this.landingSearchCameUpEmpty = false;
         this.reachedGoal = false;
         this.goal = null;
+        this.abandonLandingApproach();
         destroyBehaviorAsync();
         if (destroyNpf) {
             destroyNpfContextAsync();
@@ -163,6 +172,18 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         }
 
+        if (this.landingApproach != null && !this.landingApproach.pathManager.getPath().isEmpty()) {
+            // the way to the landing spot is known, so from this tick on that is the path to fly
+            logDirect("Found potential landing spot.");
+            final ElytraBehavior arrived = this.behavior;
+            this.behavior = this.landingApproach;
+            this.landingApproach = null;
+            this.landingSpot = this.behavior.destination;
+            this.goingToLandingSpot = true;
+            this.reachedGoal = false;
+            Baritone.getExecutor().execute(arrived::destroy);
+        }
+
         this.behavior.onTick();
 
         if (calcFailed) {
@@ -182,19 +203,11 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
         }
         if (ctx.player().isFallFlying() && this.state != State.LANDING && (this.behavior.pathManager.isComplete() || safetyLanding)) {
             final BetterBlockPos last = this.behavior.pathManager.path.getLast();
-            if (last != null && (ctx.player().position().distanceToSqr(last.getCenter()) < (48 * 48) || safetyLanding) && (!goingToLandingSpot || (safetyLanding && this.landingSpot == null))) {
-                if (this.landingSearchState == null) {
-                    logDirect("Path complete, searching for safe landing spot...");
-                }
-                BetterBlockPos landingSpot = findSafeLandingSpot(ctx.playerFeet());
-                // if this fails we will just keep orbiting the last node until we run out of rockets or the user intervenes
+            if (last != null && (ctx.player().position().distanceToSqr(last.getCenter()) < (48 * 48) || safetyLanding) && (!goingToLandingSpot || (safetyLanding && this.landingSpot == null)) && this.landingApproach == null) {
+                // until this finds somewhere and the way there is known, we keep orbiting the last node
+                final BetterBlockPos landingSpot = findSafeLandingSpot(ctx.playerFeet());
                 if (landingSpot != null) {
-                    logDirect("Found potential landing spot.");
-                    this.pathTo0(landingSpot, true);
-                    this.landingSpot = landingSpot;
-                    this.goingToLandingSpot = true;
-                } else {
-                    this.goingToLandingSpot = false;
+                    this.approachLandingSpot(landingSpot);
                 }
             }
 
@@ -237,12 +250,12 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             behavior.landingMode = this.state == State.LANDING;
             this.goal = null;
             baritone.getInputOverrideHandler().clearAllKeys();
-            if (this.behavior.npfContext.tryAcquireReadLock()) {
-                try {
-                    behavior.tick();
-                } finally {
-                    this.behavior.npfContext.releaseReadLock();
-                }
+            // every tick that doesn't steer flies wherever the free look camera points
+            this.behavior.npfContext.acquireReadLock();
+            try {
+                behavior.tick();
+            } finally {
+                this.behavior.npfContext.releaseReadLock();
             }
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
         } else if (this.state == State.LANDING) {
@@ -337,10 +350,41 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
     public void landingSpotIsBad(BetterBlockPos endPos) {
         badLandingSpots.add(endPos);
-        goingToLandingSpot = false;
-        this.landingSpot = null;
-        this.landingSearchState = null;
-        this.state = State.FLYING;
+        if (this.landingApproach != null && endPos.equals(this.landingApproach.destination)) {
+            // never set off for this one, so the search carries on from the next column
+            this.abandonLandingApproach();
+        } else if (endPos.equals(this.landingSpot)) {
+            goingToLandingSpot = false;
+            this.landingSpot = null;
+            this.landingSearch = null;
+            this.state = State.FLYING;
+        }
+    }
+
+    /**
+     * Starts working out how to fly to a landing spot. The path we have keeps being flown until that is known: a
+     * behavior with no path yet does not steer, and a tick that does not steer flies wherever the camera points.
+     */
+    private void approachLandingSpot(BetterBlockPos spot) {
+        final ElytraBehavior approach = new ElytraBehavior(this.baritone, this, this.getNpfContext(), spot, true);
+        this.landingApproach = approach;
+        approach.pathManager.pathToDestination().whenComplete((result, ex) -> {
+            if (ex != null) {
+                ctx.minecraft().execute(() -> {
+                    if (this.landingApproach == approach) {
+                        this.landingSpotIsBad(spot);
+                    }
+                });
+            }
+        });
+    }
+
+    private void abandonLandingApproach() {
+        final ElytraBehavior approach = this.landingApproach;
+        if (approach != null) {
+            this.landingApproach = null;
+            Baritone.getExecutor().execute(approach::destroy);
+        }
     }
 
     private void destroyBehaviorAsync() {
@@ -409,6 +453,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
             throw new IllegalArgumentException("The player must be within bounds to use elytra flight.");
         }
 
+        this.badLandingSpots.clear();
         this.pathTo0(destination, false);
     }
 
@@ -529,6 +574,10 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
     @Override
     public void onChunkEvent(ChunkEvent event) {
+        if (event.isPostPopulate()) {
+            // somewhere a search that found nothing hasn't looked
+            this.landingSearchPause = 0;
+        }
         if (this.behavior != null) this.behavior.onChunkEvent(event);
     }
 
@@ -585,6 +634,7 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
 
     private boolean isSafeBlock(Block block) {
         return block == Blocks.NETHERRACK || block == Blocks.GRAVEL || block == Blocks.SOUL_SAND || block == Blocks.SOUL_SOIL || (block == Blocks.NETHER_BRICKS && Baritone.settings().elytraAllowLandOnNetherFortress.value)
+                || block == Blocks.CRIMSON_NYLIUM || block == Blocks.WARPED_NYLIUM || block == Blocks.BASALT || block == Blocks.BLACKSTONE
                 || block == Blocks.STONE || block == Blocks.DEEPSLATE || block == Blocks.GRASS_BLOCK || block == Blocks.SAND || block == Blocks.RED_SAND || block == Blocks.TERRACOTTA
                 || block == Blocks.SNOW || block == Blocks.ICE || block == Blocks.MYCELIUM || block == Blocks.PODZOL
                 || block == Blocks.DARK_OAK_LEAVES || block == Blocks.JUNGLE_LEAVES
@@ -608,23 +658,36 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
                 || !isSafeBlock(pos.south().east());
     }
 
-    private boolean isColumnAir(BlockPos landingSpot, int minHeight) {
-        BlockPos.MutableBlockPos mut = new BlockPos.MutableBlockPos(landingSpot.getX(), landingSpot.getY(), landingSpot.getZ());
-        final int maxY = mut.getY() + minHeight;
-        for (int y = mut.getY() + 1; y <= maxY; y++) {
-            mut.set(mut.getX(), y, mut.getZ());
-            if (!(ctx.world().getBlockState(mut).getBlock() instanceof AirBlock)) {
-                return false;
-            }
+    /**
+     * How far out from the middle of its column a descent has to have room, by how far below the aim point it has
+     * sunk. The glide into the aim point turns into a spiral, which is still as wide as the bubble around the aim
+     * point for a few blocks below it, and it is most of the way down before it has closed up into a straight drop.
+     * These cover all but a few in a hundred of the landings they were measured over.
+     */
+    private static int descentRadius(int depth) {
+        if (depth <= 6) {
+            return LANDING_BUBBLE_RADIUS;
         }
-        return true;
+        if (depth <= 8) {
+            return 3;
+        }
+        if (depth <= 13) {
+            return 2;
+        }
+        return 1;
     }
 
-    private boolean hasAirBubble(BlockPos pos) {
-        final int radius = 4; // Half of the full width, rounded down, as we're counting blocks in each direction from the center
+    /**
+     * Anything in the way down gets landed on instead of the block we picked, and then slid off of.
+     *
+     * @param pos    the block to land on
+     * @param height how far above it the aim point is
+     */
+    private boolean isDescentClear(BlockPos pos, int height) {
         BlockPos.MutableBlockPos mut = new BlockPos.MutableBlockPos();
-        for (int x = -radius; x <= radius; x++) {
-            for (int y = -radius; y <= radius; y++) {
+        for (int y = 1; y <= height + LANDING_BUBBLE_RADIUS; y++) {
+            final int radius = descentRadius(height - y);
+            for (int x = -radius; x <= radius; x++) {
                 for (int z = -radius; z <= radius; z++) {
                     mut.set(pos.getX() + x, pos.getY() + y, pos.getZ() + z);
                     if (!(ctx.world().getBlockState(mut).getBlock() instanceof AirBlock)) {
@@ -633,134 +696,196 @@ public class ElytraProcess extends BaritoneProcessHelper implements IBaritonePro
                 }
             }
         }
-
         return true;
     }
 
-    private BetterBlockPos checkLandingSpot(BlockPos pos, LongOpenHashSet checkedSpots) {
-        BlockPos.MutableBlockPos mut = new BlockPos.MutableBlockPos(pos.getX(), pos.getY(), pos.getZ());
-        while (mut.getY() >= ctx.world().dimensionType().minY()) {
-            if (checkedSpots.contains(mut.asLong())) {
-                return null;
-            }
-            checkedSpots.add(mut.asLong());
-            Block block = ctx.world().getBlockState(mut).getBlock();
-
-            if (isSafeBlock(block)) {
-                if (!isAtEdge(mut)) {
-                    return new BetterBlockPos(mut);
-                }
-                return null;
-            } else if (!(block instanceof AirBlock)) {
-                return null;
-            }
-            mut.set(mut.getX(), mut.getY() - 1, mut.getZ());
-        }
-        return null; // void
-    }
-
+    /**
+     * Spends this tick's share of time on the search for a landing spot, starting one if there isn't one.
+     *
+     * @return somewhere to aim for, that many blocks of air above the block to land on, if this tick found one
+     */
     private BetterBlockPos findSafeLandingSpot(BetterBlockPos start) {
-        final boolean useHeightmap = ctx.player().getY() > ctx.world().getHeight(Heightmap.Types.MOTION_BLOCKING, start.getX(), start.getZ());
-        if (this.landingSearchState == null || !this.landingSearchState.isCompatible(start, useHeightmap)) {
-            this.landingSearchState = new LandingSearchState(start, this.behavior.destination, useHeightmap);
-        } else {
-            this.landingSearchState.updateStartPosition(start);
+        if (this.landingSearchPause > 0) {
+            this.landingSearchPause--;
+            return null;
+        }
+        final boolean aboveTerrain = ctx.player().getY() > ctx.world().getHeight(Heightmap.Types.MOTION_BLOCKING, start.getX(), start.getZ());
+        if (this.landingSearch == null || !this.landingSearch.isCompatible(aboveTerrain)) {
+            if (this.landingSearch == null && !this.landingSearchCameUpEmpty) {
+                logDirect("Path complete, searching for safe landing spot...");
+            }
+            this.landingSearch = new LandingSearch(isChunkLoaded(this.behavior.destination) ? this.behavior.destination : start, aboveTerrain);
         }
 
-        BetterBlockPos landingSpot = this.landingSearchState.advance();
-        if (landingSpot != null || this.landingSearchState.exhausted) {
-            this.landingSearchState = null;
+        final BetterBlockPos landingSpot = this.landingSearch.advance();
+        if (landingSpot != null) {
+            this.landingColumnHeight = this.landingSearch.columnHeight;
+            this.landingSearchCameUpEmpty = false;
+        } else if (this.landingSearch.exhausted) {
+            if (!this.landingSearchCameUpEmpty) {
+                logDirect("No safe landing spot in the loaded chunks. Staying in the air, and looking again when more load or every " + (LANDING_SEARCH_RETRY_TICKS / 20) + " seconds");
+            }
+            // with nowhere else left, the ones that didn't work out are worth another go
+            this.badLandingSpots.clear();
+            this.landingSearchCameUpEmpty = true;
+            this.landingSearch = null;
+            this.landingSearchPause = LANDING_SEARCH_RETRY_TICKS;
         }
         return landingSpot;
+    }
+
+    /**
+     * A spot we couldn't get to, or that we missed, is usually one of many in the same cave or on the same ledge.
+     * Without this the search offers each of those in turn, and every one costs a path calculation to turn down.
+     */
+    private boolean isNearBadLandingSpot(BetterBlockPos aim) {
+        for (BetterBlockPos bad : badLandingSpots) {
+            if (Math.abs(bad.x - aim.x) <= BAD_LANDING_SPOT_RADIUS && Math.abs(bad.y - aim.y) <= BAD_LANDING_SPOT_RADIUS && Math.abs(bad.z - aim.z) <= BAD_LANDING_SPOT_RADIUS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isChunkLoaded(BetterBlockPos pos) {
         return ctx.world().getChunkSource().hasChunk(pos.x >> 4, pos.z >> 4);
     }
 
-    private final class LandingSearchState {
-        private final BetterBlockPos origin;
-        private final boolean useHeightmap;
-        private final Queue<BetterBlockPos> queue;
-        private final Set<BetterBlockPos> visited = new HashSet<>();
-        private final LongOpenHashSet checkedPositions = new LongOpenHashSet();
+    /**
+     * Looks for a place to land one column of blocks at a time, in squares that grow outwards from the destination,
+     * and stops for the tick when its time is up. A column is read from the top down, which costs nothing to
+     * remember and so can cover every loaded chunk if it has to.
+     */
+    private final class LandingSearch {
+        private final BetterBlockPos center;
+        // above the terrain, the only block of a column we can come down onto is its highest
+        private final boolean aboveTerrain;
+        // under something, any floor with enough room over it will do. that includes the highest block of a column,
+        // unless what we are under is the roof of the nether, which has that block on its other side
+        private final boolean skyFloors;
+        private int ring; // how far out this square is
+        private int index; // how far around it
+        private boolean ringLoaded;
         private boolean exhausted;
+        private int columnHeight;
+        private LevelChunk chunk;
+        private boolean lookedClosely; // at the room over some block of the column just read, which is the slow part
 
-        private LandingSearchState(BetterBlockPos origin, BetterBlockPos dest, boolean useHeightmap) {
-            this.origin = origin;
-            this.useHeightmap = useHeightmap;
-
-            final BetterBlockPos target = isChunkLoaded(dest) ? dest : origin;
-            this.queue = new PriorityQueue<>(Comparator.<BetterBlockPos>comparingInt(pos -> (pos.x - target.x) * (pos.x - target.x) + (pos.z - target.z) * (pos.z - target.z)).thenComparingInt(pos -> -pos.y));
-            this.queue.add(target);
+        private LandingSearch(BetterBlockPos center, boolean aboveTerrain) {
+            this.center = center;
+            this.aboveTerrain = aboveTerrain;
+            this.skyFloors = aboveTerrain || !ctx.world().dimensionType().hasCeiling();
         }
 
-        private boolean isCompatible(BetterBlockPos start, boolean useHeightmap) {
-            // Restart if we've moved more than a chunk so the priority adjusts and newly loaded chunks get revisited
-            return this.useHeightmap == useHeightmap && this.origin.distanceSq(start) <= (16 * 16);
-        }
-
-        private void updateStartPosition(BetterBlockPos start) {
-            if (this.visited.add(start)) {
-                this.queue.add(start);
-            }
+        private boolean isCompatible(boolean aboveTerrain) {
+            // an emergency landing is centered on where we were, and that gets left behind
+            return this.aboveTerrain == aboveTerrain && isChunkLoaded(this.center);
         }
 
         private BetterBlockPos advance() {
             final long deadline = System.nanoTime() + LANDING_SEARCH_BUDGET_NANOS;
-            while (!this.queue.isEmpty()) {
-                if (System.nanoTime() >= deadline) {
+            this.chunk = null; // it could have unloaded since last tick
+            for (int columns = 1; !this.exhausted; columns++) {
+                final int side = this.index / Math.max(1, 2 * this.ring);
+                final int along = this.index - side * 2 * this.ring;
+                final int dx;
+                final int dz;
+                switch (side) {
+                    case 0:
+                        dx = along - this.ring;
+                        dz = -this.ring;
+                        break;
+                    case 1:
+                        dx = this.ring;
+                        dz = along - this.ring;
+                        break;
+                    case 2:
+                        dx = this.ring - along;
+                        dz = this.ring;
+                        break;
+                    default:
+                        dx = -this.ring;
+                        dz = this.ring - along;
+                        break;
+                }
+                final BetterBlockPos landingSpot = this.scanColumn(this.center.x + dx, this.center.z + dz);
+                if (++this.index >= Math.max(1, 8 * this.ring)) {
+                    // the loaded chunks are one patch around the player, so a square that misses it entirely is past it
+                    this.exhausted = !this.ringLoaded;
+                    this.ring++;
+                    this.index = 0;
+                    this.ringLoaded = false;
+                }
+                if (landingSpot != null) {
+                    return landingSpot;
+                }
+                if ((this.lookedClosely || (columns & 7) == 0) && System.nanoTime() >= deadline) {
                     return null;
                 }
-                BetterBlockPos qPos = this.queue.poll();
-                if (!isChunkLoaded(qPos)) {
+                this.lookedClosely = false;
+            }
+            return null;
+        }
+
+        private BetterBlockPos scanColumn(int x, int z) {
+            if (this.chunk == null || this.chunk.getPos().x != x >> 4 || this.chunk.getPos().z != z >> 4) {
+                this.chunk = ctx.world().getChunkSource().getChunk(x >> 4, z >> 4, false);
+            }
+            if (this.chunk == null || this.chunk.isEmpty()) {
+                return null;
+            }
+            this.ringLoaded = true;
+            final LevelChunkSection[] sections = this.chunk.getSections();
+            boolean sky = true; // nothing but air from here up
+            int air = 0; // how much air there is right above this block
+            for (int section = sections.length - 1; section >= 0; section--) {
+                if (sections[section].hasOnlyAir()) {
+                    air += 16;
                     continue;
                 }
-                BetterBlockPos landing = this.useHeightmap ? this.advanceHeightmap(qPos) : this.advanceUnderground(qPos);
-                if (landing != null) {
-                    return landing;
-                }
-            }
-            this.exhausted = true;
-            return null;
-        }
-
-        private BetterBlockPos advanceUnderground(BetterBlockPos pos) {
-            if (isInBounds(ctx.world(), pos) && ctx.world().getBlockState(pos).getBlock() instanceof AirBlock) {
-                BetterBlockPos actualLandingSpot = checkLandingSpot(pos, this.checkedPositions);
-                if (actualLandingSpot != null) {
-                    landingColumnHeight = SHORT_LANDING_COLUMN_HEIGHT;
-                    if (isColumnAir(actualLandingSpot, landingColumnHeight) && hasAirBubble(actualLandingSpot.above(landingColumnHeight)) && !badLandingSpots.contains(actualLandingSpot.above(landingColumnHeight))) {
-                        return actualLandingSpot.above(landingColumnHeight);
+                for (int y = 15; y >= 0; y--) {
+                    final Block block = sections[section].getBlockState(x & 15, y, z & 15).getBlock();
+                    if (block instanceof AirBlock) {
+                        air++;
+                        continue;
                     }
+                    if ((sky ? this.skyFloors : !this.aboveTerrain) && isSafeBlock(block)) {
+                        final BetterBlockPos landingSpot = this.checkLandingSpot(x, this.chunk.getMinY() + (section << 4) + y, z, sky, air);
+                        if (landingSpot != null) {
+                            return landingSpot;
+                        }
+                    }
+                    if (this.aboveTerrain) {
+                        return null;
+                    }
+                    sky = false;
+                    air = 0;
                 }
-                if (this.visited.add(pos.north())) this.queue.add(pos.north());
-                if (this.visited.add(pos.east())) this.queue.add(pos.east());
-                if (this.visited.add(pos.south())) this.queue.add(pos.south());
-                if (this.visited.add(pos.west())) this.queue.add(pos.west());
-                if (this.visited.add(pos.above())) this.queue.add(pos.above());
-                if (this.visited.add(pos.below())) this.queue.add(pos.below());
             }
             return null;
         }
 
-        private BetterBlockPos advanceHeightmap(BetterBlockPos qPos) {
-            int height = ctx.world().getHeight(Heightmap.Types.MOTION_BLOCKING, qPos.getX(), qPos.getZ());
-            BetterBlockPos pos = new BetterBlockPos(qPos.getX(), height + 1, qPos.getZ());
-            if (isInBounds(ctx.world(), pos) && ctx.world().getBlockState(pos).getBlock() instanceof AirBlock) {
-                BetterBlockPos actualLandingSpot = checkLandingSpot(pos, this.checkedPositions);
-                if (actualLandingSpot != null) {
-                    landingColumnHeight = ctx.playerFeet().y - actualLandingSpot.y < LONG_LANDING_COLUMN_HEIGHT ? SHORT_LANDING_COLUMN_HEIGHT : LONG_LANDING_COLUMN_HEIGHT;
-                    if (hasAirBubble(actualLandingSpot.above(landingColumnHeight)) && !badLandingSpots.contains(actualLandingSpot.above(landingColumnHeight))) {
-                        return actualLandingSpot.above(landingColumnHeight);
-                    }
-                }
-                if (this.visited.add(pos.north())) this.queue.add(pos.north());
-                if (this.visited.add(pos.east())) this.queue.add(pos.east());
-                if (this.visited.add(pos.south())) this.queue.add(pos.south());
-                if (this.visited.add(pos.west())) this.queue.add(pos.west());
+        /**
+         * @param sky      whether there is only air above this block, which is one that is safe to stand on
+         * @param airAbove how many blocks of air are right above it, as far as the top of the world
+         */
+        private BetterBlockPos checkLandingSpot(int x, int y, int z, boolean sky, int airAbove) {
+            final int height = sky && ctx.playerFeet().y - y >= LONG_LANDING_COLUMN_HEIGHT ? LONG_LANDING_COLUMN_HEIGHT : SHORT_LANDING_COLUMN_HEIGHT;
+            // the aim point is that far above the block, and the air has to reach that far above the aim point
+            if (!sky && airAbove < height + LANDING_BUBBLE_RADIUS) {
+                return null;
             }
-            return null;
+            final BetterBlockPos pos = new BetterBlockPos(x, y, z);
+            final BetterBlockPos aim = pos.above(height);
+            if (!isInBounds(ctx.world(), pos.above()) || isNearBadLandingSpot(aim) || isAtEdge(pos)) {
+                return null;
+            }
+            this.lookedClosely = true;
+            if (!isDescentClear(pos, height)) {
+                return null;
+            }
+            this.columnHeight = height;
+            return aim;
         }
     }
 

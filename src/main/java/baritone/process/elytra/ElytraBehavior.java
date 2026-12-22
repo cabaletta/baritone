@@ -513,12 +513,11 @@ public final class ElytraBehavior implements Helper {
     }
 
     public void onTick() {
-        if (npfContext.tryAcquireReadLock()) {
-            try {
-                this.onTick0();
-            } finally {
-                npfContext.releaseReadLock();
-            }
+        npfContext.acquireReadLock();
+        try {
+            this.onTick0();
+        } finally {
+            npfContext.releaseReadLock();
         }
         final long now = System.currentTimeMillis();
         if ((now - this.timeLastCacheCull) / 1000 > Baritone.settings().elytraTimeBetweenCacheCullSecs.value) {
@@ -1149,6 +1148,15 @@ public final class ElytraBehavior implements Helper {
         final Vec3 goalDelta = goal.subtract(context.start);
         final Vec3 goalDirection = goalDelta.normalize();
 
+        // the server is the one that deals the damage, and it decides with a sweep of its own: once it has our position
+        // it moves us along the same velocity again, a tick before it hears about our next turn. its velocity is never
+        // quite ours either. so until we're desperate, check two ticks of each simulated motion instead of one, with
+        // the padding that the straight line to the goal gets. a landing has to come down onto the ground, so not then
+        final boolean strict = relaxation < 2 && !landingMode;
+        final double minAvoidance = Baritone.settings().elytraMinimumAvoidance.value;
+        final double padding = strict ? Math.max(0.01, relaxation == 0 ? 2 * minAvoidance : minAvoidance) : 0.01;
+        final int sweepTicks = strict ? 2 : 1;
+
         final Deque<PitchResult> bestResults = new ArrayDeque<>();
 
         while (pitches.hasNext()) {
@@ -1159,7 +1167,9 @@ public final class ElytraBehavior implements Helper {
                     pitch,
                     ticks,
                     ticksBoosted,
-                    ticksBoostDelay
+                    ticksBoostDelay,
+                    padding,
+                    sweepTicks
             );
             if (displacement == null) {
                 continue;
@@ -1199,7 +1209,8 @@ public final class ElytraBehavior implements Helper {
     }
 
     private List<Vec3> simulate(final SolverContext context, final Vec3 goalDelta, final float pitch, final int ticks,
-                                final int ticksBoosted, final int ticksBoostDelay) {
+                                final int ticksBoosted, final int ticksBoostDelay, final double padding,
+                                final int sweepTicks) {
         final ITickableAimProcessor aimProcessor = context.aimProcessor.fork();
         Vec3 delta = goalDelta;
         Vec3 motion = context.motion;
@@ -1211,7 +1222,9 @@ public final class ElytraBehavior implements Helper {
         for (int i = 0; i < ticks; i++) {
             final double cx = hitbox.minX + (hitbox.maxX - hitbox.minX) * 0.5D;
             final double cz = hitbox.minZ + (hitbox.maxZ - hitbox.minZ) * 0.5D;
-            if (delta.lengthSqr() < 1) {
+            // a landing ends at its goal. any other goal is a point on the way that we fly on past, and if nothing
+            // further along the path is visible by then we circle it, so keep going and simulate that too
+            if (landingMode && delta.lengthSqr() < 1) {
                 break;
             }
             final Rotation rotation = aimProcessor.nextRotation(
@@ -1226,7 +1239,7 @@ public final class ElytraBehavior implements Helper {
             // Use expandTowards for directional swept volume (fixes #5049)
             // expandTowards handles negative vectors correctly (unlike inflate)
             // and provides full swept volume coverage (unlike move)
-            final AABB inMotion = hitbox.expandTowards(motion.x, motion.y, motion.z).inflate(0.01);
+            final AABB inMotion = hitbox.expandTowards(motion.x * sweepTicks, motion.y * sweepTicks, motion.z * sweepTicks).inflate(padding);
 
             int xmin = fastFloor(inMotion.minX);
             int xmax = fastCeil(inMotion.maxX);

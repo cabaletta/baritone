@@ -1502,9 +1502,9 @@ public final class Settings {
 
     /**
      * The minimum padding value that is added to the player's hitbox when considering which point to fly to on the
-     * path. High values can result in points not being considered which are otherwise safe to fly to. Low values can
-     * result in flight paths which are extremely tight, and there's the possibility of crashing due to getting too low
-     * to the ground.
+     * path, and when simulating the flight there. High values can result in points not being considered which are
+     * otherwise safe to fly to. Low values can result in flight paths which are extremely tight, and there's the
+     * possibility of crashing due to getting too low to the ground.
      */
     public final Setting<Double> elytraMinimumAvoidance = new Setting<>(0.2);
 
