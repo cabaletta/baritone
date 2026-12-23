@@ -155,7 +155,8 @@ public abstract class Movement implements IMovement, MovementHelper {
                 }
             }
         }
-        if (Baritone.settings().allowWalkOnMagmaBlocks.value && MovementHelper.steppingOnBlocks(ctx).stream().anyMatch(block -> ctx.world().getBlockState(block).is(Blocks.MAGMA_BLOCK)) && !MovementHelper.hasFrostWalker(ctx)) {
+        // only while mining, once we're moving the movement does it. sneaking up to the last bit of the magma would keep us from stepping down
+        if (currentState.getStatus() == MovementStatus.PREPPING && Baritone.settings().allowWalkOnMagmaBlocks.value && MovementHelper.steppingOnBlocks(ctx).stream().anyMatch(block -> ctx.world().getBlockState(block).is(Blocks.MAGMA_BLOCK)) && !MovementHelper.hasFrostWalker(ctx)) {
             currentState.setInput(Input.SNEAK, true);
         }
         if (ctx.player().isInWall()) {
