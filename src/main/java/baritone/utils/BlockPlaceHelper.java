@@ -19,6 +19,7 @@ package baritone.utils;
 
 import baritone.Baritone;
 import baritone.api.utils.IPlayerContext;
+import baritone.api.utils.Rotation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.phys.BlockHitResult;
@@ -46,13 +47,27 @@ public class BlockPlaceHelper {
         }
         rightClickTimer = Baritone.settings().rightClickSpeed.value - BASE_PLACE_DELAY;
         for (InteractionHand hand : InteractionHand.values()) {
-            if (ctx.playerController().processRightClickBlock(ctx.player(), ctx.world(), hand, (BlockHitResult) mouseOver) == InteractionResult.SUCCESS) {
+            if (rightClickBlock(hand, (BlockHitResult) mouseOver) == InteractionResult.SUCCESS) {
                 ctx.player().swing(hand);
                 return;
             }
             if (!ctx.player().getItemInHand(hand).isEmpty() && ctx.playerController().processRightClick(ctx.player(), ctx.world(), hand) == InteractionResult.SUCCESS) {
                 return;
             }
+        }
+    }
+
+    private InteractionResult rightClickBlock(InteractionHand hand, BlockHitResult mouseOver) {
+        Rotation rotation = ctx.playerRotations();
+        float originalYaw = ctx.player().getYRot();
+        float originalPitch = ctx.player().getXRot();
+        ctx.player().setYRot(rotation.getYaw());
+        ctx.player().setXRot(rotation.getPitch());
+        try {
+            return ctx.playerController().processRightClickBlock(ctx.player(), ctx.world(), hand, mouseOver);
+        } finally {
+            ctx.player().setYRot(originalYaw);
+            ctx.player().setXRot(originalPitch);
         }
     }
 }
