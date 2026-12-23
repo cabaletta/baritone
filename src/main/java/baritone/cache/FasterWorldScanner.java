@@ -33,6 +33,7 @@ import net.minecraft.world.level.chunk.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -139,6 +140,24 @@ public enum FasterWorldScanner implements IWorldScanner {
 
     // max < 0 means no limit
     private Stream<BlockPos> scanChunkInternal(IPlayerContext ctx, BlockOptionalMetaLookup lookup, ChunkPos pos, int max) {
+        return scanChunkInternal(ctx, lookup, pos, max, p -> true);
+    }
+
+    // Mining eligibility reads a thread-confined CalculationContext. Keep the retry sequential
+    // and count only accepted positions, including inside dense, single-value sections.
+    public List<BlockPos> scanMatching(IPlayerContext ctx, BlockOptionalMetaLookup lookup, int max, int radius, Predicate<BlockPos> accept) {
+        BetterBlockPos feet = ctx.playerFeet();
+        List<BlockPos> result = new ArrayList<>();
+        for (ChunkPos chunk : getChunkRange(feet.x >> 4, feet.z >> 4, radius)) {
+            if (result.size() >= max) {
+                break;
+            }
+            scanChunkInternal(ctx, lookup, chunk, max - result.size(), accept).forEach(result::add);
+        }
+        return result;
+    }
+
+    private Stream<BlockPos> scanChunkInternal(IPlayerContext ctx, BlockOptionalMetaLookup lookup, ChunkPos pos, int max, Predicate<BlockPos> accept) {
         ChunkSource chunkProvider = ctx.world().getChunkSource();
         // if chunk is not loaded, return empty stream
         if (!chunkProvider.hasChunk(pos.x(), pos.z())) {
@@ -154,11 +173,11 @@ public enum FasterWorldScanner implements IWorldScanner {
         if (chunk == null) { // unloaded between hasChunk and here, we're not on the main thread
             return Stream.empty();
         }
-        return collectChunkSections(lookup, chunk, chunkX, chunkZ, playerSectionY, max < 0 ? Integer.MAX_VALUE : max).stream();
+        return collectChunkSections(lookup, chunk, chunkX, chunkZ, playerSectionY, max < 0 ? Integer.MAX_VALUE : max, accept).stream();
     }
 
 
-    private List<BlockPos> collectChunkSections(BlockOptionalMetaLookup lookup, LevelChunk chunk, long chunkX, long chunkZ, int playerSection, int max) {
+    private List<BlockPos> collectChunkSections(BlockOptionalMetaLookup lookup, LevelChunk chunk, long chunkX, long chunkZ, int playerSection, int max, Predicate<BlockPos> accept) {
         // iterate over sections relative to player
         // the caller only keeps the first max hits overall, in order, so no one chunk can ever contribute more than max
         // stop there. #mine stone used to build ~12k BlockPos per chunk, in every chunk, and throw nearly all of them out
@@ -170,16 +189,16 @@ public enum FasterWorldScanner implements IWorldScanner {
         int j = playerSection;
         for (; (i >= 0 || j < l) && blocks.size() < max; ++j, --i) {
             if (j < l) {
-                visitSection(lookup, sections[j], blocks, chunkX, chunkY + j * 16, chunkZ, max);
+                visitSection(lookup, sections[j], blocks, chunkX, chunkY + j * 16, chunkZ, max, accept);
             }
             if (i >= 0 && blocks.size() < max) {
-                visitSection(lookup, sections[i], blocks, chunkX, chunkY + i * 16, chunkZ, max);
+                visitSection(lookup, sections[i], blocks, chunkX, chunkY + i * 16, chunkZ, max, accept);
             }
         }
         return blocks;
     }
 
-    private void visitSection(BlockOptionalMetaLookup lookup, LevelChunkSection section, List<BlockPos> blocks, long chunkX, int sectionY, long chunkZ, int max) {
+    private void visitSection(BlockOptionalMetaLookup lookup, LevelChunkSection section, List<BlockPos> blocks, long chunkX, int sectionY, long chunkZ, int max, Predicate<BlockPos> accept) {
         if (section == null || section.hasOnlyAir()) {
             return;
         }
@@ -199,11 +218,14 @@ public enum FasterWorldScanner implements IWorldScanner {
                 for (int x = 0; x < 16; ++x) {
                     for (int y = 0; y < 16; ++y) {
                         for (int z = 0; z < 16 && blocks.size() < max; ++z) {
-                            blocks.add(new BlockPos(
+                            BlockPos candidate = new BlockPos(
                                 (int) chunkX + x,
                                 sectionY + y,
                                 (int) chunkZ + z
-                            ));
+                            );
+                            if (accept.test(candidate)) {
+                                blocks.add(candidate);
+                            }
                         }
                     }
                 }
@@ -233,11 +255,14 @@ public enum FasterWorldScanner implements IWorldScanner {
                         return;
                     }
                     //noinspection DuplicateExpressions
-                    blocks.add(new BlockPos(
+                    BlockPos candidate = new BlockPos(
                         (int) chunkX + ((idx & 255) & 15),
                         sectionY + (idx >> 8),
                         (int) chunkZ + ((idx & 255) >> 4)
-                    ));
+                    );
+                    if (accept.test(candidate)) {
+                        blocks.add(candidate);
+                    }
                 }
             }
         }
