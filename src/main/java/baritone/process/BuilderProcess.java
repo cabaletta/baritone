@@ -104,16 +104,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private List<BlockState> approxPlaceable;
     public int stopAtHeight = 0;
 
-    /**
-     * Where to stand to place blocks that have to face a certain way. Working this out is too slow to do for every block on every tick.
-     */
     private final Map<BetterBlockPos, StandingPositions> standingPositions = new HashMap<>();
     private int standingPositionsTick;
     private int unplaceableTicks;
     private BetterBlockPos stuckAt;
     private int stuckTicks;
 
-    private static final int STANDING_POSITIONS_RANGE = 16; // further away than this, just get closer first
+    private static final int STANDING_POSITIONS_RANGE = 16;
     private static final int STANDING_POSITIONS_PER_TICK = 3;
     private static final int STANDING_POSITIONS_MAX_AGE = 100;
     private static final int STUCK_TICKS = 40;
@@ -188,7 +185,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
 
     public void resume() {
         paused = false;
-        resetStandingPositions(); // maybe the user did something about it
+        resetStandingPositions();
     }
 
     public void pause() {
@@ -436,10 +433,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return valid(wouldBePlaced, desired, true) && OrientedPlacement.chestWouldConnect(ctx, wouldBePlaced, desired, pos);
     }
 
-    /**
-     * Whether it's time to right click. For most blocks it's enough to look at the correct face, but if the orientation
-     * matters we have to wait until we're really looking where we want to, or the block ends up facing the wrong way.
-     */
     private boolean readyToPlace(Placement placement) {
         if (!OrientedPlacement.isOriented(placement.desired)) {
             return (ctx.isLookingAt(placement.placeAgainst) && ((BlockHitResult) ctx.objectMouseOver()).getDirection().equals(placement.side)) || ctx.playerRotations().isReallyCloseTo(placement.rot);
@@ -453,18 +446,11 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 && wouldPlace(ctx.player().getInventory().items.get(placement.hotbarSelection), placement.desired, hit, ctx.playerRotations(), false);
     }
 
-    /**
-     * Whether the block at this position has to have a specific orientation, as opposed to the schematic
-     * being happy with whichever one we'd place right now (e.g. when filling a selection with stairs)
-     */
     private boolean needsOrientation(ISchematic schematic, int x, int y, int z, BlockState current, BlockState desired) {
         return OrientedPlacement.isOriented(desired)
                 && desired.equals(schematic.desiredState(x, y, z, current, Collections.emptyList()));
     }
 
-    /**
-     * Whether something placed here without paying attention to its orientation will probably be wrong
-     */
     public boolean needsOrientation(int x, int y, int z, BlockState current, BlockState desired) {
         return isActive() && needsOrientation(schematic, x - origin.getX(), y - origin.getY(), z - origin.getZ(), current, desired);
     }
@@ -479,7 +465,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         private final BlockState desired;
         private final BlockState[] neighbors;
         private final LongOpenHashSet positions;
-        private final LongOpenHashSet failed; // should have worked, but didn't
+        private final LongOpenHashSet failed;
         private final int tick;
 
         private StandingPositions(BlockState desired, BlockState[] neighbors, LongOpenHashSet positions, LongOpenHashSet failed, int tick) {
@@ -508,9 +494,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return neighbors;
     }
 
-    /**
-     * Updates {@link #standingPositions} for a few of the given blocks, closest first
-     */
     private void updateStandingPositions(Map<BetterBlockPos, BlockState> oriented, BuilderCalculationContext bcc) {
         standingPositionsTick++;
         standingPositions.keySet().retainAll(incorrectPositions);
@@ -541,9 +524,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
     }
 
-    /**
-     * If we've been standing where we should be able to place something for a while but it isn't happening, go somewhere else
-     */
     private void checkStuck() {
         BetterBlockPos feet = ctx.playerFeet();
         if (!feet.equals(stuckAt)) {
@@ -682,7 +662,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
         List<BlockState> desirableOnHotbar = new ArrayList<>();
         Optional<Placement> toPlace = searchForPlacables(bcc, desirableOnHotbar);
-        // sneaking (which we do to place) also keeps us from sliding down ladders
         boolean stable = ctx.player().onGround() || ctx.player().onClimbable();
         if (toPlace.isPresent() && isSafeToCancel && stable && ticks <= 0) {
             Rotation rot = toPlace.get().rot;
@@ -733,13 +712,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             goal = assemble(bcc, approxPlaceable); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
             if (goal == null) {
                 if (!standingPositions.isEmpty() && ++unplaceableTicks < UNPLACEABLE_TICKS) {
-                    // the other half of a bed might still be on its way, or the surroundings changed since we gave up on some of these
                     if (unplaceableTicks == UNPLACEABLE_TICKS / 2) {
                         standingPositions.clear();
                     }
                     return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
                 }
-                assemble(bcc, approxPlaceable, true); // just to tell the user what's wrong
+                assemble(bcc, approxPlaceable, true);
                 if (Baritone.settings().skipFailedLayers.value && Baritone.settings().buildInLayers.value && layer * Baritone.settings().layerHeight.value < realSchematic.heightY()) {
                     logDirect("Skipping layer that I cannot construct! Layer #" + layer);
                     layer++;
@@ -861,7 +839,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 if (desired == null) {
                     outOfBounds.add(pos);
                 } else if (needsOrientation(pos.x, pos.y, pos.z, state, desired)) {
-                    // approxPlaceable only knows about the direction we're looking in right now, and that's not going to be the one we'll place from
                     if (hasItemFor(desired, approxPlaceable.size())) {
                         oriented.put(pos, desired);
                     } else {
@@ -892,7 +869,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         oriented.forEach((pos, desired) -> {
             StandingPositions known = standingPositions.get(pos);
             if (known != null && known.positions.isEmpty()) {
-                // can't be placed right now, maybe there'll be something to place it against later
                 unplaceable.put(desired, 1 + unplaceable.getOrDefault(desired, 0));
             } else {
                 placeable.add(pos);
@@ -1126,16 +1102,13 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
     }
 
-    /**
-     * Stand somewhere that a block can be placed from with the correct orientation
-     */
     public static class GoalPlaceOriented extends GoalGetToBlock {
 
         private final LongOpenHashSet positions;
 
         public GoalPlaceOriented(BlockPos pos, LongOpenHashSet positions) {
             super(pos);
-            this.positions = new LongOpenHashSet(positions); // this is going to be used by the pathing thread
+            this.positions = new LongOpenHashSet(positions);
         }
 
         @Override
@@ -1360,7 +1333,6 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                 }
                 if (placeable.contains(sch)) {
                     if (needsOrientation(schematic, x - originX, y - originY, z - originZ, current, sch)) {
-                        // we have the block, but while moving there's no guarantee that it'll end up facing the right way
                         return placeBlockCost * 1.5 * Baritone.settings().placeIncorrectBlockPenaltyMultiplier.value;
                     }
                     return 0; // thats right we gonna make it FREE to place a block where it should go in a structure
