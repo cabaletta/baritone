@@ -22,7 +22,9 @@ import baritone.api.IBaritone;
 import baritone.api.Settings;
 import baritone.api.event.events.RotationMoveEvent;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.Fluid;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -95,14 +97,14 @@ public class MixinEntity {
             method = "updateSwimming",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/Entity;isUnderWater()Z"
+                    target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"
             )
     )
     // With LexForge both redirectors will fire. The results of both calls are or-ed and
     // we do the same in both redirects, so this is correct, albeit a bit silly.
     @Group(name="allowSwimStart", min=1, max=2)
-    private boolean allowSwimStart(Entity self) {
-        return overrideAllowSimming(self) || self.isUnderWater();
+    private boolean allowSwimStart(Entity self, TagKey<Fluid> fluidTag) {
+        return overrideAllowSimming(self) || self.isEyeInFluid(fluidTag);
     }
 
     @Redirect(
