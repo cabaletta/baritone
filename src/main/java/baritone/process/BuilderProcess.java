@@ -38,6 +38,7 @@ import baritone.api.utils.input.Input;
 import baritone.pathing.movement.CalculationContext;
 import baritone.pathing.movement.Movement;
 import baritone.pathing.movement.MovementHelper;
+import baritone.process.builder.OrientedPlacement;
 import baritone.utils.BaritoneProcessHelper;
 import baritone.utils.BlockStateInterface;
 import baritone.utils.PathingCommandContext;
@@ -67,7 +68,6 @@ import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -103,6 +103,21 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     private int numRepeats;
     private List<BlockState> approxPlaceable;
     public int stopAtHeight = 0;
+
+    /**
+     * Where to stand to place blocks that have to face a certain way. Working this out is too slow to do for every block on every tick.
+     */
+    private final Map<BetterBlockPos, StandingPositions> standingPositions = new HashMap<>();
+    private int standingPositionsTick;
+    private int unplaceableTicks;
+    private BetterBlockPos stuckAt;
+    private int stuckTicks;
+
+    private static final int STANDING_POSITIONS_RANGE = 16; // further away than this, just get closer first
+    private static final int STANDING_POSITIONS_PER_TICK = 3;
+    private static final int STANDING_POSITIONS_MAX_AGE = 100;
+    private static final int STUCK_TICKS = 40;
+    private static final int UNPLACEABLE_TICKS = 20;
 
     public BuilderProcess(Baritone baritone) {
         super(baritone);
@@ -168,10 +183,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         this.numRepeats = 0;
         this.observedCompleted = new LongOpenHashSet();
         this.incorrectPositions = null;
+        resetStandingPositions();
     }
 
     public void resume() {
         paused = false;
+        resetStandingPositions(); // maybe the user did something about it
     }
 
     public void pause() {
@@ -314,12 +331,16 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         private final BlockPos placeAgainst;
         private final Direction side;
         private final Rotation rot;
+        private final BlockPos pos;
+        private final BlockState desired;
 
-        public Placement(int hotbarSelection, BlockPos placeAgainst, Direction side, Rotation rot) {
+        public Placement(int hotbarSelection, BlockPos placeAgainst, Direction side, Rotation rot, BlockPos pos, BlockState desired) {
             this.hotbarSelection = hotbarSelection;
             this.placeAgainst = placeAgainst;
             this.side = side;
             this.rot = rot;
+            this.pos = pos;
+            this.desired = desired;
         }
     }
 
@@ -379,18 +400,14 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             if (shape.isEmpty()) {
                 continue;
             }
-            AABB aabb = shape.bounds();
-            for (Vec3 placementMultiplier : aabbSideMultipliers(against)) {
-                double placeX = placeAgainstPos.x + aabb.minX * placementMultiplier.x + aabb.maxX * (1 - placementMultiplier.x);
-                double placeY = placeAgainstPos.y + aabb.minY * placementMultiplier.y + aabb.maxY * (1 - placementMultiplier.y);
-                double placeZ = placeAgainstPos.z + aabb.minZ * placementMultiplier.z + aabb.maxZ * (1 - placementMultiplier.z);
-                Rotation rot = RotationUtils.calcRotationFromVec3d(RayTraceUtils.inferSneakingEyePosition(ctx.player()), new Vec3(placeX, placeY, placeZ), ctx.playerRotations());
+            for (Vec3 point : OrientedPlacement.clickPoints(shape.bounds(), placeAgainstPos, against)) {
+                Rotation rot = RotationUtils.calcRotationFromVec3d(RayTraceUtils.inferSneakingEyePosition(ctx.player()), point, ctx.playerRotations());
                 Rotation actualRot = baritone.getLookBehavior().getAimProcessor().peekRotation(rot);
                 HitResult result = RayTraceUtils.rayTraceTowards(ctx.player(), actualRot, ctx.playerController().getBlockReachDistance(), true);
                 if (result != null && result.getType() == HitResult.Type.BLOCK && ((BlockHitResult) result).getBlockPos().equals(placeAgainstPos) && ((BlockHitResult) result).getDirection() == against.getOpposite()) {
-                    OptionalInt hotbar = hasAnyItemThatWouldPlace(toPlace, result, actualRot);
+                    OptionalInt hotbar = hasAnyItemThatWouldPlace(toPlace, (BlockHitResult) result, actualRot);
                     if (hotbar.isPresent()) {
-                        return Optional.of(new Placement(hotbar.getAsInt(), placeAgainstPos, against.getOpposite(), rot));
+                        return Optional.of(new Placement(hotbar.getAsInt(), placeAgainstPos, against.getOpposite(), rot, new BetterBlockPos(x, y, z), toPlace));
                     }
                 }
             }
@@ -398,55 +415,151 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         return Optional.empty();
     }
 
-    private OptionalInt hasAnyItemThatWouldPlace(BlockState desired, HitResult result, Rotation rot) {
+    private OptionalInt hasAnyItemThatWouldPlace(BlockState desired, BlockHitResult result, Rotation rot) {
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = ctx.player().getInventory().items.get(i);
-            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem)) {
-                continue;
-            }
-            float originalYaw = ctx.player().getYRot();
-            float originalPitch = ctx.player().getXRot();
-            // the state depends on the facing of the player sometimes
-            ctx.player().setYRot(rot.getYaw());
-            ctx.player().setXRot(rot.getPitch());
-            BlockPlaceContext meme = new BlockPlaceContext(new UseOnContext(
-                    ctx.world(),
-                    ctx.player(),
-                    InteractionHand.MAIN_HAND,
-                    stack,
-                    (BlockHitResult) result
-            ) {}); // that {} gives us access to a protected constructor lmfao
-            BlockState wouldBePlaced = ((BlockItem) stack.getItem()).getBlock().getStateForPlacement(meme);
-            ctx.player().setYRot(originalYaw);
-            ctx.player().setXRot(originalPitch);
-            if (wouldBePlaced == null) {
-                continue;
-            }
-            if (!meme.canPlace()) {
-                continue;
-            }
-            if (valid(wouldBePlaced, desired, true)) {
+            if (wouldPlace(ctx.player().getInventory().items.get(i), desired, result, rot, true)) {
                 return OptionalInt.of(i);
             }
         }
         return OptionalInt.empty();
     }
 
-    private static Vec3[] aabbSideMultipliers(Direction side) {
-        switch (side) {
-            case UP:
-                return new Vec3[]{new Vec3(0.5, 1, 0.5), new Vec3(0.1, 1, 0.5), new Vec3(0.9, 1, 0.5), new Vec3(0.5, 1, 0.1), new Vec3(0.5, 1, 0.9)};
-            case DOWN:
-                return new Vec3[]{new Vec3(0.5, 0, 0.5), new Vec3(0.1, 0, 0.5), new Vec3(0.9, 0, 0.5), new Vec3(0.5, 0, 0.1), new Vec3(0.5, 0, 0.9)};
-            case NORTH:
-            case SOUTH:
-            case EAST:
-            case WEST:
-                double x = side.getStepX() == 0 ? 0.5 : (1 + side.getStepX()) / 2D;
-                double z = side.getStepZ() == 0 ? 0.5 : (1 + side.getStepZ()) / 2D;
-                return new Vec3[]{new Vec3(x, 0.25, z), new Vec3(x, 0.75, z)};
-            default: // null
-                throw new IllegalStateException("Unexpected side " + side);
+    private boolean wouldPlace(ItemStack stack, BlockState desired, BlockHitResult hit, Rotation rot, boolean sneaking) {
+        if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem)) {
+            return false;
+        }
+        BlockState wouldBePlaced = OrientedPlacement.simulate(ctx, stack, desired, hit, rot, sneaking);
+        return wouldBePlaced != null && goodEnoughToPlace(wouldBePlaced, desired, hit.getBlockPos().relative(hit.getDirection()));
+    }
+
+    private boolean goodEnoughToPlace(BlockState wouldBePlaced, BlockState desired, BlockPos pos) {
+        return valid(wouldBePlaced, desired, true) && OrientedPlacement.chestWouldConnect(ctx, wouldBePlaced, desired, pos);
+    }
+
+    /**
+     * Whether it's time to right click. For most blocks it's enough to look at the correct face, but if the orientation
+     * matters we have to wait until we're really looking where we want to, or the block ends up facing the wrong way.
+     */
+    private boolean readyToPlace(Placement placement) {
+        if (!OrientedPlacement.isOriented(placement.desired)) {
+            return (ctx.isLookingAt(placement.placeAgainst) && ((BlockHitResult) ctx.objectMouseOver()).getDirection().equals(placement.side)) || ctx.playerRotations().isReallyCloseTo(placement.rot);
+        }
+        HitResult mouseOver = ctx.objectMouseOver();
+        if (mouseOver == null || mouseOver.getType() != HitResult.Type.BLOCK) {
+            return false;
+        }
+        BlockHitResult hit = (BlockHitResult) mouseOver;
+        return hit.getBlockPos().relative(hit.getDirection()).equals(placement.pos)
+                && wouldPlace(ctx.player().getInventory().items.get(placement.hotbarSelection), placement.desired, hit, ctx.playerRotations(), false);
+    }
+
+    /**
+     * Whether the block at this position has to have a specific orientation, as opposed to the schematic
+     * being happy with whichever one we'd place right now (e.g. when filling a selection with stairs)
+     */
+    private boolean needsOrientation(ISchematic schematic, int x, int y, int z, BlockState current, BlockState desired) {
+        return OrientedPlacement.isOriented(desired)
+                && desired.equals(schematic.desiredState(x, y, z, current, Collections.emptyList()));
+    }
+
+    /**
+     * Whether something placed here without paying attention to its orientation will probably be wrong
+     */
+    public boolean needsOrientation(int x, int y, int z, BlockState current, BlockState desired) {
+        return isActive() && needsOrientation(schematic, x - origin.getX(), y - origin.getY(), z - origin.getZ(), current, desired);
+    }
+
+    private boolean canPlaceFromSlot(int slot, BlockState desired) {
+        return valid(approxPlaceable.get(slot), desired, true)
+                || (OrientedPlacement.isOriented(desired) && OrientedPlacement.isItemFor(ctx.player().getInventory().items.get(slot), desired));
+    }
+
+    private static class StandingPositions {
+
+        private final BlockState desired;
+        private final BlockState[] neighbors;
+        private final LongOpenHashSet positions;
+        private final LongOpenHashSet failed; // should have worked, but didn't
+        private final int tick;
+
+        private StandingPositions(BlockState desired, BlockState[] neighbors, LongOpenHashSet positions, LongOpenHashSet failed, int tick) {
+            this.desired = desired;
+            this.neighbors = neighbors;
+            this.positions = positions;
+            this.failed = failed;
+            this.tick = tick;
+            positions.removeAll(failed);
+        }
+    }
+
+    private void resetStandingPositions() {
+        standingPositions.clear();
+        unplaceableTicks = 0;
+        stuckAt = null;
+        stuckTicks = 0;
+    }
+
+    private static BlockState[] neighborStates(BetterBlockPos pos, BuilderCalculationContext bcc) {
+        Direction[] directions = Direction.values();
+        BlockState[] neighbors = new BlockState[directions.length];
+        for (int i = 0; i < directions.length; i++) {
+            neighbors[i] = bcc.bsi.get0(pos.relative(directions[i]));
+        }
+        return neighbors;
+    }
+
+    /**
+     * Updates {@link #standingPositions} for a few of the given blocks, closest first
+     */
+    private void updateStandingPositions(Map<BetterBlockPos, BlockState> oriented, BuilderCalculationContext bcc) {
+        standingPositionsTick++;
+        standingPositions.keySet().retainAll(incorrectPositions);
+        BetterBlockPos feet = ctx.playerFeet();
+        List<BetterBlockPos> outdated = new ArrayList<>();
+        oriented.forEach((pos, desired) -> {
+            boolean near = pos.distSqr(feet) <= STANDING_POSITIONS_RANGE * STANDING_POSITIONS_RANGE;
+            StandingPositions known = standingPositions.get(pos);
+            if (known != null && !(known.desired.equals(desired) && Arrays.equals(known.neighbors, neighborStates(pos, bcc)))) {
+                standingPositions.remove(pos);
+                known = null;
+            }
+            if (near && (known == null || standingPositionsTick - known.tick > STANDING_POSITIONS_MAX_AGE)) {
+                outdated.add(pos);
+            }
+        });
+        outdated.sort(Comparator.comparingDouble(pos -> pos.distSqr(feet)));
+        for (BetterBlockPos pos : outdated.subList(0, Math.min(outdated.size(), STANDING_POSITIONS_PER_TICK))) {
+            BlockState desired = oriented.get(pos);
+            StandingPositions previous = standingPositions.get(pos);
+            standingPositions.put(pos, new StandingPositions(
+                    desired,
+                    neighborStates(pos, bcc),
+                    OrientedPlacement.findStandingPositions(ctx, bcc.bsi, pos, desired, state -> goodEnoughToPlace(state, desired, pos)),
+                    previous == null ? new LongOpenHashSet() : previous.failed,
+                    standingPositionsTick
+            ));
+        }
+    }
+
+    /**
+     * If we've been standing where we should be able to place something for a while but it isn't happening, go somewhere else
+     */
+    private void checkStuck() {
+        BetterBlockPos feet = ctx.playerFeet();
+        if (!feet.equals(stuckAt)) {
+            stuckAt = feet;
+            stuckTicks = 0;
+            return;
+        }
+        if (++stuckTicks < STUCK_TICKS) {
+            return;
+        }
+        stuckTicks = 0;
+        long packed = BlockPos.asLong(feet.x, feet.y, feet.z);
+        for (StandingPositions known : standingPositions.values()) {
+            if (known.positions.remove(packed)) {
+                known.failed.add(packed);
+            }
         }
     }
 
@@ -488,7 +601,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             schematic = new ISchematic() {
                 @Override
                 public BlockState desiredState(int x, int y, int z, BlockState current, List<BlockState> approxPlaceable) {
-                    return realSchematic.desiredState(x, y, z, current, BuilderProcess.this.approxPlaceable);
+                    return realSchematic.desiredState(x, y, z, current, approxPlaceable);
                 }
 
                 @Override
@@ -569,12 +682,16 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
         List<BlockState> desirableOnHotbar = new ArrayList<>();
         Optional<Placement> toPlace = searchForPlacables(bcc, desirableOnHotbar);
-        if (toPlace.isPresent() && isSafeToCancel && ctx.player().onGround() && ticks <= 0) {
+        // sneaking (which we do to place) also keeps us from sliding down ladders
+        boolean stable = ctx.player().onGround() || ctx.player().onClimbable();
+        if (toPlace.isPresent() && isSafeToCancel && stable && ticks <= 0) {
             Rotation rot = toPlace.get().rot;
+            unplaceableTicks = 0;
+            stuckTicks = 0;
             baritone.getLookBehavior().updateTarget(rot, true);
             ctx.player().getInventory().selected = toPlace.get().hotbarSelection;
             baritone.getInputOverrideHandler().setInputForceState(Input.SNEAK, true);
-            if ((ctx.isLookingAt(toPlace.get().placeAgainst) && ((BlockHitResult) ctx.objectMouseOver()).getDirection().equals(toPlace.get().side)) || ctx.playerRotations().isReallyCloseTo(rot)) {
+            if (readyToPlace(toPlace.get())) {
                 baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_RIGHT, true);
             }
             return new PathingCommand(null, PathingCommandType.CANCEL_AND_SET_GOAL);
@@ -586,7 +703,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             outer:
             for (BlockState desired : desirableOnHotbar) {
                 for (int i = 0; i < 9; i++) {
-                    if (valid(approxPlaceable.get(i), desired, true)) {
+                    if (canPlaceFromSlot(i, desired)) {
                         usefulSlots.add(i);
                         continue outer;
                     }
@@ -597,7 +714,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             outer:
             for (int i = 9; i < 36; i++) {
                 for (BlockState desired : noValidHotbarOption) {
-                    if (valid(approxPlaceable.get(i), desired, true)) {
+                    if (canPlaceFromSlot(i, desired)) {
                         if (!baritone.getInventoryBehavior().attemptToPutOnHotbar(i, usefulSlots::contains)) {
                             // awaiting inventory move, so pause
                             return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
@@ -608,10 +725,21 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             }
         }
 
+        if (isSafeToCancel && ctx.player().onGround()) {
+            checkStuck();
+        }
         Goal goal = assemble(bcc, approxPlaceable.subList(0, 9));
         if (goal == null) {
-            goal = assemble(bcc, approxPlaceable, true); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
+            goal = assemble(bcc, approxPlaceable); // we're far away, so assume that we have our whole inventory to recalculate placeable properly
             if (goal == null) {
+                if (!standingPositions.isEmpty() && ++unplaceableTicks < UNPLACEABLE_TICKS) {
+                    // the other half of a bed might still be on its way, or the surroundings changed since we gave up on some of these
+                    if (unplaceableTicks == UNPLACEABLE_TICKS / 2) {
+                        standingPositions.clear();
+                    }
+                    return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+                }
+                assemble(bcc, approxPlaceable, true); // just to tell the user what's wrong
                 if (Baritone.settings().skipFailedLayers.value && Baritone.settings().buildInLayers.value && layer * Baritone.settings().layerHeight.value < realSchematic.heightY()) {
                     logDirect("Skipping layer that I cannot construct! Layer #" + layer);
                     layer++;
@@ -724,12 +852,21 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         List<BetterBlockPos> flowingLiquids = new ArrayList<>();
         Map<BlockState, Integer> missing = new HashMap<>();
         List<BetterBlockPos> outOfBounds = new ArrayList<>();
+        Map<BetterBlockPos, BlockState> oriented = new HashMap<>();
+        Map<BlockState, Integer> unplaceable = new HashMap<>();
         incorrectPositions.forEach(pos -> {
             BlockState state = bcc.bsi.get0(pos);
             if (state.getBlock() instanceof AirBlock) {
                 BlockState desired = bcc.getSchematic(pos.x, pos.y, pos.z, state);
                 if (desired == null) {
                     outOfBounds.add(pos);
+                } else if (needsOrientation(pos.x, pos.y, pos.z, state, desired)) {
+                    // approxPlaceable only knows about the direction we're looking in right now, and that's not going to be the one we'll place from
+                    if (hasItemFor(desired, approxPlaceable.size())) {
+                        oriented.put(pos, desired);
+                    } else {
+                        missing.put(desired, 1 + missing.getOrDefault(desired, 0));
+                    }
                 } else if (containsBlockState(approxPlaceable, desired)) {
                     placeable.add(pos);
                 } else {
@@ -751,6 +888,16 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             }
         });
         incorrectPositions.removeAll(outOfBounds);
+        updateStandingPositions(oriented, bcc);
+        oriented.forEach((pos, desired) -> {
+            StandingPositions known = standingPositions.get(pos);
+            if (known != null && known.positions.isEmpty()) {
+                // can't be placed right now, maybe there'll be something to place it against later
+                unplaceable.put(desired, 1 + unplaceable.getOrDefault(desired, 0));
+            } else {
+                placeable.add(pos);
+            }
+        });
         List<Goal> toBreak = new ArrayList<>();
         breakable.forEach(pos -> toBreak.add(breakGoal(pos, bcc)));
         List<Goal> toPlace = new ArrayList<>();
@@ -773,6 +920,12 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                         .map(e -> String.format("%sx %s", e.getValue(), e.getKey()))
                         .collect(Collectors.joining("\n")));
             }
+            if (logMissing && !unplaceable.isEmpty()) {
+                logDirect("Couldn't find a way to place these with the correct orientation:");
+                logDirect(unplaceable.entrySet().stream()
+                        .map(e -> String.format("%sx %s", e.getValue(), e.getKey()))
+                        .collect(Collectors.joining("\n")));
+            }
             if (logMissing && !flowingLiquids.isEmpty()) {
                 logDirect("Unreplaceable liquids at at least:");
                 logDirect(flowingLiquids.stream()
@@ -782,6 +935,15 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
             return null;
         }
         return new GoalComposite(toBreak.toArray(new Goal[0]));
+    }
+
+    private boolean hasItemFor(BlockState desired, int slots) {
+        for (int i = 0; i < slots; i++) {
+            if (OrientedPlacement.isItemFor(ctx.player().getInventory().items.get(i), desired)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static class JankyGoalComposite implements Goal {
@@ -866,6 +1028,10 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
     }
 
     private Goal placementGoal(BlockPos pos, BuilderCalculationContext bcc) {
+        StandingPositions known = standingPositions.get(new BetterBlockPos(pos));
+        if (known != null && !known.positions.isEmpty()) {
+            return new GoalPlaceOriented(pos, known.positions);
+        }
         if (!(ctx.world().getBlockState(pos).getBlock() instanceof AirBlock)) {  // TODO can this even happen?
             return new GoalPlace(pos);
         }
@@ -960,6 +1126,50 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         }
     }
 
+    /**
+     * Stand somewhere that a block can be placed from with the correct orientation
+     */
+    public static class GoalPlaceOriented extends GoalGetToBlock {
+
+        private final LongOpenHashSet positions;
+
+        public GoalPlaceOriented(BlockPos pos, LongOpenHashSet positions) {
+            super(pos);
+            this.positions = new LongOpenHashSet(positions); // this is going to be used by the pathing thread
+        }
+
+        @Override
+        public boolean isInGoal(int x, int y, int z) {
+            return positions.contains(BlockPos.asLong(x, y, z));
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            // prioritize lower y coordinates
+            return this.y * 100 + super.heuristic(x, y, z);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return super.equals(o) && positions.equals(((GoalPlaceOriented) o).positions);
+        }
+
+        @Override
+        public int hashCode() {
+            return super.hashCode() * 1583293613 + positions.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return String.format(
+                    "GoalPlaceOriented{x=%s,y=%s,z=%s}",
+                    SettingsUtil.maybeCensor(x),
+                    SettingsUtil.maybeCensor(y),
+                    SettingsUtil.maybeCensor(z)
+            );
+        }
+    }
+
     public static class GoalPlace extends GoalBlock {
 
         public GoalPlace(BlockPos placeAt) {
@@ -998,6 +1208,7 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         numRepeats = 0;
         paused = false;
         observedCompleted = null;
+        resetStandingPositions();
     }
 
     @Override
@@ -1051,17 +1262,18 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
         if (first.getBlock() != second.getBlock()) {
             return false;
         }
+        if (first.equals(second)) {
+            return true;
+        }
         boolean ignoreDirection = Baritone.settings().buildIgnoreDirection.value;
         List<String> ignoredProps = Baritone.settings().buildIgnoreProperties.value;
-        if (!ignoreDirection && ignoredProps.isEmpty()) {
-            return first.equals(second); // early return if no properties are being ignored
-        }
         Map<Property<?>, Comparable<?>> map1 = first.getValues();
         Map<Property<?>, Comparable<?>> map2 = second.getValues();
         for (Property<?> prop : map1.keySet()) {
             if (!Objects.equals(map1.get(prop), map2.get(prop))
                     && !(ignoreDirection && ORIENTATION_PROPS.contains(prop))
-                    && !ignoredProps.contains(prop.getName())) {
+                    && !ignoredProps.contains(prop.getName())
+                    && !OrientedPlacement.isUnrelatedToPlacement(first.getBlock(), prop)) {
                 return false;
             }
         }
@@ -1147,6 +1359,10 @@ public final class BuilderProcess extends BaritoneProcessHelper implements IBuil
                     return placeBlockCost * Baritone.settings().placeIncorrectBlockPenaltyMultiplier.value; // we're going to have to break it eventually
                 }
                 if (placeable.contains(sch)) {
+                    if (needsOrientation(schematic, x - originX, y - originY, z - originZ, current, sch)) {
+                        // we have the block, but while moving there's no guarantee that it'll end up facing the right way
+                        return placeBlockCost * 1.5 * Baritone.settings().placeIncorrectBlockPenaltyMultiplier.value;
+                    }
                     return 0; // thats right we gonna make it FREE to place a block where it should go in a structure
                     // no place block penalty at all 😎
                     // i'm such an idiot that i just tried to copy and paste the epic gamer moment emoji too
