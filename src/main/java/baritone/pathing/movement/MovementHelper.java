@@ -153,6 +153,9 @@ public interface MovementHelper extends ActionCosts, Helper {
         return canWalkThroughPosition(bsi, x, y, z, state);
     }
 
+    /**
+     * if a block gets excluded here, it almost certainly needs excluding from fullyPassableBlockState too
+     */
     static Ternary canWalkThroughBlockState(BlockState state) {
         Block block = state.getBlock();
         if (block instanceof AirBlock) {
@@ -244,6 +247,9 @@ public interface MovementHelper extends ActionCosts, Helper {
         return state.isPathfindable(PathComputationType.LAND);
     }
 
+    /**
+     * stricter than canWalkThroughBlockState, so check there before adding or removing anything here
+     */
     static Ternary fullyPassableBlockState(BlockState state) {
         Block block = state.getBlock();
         if (block instanceof AirBlock) { // early return for most common case
@@ -264,6 +270,10 @@ public interface MovementHelper extends ActionCosts, Helper {
                 || block instanceof TrapDoorBlock
                 || block instanceof EndPortalBlock
                 || block instanceof SkullBlock
+                || block == Blocks.HONEY_BLOCK
+                || block == Blocks.SWEET_BERRY_BUSH
+                || block == Blocks.BIG_DRIPLEAF
+                || block instanceof AmethystClusterBlock
                 || block instanceof ShulkerBoxBlock) {
             return NO;
         }
