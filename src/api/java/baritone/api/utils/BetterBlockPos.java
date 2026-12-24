@@ -114,6 +114,10 @@ public final class BetterBlockPos extends BlockPos {
         }
         // during path execution, like "if (whereShouldIBe.equals(whereAmI)) {"
         // sometimes we compare a BlockPos to a BetterBlockPos
+        if (!(o instanceof BlockPos)) {
+            // equals has to return false for unrelated objects, not throw
+            return false;
+        }
         BlockPos oth = (BlockPos) o;
         return oth.getX() == x && oth.getY() == y && oth.getZ() == z;
     }
