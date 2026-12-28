@@ -286,8 +286,8 @@ public final class PathRenderer implements IRenderer {
                         settings.renderGoalAnimated.value ? partialTicks : 0,
                         1.0F,
                         settings.renderGoalAnimated.value ? ctx.world().getGameTime() : 0,
-                        (int) minY,
-                        (int) maxY,
+                        (int) minY, // where the beam starts
+                        ctx.world().getHeight(), // how tall it is
                         color.getRGB(),
 
                         // Arguments filled by the private method lol

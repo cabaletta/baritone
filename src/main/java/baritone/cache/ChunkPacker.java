@@ -140,7 +140,7 @@ public final class ChunkPacker {
             }
             if (x == 0 || x == 15 || z == 0 || z == 15) {
                 Vec3 flow = state.getFluidState().getFlow(chunk.getLevel(), new BlockPos(x + (chunk.getPos().x << 4), y, z + (chunk.getPos().z << 4)));
-                if (flow.x != 0.0 || flow.z != 0.0) {
+                if (flow.x == 0.0 && flow.z == 0.0) {
                     return PathingBlockType.WATER;
                 }
                 return PathingBlockType.AVOID;

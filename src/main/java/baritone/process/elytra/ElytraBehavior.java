@@ -337,7 +337,7 @@ public final class ElytraBehavior implements Helper {
                 return;
             }
             final BetterBlockPos rangeStart = path.get(rangeStartIncl);
-            if (!ElytraBehavior.this.passable(rangeStart.x, rangeStart.y, rangeStart.z, false)) {
+            if (!ElytraBehavior.this.passable(ElytraBehavior.this.npfContext.getBoi(), rangeStart.x, rangeStart.y, rangeStart.z, false)) {
                 // we're in a wall
                 return; // previous iterations of this function SHOULD have fixed this by now :rage_cat:
             }
@@ -511,12 +511,11 @@ public final class ElytraBehavior implements Helper {
     }
 
     public void onTick() {
-        if (npfContext.tryAcquireReadLock()) {
-            try {
-                this.onTick0();
-            } finally {
-                npfContext.releaseReadLock();
-            }
+        npfContext.acquireReadLock();
+        try {
+            this.onTick0();
+        } finally {
+            npfContext.releaseReadLock();
         }
         final long now = System.currentTimeMillis();
         if ((now - this.timeLastCacheCull) / 1000 > Baritone.settings().elytraTimeBetweenCacheCullSecs.value) {
@@ -573,7 +572,8 @@ public final class ElytraBehavior implements Helper {
         }
 
         // ctx AND context???? :DDD
-        this.bsi = new BlockStateInterface(ctx);
+        this.bsi = new BlockStateInterface(ctx, true);
+
         this.pathManager.tick();
 
         final int playerNear = this.pathManager.getNear();
@@ -806,6 +806,7 @@ public final class ElytraBehavior implements Helper {
         public final boolean ignoreLava;
         public final FireworkBoost boost;
         public final IAimProcessor aimProcessor;
+        public final BlockStateOctreeInterface boi;
 
         /**
          * Creates a new SolverContext using the current state of the path, player, and firework boost at the time of
@@ -837,6 +838,8 @@ public final class ElytraBehavior implements Helper {
                 aim.advance(1);
             }
             this.aimProcessor = aim;
+
+            this.boi = ElytraBehavior.this.npfContext.getBoi();
         }
 
         @Override
@@ -1143,6 +1146,15 @@ public final class ElytraBehavior implements Helper {
         final Vec3 goalDelta = goal.subtract(context.start);
         final Vec3 goalDirection = goalDelta.normalize();
 
+        // the server is the one that deals the damage, and it decides with a sweep of its own: once it has our position
+        // it moves us along the same velocity again, a tick before it hears about our next turn. its velocity is never
+        // quite ours either. so until we're desperate, check two ticks of each simulated motion instead of one, with
+        // the padding that the straight line to the goal gets. a landing has to come down onto the ground, so not then
+        final boolean strict = relaxation < 2 && !landingMode;
+        final double minAvoidance = Baritone.settings().elytraMinimumAvoidance.value;
+        final double padding = strict ? Math.max(0.01, relaxation == 0 ? 2 * minAvoidance : minAvoidance) : 0.01;
+        final int sweepTicks = strict ? 2 : 1;
+
         final Deque<PitchResult> bestResults = new ArrayDeque<>();
 
         while (pitches.hasNext()) {
@@ -1153,7 +1165,9 @@ public final class ElytraBehavior implements Helper {
                     pitch,
                     ticks,
                     ticksBoosted,
-                    ticksBoostDelay
+                    ticksBoostDelay,
+                    padding,
+                    sweepTicks
             );
             if (displacement == null) {
                 continue;
@@ -1193,7 +1207,8 @@ public final class ElytraBehavior implements Helper {
     }
 
     private List<Vec3> simulate(final SolverContext context, final Vec3 goalDelta, final float pitch, final int ticks,
-                                final int ticksBoosted, final int ticksBoostDelay) {
+                                final int ticksBoosted, final int ticksBoostDelay, final double padding,
+                                final int sweepTicks) {
         final ITickableAimProcessor aimProcessor = context.aimProcessor.fork();
         Vec3 delta = goalDelta;
         Vec3 motion = context.motion;
@@ -1205,7 +1220,9 @@ public final class ElytraBehavior implements Helper {
         for (int i = 0; i < ticks; i++) {
             final double cx = hitbox.minX + (hitbox.maxX - hitbox.minX) * 0.5D;
             final double cz = hitbox.minZ + (hitbox.maxZ - hitbox.minZ) * 0.5D;
-            if (delta.lengthSqr() < 1) {
+            // a landing ends at its goal. any other goal is a point on the way that we fly on past, and if nothing
+            // further along the path is visible by then we circle it, so keep going and simulate that too
+            if (landingMode && delta.lengthSqr() < 1) {
                 break;
             }
             final Rotation rotation = aimProcessor.nextRotation(
@@ -1220,7 +1237,7 @@ public final class ElytraBehavior implements Helper {
             // Use expandTowards for directional swept volume (fixes #5049)
             // expandTowards handles negative vectors correctly (unlike inflate)
             // and provides full swept volume coverage (unlike move)
-            final AABB inMotion = hitbox.expandTowards(motion.x, motion.y, motion.z).inflate(0.01);
+            final AABB inMotion = hitbox.expandTowards(motion.x * sweepTicks, motion.y * sweepTicks, motion.z * sweepTicks).inflate(padding);
 
             int xmin = fastFloor(inMotion.minX);
             int xmax = fastCeil(inMotion.maxX);
@@ -1231,7 +1248,7 @@ public final class ElytraBehavior implements Helper {
             for (int x = xmin; x < xmax; x++) {
                 for (int y = ymin; y < ymax; y++) {
                     for (int z = zmin; z < zmax; z++) {
-                        if (!this.passable(x, y, z, context.ignoreLava)) {
+                        if (!this.passable(context.boi, x, y, z, context.ignoreLava)) {
                             return null;
                         }
                     }
@@ -1294,12 +1311,15 @@ public final class ElytraBehavior implements Helper {
     }
 
     // any call to this must be done with the lock held
-    private boolean passable(int x, int y, int z, boolean ignoreLava) {
+    private boolean passable(BlockStateOctreeInterface boi, int x, int y, int z, boolean ignoreLava) {
         if (ignoreLava) {
             final BlockState state = this.bsi.get0(x, y, z);
             return state.getBlock() instanceof AirBlock || MovementHelper.isLava(state);
         } else {
-            return passable(x, y, z);
+            if (y >= ctx.world().getMaxY() || y < ctx.world().getMinY()) {
+                return true;
+            }
+            return !boi.get0(x, y, z);
         }
     }
 
@@ -1423,12 +1443,5 @@ public final class ElytraBehavior implements Helper {
         }
 
         return npfContext.raytrace(count, src, dst, visibility);
-    }
-
-    public boolean passable(int x, int y, int z) {
-        if(y >= ctx.world().getMaxY() || y < ctx.world().getMinY()) {
-            return true;
-        }
-        return npfContext.passable(x, y, z);
     }
 }

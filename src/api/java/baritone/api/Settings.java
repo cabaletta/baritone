@@ -1024,7 +1024,7 @@ public final class Settings {
     public final Setting<Boolean> replantNetherWart = new Setting<>(false);
 
     /**
-     * Farming will scan for at most this many blocks.
+     * Farming will scan for at most this many blocks that can be harvested, planted or bonemealed.
      */
     public final Setting<Integer> farmMaxScanSize = new Setting<>(256);
 
@@ -1502,9 +1502,9 @@ public final class Settings {
 
     /**
      * The minimum padding value that is added to the player's hitbox when considering which point to fly to on the
-     * path. High values can result in points not being considered which are otherwise safe to fly to. Low values can
-     * result in flight paths which are extremely tight, and there's the possibility of crashing due to getting too low
-     * to the ground.
+     * path, and when simulating the flight there. High values can result in points not being considered which are
+     * otherwise safe to fly to. Low values can result in flight paths which are extremely tight, and there's the
+     * possibility of crashing due to getting too low to the ground.
      */
     public final Setting<Double> elytraMinimumAvoidance = new Setting<>(0.2);
 
@@ -1720,7 +1720,7 @@ public final class Settings {
                     String name = field.getName();
                     setting.name = name;
                     setting.javaOnly = field.isAnnotationPresent(JavaOnly.class);
-                    name = name.toLowerCase();
+                    name = name.toLowerCase(Locale.US);
                     if (tmpByName.containsKey(name)) {
                         throw new IllegalStateException("Duplicate setting name");
                     }

@@ -116,10 +116,16 @@ public class Selection implements ISelection {
 
     @Override
     public ISelection contract(Direction direction, int blocks) {
+        int axisSize = switch (direction.getAxis()) {
+            case X -> size.getX();
+            case Y -> size.getY();
+            case Z -> size.getZ();
+        };
+        int clamped = Math.min(blocks, Math.max(axisSize - 1, 0));
         if (isPos2(direction)) {
-            return new Selection(pos1.relative(direction, blocks), pos2);
+            return new Selection(pos1.relative(direction, clamped), pos2);
         } else {
-            return new Selection(pos1, pos2.relative(direction, blocks));
+            return new Selection(pos1, pos2.relative(direction, clamped));
         }
     }
 

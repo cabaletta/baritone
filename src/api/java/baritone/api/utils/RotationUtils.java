@@ -191,13 +191,8 @@ public final class RotationUtils {
              * or if you're a normal person literally all this does it ensure that we don't nudge the pitch to a normal level
              */
             Rotation hypothetical = ctx.playerRotations().add(new Rotation(0, 0.0001F));
-            if (wouldSneak) {
-                // the concern here is: what if we're looking at it now, but as soon as we start sneaking we no longer are
-                HitResult result = RayTraceUtils.rayTraceTowards(ctx.player(), hypothetical, blockReachDistance, true);
-                if (result != null && result.getType() == HitResult.Type.BLOCK && ((BlockHitResult) result).getBlockPos().equals(pos)) {
-                    return Optional.of(hypothetical); // yes, if we sneaked we would still be looking at the block
-                }
-            } else {
+            // the concern here is: what if we're looking at it now, but as soon as we start sneaking or random looking moves us we no longer are
+            if (staysOnBlock(ctx, pos, hypothetical, blockReachDistance, wouldSneak)) {
                 return Optional.of(hypothetical);
             }
         }
@@ -238,18 +233,29 @@ public final class RotationUtils {
     public static Optional<Rotation> reachableOffset(IPlayerContext ctx, BlockPos pos, Vec3 offsetPos, double blockReachDistance, boolean wouldSneak) {
         Vec3 eyes = wouldSneak ? RayTraceUtils.inferSneakingEyePosition(ctx.player()) : ctx.player().getEyePosition(1.0F);
         Rotation rotation = calcRotationFromVec3d(eyes, offsetPos, ctx.playerRotations());
+        return staysOnBlock(ctx, pos, rotation, blockReachDistance, wouldSneak) ? Optional.of(rotation) : Optional.empty();
+    }
+
+    /**
+     * Aiming at the edge of a block, or at one that's only just in range, random looking makes us hit it on some ticks and
+     * miss it on others, and breaking it starts over every time we miss. So don't only check the rotation we'd get this
+     * tick, but also the furthest random looking can turn us to either side.
+     */
+    private static boolean staysOnBlock(IPlayerContext ctx, BlockPos pos, Rotation rotation, double blockReachDistance, boolean wouldSneak) {
         Rotation actualRotation = BaritoneAPI.getProvider().getBaritoneForPlayer(ctx.player()).getLookBehavior().getAimProcessor().peekRotation(rotation);
-        HitResult result = RayTraceUtils.rayTraceTowards(ctx.player(), actualRotation, blockReachDistance, wouldSneak);
-        //System.out.println(result);
-        if (result != null && result.getType() == HitResult.Type.BLOCK) {
-            if (((BlockHitResult) result).getBlockPos().equals(pos)) {
-                return Optional.of(rotation);
-            }
-            if (ctx.world().getBlockState(pos).getBlock() instanceof BaseFireBlock && ((BlockHitResult) result).getBlockPos().equals(pos.below())) {
-                return Optional.of(rotation);
-            }
+        Rotation maxOffset = new Rotation((float) (BaritoneAPI.getSettings().randomLooking.value + BaritoneAPI.getSettings().randomLooking113.value) / 2, 0);
+        return hitsBlock(ctx, pos, actualRotation, blockReachDistance, wouldSneak)
+                && hitsBlock(ctx, pos, rotation.add(maxOffset), blockReachDistance, wouldSneak)
+                && hitsBlock(ctx, pos, rotation.subtract(maxOffset), blockReachDistance, wouldSneak);
+    }
+
+    private static boolean hitsBlock(IPlayerContext ctx, BlockPos pos, Rotation rotation, double blockReachDistance, boolean wouldSneak) {
+        HitResult result = RayTraceUtils.rayTraceTowards(ctx.player(), rotation, blockReachDistance, wouldSneak);
+        if (result == null || result.getType() != HitResult.Type.BLOCK) {
+            return false;
         }
-        return Optional.empty();
+        BlockPos hit = ((BlockHitResult) result).getBlockPos();
+        return hit.equals(pos) || (ctx.world().getBlockState(pos).getBlock() instanceof BaseFireBlock && hit.equals(pos.below()));
     }
 
     /**

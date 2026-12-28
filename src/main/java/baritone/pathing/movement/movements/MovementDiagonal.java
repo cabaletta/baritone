@@ -146,7 +146,7 @@ public class MovementDiagonal extends Movement {
             frostWalker &= !context.assumeWalkOnWater; // do this after checking for descends because jesus can't prevent the water from freezing, it just prevents us from relying on the water freezing
         }
         BlockState startState = context.get(x, y, z);
-        if (isBlockingDoor(startState, x, z, destX, destZ) || isBlockingDoor(ascend ? destIntoUpper : destInto, destX, destZ, x, y)) {
+        if (isBlockingDoor(startState, x, z, destX, destZ) || isBlockingDoor(ascend ? destIntoUpper : destInto, destX, destZ, x, z)) {
             return; // Easier to just traverse instead
         }
         double multiplier = WALK_ONE_BLOCK_COST;
@@ -206,9 +206,13 @@ public class MovementDiagonal extends Movement {
             boolean BLow = MovementHelper.canWalkThrough(context, destX, y, z, pb2);
             ALow &= !isBlockingDoor(pb0, x, destZ, destX, z);
             BLow &= !isBlockingDoor(pb2, destX, z, x, destZ);
+            BlockState pb1Ascend = context.get(x, y + 1, destZ);
+            BlockState pb3Ascend = context.get(destX, y + 1, z);
             if ((!(ATop && AMid && ALow) && !(BTop && BMid && BLow)) // no option
                     || MovementHelper.avoidWalkingInto(pb0) // bad
                     || MovementHelper.avoidWalkingInto(pb2) // bad
+                    || MovementHelper.avoidWalkingInto(pb1Ascend) // bad
+                    || MovementHelper.avoidWalkingInto(pb3Ascend) // bad
                     || (ATop && AMid && MovementHelper.canWalkOn(context, x, y, destZ, pb0)) // we could just ascend
                     || (BTop && BMid && MovementHelper.canWalkOn(context, destX, y, z, pb2)) // we could just ascend
                     || (!ATop && AMid && ALow) // head bonk A

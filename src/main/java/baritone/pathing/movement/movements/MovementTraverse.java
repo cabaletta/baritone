@@ -234,7 +234,12 @@ public class MovementTraverse extends Movement {
             if (blocked != null) {
                 Optional<Rotation> rotation = RotationUtils.reachable(ctx, blocked);
                 if (rotation.isPresent()) {
-                    return state.setTarget(new MovementState.MovementTarget(rotation.get(), true)).setInput(Input.CLICK_RIGHT, true);
+                    state.setTarget(new MovementState.MovementTarget(rotation.get(), true));
+                    // the click goes to whatever we're looking at this tick, and we don't turn to the gate until the next one
+                    if (ctx.isLookingAt(blocked)) {
+                        state.setInput(Input.CLICK_RIGHT, true);
+                    }
+                    return state;
                 }
             }
         }
