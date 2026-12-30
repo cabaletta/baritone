@@ -305,18 +305,33 @@ public class PathExecutor implements IPathExecutor, Helper {
     }
 
     private boolean possiblyOffPath(Tuple<Double, BlockPos> status, double leniency) {
-        double distanceFromPath = status.getA();
-        if (distanceFromPath > leniency) {
-            // when we're midair in the middle of a fall, we're very far from both the beginning and the end, but we aren't actually off path
-            if (path.movements().get(pathPosition) instanceof MovementFall) {
-                BlockPos fallDest = path.positions().get(pathPosition + 1); // .get(pathPosition) is the block we fell off of
-                return VecUtils.entityFlatDistanceToCenter(ctx.player(), fallDest) >= leniency; // ignore Y by using flat distance
-            } else {
-                return true;
-            }
-        } else {
+        if (status.getA() <= leniency) {
             return false;
         }
+        // A path position can become stale while the executor advances or recovers.
+        // Do not index the path unless both the movement and its destination exist.
+        boolean validPathPosition = pathPosition >= 0
+                && pathPosition < path.movements().size()
+                && pathPosition + 1 < path.positions().size();
+        boolean isFall = validPathPosition && path.movements().get(pathPosition) instanceof MovementFall;
+        double fallHorizontalDistance = isFall
+                ? VecUtils.entityFlatDistanceToCenter(ctx.player(), path.positions().get(pathPosition + 1))
+                : 0;
+        return isPossiblyOffPath(status.getA(), leniency, isFall, fallHorizontalDistance, validPathPosition);
+    }
+
+    /**
+     * Pure off-path decision logic, separated so its regression cases can run without a Minecraft world.
+     */
+    static boolean isPossiblyOffPath(double distance, double leniency, boolean isFall,
+                                     double fallHorizontalDistance, boolean validPathPosition) {
+        if (distance <= leniency) {
+            return false;
+        }
+        if (!validPathPosition) {
+            return true;
+        }
+        return !isFall || fallHorizontalDistance >= leniency;
     }
 
     /**
